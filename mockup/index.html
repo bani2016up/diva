@@ -200,9 +200,9 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .node { position:absolute; cursor:grab; border-radius:10px; touch-action:none; }
 .node:active,.editor-head:active,.group-head:active { cursor:grabbing }
 .editor {
-  position:absolute; inset:0; transform-origin:top left; border:1px solid #414147;
+  position:absolute; inset:0; border:1px solid #414147;
   background:#131316; border-radius:inherit; overflow:hidden; display:flex;
-  flex-direction:column; font-size:14px; line-height:1.25;
+  flex-direction:column; font-size:11px; line-height:1.25;
 }
 .editor-head {
   background:#1b1b20; border-bottom:1px solid #333339; padding:0 9px;
@@ -211,50 +211,37 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .editor-head > svg { color:var(--tint) }
 .editor-head strong { font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis }
 .editor-head .icon-btn { width:20px;height:21px;opacity:.65;margin-left:auto }
-.editor-head small { font-size:13px;color:var(--muted) }
-.editor select { padding:5px 8px; background:#26262c; border-color:#3a3a43 }
+.editor-head small { font-size:inherit;color:var(--muted) }
+.editor select { font-size:inherit;padding:3px 4px; background:#26262c; border-color:#3a3a43 }
 .editor input { accent-color:var(--tint) }
 .editor .plot { color:var(--tint);flex:1;min-height:0 }
 .editor .plot svg { height:100%;width:100% }
-.editor label { font-size:13px }
-.editor output { color:var(--tint);font-size:13px }
-.editor .panel { padding:16px;display:flex;flex-direction:column;gap:14px;flex:1;min-height:0 }
-.editor .panel .plot { padding:10px;background:#09090b;border:1px solid var(--line);border-radius:8px }
-.editor .panel .row label { flex:1 }
-.editor .panel .row { gap:16px }
-.osc .editor {width:832px;height:520px;transform:scale(.3125);border-radius:32px;border-width:3px}
-.osc .editor-head {height:98px;padding:0 23px;gap:16px}
-.osc .editor-head strong {font-size:48px;letter-spacing:-1.3px}
-.osc .editor-head small {font-size:26px}
-.osc .editor-head > svg {width:50px;height:50px}
-.osc .editor-head .icon-btn {width:50px;height:50px}
-.osc .editor-head .icon-btn svg {width:36px;height:36px}
-.inst .editor,.arp .editor {width:200%;height:200%;transform:scale(.5);border-radius:20px;border-width:2px}
-:is(.inst,.arp) .editor-head {height:63px;padding:0 16px;gap:12px}
-:is(.inst,.arp) .editor-head strong {font-size:30px;letter-spacing:-.6px}
-:is(.inst,.arp) .editor-head > svg {width:33px;height:33px}
-:is(.inst,.arp) .editor-head .icon-btn {width:32px;height:32px}
-:is(.inst,.arp) .editor-head .icon-btn svg {width:23px;height:23px}
-.inst .panel {gap:10px}
-.inst .swatches {margin-left:auto;gap:6px}
-.inst .swatches button {width:16px;height:16px}
-.inst .panel label,.inst output,.arp .panel label {font-size:16px}
-.inst .panel input[type=range] {margin-bottom:0}
-.arp .panel {gap:6px}
-.arp .plot {padding:2px 6px}
-.arp label {display:flex;gap:8px;align-items:center}
+.editor output { color:var(--tint) }
+.editor .panel { padding:8px 11px;display:flex;flex-direction:column;gap:7px;flex:1;min-height:0 }
+.editor .panel .plot { padding:5px;background:#09090b;border:1px solid var(--line);border-radius:5px }
+.editor .panel .row { gap:6px }
+.inst .panel label { flex:1;min-width:0 }
+.inst .panel label .row { gap:2px }
+.inst .panel .row:last-child { gap:14px }
+.inst .swatches {margin-left:auto;gap:6px;height:20px}
+.inst .swatches button {width:14px;height:14px}
+.inst .swatches input {width:19px;height:20px}
+.inst .panel input[type=range] {display:block;margin:4px 0 0}
+.arp .panel {gap:3px;padding:6px 9px}
+.arp .panel .plot {padding:2px 4px}
+.arp .panel .row {justify-content:space-between}
+.arp label {display:flex;gap:4px;align-items:center}
 .master .panel {gap:9px;padding:14px}
 .master .panel .plot {padding:0;border:0}
 .master-inputs { display:grid;gap:3px;overflow:auto;max-height:64px }
 .master-inputs button { justify-content:space-between;font-size:11px;height:19px;border-radius:4px;padding:0 6px }
-.master .panel label,.master output {font-size:12px}
 .master .panel input {margin-bottom:0}
 .node.marked .editor,.node:focus-visible .editor {border-color:var(--tint)}
 .node.marked {outline:2px solid var(--tint);outline-offset:3px}
 .node:focus-visible {outline:none}
 .node:hover .editor {border-color:#777781}
-.editor :is(.dial output,.note-tools,.beats,.cell[aria-pressed=true]::after,.panel .subtle,.editor-head small),
-.edge-value { opacity:var(--detail,1) }
+.editor :is(.dial output,.note-tools,.beats,.panel .subtle,.editor-head small),
+.cell[aria-pressed=true]::after,.edge-value { opacity:var(--detail,1) }
 #canvas.distant .editor,body.pan :is(.editor,.port,.group-head,.group-resize,.cable,.cable .hit) {pointer-events:none}
 #canvas.distant .node {cursor:zoom-in}
 #canvas.distant .node:active,body.pan #canvas .node {cursor:grab}
@@ -299,41 +286,43 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 #dock.collapsed .snap { display:none }
 
 /* Oscillator */
-.note-tools { height:43px; padding:0 15px; gap:14px; font-size:13px; background:#151518;border-bottom:1px solid #2d2d32 }
-.note-tools label { display:flex;align-items:center;gap:7px;color:#c5c5ce }
-.note-tools select { color:white;font:12px var(--mono) }
+.note-tools { height:32px; padding:0 9px; gap:8px; white-space:nowrap; background:#151518;border-bottom:1px solid #2d2d32 }
+.note-tools label { display:flex;align-items:center;gap:4px;color:#c5c5ce }
+.note-tools select { color:white;font-family:var(--mono) }
 .note-tools .rule { height:15px; margin:0 }
-.note-tools .toggle { padding:5px 9px;border-radius:5px;color:#b1b1b8 }
+.note-tools .toggle { padding:4px 6px;gap:4px;border-radius:5px;color:#b1b1b8 }
 .note-tools .toggle[aria-pressed=true] { color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,#141419) }
-.note-tools .metric { font-size:12px }
+.note-tools .metric { gap:4px }
 .note-tools input { margin:0 }
-.piano { flex:1;min-height:0;position:relative;display:flex;flex-direction:column;background:#101014 }
-.beats,.roll,.velocity { display:grid;grid-template-columns:74px repeat(16,minmax(0,1fr)) }
-.beats { height:29px;font:11px var(--mono);color:#909099;background:#121216;align-items:end }
-.beats span { padding:4px 0 5px 6px;border-left:1px solid #37373f }
-.beats span:first-child { padding-left:13px;border:none }
+.piano { --keys:54px;flex:1;min-height:0;position:relative;display:flex;flex-direction:column;background:#101014 }
+.beats,.roll,.velocity { display:grid;grid-template-columns:var(--keys) repeat(16,minmax(0,1fr)) }
+.beats { height:20px;font-family:var(--mono);color:#909099;background:#121216;align-items:center }
+.beats span { padding:2px 0 2px 3px;border-left:1px solid #37373f }
+.beats span:first-child { text-align:center;border:none }
 .beats span:nth-child(4n+2) {color:white}
 .roll {flex:1;min-height:0;grid-template-rows:repeat(12,1fr);border-top:1px solid #34343b}
 .cell { position:relative;display:block;background:#1a1a1f;border-radius:0;border-left:1px solid #303036;border-bottom:1px solid #101013;cursor:crosshair }
 .cell.sharp { background:#131317 }
 .cell.downbeat {border-left-color:#505058}
-.cell::before { content:"";position:absolute;inset:1.5px 1.5px 1.5px 0;border-radius:3px }
+.cell::before { content:"";position:absolute;inset:1px 1px 1px 0;border-radius:2px }
 .cell[aria-pressed=true]::before { background:var(--tint);box-shadow:inset 0 1px 0 #ffffff35 }
 .cell[aria-pressed=true]::after {
-  content:attr(data-label); position:absolute;left:5px;top:50%;transform:translateY(-50%);
-  font:600 10px var(--font);color:#181621;
+  content:attr(data-label); position:absolute;inset:0 1px 0 0;display:grid;place-items:center;
+  font-weight:550;line-height:1;color:#181621;
 }
 .cell:focus-visible { z-index:2;outline-offset:-2px }
-.key { text-align:right;padding:0 10px;display:flex;align-items:center;justify-content:flex-end;color:#1b1b1f;
-  background:#d6d6dd; font:11px var(--mono);border-bottom:1px solid #64646c }
-.key.sharp { background:linear-gradient(to right,#29292e 61%,#d6d6dd 61%);border-color:#303036;color:white;justify-content:flex-start;padding-left:7px }
-.velocity { height:75px;border-top:1px solid #46464d;background:#131317 }
-.velocity > span { display:grid;place-items:center;color:#bbbcc5;font-size:11px }
-.velocity > div { position:relative;border-left:1px solid #2a2a31;display:flex;align-items:flex-end;justify-content:center;gap:4px }
-.velocity .stem { position:relative;width:9px;height:100% }
-.stem i { position:absolute;left:3px;bottom:5px;border-left:2px solid var(--tint);height:var(--level);opacity:.8 }
-.stem i::before { content:"";background:var(--tint);width:7px;height:7px;border-radius:50%;position:absolute;left:-4.5px;top:-3px }
-.stem input { width:15px;height:calc(100% - 4px);position:absolute;inset:2px -3px;writing-mode:vertical-lr;direction:rtl;opacity:0;margin:0;cursor:ns-resize }
+.key { padding:0 5px;display:flex;align-items:center;justify-content:flex-end;color:#1b1b1f;
+  background:#d6d6dd; font-family:var(--mono);line-height:1;border-bottom:1px solid #64646c }
+.key.sharp { background:linear-gradient(to right,#29292e 61%,#d6d6dd 61%);border-color:#303036;color:white;justify-content:flex-start }
+.velocity { height:52px;border-top:1px solid #46464d;background:#131317 }
+.velocity > span { display:grid;place-items:center;color:#bbbcc5 }
+.velocity > div { position:relative;border-left:1px solid #2a2a31;display:flex;justify-content:center }
+.velocity .stem { position:relative;flex:1;max-width:12px;min-width:0;overflow:clip }
+.stem i { position:absolute;left:calc(50% - 1px);bottom:4px;border-left:2px solid var(--tint);height:calc((100% - 9px) * var(--level));opacity:.8 }
+.stem i::before { content:"";background:var(--tint);width:5px;height:5px;border-radius:50%;position:absolute;left:-3.5px;top:-2.5px }
+.stem input { width:100%;height:100%;position:absolute;inset:0;writing-mode:vertical-lr;direction:rtl;opacity:0;margin:0;cursor:ns-resize;appearance:none }
+.stem input::-webkit-slider-thumb { appearance:none;width:100%;height:9px }
+.stem input::-moz-range-thumb { width:100%;height:9px;border:none }
 .stem:focus-within { outline:1px solid var(--accent) }
 .pattern-cursor { position:absolute;pointer-events:none;top:0;bottom:0;width:1px;background:var(--accent) }
 .pattern-cursor::before {content:"";position:absolute;left:-4px;top:0;border:4.5px solid transparent;border-top:7px solid var(--accent)}
@@ -346,17 +335,17 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .fx .dials {display:flex;justify-content:space-evenly;gap:2px;padding:7px 3px 8px}
 .dial { position:relative;display:grid;justify-items:center;gap:2px; min-width:55px;cursor:ns-resize }
 .dial svg {width:29px;height:29px}
-.dial span { color:#bdbdc6;font-size:11px }
-.dial output { color:#f4f4fa;font:11px var(--mono) }
+.dial span { color:#bdbdc6 }
+.dial output { color:#f4f4fa }
 .dial:focus-visible {outline:1px solid var(--tint);border-radius:4px}
 .splitter .io { padding:8px 10px;display:grid;gap:4px;text-align:center;flex:1}
 .splitter .io svg {width:100%;height:36px;color:var(--tint)}
-.splitter .io select {font-size:12px;width:100%}
-.splitter .io small {font-size:12px;color:#c5c5cc}
+.splitter .io select {width:100%}
+.splitter .io small {font-size:inherit;color:#c5c5cc}
 .mix {display:flex;flex:1;flex-direction:column;justify-content:space-evenly;gap:4px;padding:6px 14px;overflow:auto}
 .mix,.master-inputs {overscroll-behavior:contain}
 .mix label {display:block;flex-shrink:0}
-.mix .row,.mix output {font-size:11px;gap:4px}
+.mix .row {gap:4px}
 .mix input[type=range] {display:block;margin:3px 0}
 .mix span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 
@@ -501,8 +490,9 @@ const types = {
   eq:"EQ", splitter:"Splitter", verb:"Reverb", delay:"Delay", comp:"Compressor", sat:"Saturator", master:"Master"
 };
 const titles = {osc:["Chords","Bassline","Drums"],inst:["Glass Keys","Sub Pulse","Studio Kit"]};
-const sizes = {osc:[260,162.5],inst:[198,162],arp:[198,162],master:[190,275],comp:[170,146],splitter:[138,146]};
-const columns = {osc:0,arp:350,inst:680,master:1420};
+const sizes = {osc:[496,310],inst:[260,180],arp:[198,162],master:[190,275],comp:[170,146],splitter:[138,146]};
+const columns = {osc:0,arp:596,inst:894,master:1860};
+const rowHeight = sizes.osc[1]+30;
 
 const noteNames = ["B","A♯","A","G♯","G","F♯","F","E","D♯","D","C♯","C"];
 const patterns = [
@@ -517,10 +507,10 @@ const arrangement = [
 ];
 function makeNode(type,index,id) {
   const voice=index%3, [width,height]=sizes[type]||[150,146];
-  const n={type,id,index,voice,width,height,x:columns[type]??990,y:90+index*204,
+  const n={type,id,index,voice,width,height,x:columns[type]??1280,y:194+index*rowHeight-height/2,
     name:(titles[type]?.[voice]||types[type])+(index<3?"":" "+(index+1)),
     color:titles[type]?palette[index%palette.length]:"#cbcbd3"};
-  if(type==="master") Object.assign(n,{y:334.5,color:"#e4e4ea",gain:-3});
+  if(type==="master") Object.assign(n,{y:n.y+rowHeight,color:"#e4e4ea",gain:-3});
   if(type==="inst") Object.assign(n,{attack:[40,5,0][voice],release:[640,200,90][voice]});
   if(type==="arp") Object.assign(n,{direction:"Up",bypass:false});
   if(type==="splitter") n.split="90 Hz split";
@@ -541,23 +531,24 @@ function makeProject(demo) {
   }
   function link(from,to,out=0,gain=0) { edges.push({from,to,out,gain}) }
   if(demo) {
-    const [keys,bass,kit]=[194,472,657].map((center,i)=>{
-      const source=place("osc",i,0,center), instrument=place("inst",i,349,center);
+    const top=194, middle=top+rowHeight, bottom=middle+rowHeight;
+    const [keys,bass,kit]=[top,middle,bottom].map((center,i)=>{
+      const source=place("osc",i,0,center), instrument=place("inst",i,616,center);
       link(source,instrument);
       return instrument;
     });
-    const eq=place("eq",0,656,194), delay=place("delay",0,896,112);
-    const verb=place("verb",0,896,276), comp=place("comp",0,1136,194);
+    const eq=place("eq",0,1022,top), delay=place("delay",0,1262,top-82);
+    const verb=place("verb",0,1262,top+82), comp=place("comp",0,1502,top);
     link(keys,eq);
     link(eq,delay); link(eq,verb);
     link(delay,comp); link(verb,comp); link(comp,0);
     groups.push({name:"Air & Space",color:palette[0],members:[eq,delay,verb,comp],right:0,bottom:0});
     link(bass,verb);
-    const split=place("splitter",1,662,472), sat=place("sat",1,896,452), blend=place("blender",1,1146,472);
+    const split=place("splitter",1,1028,middle), sat=place("sat",1,1262,middle-20), blend=place("blender",1,1512,middle);
     link(bass,split);
     link(split,sat); link(sat,blend,0,-4); link(split,blend,1,-1.5);
     link(blend,0);
-    const drums=place("eq",2,896,657);
+    const drums=place("eq",2,1262,bottom);
     Object.assign(nodes[drums],{cut:44,high:5});
     link(kit,drums); link(drums,0);
   }
@@ -818,13 +809,13 @@ function transform() {
   scene.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
   $("#dots").style.transform=`translate3d(${view.x%22}px,${view.y%22}px,0)`;
   $("#return").hidden=!overview;
+  canvas.classList.toggle("distant",view.scale<.98 && !view.focused);
   if(view.scale===paintedScale) return;
   paintedScale=view.scale;
   const detail=clamp((view.scale-.4)/.94,0,1);
   scene.style.setProperty("--detail",.36+.64*detail*detail*(3-2*detail));
   scene.style.setProperty("--socket",clamp(1.05/Math.sqrt(view.scale),.42,1.35));
   scene.style.setProperty("--stroke",clamp(1.9/Math.sqrt(view.scale),.68,3)+"px");
-  canvas.classList.toggle("distant",view.scale<.98);
   $("#scale").textContent=`${Math.round(view.scale*100)}%`;
 }
 function requestTransform() {
@@ -865,8 +856,7 @@ function focusNode(n) {
   centerNode(n);
 }
 function centerNode(n) {
-  const limit=n.type==="osc"?5.8:n.type==="inst"||n.type==="arp"?3.4:2.4;
-  view=frameBounds(n,limit);
+  view=frameBounds(n,2.4);
   view.focused=true;
   transform();
 }
@@ -983,7 +973,7 @@ function range(label,field,n,min,max,unit="ms") {
 function pitchName(n,y) { return noteNames[y]+(n.voice===1?2:4) }
 function velocity(n) {
   return `<span>Velocity</span>`+seq(16,x=>`<div>${n.notes.filter(([step])=>step===x).map(([,pitch,v])=>
-    `<label class="stem" style="--level:${v*.51}px"><i></i><input aria-label="${pitchName(n,pitch)} velocity at step ${x+1}"
+    `<label class="stem" style="--level:${v/127}"><i></i><input aria-label="${pitchName(n,pitch)} velocity at step ${x+1}"
       data-note="${x},${pitch}" type="range" min="1" max="127" value="${v}" title="Velocity ${v}"></label>`).join("")}</div>`);
 }
 function roll(n) {
@@ -1010,7 +1000,7 @@ function updateCursor() {
     const clip=n.clips.find(([s,len])=>song.time>=s && song.time<s+len);
     const time=clip?(song.time-clip[0])*n.rate:0;
     cursor.hidden=!clip || (!n.repeat && time>=1);
-    cursor.style.left=`calc(74px + (100% - 74px) * ${time%1})`;
+    cursor.style.left=`calc(var(--keys) + (100% - var(--keys)) * ${time%1})`;
   }
 }
 function swatches(color,label) {
@@ -1030,8 +1020,9 @@ function nodeEditor(n) {
       <div class="subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
       <div class="subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
   } else if(n.type==="inst") {
+    extra='<span class="grow"></span><small>Instrument</small>';
     editor=`<div class="panel">
-      <div class="row subtle">Instrument · ${incoming(n.id).length} in / ${outgoing(n.id).length} out ${swatches(n.color,"instrument")}</div>
+      <div class="row subtle">${incoming(n.id).length} in / ${outgoing(n.id).length} out ${swatches(n.color,"instrument")}</div>
       <div class="plot">${wave(n,340,100)}</div>
       <div class="row">${range("Attack","attack",n,0,300)}${range("Release","release",n,0,1200)}</div></div>`;
   } else if(n.type==="master") {
@@ -1122,7 +1113,7 @@ nodes.addEventListener("input",event=>{
     const hit=n.notes.find(([step,pitch])=>step===x && pitch===y);
     hit[2]=Number(t.value);
     t.title="Velocity "+t.value;
-    t.parentElement.style.setProperty("--level",hit[2]*.51+"px");
+    t.parentElement.style.setProperty("--level",hit[2]/127);
   }
   if(t.dataset.channel!==undefined) {
     const edge=incoming(n.id)[Number(t.dataset.channel)];
@@ -1212,9 +1203,9 @@ $("#signal-panel").addEventListener("click",event=>{
   if(t.id==="insert-arp") {
     const a=node(inspected.from), b=node(inspected.to);
     const n=makeNode("arp",0,song.nodes.length);
-    n.x=b.x-n.width-80; n.y=a.y;
+    n.x=b.x-n.width-100; n.y=a.y+(a.height-n.height)/2;
     n.color=branchColor(a);
-    a.x=Math.min(a.x,n.x-a.width-80);
+    a.x=Math.min(a.x,n.x-a.width-100);
     song.nodes.push(n);
     inspected.to=n.id;
     song.edges.push({from:n.id,to:b.id,out:0,gain:0});
