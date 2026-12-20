@@ -187,44 +187,56 @@ button[aria-haspopup=true][aria-expanded=true] { background-color: var(--hover);
   #signals span, #return .wide { display: none }
   #next-instrument { padding: 0 4px }
 }
-#scene { position: absolute; transform-origin: 0 0; width: 0; height: 0 }
+#scene {
+  position: absolute; transform-origin: 0 0; width: 0; height: 0;
+  --panel-zoom: 1; --screen: 1px;
+}
 #links { position: absolute; width: 1px; height: 1px; overflow: visible }
 .cable { cursor: pointer; color: var(--tint) }
 .cable .hit { stroke: transparent; stroke-width: 24px; fill: none; pointer-events: stroke }
-.cable .wire { fill: none; stroke: currentColor; stroke-width: var(--stroke) }
-.cable.midi .wire { stroke-dasharray: 6 6 }
+.cable .wire { fill: none; stroke: currentColor; stroke-width: min(var(--stroke), calc(2.25 * var(--screen))) }
+.cable.midi .wire { stroke-dasharray: min(6px, calc(8 * var(--screen))) min(6px, calc(6 * var(--screen))) }
+.cable .arrow { transform-box: fill-box; transform-origin: right center; transform: scale(calc(1 / var(--panel-zoom))) }
 .cable:focus-visible, .cable.chosen { outline: none }
 .cable[data-state=inactive] {opacity:.55}
 .cable[data-state=muted] {opacity:.32}
 .cable:is(:focus-visible, .chosen, :hover) {opacity:1}
-.cable:is(:focus-visible, .chosen) .wire { stroke-width: 3.2; stroke: white }
-.cable.chosen .edge-value {opacity:1}
-.edge-value { font-size: 11px; text-anchor: middle; fill: currentColor }
+.cable:is(:focus-visible, .chosen) .wire { stroke-width: min(3.2px,calc(3.5 * var(--screen))); stroke: white }
+.cable.chosen .edge-value { opacity: 1 }
+.edge-value { font-size: min(11px,calc(12 * var(--screen))); text-anchor: middle; fill: currentColor }
+.reading text { transform: translateY(min(0px,calc(18 * var(--screen) - 17px))) }
 
 .port {
-  display:grid;place-items:center;position:absolute;z-index:1;
+  display:flex;align-items:center;justify-content:center;position:absolute;z-index:1;
   width:max(calc(24px * var(--socket)),calc(22 * var(--screen)));aspect-ratio:1;
   transform:translate(-50%,-50%);border-radius:50%;cursor:crosshair;
 }
 .port::before {
-  content:"";width:8px;height:8px;transform:scale(var(--socket));
-  border: 2px solid var(--tint); border-radius: 50%; background: #111;
-  box-shadow: 0 0 0 3px black;
+  content:"";flex:none;width:8px;height:8px;transform:scale(var(--socket));
+  border: 2px solid var(--tint); border-radius: 50%; background: var(--well);
+  outline: 2px solid var(--canvas);
 }
-.port.midi::before { border-radius: 3px }
+.port.midi::before { border-radius: 2px }
 /* Divide overlapping targets at the midpoint and leave a path to the wire. */
 .port {clip-path:inset(var(--before) 0 var(--after))}
 .distant .port {--edge:max(0px,50% - 34px)}
 .distant .port[data-side=in] {clip-path:inset(var(--before) var(--inside) var(--after) var(--edge))}
 .distant .port[data-side=out] {clip-path:inset(var(--before) var(--edge) var(--after) var(--inside))}
 .port.pending::before, .port:focus-visible::before { background: var(--tint) }
-.port.compatible::before { background:var(--tint);box-shadow:0 0 0 3px #111,0 0 0 5px white }
+.port.compatible::before { background:var(--tint); border-color:var(--well); outline-color:white }
+.port:focus-visible { outline: none }
+.port:focus-visible::before { outline-color: white }
 
-.master-level { font: 10px var(--mono); gap: 8px; color: #b6b6be; margin: 4px 0 }
-.master-level output {min-width:55px;text-align:right}
-.master-peak {display:none}
-.segments { flex: 1; height: 8px; background: #303035; mask: repeating-linear-gradient(90deg, black 0 3px, transparent 3px 5px) }
-.segments span { display: block; height: 100%; background: linear-gradient(90deg,#a5a5ad, white 79%,#ffb481 90%,var(--accent)) }
+.master-level { font: 11px var(--mono); gap: 8px; color: var(--muted); margin: 4px 0 }
+.master-level output { min-width: 8ch; text-align: right }
+.master-peak { display: none }
+.segments {
+  flex: 1; height: 6px; background: var(--line);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='1'%3E%3Crect width='3' height='1'/%3E%3C/svg%3E") repeat;
+}
+.segments span { display: block; height: 100%; background: var(--text) }
+.master-level.clipping .segments span { background: var(--accent) }
+.master-level.clipping output { color: #ffa698 }
 
 #empty {
   position: absolute; left: 40%; top: 48%; transform: translate(-50%, -50%);
@@ -406,87 +418,107 @@ kbd { font: 11px var(--mono) }
 .swatches button[aria-pressed=true]::before { outline: 1px solid white; outline-offset: 2px }
 .swatches input { width: 24px; height: 24px; padding: 0; cursor: pointer }
 /* The editor is the node at every magnification. */
-#dots { pointer-events:none; position:absolute; inset:-24px; background:radial-gradient(circle,#202023 .8px,transparent 1px) 0 0/22px 22px; will-change:transform }
-.node { position:absolute; cursor:grab; border-radius:10px; touch-action:none; }
-.node:active,.editor-head:active,.group-head:active { cursor:grabbing }
+#dots {
+  pointer-events: none; position: absolute; inset: -24px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' fill='%23222326'/%3E%3C/svg%3E");
+  will-change: transform;
+}
+.node { position: absolute; cursor: grab; touch-action: none }
+.node:active, .editor-head:active, .group-head:active { cursor: grabbing }
+
+/* Counter the extra magnification inside each panel without moving its graph bounds or ports. */
+.editor, .group-head {
+  width: calc(100% * var(--panel-zoom)); transform-origin: 0 0;
+  transform: scale(calc(1 / var(--panel-zoom)));
+}
 .editor {
-  position:absolute; inset:0; border:1px solid #414147;
-  background:#131316; border-radius:inherit; overflow:hidden; display:flex;
-  flex-direction:column; font-size:11px; line-height:1.25;
+  position: absolute; left: 0; top: 0; height: calc(100% * var(--panel-zoom));
+  background: var(--surface); border: 1px solid var(--line); border-radius: 3px; overflow: hidden;
+  display: flex; flex-direction: column; font-size: clamp(11px,calc(10 * var(--screen)),12px); line-height: 1.25;
 }
 .editor-head {
-  background:#1b1b20; border-bottom:1px solid #333339; padding:0 9px;
-  height:35px; flex:none; gap:6px; cursor:grab; white-space:nowrap; letter-spacing:-.3px;
+  flex: none; height: 28px; gap: 4px; padding: 0 4px 0 8px; background: var(--raised);
+  cursor: grab; white-space: nowrap;
 }
-.editor-head > svg { color:var(--tint) }
-.editor-head strong { font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis }
-.editor-head .icon-btn { width:20px;height:21px;opacity:.65;margin-left:auto }
-.editor-head small { font-size:inherit;color:var(--muted) }
-.editor select { font-size:inherit;padding:3px 4px; background:#26262c; border-color:#3a3a43 }
-.editor input { accent-color:var(--tint) }
-.editor .plot { color:var(--tint);flex:1;min-height:0 }
-.editor .plot svg { height:100%;width:100% }
-.editor output { color:var(--tint) }
-.editor .panel { padding:8px 11px;display:flex;flex-direction:column;gap:7px;flex:1;min-height:0 }
-.editor .panel .plot { padding:5px;background:#09090b;border:1px solid var(--line);border-radius:5px }
-.editor .panel .row { gap:6px }
-.inst .plot {overflow:hidden}
-.inst .panel label { flex:1;min-width:0 }
-.inst .panel label .row { gap:2px }
-.inst .panel .row:last-child { gap:8px }
-.inst .parameter .row {display:grid;grid-template-columns:1fr;gap:1px}
-.inst .parameter .grow {display:none}
-.inst .parameter output {grid-row:2}
-.parameter,.dial {position:relative}
-.parameter-name {display:inline-flex;align-items:center;gap:3px}
-.editor .parameter-name svg {display:none;color:var(--tint);width:12px;height:12px}
-.editor .linked .parameter-name svg {display:block}
+.editor-head > svg { color: var(--tint); width: 16px; height: 16px }
+.editor-head strong, .group-head strong {
+  font-size: clamp(12px,calc(11 * var(--screen)),14px); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.editor-head .icon-btn { width: 24px; height: 24px; color: var(--muted); margin-left: auto }
+.editor-head small { font-size: inherit; color: var(--muted) }
+.editor select { padding-left: 4px }
+.editor output { color: var(--tint); white-space: nowrap }
+.editor .panel { padding: 8px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0 }
+.editor .plot, .fx .scope, .trace {
+  flex: 1; min-height: 0; overflow: hidden; background: var(--well); border-radius: 2px; color: var(--tint);
+}
+.editor :is(.plot,.scope,.trace) > svg { width: 100%; height: 100% }
+.editor :is(.plot,.scope,.trace) path { vector-effect: non-scaling-stroke }
+.parameter, .dial { position: relative; min-width: 0 }
+.parameter-name { display: inline-flex; align-items: center; gap: 4px }
+.editor .parameter-name svg { display: none; color: var(--tint); width: 12px; height: 12px }
+.editor .linked .parameter-name svg { display: block }
 #automation-cue {
   position: fixed; z-index: 7; pointer-events: none; padding: 4px 8px;
   background: var(--raised); color: var(--text); border: 1px solid #494b52; border-radius: 2px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.note-tools .fader {width:76px}
-.note-tools .parameter .row {gap:3px}
-.note-tools .parameter output {min-width:32px;text-align:right}
-.inst .branch-color {width:22px;height:22px;border-radius:50%;margin-left:3px}
-.branch-color::before {content:"";width:13px;height:13px;border-radius:50%;background:var(--assigned);border:1px solid var(--tint)}
-.inst .editor-head .icon-btn {margin-left:0}
-.shared-sources {color:#cbcbd3;cursor:help;display:inline-flex}
-.editor-head:has(.shared-sources) {gap:4px}
-.comp .editor-head:has(.shared-sources) {padding:0 4px 0 6px;gap:2px}
-.comp .shared-sources svg {width:13px}
-.inst .parameter {display:block}
-.arp .panel {gap:3px;padding:6px 9px}
-.arp .panel .plot {padding:2px 4px}
-.arp .panel .row {justify-content:space-between}
-.arp label {display:flex;gap:4px;align-items:center}
-.master .panel {gap:9px;padding:14px}
-.master .panel .plot {padding:0;border:0}
-.master-inputs { display:grid;gap:3px;overflow:auto;max-height:64px }
-.master-inputs button { justify-content:space-between;font-size:11px;height:19px;border-radius:4px;padding:0 6px }
-.master .panel input {margin-bottom:0}
-.node.marked .editor,.node:focus-visible .editor {border-color:var(--tint)}
-.node.marked {outline:2px solid var(--tint);outline-offset:3px}
-.node:focus-visible {outline:none}
-.node:hover .editor {border-color:#777781}
+.inst .editor { container-type: inline-size }
+.inst .editor-head .icon-btn { margin-left: 0 }
+.inst .io { display: grid; text-align: right; line-height: 1.1 }
+.inst .branch-color { width: 24px; height: 24px }
+.branch-color::before { content: ""; width: 12px; height: 12px; border-radius: 2px; background: var(--assigned); border: 1px solid var(--tint) }
+.inst .plot {
+  padding: 4px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='1' height='100%25' fill='%23212226'/%3E%3Crect width='100%25' height='1' fill='%23212226'/%3E%3C/svg%3E");
+  background-size: 12.5% 25%;
+}
+.inst .plot g { transform-origin: center }
+.inst .parameter { flex: 1 }
+.inst .parameter .row { gap: 4px }
+@container (max-width: 375px) {
+  .inst .parameter .row { display: grid; gap: 0 }
+  .inst .parameter .grow { display: none }
+}
+@container (min-width: 320px) {
+  .inst .io { display: flex; gap: 8px }
+  .inst .io span { padding-left: 8px; border-left: 1px solid #525359 }
+}
+.shared-sources { color: #cbcbd3; cursor: help; display: inline-flex }
+.arp .panel { gap: 4px; padding: 4px 8px 8px }
+.arp .plot { padding: 2px 4px }
+.arp label { display: flex; gap: 8px; align-items: center }
+.master .panel { gap: 4px }
+.master-inputs { display: grid; overflow: auto; max-height: 72px }
+.master-inputs button { justify-content: space-between; height: 24px; padding: 0 4px; font-weight: 400 }
+.master-inputs button + button { border-top: 1px solid var(--line) }
+.node:hover .editor { border-color: #72747c }
+.node:focus-visible { outline: none }
+.node.marked .editor, .node:focus-visible .editor { border-color: var(--tint) }
+.node.marked .editor { outline: 2px solid var(--tint); outline-offset: 2px }
 .editor :is(.dial output,.note-tools,.beats,.panel .subtle,.editor-head small),
-.cell[aria-pressed=true]::after,.edge-value { opacity:var(--detail,1) }
+.cell[aria-pressed=true]::after,.edge-value { opacity: max(.88,var(--detail,1)) }
 #canvas.distant .editor,body.pan :is(.editor,.port,.group-head,.group-resize,.cable,.cable .hit) {pointer-events:none}
 #canvas.distant .node {cursor:zoom-in}
 #canvas.distant .node:active,body.pan #canvas .node {cursor:grab}
 
 /* Group bounds and tint belong to the canvas. Cables and nodes remain siblings. */
 .group {
-  position:absolute;pointer-events:none;border-radius:16px;
-  background:color-mix(in srgb,var(--tint) 5%,transparent);
-  border:1.5px dashed color-mix(in srgb,var(--tint) 43%,transparent);
+  position: absolute; pointer-events: none; border-radius: calc(4 * var(--screen));
+  background: color-mix(in srgb,var(--tint) 5%,transparent);
+  border: var(--screen) dashed color-mix(in srgb,var(--tint) 42%,transparent);
 }
-.group-head {height:37px;gap:8px;padding:0 10px 0 16px;pointer-events:auto;color:var(--tint);cursor:grab}
-.group-head strong {font-size:16px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.group-head .icon-btn {width:25px;height:25px;color:inherit}
-.group-resize {position:absolute;bottom:2px;right:2px;cursor:nwse-resize;width:18px;height:18px;pointer-events:auto}
-.group-resize::after {content:"";position:absolute;inset:2px;border-right:2px solid var(--tint);border-bottom:2px solid var(--tint);border-radius:0 0 10px 0;opacity:.7}
+.group-head { height: 32px; gap: 4px; padding: 0 4px 0 8px; pointer-events: auto; color: var(--tint); cursor: grab }
+.group-head .icon-btn { width: 28px; height: 28px; color: inherit }
+.group-resize {
+  position: absolute; bottom: 0; right: 0; cursor: nwse-resize; width: 20px; height: 20px; pointer-events: auto;
+  transform-origin: bottom right; transform: scale(calc(1 / var(--panel-zoom)));
+}
+.group-resize::after {
+  content: ""; position: absolute; inset: 4px;
+  border-right: 2px solid var(--tint); border-bottom: 2px solid var(--tint); opacity: .7;
+}
 #group-name { margin:4px; padding:8px; background:var(--well); width:calc(100% - 8px); user-select:text }
 /* The handle straddles the canvas and the transport. */
 #resize {position:absolute;top:calc(-6px - var(--transport));height:11px;width:100%;z-index:3;cursor:ns-resize;touch-action:none}
@@ -554,12 +586,19 @@ kbd { font: 11px var(--mono) }
 .pattern-picker .edit-target {display:flex;gap:3px}
 .pattern-picker .edit-target span {flex-shrink:1}
 .pattern-picker .scope,.play-context {color:#c3c3cf;font-size:11px}
-.osc .editor-head strong {flex-shrink:0;max-width:96px}
-.editor-head .pattern-picker {font-size:11px;padding:1px 5px;max-width:205px;letter-spacing:0;flex-shrink:0}
-.editor-head .pattern-picker .scope {font-size:10px;color:var(--tint)}
-.editor-head .play-context {max-width:142px;letter-spacing:0;line-height:1.15}
-.editor-head .play-context .metric {font-size:10px;color:var(--muted)}
-.osc .editor-head .icon-btn {margin-left:0}
+.osc .editor { container-type: inline-size }
+.osc .editor-head { height: 32px }
+.osc .editor-head strong { flex-shrink: 0; max-width: 96px }
+.osc .editor-head .icon-btn { margin-left: 0 }
+.editor-head .pattern-picker { font-size: 11px; padding: 1px 8px; max-width: 208px; min-height: 24px; flex-shrink: 0 }
+.editor-head .pattern-picker .scope { font-size: 10px; color: var(--tint) }
+.editor-head .play-context { max-width: 144px; line-height: 1.15 }
+.editor-head .play-context .metric { font-size: 10px; color: var(--muted) }
+@container (min-width: 656px) {
+  .editor-head .pattern-picker { max-width: 360px }
+  .editor-head .identity { display: flex; gap: 8px }
+  .editor-head .pattern-picker .scope { flex: none; font-size: 11px; border-left: 1px solid var(--line); padding-left: 8px }
+}
 #menu.patterns {width:272px}
 #menu.patterns button {overflow:hidden}
 #menu.patterns button span {overflow:hidden;text-overflow:ellipsis}
@@ -569,57 +608,79 @@ kbd { font: 11px var(--mono) }
 #pattern-dialog input { margin-top: 4px; display: block; width: 100%; padding: 8px; color: var(--text); background: var(--well) }
 #pattern-dialog .row { justify-content: flex-end; margin-top: 16px }
 #length-label[hidden] {display:none}
-.pager.row {gap:4px}
-.pager button {width:16px;height:20px;font-size:16px;background:#28282e}
-.note-tools:has(.pager) {gap:4px}
-.note-tools:has(.pager) .fader {width:48px}
+.pager.row { gap: 4px }
+.pager button { width: 20px; height: 24px; font-size: 16px; color: var(--text) }
 .clip {container-type:inline-size}
 .clip span {display:none;pointer-events:none}
 @container (min-width:72px) {
   .clip span {display:block;position:absolute;top:2px;left:4px;max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis;font-size:10px}
   .clip svg {margin-top:14px;height:calc(100% - 14px)}
 }
-.place-range {position:absolute;top:3px;bottom:3px;pointer-events:none;border:1px dashed var(--tint);border-radius:3px;color:var(--tint);font-size:11px;overflow:hidden;background:color-mix(in srgb,var(--tint) 14%,#0c0c0e)}
-/* Oscillator */
-.note-tools { height:32px; padding:0 9px; gap:8px; white-space:nowrap; background:#151518;border-bottom:1px solid #2d2d32 }
-.note-tools label { display:flex;align-items:center;gap:4px;color:#c5c5ce }
-.note-tools select { color:white;font-family:var(--mono) }
-.note-tools .rule { height:15px; margin:0 }
-.note-tools .toggle { padding:4px 6px;gap:4px;border-radius:5px;color:#b1b1b8 }
-.note-tools .toggle[aria-pressed=true] { color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,#141419) }
-.note-tools .metric { gap:4px }
-.note-tools input { margin:0 }
-.piano { --keys:54px;flex:1;min-height:0;position:relative;display:flex;flex-direction:column;background:#101014 }
-.beats,.roll,.velocity { display:grid;grid-template-columns:var(--keys) repeat(16,minmax(0,1fr)) }
-.beats { height:20px;font-family:var(--mono);color:#909099;background:#121216;align-items:center }
-.beats span { padding:2px 0 2px 3px;border-left:1px solid #37373f }
-.beats span:first-child { text-align:center;border:none }
-.beats .beat {color:white}
-.roll {position:relative;flex:1;min-height:0;grid-template-rows:repeat(12,1fr);border-top:1px solid #34343b}
-.roll::after {content:"";position:absolute;inset:0 0 0 var(--keys);pointer-events:none;
-  background:linear-gradient(to right,#ffffff32 1px,transparent 1px) 0 0 / calc(100% / var(--beats)) 100%}
-.cell { position:relative;display:block;background:#1a1a1f;border-radius:0;border-left:1px solid #303036;border-bottom:1px solid #101013;cursor:crosshair }
-.cell.sharp { background:#131317 }
-.cell.downbeat {border-left-color:#505058}
-.cell::before { content:"";position:absolute;inset:1px 1px 1px 0;border-radius:2px }
-.cell[aria-pressed=true]::before { background:var(--assigned);box-shadow:inset 0 0 0 1px var(--tint) }
-.cell[aria-pressed=true]::after {
-  content:attr(data-label); position:absolute;inset:0 1px 0 0;display:grid;place-items:center;
-  font-weight:550;line-height:1;color:var(--ink);
+.place-range {
+  position: absolute; top: 2px; bottom: 2px; pointer-events: none; border: 1px dashed var(--tint); border-radius: 2px;
+  color: var(--tint); font-size: 11px; overflow: hidden; background: color-mix(in srgb,var(--tint) 14%,var(--well));
 }
-.cell:focus-visible { z-index:2;outline-offset:-2px }
-.key { padding:0 5px;display:flex;align-items:center;justify-content:flex-end;color:#1b1b1f;
-  background:#d6d6dd; font-family:var(--mono);line-height:1;border-bottom:1px solid #64646c }
-.key.sharp { background:linear-gradient(to right,#29292e 61%,#d6d6dd 61%);border-color:#303036;color:white;justify-content:flex-start }
-.cell.in-scale { background:color-mix(in srgb,var(--tint) 11%,#141419) }
-.cell.tonic { background:color-mix(in srgb,var(--tint) 23%,#141419) }
-.key.tonic { background:var(--tint); color:#101014; font-weight:bold }
-.velocity { height:52px;border-top:1px solid #46464d;background:#131317 }
-.velocity > span { display:grid;place-items:center;color:#bbbcc5 }
-.velocity > div { position:relative;border-left:1px solid #2a2a31;display:flex;justify-content:center }
-.velocity .stem { position:relative;flex:1;max-width:12px;min-width:0;overflow:clip }
-.stem i { position:absolute;left:calc(50% - 1px);bottom:4px;border-left:2px solid var(--tint);height:calc((100% - 9px) * min(1,var(--level) * var(--strength,1)));opacity:.8 }
-.stem i::before { content:"";background:var(--tint);width:5px;height:5px;border-radius:50%;position:absolute;left:-3.5px;top:-2.5px }
+/* Oscillator */
+.note-tools {
+  height: 32px; padding: 0 8px; white-space: nowrap; background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+.note-tools label { display: flex; align-items: center; gap: 8px; color: #c9cbd1 }
+.note-tools .fader { width: clamp(72px,16cqi,160px) }
+.note-tools .parameter .row { gap: 0 }
+.note-tools .parameter output { min-width: 32px; text-align: right }
+.note-tools .rule { margin: 0 }
+.note-tools .toggle { padding: 0 4px; height: 24px; color: var(--muted) }
+.note-tools .toggle[aria-pressed=true] { color: var(--tint); background: color-mix(in srgb,var(--tint) 10%,var(--surface)) }
+@container (max-width: 560px) {
+  .note-tools:has(.pager), .note-tools label { gap: 4px }
+  .note-tools:has(.pager) .fader { width: 48px }
+}
+.piano {
+  --keys: 52px; flex: 1; min-height: 0; position: relative; background: var(--well);
+  display: grid; grid-template-columns: var(--keys) repeat(16,minmax(0,1fr)); grid-template-rows: auto minmax(0,1fr) auto;
+  container-type: size;
+}
+.beats, .roll, .velocity { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid }
+.beats { height: 20px; font-family: var(--mono); color: var(--muted); background: var(--surface); align-items: center }
+.beats span { padding: 0 4px; border-left: 1px solid #505158 }
+.beats span:first-child { text-align: center; border: none }
+.beats .beat { color: var(--text) }
+.roll { position: relative; grid-row: 2; min-height: 0; grid-template-rows: repeat(12,minmax(0,1fr)); border-top: 1px solid var(--line) }
+.roll::after {
+  content: ""; position: absolute; inset: 0 0 0 var(--keys); pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='1' height='100%25' fill='%23fff' opacity='.12'/%3E%3C/svg%3E") 0 0 / calc(100% / var(--beats)) 100%;
+}
+.cell {
+  position: relative; display: block; background: #212226; border-radius: 0;
+  border-left: 1px solid #323339; border-bottom: 1px solid #141518; cursor: crosshair;
+}
+.cell.sharp { background: #191a1d }
+.cell.downbeat { border-left-color: #494a50 }
+.cell::before { content: ""; position: absolute; inset: 1px 1px 1px 0; border-radius: 1px }
+.cell[aria-pressed=true]::before { background: var(--assigned); outline: 1px solid var(--tint); outline-offset: -1px }
+.cell[aria-pressed=true]::after {
+  content: attr(data-label); position: absolute; inset: 0 1px 0 0; display: grid; place-items: center;
+  font-weight: 500; line-height: 1; color: var(--ink);
+}
+.cell:focus-visible { z-index: 2; outline: 2px solid var(--accent); outline-offset: -2px }
+.key {
+  padding: 0 4px; display: flex; align-items: center; justify-content: flex-end; color: var(--well);
+  background: #b8bac1; font-family: var(--mono); line-height: 1; border-bottom: 1px solid #666770;
+}
+.key.sharp { background: #303136; border-right: 20px solid #b8bac1; color: var(--text); justify-content: flex-start }
+.cell.in-scale { background: color-mix(in srgb,var(--tint) 12%,var(--surface)) }
+.cell.tonic { background: color-mix(in srgb,var(--tint) 24%,var(--surface)) }
+.key.tonic { background: var(--tint); border-right-color: var(--tint); color: var(--well); font-weight: 500 }
+.velocity { height: clamp(52px,22cqh,92px); border-top: 1px solid #494b52; background: var(--surface) }
+.velocity > span { display: grid; place-items: center; color: var(--muted) }
+.velocity > div { position: relative; border-left: 1px solid #303136; display: flex; justify-content: center }
+.velocity .stem { position: relative; flex: 1; max-width: 20px; min-width: 0; overflow: clip }
+.stem i {
+  position: absolute; left: calc(50% - 1px); bottom: 4px; border-left: 2px solid var(--tint);
+  height: calc((100% - 9px) * min(1,var(--level) * var(--strength,1))); opacity: .8;
+}
+.stem i::before { content: ""; background: var(--tint); width: 6px; height: 4px; position: absolute; left: -4px; top: -2px }
 .stem input { width:100%;height:100%;position:absolute;inset:0;writing-mode:vertical-lr;direction:rtl;opacity:0;margin:0;cursor:ns-resize;appearance:none }
 .stem input::-webkit-slider-thumb { appearance:none;width:100%;height:9px }
 .stem input::-moz-range-thumb { width:100%;height:9px;border:none }
@@ -628,82 +689,86 @@ kbd { font: 11px var(--mono) }
 .velocity .paired i {border-color:white;opacity:1}
 .velocity .paired i::before {background:white}
 .velocity .velocity-value {color:#fff;font:11px/1.35 var(--mono);white-space:pre;text-align:center}
-.cell.paired::before {box-shadow:inset 0 0 0 1.5px white}
+.cell.paired[aria-pressed=true]::before { outline-color: white }
 .pattern-cursor { position:absolute;pointer-events:none;top:0;bottom:0;width:1px;background:var(--accent) }
 .pattern-cursor::before {content:"";position:absolute;left:-4px;top:0;border:4.5px solid transparent;border-top:7px solid var(--accent)}
 /* Standalone audio processors */
-.switch {position:relative;border-radius:50%;width:13px;height:13px;background:#37373d;border:1px solid #797980}
-.switch::after {
-  content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-  width:max(13px,calc(22 * var(--screen)));aspect-ratio:1;border-radius:50%;
+.switch { position: relative; width: 24px; height: 24px; color: var(--muted) }
+.editor-head .switch { margin-left: -4px }
+.switch[aria-pressed=true] { color: var(--tint) }
+.switch[aria-pressed=false] svg { opacity: .7 }
+.switch[aria-pressed=false]::after {
+  content: ""; position: absolute; background: currentColor; width: 18px; height: 1.5px; transform: rotate(-45deg);
 }
-.switch[aria-pressed=true] {background:var(--tint);border:3px solid #28282d;box-shadow:0 0 0 1px color-mix(in srgb,var(--tint) 66%,transparent)}
-.bypass .scope {opacity:.55}
-.bypass .switch {border-color:#d0d0da;background:linear-gradient(-45deg,#27272d 44%,#d0d0da 45% 55%,#27272d 56%)}
-.bypass .editor-head, .split-processor.bypass .row {background:#26262e}
-.bypass .dials output {opacity:1}
-.fx .scope { margin:8px 9px 0;color:var(--tint);background:#0b0b0e;border-radius:4px;flex:1;min-height:0;overflow:hidden }
-.fx .scope svg {width:100%;height:100%}
-.fx .dials {display:flex;justify-content:space-evenly;gap:2px;padding:7px 3px 8px}
-.dial { position:relative;display:grid;justify-items:center;gap:2px; min-width:55px;cursor:ns-resize }
-.dial svg {width:29px;height:29px}
-.dial span { color:#bdbdc6 }
-.dial output { color:#f4f4fa }
-.dial:focus-visible {outline:1px solid var(--tint);border-radius:4px}
-.splitter .equation {margin-left:auto;color:var(--muted);font:11px var(--mono);letter-spacing:0}
-.splitter .editor-head .icon-btn {margin-left:4px}
-.split-body {display:grid;grid-template-columns:145px 1fr;min-height:0;flex:1}
-.split-processor {display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
-.split-processor .row {gap:7px;padding:8px 10px 0}
-.split-processor select {flex:1;min-width:0}
-.split-processor .scope {margin-top:7px}
-.split-outputs {display:grid;grid-template-rows:1fr 1fr;min-height:0}
-.split-output {padding:8px 12px 8px 10px;min-height:0;display:flex;flex-direction:column;gap:6px}
-.split-output + .split-output {border-top:1px solid var(--line)}
-.split-output .row,.sum .row {gap:6px}
-.split-output b {color:var(--tint);font:600 12px var(--mono)}
-.split-output output,.sum output {margin-left:auto}
-.split-output .trace,.sum .trace {flex:1;min-height:0;background:#0a0a0d;color:var(--tint);border-radius:4px}
-.trace svg {width:100%;height:100%}
-.trace {display:grid;place-items:center}
-.sum {display:flex;flex-direction:column;gap:5px;height:68px;padding:6px 13px 10px;border-top:1px solid var(--line)}
-.sum .row {color:#bdbdc6}
-.mix {display:flex;flex:1;flex-direction:column;justify-content:space-evenly;gap:4px;padding:6px 14px;overflow:auto}
-.mix,.master-inputs {overscroll-behavior:contain}
-.mix .channel {position:relative;flex-shrink:0}
-.mix label {display:block}
-.mix .row {gap:4px}
-.mix .fader {width:calc(100% - 40px)}
-.mix span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.mix [data-unity] {position:absolute;bottom:1px;right:0;color:var(--tint);font:11px var(--mono);padding:2px 3px;border:1px solid #484853;border-radius:4px}
+.switch:hover { background: var(--hover) }
+.bypass .scope { opacity: .5 }
+.bypass .editor-head, .split-processor.bypass .row { background: var(--bar) }
+.bypass .dials output { opacity: 1 }
+.fx .scope { margin: 8px 8px 0 }
+.fx .dials {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 4px; gap: 4px;
+  container-type: inline-size;
+}
+.dial { display: grid; justify-items: center; gap: 2px; padding: 2px 0; cursor: ns-resize; border-radius: 2px }
+.dial > svg { width: clamp(28px,16cqi,36px); aspect-ratio: 1 }
+.dial span { color: #c9cbd1 }
+.dial output { color: var(--text) }
+.dial:is(:hover,:active) { background: var(--bar) }
+.dial:focus-visible { outline-color: var(--tint) }
+.splitter .equation { margin-left: auto; color: var(--muted); font: 11px var(--mono) }
+.splitter .editor-head .icon-btn { margin-left: 4px }
+.split-body { display: grid; grid-template-columns: 44% 1fr; min-height: 0; flex: 1 }
+.split-processor { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0 }
+.split-processor .row { gap: 4px; padding: 4px 8px 0 4px }
+.split-processor select { flex: 1 }
+.split-outputs { display: grid; grid-template-rows: 1fr 1fr; min-height: 0 }
+.split-output, .sum { padding: 8px; min-height: 0; display: flex; flex-direction: column; gap: 4px }
+.split-output + .split-output, .sum { border-top: 1px solid var(--line) }
+.split-output .row, .sum .row { gap: 4px }
+.split-output b { color: var(--tint); font: 500 12px var(--mono) }
+.split-output output, .sum output { margin-left: auto }
+.trace { display: grid; place-items: center }
+.sum { min-height: 64px; flex: 1 0 36% }
+.sum .row { color: #c9cbd1 }
+.mix { display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto }
+.mix, .master-inputs { overscroll-behavior: contain }
+.mix .channel { position: relative; flex-shrink: 0 }
+.mix label { display: block }
+.mix .row { gap: 4px }
+.mix .fader { width: calc(100% - 44px) }
+.mix .grow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.mix [data-unity] {
+  position: absolute; bottom: 0; right: 0; color: var(--text); font: 11px var(--mono);
+  height: 20px; width: 40px; background: var(--raised);
+}
 
 /* The overview uses the same mounted editors, connection points and node bounds. */
-.route-mark {display:none}
-.distant .editor {overflow:visible;border-width:var(--screen);border-radius:max(10px,calc(4 * var(--screen)))}
-.distant .node.active-signal .editor {border-color:color-mix(in srgb,var(--tint) 48%,#15151a)}
-.distant .node.muted-signal .editor {border-style:dashed}
-.distant .node:is(:hover,:focus-visible,.marked) .editor {border-color:var(--tint)}
+.route-mark { display: none }
+.distant .editor { overflow: visible; border-width: var(--screen); border-radius: calc(3 * var(--screen)) }
+.distant .node.active-signal .editor { border-color: color-mix(in srgb,var(--tint) 20%,var(--surface)) }
+.distant .node.muted-signal .editor { border-style: dashed }
+.distant .node:is(:hover,:focus-visible,.marked) .editor { border-color: var(--tint) }
 .distant .node .editor-head {
-  justify-content:center;gap:0;padding:0;min-width:0;height:min(45%,max(35px,calc(22 * var(--screen))));
-  border:0;background:none;
+  justify-content: center; gap: 0; padding: 0; min-width: 0; height: min(45%,calc(20 * var(--screen)));
+  background: color-mix(in srgb,var(--tint) 5%,var(--bar));
+  border-radius: calc(2 * var(--screen)) calc(2 * var(--screen)) 0 0;
 }
-.distant .node .editor-head strong,.distant .group-head strong {
-  font-size:max(16px,calc(12 * var(--screen)));letter-spacing:-.02em;line-height:1.1;
+.distant .node .editor-head strong, .distant .group-head strong {
+  font-size: calc(12 * var(--screen)); letter-spacing: -.01em; line-height: 1.1;
 }
 .distant .node .editor-head strong {
-  position:relative;max-width:none;flex:none;overflow:visible;text-shadow:0 0 4px #000;
-  transform:translate(var(--dx,0px),var(--dy,0px));
+  position: relative; max-width: none; flex: none; overflow: visible;
+  transform: translate(var(--dx,0px),var(--dy,0px));
 }
-.distant .crowded {visibility:hidden}
-.distant .node:is(:hover,:focus-visible) .editor-head strong,.distant .editor-head strong.floating {
-  background:#131316;border-radius:4px;z-index:2;
+.distant .crowded { visibility: hidden }
+.distant .node:is(:hover,:focus-visible) .editor-head strong, .distant .editor-head strong.floating {
+  background: var(--bar); border-radius: 2px; z-index: 2;
 }
-.distant .editor-head > :not(strong),.distant .editor :is(.note-tools,.velocity,.beats,.dials,.scope,.mix,.sum,.split-body),
-.distant .arp .panel,.distant .inst .panel .row,.distant .master :is(.plot,.parameter,.master-inputs,.master-level output),
-.distant .cell::after,.distant .roll::after {display:none}
-.distant .piano {--keys:0px;margin:0 10px 10px;overflow:hidden;border-radius:5px}
+.distant .editor-head > :not(strong), .distant .editor :is(.note-tools,.velocity,.beats,.dials,.mix,.sum,.split-body),
+.distant .arp .panel, .distant .inst .panel .row, .distant .master :is(.parameter,.master-inputs,.master-level output),
+.distant .cell::after, .distant .roll::after { display: none }
+.distant .piano { --keys: 0px; margin: 8px; overflow: hidden; border-radius: 2px }
 .distant .piano .key {visibility:hidden;padding:0;border:0}
-.distant .piano .roll {grid-template-rows:repeat(12,minmax(0,1fr))}
 .distant .piano .cell {border:0;background:none}
 .distant .piano .cell.downbeat {border-left:1px solid #33333b}
 .distant .piano .cell::before {inset:2px 2px 2px 0}
@@ -712,18 +777,31 @@ kbd { font: 11px var(--mono) }
   color:var(--muted);font-size:max(14px,calc(11 * var(--screen)));
 }
 .distant .piano .pattern-cursor {width:var(--screen)}
-.distant .inst .panel {padding-top:0;overflow:hidden}
+.distant .inst .panel { overflow: hidden }
 .distant .editor .route-mark {
-  display:flex;align-items:center;justify-content:center;flex:1;min-height:0;
-  color:var(--tint);gap:10px;padding-bottom:8px;
+  display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0;
+  color: var(--tint); gap: 8px; padding: 4px 0;
 }
-.distant .route-mark svg {width:clamp(36px,calc(25 * var(--screen)),72px);height:100%}
-.distant .route-mark svg + svg {width:clamp(22px,calc(14 * var(--screen)),44px);color:#e6e6ea}
+.distant .route-mark svg { width: clamp(32px,calc(24 * var(--screen)),72px); height: 100% }
+.distant .route-mark svg + svg { width: clamp(20px,calc(14 * var(--screen)),44px); color: var(--text) }
+
+/* At Fit the same displays show the response, the two Splitter outputs and their sum. */
+.distant .fx .scope { margin: 8px }
+.distant:not(.tight) .editor.fx:not(.bypass) .route-mark {
+  position: absolute; bottom: 8px; right: 8px; height: calc(14 * var(--screen)); padding: 0; background: var(--well);
+}
+.distant:not(.tight) .editor.fx .route-mark svg:first-child,
+.distant:not(.tight) .splitter .editor:not(:has(.bypass)) .route-mark,
+.distant:not(.tight) .blender .route-mark { display: none }
+.distant:not(.tight) .splitter .editor:not(:has(.bypass)) .split-body { display: flex; margin-right: calc(16 * var(--screen)) }
+.distant .split-body :is(.split-processor,.row), .distant .blender .sum output { display: none }
+.distant .split-outputs { flex: 1; padding: 8px; gap: 4px }
+.distant .split-output { padding: 0; border: 0 }
 .distant:not(.tight) .blender .editor .sum {
-  display:grid;place-items:center;border:0;height:auto;padding:0 2px 10px;
-  font-size:max(14px,calc(10 * var(--screen)));letter-spacing:-.02em;
+  display: flex; flex-direction: column-reverse; border: 0; min-height: 0; padding: 8px;
+  font-size: calc(10 * var(--screen)); letter-spacing: -.02em;
 }
-.distant .blender .sum :is(output,.trace) {display:none}
+.distant .sum .row { justify-content: center; white-space: nowrap }
 .distant .splitter .editor::before,.distant .splitter .editor::after {
   position:absolute;right:calc(10 * var(--screen));transform:translateY(-50%);
   font:max(14px,calc(11 * var(--screen))) var(--mono);color:var(--tint);
@@ -737,13 +815,17 @@ kbd { font: 11px var(--mono) }
 .distant .editor:has([data-bypass][aria-pressed=false]) .route-mark::after {
   content:"Bypass";color:#dcdce1;font-size:max(14px,calc(10 * var(--screen)));
 }
-.distant .master-peak {display:block;text-align:center;padding:8px 0;font:max(14px,calc(10 * var(--screen))) var(--mono)}
-.tight .master-peak {display:none}
-.distant .master .panel {padding:0 16px;justify-content:center}
-.distant .master-level {font-size:0;gap:0;margin:8px 0}
-.distant .segments {height:max(8px,calc(4 * var(--screen)))}
-.distant .group {border-width:var(--screen)}
-.distant .group-head {position:absolute;inset:auto 0 calc(100% - 37px);height:max(37px,calc(18 * var(--screen)))}
+.distant .master-peak {
+  display: block; white-space: normal; text-wrap: balance; text-align: center; padding-top: 8px;
+  font: calc(11 * var(--screen)) var(--mono);
+}
+.distant .master .panel { justify-content: center; gap: 4px }
+.distant .master-level { font-size: 0; gap: 0; margin: 2px 0 }
+.distant .segments { height: calc(4 * var(--screen)); mask-size: calc(4 * var(--screen)) 100% }
+.tight .master-peak, .tight .master .plot, .tight .editor .scope, .distant .editor.bypass .scope { display: none }
+.tight .node .editor-head { background: transparent }
+.tight .node .editor-head strong { line-height: 1 }
+.distant .group-head { position: absolute; inset: auto 0 calc(100% - 37px); height: max(36px,calc(20 * var(--screen))) }
 .distant .group-head .icon-btn {width:max(25px,calc(20 * var(--screen)));height:max(25px,calc(20 * var(--screen)))}
 .distant .group-head svg {width:max(16px,calc(12 * var(--screen)));height:auto}
 .distant .edge-value {
@@ -755,7 +837,7 @@ kbd { font: 11px var(--mono) }
 .tight .edge-value {visibility:hidden}
 .tiny .node:not(.osc) .editor-head {position:absolute;inset:0;height:100%}
 .tiny .node:not(.osc) .editor-head:not(:has(.crowded,.floating)) ~ * {visibility:hidden}
-.tiny .editor-head strong {background:#131316;z-index:2}
+.tiny .editor-head strong {background:var(--surface);z-index:2}
 .tight .group-head > svg {display:none}
 .tight .group-head strong {position:absolute;right:calc(100% + 4 * var(--screen));max-width:none;overflow:visible}
 .tiny .osc .editor-head {height:calc(15 * var(--screen))}
@@ -769,7 +851,7 @@ kbd { font: 11px var(--mono) }
   }
   .primary:hover, .icon-btn[aria-pressed=true]:hover { color: var(--accent) }
   .port:hover::before { background: var(--tint) }
-  .cable:hover .wire { stroke-width: calc(var(--stroke) * 1.55) }
+  .cable:hover .wire { stroke-width: min(calc(var(--stroke) * 1.55),calc(3.5 * var(--screen))) }
   .clip:hover:not(.chosen) { outline: 1px solid currentColor; outline-offset: -1px }
   .cell:hover { outline: 1px solid white; outline-offset: -1px }
 }
@@ -923,6 +1005,7 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const seq = (count, draw) => Array.from({length: count}, (_, i) => draw(i)).join("");
 const shapes = {
   down: "M6 9l6 6 6-6", up: "M6 15l6-6 6 6", back: "M14 5l-7 7 7 7", next: "M9 5l7 7-7 7",
+  power: "M12 3v9M7 5.5a8.5 8.5 0 1 0 10 0",
   start: "M5 5v14M19 5L8.5 12 19 19Z", stop: "M5.5 5.5H18.5V18.5H5.5Z",
   play: "M6.5 4.5v15L19 12Z", pause: "M6 5h4v14H6ZM14 5h4v14h-4Z",
   loop: "M16 2l3 3-3 3M19 5H7a4 4 0 0 0-4 4v3M8 22l-3-3 3-3M5 19h12a4 4 0 0 0 4-4v-3",
@@ -1165,15 +1248,16 @@ function notes(n,clip=null) {
   return svg(w,h,(clip?"":grid(w,h,16,5))+hits);
 }
 function wave(n, w=178, h=50) {
+  const trace=paths=>svg(w,h,`<g>${paths}</g>`);
   const decay=n.release/1200, rise=n.attack/300;
   if(n.voice===2) {
-    return svg(w,h, seq(w,i=>{
+    return trace(seq(w,i=>{
       const t=i/w*8, local=t%1;
       const v=.04+Math.exp(-local*(8-5*decay))*[1,.26,.7,.26,.95,.4,.7,.32][Math.floor(t)]*(.6+.4*Math.abs(Math.cos(i*13)));
       return `<path d="M${i} ${h*(1-v)/2}v${h*v}" stroke="currentColor" stroke-width=".85"/>`;
     }));
   }
-  return svg(w,h,seq(12,j=>{
+  return trace(seq(12,j=>{
     const path = seq(w+1,i=>{
       const t=i/w, a=t*Math.PI*(n.voice?5:6), phase=j*.12;
       const env=Math.min(1,(t+.08)/(.12+rise*.6))*(1-(1-decay)*t*.55);
@@ -1368,6 +1452,10 @@ function refreshPreviews() {
   renderLinks();
 }
 
+// Round line caps keep chart points circular even in a wide or tall display.
+function chartPoint(x,y) {
+  return `<path d="M${x} ${y}h0" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>`;
+}
 function fxChart(n,id) {
   const w=130,h=50;
   if(id==="eq") {
@@ -1375,14 +1463,14 @@ function fxChart(n,id) {
     const x=6+Math.log2(cut/20)*9, end=25-gain*2.35;
     return svg(w,h,grid(w,h)+`<g opacity=".43">${spectrum(w,h,n.voice,n.id,true)}</g>
       <path d="M0 49C${x} 49 ${x-4} 25 ${x+12} 25H75C95 25 86 ${end} 112 ${end}H130" fill="none" stroke="currentColor" stroke-width="2"/>
-      <circle cx="${x+8}" cy="26" r="3" fill="currentColor"/><circle cx="110" cy="${end}" r="3" fill="currentColor"/>`);
+      ${chartPoint(x+8,26)}${chartPoint(110,end)}`);
   }
   if(id==="comp") {
     const x=113+n.threshold*1.94,y=47-x*.34;
     return svg(w,h,grid(w,h)+`<path d="M0 47L130 3" stroke="#62626d" stroke-dasharray="3 3"/>
       <path d="M0 47L${x} ${y}L130 ${y-(130-x)*.34/n.ratio}V50H0" fill="currentColor" opacity=".15"/>
       <path d="M0 47L${x} ${y}L130 ${y-(130-x)*.34/n.ratio}" fill="none" stroke="currentColor" stroke-width="2"/>
-      <circle cx="${x}" cy="${y}" r="3" fill="currentColor"/>`);
+      ${chartPoint(x,y)}`);
   }
   if(id==="sat") return svg(w,h,grid(w,h)+`<path fill="none" stroke="currentColor" stroke-width="2"
     d="${seq(w,i=>`${i?"L":"M"}${i} ${25-22*Math.tanh((i/65-1)*(1+n.drive*.3))}`)}"/>`);
@@ -1408,13 +1496,16 @@ function parameterHint(n,key) {
 }
 function dialFace(n,key) {
   const [,min,max]=params[key], ratio=(n[key]-min)/(max-min);
+  // A bipolar arc starts at unity. Unipolar controls start at their minimum.
+  const origin=min<0 && max>0?-min/(max-min):0;
   return `${parameterName(key)}<svg viewBox="0 0 40 40" aria-hidden="true">
-    <g transform="rotate(135 20 20)" fill="none" stroke-width="2.8" stroke-linecap="round">
-      <circle cx="20" cy="20" r="17" pathLength="100" stroke="#42424b" stroke-dasharray="75 100"/>
-      <circle cx="20" cy="20" r="17" pathLength="100" stroke="var(--tint)" stroke-dasharray="${ratio*75} 100"/></g>
-    <circle cx="20" cy="20" r="12" fill="#28282f"/>
-    <path d="M20 9v7" transform="rotate(${ratio*270-135} 20 20)" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>
-    <output>${dialValue(n,key)}</output>`;
+    <g transform="rotate(135 20 20)" fill="none" stroke-width="2.5">
+      <circle cx="20" cy="20" r="16" pathLength="100" stroke="#52545b" stroke-dasharray="75 100"/>
+      <circle cx="20" cy="20" r="16" pathLength="100" stroke="var(--tint)"
+        stroke-dasharray="${Math.abs(ratio-origin)*75} 100" stroke-dashoffset="${-Math.min(ratio,origin)*75}"/></g>
+    <circle cx="20" cy="20" r="12" fill="#35373c"/>
+    <path d="M20 7v11" transform="rotate(${ratio*270-135} 20 20)" stroke="var(--text)" stroke-width="2"/>
+    </svg><output>${dialValue(n,key)}</output>`;
 }
 function dial(n,key) {
   const [name,min,max]=params[key];
@@ -1427,7 +1518,7 @@ function outputName(n,index) {
 }
 function enableSwitch(n) {
   const title=n.type==="splitter"?"Bypass sends the input to A and silence to B":"Bypass keeps the controls editable";
-  return `<button class="switch" aria-label="Enable ${nodeLabel(n)}" title="${title}" aria-pressed="${!n.bypass}" data-bypass></button>`;
+  return `<button class="switch" aria-label="Enable ${nodeLabel(n)}" title="${title}" aria-pressed="${!n.bypass}" data-bypass>${icon("power",16)}</button>`;
 }
 function effectControls(n,type) {
   return `<div class="scope">${fxChart(n,type)}</div><div class="dials">${fields[type].map(key=>dial(n,key)).join("")}</div>`;
@@ -1608,14 +1699,16 @@ function layoutLabels() {
     return {label,priority,box,x,y,width,height,group};
   });
   for(const {label,priority,box,x,y,width,height,group} of labels.sort((a,b)=>b.priority-a.priority)) {
-    const choices=group?[[x,y]]:width<=box.width+12?[[x,y],[x,y-3],[x,y-6]]:[];
-    if(!group && (priority>=2 || label.closest(".master"))) {
+    const choices=group?[[x,y]]:width<=box.width+12?[[x,y],[x,y-3],[x,box.top-3],[x,y-6]]:[];
+    if(!group && (priority>=2 || label.closest(".master") || !canvas.classList.contains("tiny"))) {
       const above=box.top-height-1,below=box.bottom+1;
-      for(const top of [above,below]) choices.push([box.left,top],[box.right-width,top]);
+      for(const top of [above,below]) choices.push([x,top],[box.left,top],[box.right-width,top]);
       if(priority>=2) for(const top of [above,below,y]) choices.push([box.right+4,top],[box.left-width-4,top]);
     }
-    const spot=choices.find(([l,t])=>!occupied.some(r=>
-      l<r.right+1 && l+width+1>r.left && t<r.bottom+1 && t+height+1>r.top));
+    const spot=choices.find(([l,t])=>{
+      const overlaps=r=>l<r.right+1 && l+width+1>r.left && t<r.bottom+1 && t+height+1>r.top;
+      return !occupied.some(overlaps) && !labels.some(other=>!other.group && other.box!==box && overlaps(other.box));
+    });
     label.classList.toggle("crowded",!spot);
     if(!spot) continue;
     const [left,top]=spot;
@@ -1632,7 +1725,7 @@ function transform() {
   pendingFrame=0;
   const scene=$("#scene");
   scene.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
-  $("#dots").style.transform=`translate3d(${view.x%22}px,${view.y%22}px,0)`;
+  $("#dots").style.transform=`translate3d(${view.x%24}px,${view.y%24}px,0)`;
   $("#return").hidden=!overview;
   const distant=view.scale<.98 && !view.focused;
   canvas.classList.toggle("tight",distant && view.scale<.34);
@@ -1648,7 +1741,9 @@ function transform() {
   paintedScale=view.scale;
   const detail=clamp((view.scale-.4)/.94,0,1);
   scene.style.setProperty("--detail",.36+.64*detail*detail*(3-2*detail));
-  scene.style.setProperty("--socket",clamp(1.05/Math.sqrt(view.scale),.42,1.35));
+  // Lay out enlarged panels at their displayed size. Only musical content needs the extra space.
+  scene.style.setProperty("--panel-zoom",Math.max(1,view.scale/1.125));
+  scene.style.setProperty("--socket",Math.min(1.05/Math.sqrt(view.scale),1.35,1.25/view.scale));
   scene.style.setProperty("--screen",1/view.scale+"px");
   scene.style.setProperty("--stroke",clamp(1.9/Math.sqrt(view.scale),.68,3)+"px");
   $("#scale").textContent=`${Math.round(view.scale*100)}%`;
@@ -1909,7 +2004,7 @@ function syncControl(n,key) {
     if(n.type==="inst") {
       const plot=panel.querySelector(".plot");
       if(key!=="gain") plot.innerHTML=wave(n,340,100);
-      plot.firstElementChild.style.transform=`scaleY(${10**(n.gain/40)})`;
+      plot.querySelector("g").style.transform=`scaleY(${10**(n.gain/40)})`;
       if(key==="gain") {
         const edges=outgoing(n.id);
         for(const edge of edges) syncReading(edge);
@@ -2380,7 +2475,11 @@ function updateCursor() {
     }
     const time=clip?clip.offset+(song.time-clip.start)*clip.rate:0;
     cursor.hidden=!clip || muted(n) || clip.patternId!==editedPattern(n).id || Math.floor(time)!==n.page;
-    cursor.style.left=`calc(var(--keys) + (100% - var(--keys)) * ${time-n.page})`;
+    if(cursor.hidden) continue;
+    // Use the note's grid column so the playhead follows fractional column widths at every zoom.
+    const step=(time-n.page)*16;
+    cursor.style.gridColumn=`${2+Math.floor(step)} / span 1`;
+    cursor.style.left=(step%1)*100+"%";
   }
 }
 function swatches(color,label) {
@@ -2400,10 +2499,9 @@ function nodeEditor(n) {
       <div class="subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
       <div class="subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
   } else if(n.type==="inst") {
-    extra=`<span class="grow"></span><small>Instrument</small>
+    extra=`<span class="grow"></span><small class="io">Instrument<span>${incoming(n.id).length} in / ${outgoing(n.id).length} out</span></small>
       <button class="branch-color" aria-haspopup="true" title="${nodeLabel(n)} color · ${n.color}"></button>`;
     editor=`<div class="panel">
-      <div class="row subtle">${incoming(n.id).length} in / ${outgoing(n.id).length} out</div>
       <div class="plot">${wave(n,340,100)}</div>
       <div class="row">${range(n,"attack")}${range(n,"release")}${range(n,"gain")}</div></div>`;
   } else if(n.type==="master") {
@@ -3725,6 +3823,7 @@ function updateOutput() {
   const levels=[0,1].map(i=>base-i*1.5+(playing?1.8*Math.sin(t+i*.5):0));
   document.querySelectorAll(".master-level").forEach((el,i)=>{
     const level=levels[i];
+    el.classList.toggle("clipping",level>0);
     el.querySelector("output").textContent=db(level);
     el.querySelector(".segments span").style.width=clamp(100+level*3,0,100)+"%";
   });
