@@ -8,12 +8,17 @@ Diva is a concept for a native digital audio workstation. Compose a whole song b
 
 Download [the standalone HTML file](mockup/index.html) and open it locally in a desktop browser. It works offline without a build or server. The mockup is silent. Playback, meters and spectra are simulated. Reloading resets both projects.
 
-- Press **Space** to start the visual transport. Drag a node, then drag a timeline block to compare layout and timing.
-- Click **Chords** to edit notes. Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator** to compare the input and output.
-- Click **Air & Space** to explore the nested Audio Pack or split the output at 90 Hz. Click a solid connection to inspect its level and spectrum.
+- Pinch over a node or use **⌘ + scroll** to reveal its controls on the canvas. Click a preview to center it. **Esc** returns to the previous view.
+- Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Click the condensed timeline to seek.
+- Zoom into **Air & Space** and change **Routing** from **Parallel** to **Serial**. Follow the cables between EQ, Reverb, Delay and Compressor. Drag a dial vertically to adjust it.
+- Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator**. Click a solid connection to inspect its level and spectrum.
 - Open **Night Drive → Blank canvas** to build a path from scratch. Click an output, then an input. Use **?** for shortcuts.
 
 The [mockup review guide](docs/workspace.md#desktop-mockup) covers the design choices and limits of this example.
+
+| [Oscillator at editing scale](mockup/piano-roll.png) | [Audio Pack at editing scale](mockup/audio-pack.png) |
+| --- | --- |
+| ![Chords with notes and velocity inside its node](mockup/piano-roll.png) | ![Air and Space with parallel Reverb and Delay branches](mockup/audio-pack.png) |
 
 ## Signal flow
 

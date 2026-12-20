@@ -79,9 +79,7 @@ header {
 .end { justify-content: flex-end }
 #help { margin-right: -6px }
 #canvas {
-  position: relative; overflow: hidden; isolation: isolate; touch-action: none;
-  background: radial-gradient(circle, #202023 .8px, transparent 1px) var(--canvas);
-  background-size: 22px 22px;
+  position: relative; overflow: clip; isolation: isolate; touch-action: none; background:var(--canvas);
 }
 .tools {
   position: absolute; z-index: 4; left: var(--gutter); right: var(--gutter);
@@ -90,7 +88,7 @@ header {
 .tools > * { pointer-events: auto }
 #add { padding: 0 13px; height: 36px }
 #scale { width: 51px; height: 26px; font-size: 12px; color: #dedee4 }
-#scene { position: absolute; transform-origin: 0 0; width: 0; height: 0 }
+#scene { position: absolute; transform-origin: 0 0; width: 0; height: 0; will-change:transform }
 #links { position: absolute; width: 1px; height: 1px; overflow: visible }
 .cable { cursor: pointer; color: var(--tint) }
 .cable .hit { stroke: transparent; stroke-width: 24px; fill: none; pointer-events: stroke }
@@ -101,11 +99,10 @@ header {
 .edge-value { font-size: 11px; text-anchor: middle; fill: currentColor }
 .node {
   position: absolute; display: block; text-align: left; width: 208px; height: 130px;
-  padding: 13px 15px 14px; background: var(--surface); border-radius: 11px;
+  background: var(--surface); border-radius: 11px;
   box-shadow: inset 0 0 0 1px #343438, 0 4px 12px #0006; color: var(--text);
   cursor: grab; touch-action: none;
 }
-.node.selected { box-shadow: inset 0 0 0 1.6px var(--tint), 0 0 0 3px #000 }
 .node:active { cursor: grabbing }
 .node .type { font-size: 12px; color: #bebec7; gap: 8px; font-weight: 500; height: 18px }
 .type svg:first-child { color: var(--tint) }
@@ -124,7 +121,7 @@ header {
 }
 .port.midi::before { border-radius: 3px }
 .port.pending::before, .port:focus-visible::before { background: var(--tint) }
-.master { width: 190px; height: 270px; padding: 17px }
+.master { width: 190px; height: 270px }
 .master h3 { font-size: 18px; margin: 0 }
 .master .type { height: 23px }
 .master .type svg:first-child { color: #ebebef }
@@ -218,25 +215,161 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .swatches button:hover { background: var(--swatch); outline: 1px solid white; outline-offset: 2px }
 .swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px #111, 0 0 0 3px white }
 .swatches input { width: 24px; height: 25px; padding: 0; cursor: pointer }
-.roll { display: grid; grid-template-columns: 46px repeat(16, 1fr); flex: 1; min-height: 120px }
-.cell { margin: 0; background: #19191c; border-radius: 0; border-left: 1px solid #26262a; border-bottom: 1px solid #0d0d0e }
-.cell:nth-child(17n+2), .cell:nth-child(17n+6), .cell:nth-child(17n+10), .cell:nth-child(17n+14) { border-left-color: #48484c }
-.cell[aria-pressed=true] { background: var(--tint); border-color: #101013; border-radius: 2px }
-.key { text-align: right; padding-right: 8px; color: #111; background: #dcdce1; font: 9px/1 var(--mono); border-bottom: 1px solid #222 }
-.key.sharp { background: #29292d; color: white }
-.route { gap: 10px; flex: 1; color: var(--tint); min-width: max-content }
-.stage { display: flex; flex-direction: column; justify-content: center; gap: 7px; height: 94px; padding: 12px; min-width: 118px; flex: 1; background: #17171a; border: 1px solid #33333a; color: white; border-radius: 7px; font-size: 13px }
-.stage .row { justify-content: space-between }
-.stage label:not(.row) { display: flex; flex-direction: column; gap: 6px }
-.stage button { height: 30px }
+/* Content changes with magnification. Every editor stays in the node's bounds. */
+#dots { pointer-events:none; position:absolute; inset:-24px; background:radial-gradient(circle,#202023 .8px,transparent 1px) 0 0/22px 22px; will-change:transform }
+.node .face { width:100%;height:100%;padding:13px 15px 14px;cursor:grab;display:block;text-align:left;border-radius:inherit }
+.node.master .face { padding:17px }
+.node.open { border-radius:3px;box-shadow:none;background:none }
+.node.open .face { display:none }
+.editor {
+  position:absolute; inset:0 auto auto 0; width:832px;height:520px;transform:scale(.25);transform-origin:top left;
+  border:1px solid color-mix(in srgb,var(--tint) 48%,#37373a); background:#101013; border-radius:13px;
+  overflow:hidden;cursor:default; display:flex;flex-direction:column; font-size:14px;line-height:1.25;
+}
+.master .editor { width:380px;height:540px;transform:scale(.5) }
+.editor-head { background:#18181c; border-bottom:1px solid #333339; padding:0 16px; height:52px; flex:none; gap:11px;cursor:grab }
+.editor-head:active { cursor:grabbing }
+.editor-head > svg { color:var(--tint) }
+.editor-head strong { font-size:17px;letter-spacing:-.4px;font-weight:550 }
+.editor-head .rule { margin:0 2px;background:#393940 }
+.editor-head .icon-btn { width:28px;height:28px }
+.editor-head small { font-size:13px; color:var(--muted) }
+.editor select { padding:5px 8px; background:#26262c; border-color:#3a3a43 }
+.editor input { accent-color:var(--tint) }
+.editor .plot { color:var(--tint);flex:1;min-height:0 }
+.editor .plot svg { height:100%;width:100% }
+.editor label { font-size:13px }
+.editor output { color:var(--tint);font-size:13px }
+.editor .panel { padding:20px;display:flex;flex-direction:column;gap:22px;flex:1;min-height:0 }
+.editor .panel .plot { padding:16px;background:#09090b;border:1px solid var(--line);border-radius:8px }
+.editor .panel .row label { flex:1 }
+.editor .panel .row { gap:18px }
+.editor .panel .plot + .row { padding:0 6px }
+.editor .panel .plot { position:relative }
+.editor .panel .plot .caption { position:absolute;top:10px;left:15px;font-size:12px }
+.master .panel { overflow:auto }
+.master .panel .plot { flex:none;height:145px }
+.master-inputs { display:grid;gap:6px;overflow:auto }
+.master-inputs button { justify-content:space-between }
+#canvas.closeup .port { transform:translate(-50%,-50%) scale(.39) }
+#canvas.closeup .wire { stroke-width:.78px }
+#canvas.closeup .cable.midi .wire { stroke-dasharray:3 2 }
+#canvas.closeup .cable .hit { stroke-width:9px }
+#canvas.closeup .cable .arrow { display:none }
+#canvas.closeup .reading { opacity:.78 }
+#canvas.closeup .edge-value { font-size:6px }
+body.pan .editor, body.pan .face { pointer-events:none }
+body.pan .node { cursor:grab }
+#signal-panel {
+  position:absolute; z-index:5; left:50%; top:66px; width:min(745px,94%); transform:translateX(-50%);
+  background:#131316; border:1px solid #44444c; border-radius:11px;box-shadow:0 14px 60px #000b;overflow:hidden;
+}
+#signal-panel .detail { min-width:0;height:185px }
+#signal-panel .dock-head { padding:0 14px }
+#signal-panel .detail aside { width:162px }
+#signal-panel .control { font-size:13px }
+#signal-panel .plot svg { height:100%;width:100% }
+#return { background:#202025; border:1px solid #3b3b40;font-weight:500;gap:8px }
+#return kbd { color:#b9b9c3;padding:1px 5px;font-size:10px }
+#mini { position:relative;display:grid;gap:2px;flex:1;height:24px;overflow:hidden;cursor:crosshair;margin:0 12px }
+#mini div { position:relative }
+#mini b { position:absolute;top:0;bottom:0;background:var(--tint);opacity:.68;border-radius:1px }
+#mini i { position:absolute;top:0;bottom:0;left:0;width:2px;background:var(--accent) }
+#dock:not(.collapsed) #mini, #dock.collapsed .dock-head > .grow { display:none }
+#dock.collapsed .snap { display:none }
+
+/* Oscillator */
+.note-tools { height:43px; padding:0 15px; gap:14px; font-size:13px; background:#151518;border-bottom:1px solid #2d2d32 }
+.note-tools label { display:flex;align-items:center;gap:7px;color:#c5c5ce }
+.note-tools select { color:white;font:12px var(--mono) }
+.note-tools .rule { height:15px; margin:0 }
+.note-tools .toggle { padding:5px 9px;border-radius:5px;color:#b1b1b8 }
+.note-tools .toggle[aria-pressed=true] { color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,#141419) }
+.note-tools .metric { font-size:12px }
+.note-tools input { margin:0 }
+.piano { flex:1;min-height:0;position:relative;display:flex;flex-direction:column;background:#101014 }
+.beats,.roll,.velocity { display:grid;grid-template-columns:74px repeat(16,minmax(0,1fr)) }
+.beats { height:29px;font:11px var(--mono);color:#909099;background:#121216;align-items:end }
+.beats span { padding:4px 0 5px 6px;border-left:1px solid #37373f }
+.beats span:first-child { padding-left:13px;border:none }
+.beats span:nth-child(4n+2) {color:white}
+.roll {flex:1;min-height:0;grid-template-rows:repeat(12,1fr);border-top:1px solid #34343b}
+.cell { position:relative;display:block;background:#1a1a1f;border-radius:0;border-left:1px solid #303036;border-bottom:1px solid #101013;cursor:crosshair }
+.cell.sharp { background:#131317 }
+.cell.downbeat {border-left-color:#505058}
+.cell::before { content:"";position:absolute;inset:1.5px 1.5px 1.5px 0;border-radius:3px }
+.cell[aria-pressed=true]::before { background:var(--tint);box-shadow:inset 0 1px 0 #ffffff35 }
+.cell[aria-pressed=true]::after {
+  content:attr(data-label); position:absolute;left:5px;top:50%;transform:translateY(-50%);
+  font:600 10px var(--font);color:#181621;
+}
+.cell:focus-visible { z-index:2;outline-offset:-2px }
+.key { text-align:right;padding:0 10px;display:flex;align-items:center;justify-content:flex-end;color:#1b1b1f;
+  background:#d6d6dd; font:11px var(--mono);border-bottom:1px solid #64646c }
+.key.sharp { background:linear-gradient(to right,#29292e 61%,#d6d6dd 61%);border-color:#303036;color:white;justify-content:flex-start;padding-left:7px }
+.velocity { height:75px;border-top:1px solid #46464d;background:#131317 }
+.velocity > span { display:grid;place-items:center;color:#bbbcc5;font-size:11px }
+.velocity > div { position:relative;border-left:1px solid #2a2a31;display:flex;align-items:flex-end;justify-content:center;gap:4px }
+.velocity .stem { position:relative;width:9px;height:100% }
+.stem i { position:absolute;left:3px;bottom:5px;border-left:2px solid var(--tint);height:var(--level);opacity:.8 }
+.stem i::before { content:"";background:var(--tint);width:7px;height:7px;border-radius:50%;position:absolute;left:-4.5px;top:-3px }
+.stem input { width:15px;height:calc(100% - 4px);position:absolute;inset:2px -3px;writing-mode:vertical-lr;direction:rtl;opacity:0;margin:0;cursor:ns-resize }
+.stem:focus-within { outline:1px solid var(--accent) }
+.pattern-cursor { position:absolute;pointer-events:none;top:0;bottom:0;width:1px;background:var(--accent) }
+.pattern-cursor::before {content:"";position:absolute;left:-4px;top:0;border:4.5px solid transparent;border-top:7px solid var(--accent)}
+/* Audio Pack */
+.rack {
+  flex:1;position:relative;background:radial-gradient(circle,#28282e .8px,transparent .95px) #09090b 0 0/15px 15px;
+}
+.rack > svg { position:absolute;inset:0;width:100%;height:100%;color:var(--tint);pointer-events:none }
+.fx {
+  display:flex;flex-direction:column;position:absolute;border-radius:8px;background:#19191e;
+  border:1px solid #414149;color:#f6f6f9;box-shadow:0 4px 10px #0005;
+}
+.fx h4 { border-bottom:1px solid #36363e;margin:0;gap:7px;height:32px;padding:0 9px;font-weight:500;letter-spacing:-.15px;font-size:13px }
+.fx h4 svg {color:var(--tint)}
+.fx .switch {border-radius:50%;width:14px;height:14px;background:#37373d;border:1px solid #797980}
+.fx .switch[aria-pressed=true] {background:var(--tint);border:3px solid #28282d;box-shadow:0 0 0 1px color-mix(in srgb,var(--tint) 58%,transparent)}
+.fx.bypass .scope,.fx.bypass .dials { opacity:.35 }
+.fx .scope { margin:9px 9px 0;color:var(--tint); background:#0c0c10;border-radius:4px;flex:1;min-height:0;overflow:hidden }
+.fx .scope svg {width:100%;height:100%}
+.fx .dials {display:flex;justify-content:space-evenly;gap:2px;padding:8px 3px 9px}
+.dial { position:relative;display:grid;justify-items:center;gap:3px; min-width:55px;cursor:ns-resize }
+.dial svg {width:36px;height:36px}
+.dial span { color:#bdbdc6;font-size:11px }
+.dial output { color:#f4f4fa;font:11px var(--mono) }
+.dial:focus-visible {outline:1px solid var(--tint);border-radius:4px}
+.fx .compact {width:100%;border:0;background:#25252b;font:11px var(--font);padding:4px}
+.fx .source {color:#bcbcc4;text-align:center;font-size:11px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;margin:8px 6px 0}
+.fx .io { padding:9px;display:grid;gap:9px;text-align:center}
+.fx .io small {font-size:11px;color:#c5c5cc}
+.fx .io output { font-size:12px }
+.fx .io svg {width:100%;height:34px;color:var(--tint)}
+.fx .io .row {justify-content:center}
+.fx-socket { position:absolute; width:9px;height:9px;border:1.6px solid var(--tint);background:#101013;border-radius:50%;transform:translate(-50%,-50%) }
+.fx .room {font-size:11px;color:var(--tint);gap:1px}
+.fx .room:hover {color:white;background:#32323b}
+.rack-footer { height:37px;gap:8px; border-top:1px solid #2d2d34;background:#151519;padding:0 16px;color:#bfbfc8;font-size:12px }
+.rack-footer svg {color:var(--tint)}
+.rack-footer output {font-size:12px}
+.midzoom .node:not(.master) .editor-head strong {font-size:21px}
+.midzoom .editor-head small,.midzoom .editor label,.midzoom .editor select,
+.midzoom .editor .subtle,.midzoom .note-tools .toggle,.midzoom .fx h4 {font-size:16px}
+.midzoom .fx h4 {gap:5px;padding:0 6px}
+.midzoom .fx h4 svg,.midzoom .note-tools .note-count {display:none}
+.midzoom .dial span,.midzoom .dial output,.midzoom .fx .source,.midzoom .fx .room,
+.midzoom .key,.midzoom .cell[aria-pressed=true]::after,.midzoom .rack-footer,.midzoom .fx select {font-size:14px}
+.midzoom .fx .io {padding-inline:4px}
+.midzoom .editor .icon-btn {width:34px;height:34px}
+
 .scale-labels { justify-content: space-between; font: 11px var(--mono); color: #aaaab5 }
 .plot.spectrum { padding-bottom: 18px }
 .danger { color: #ffa698 }
 @media (hover:hover) {
-  button:where(:not(:disabled,.node,.port,.clip,.cell)):hover { background-color: #303035; color: white }
+  button:where(:not(:disabled,.node,.face,.port,.clip,.cell,.switch)):hover { background-color: #303035; color: white }
   #play:hover, .primary:hover { background-color: #ffa375; color: black }
   .port:hover::before { background: var(--tint) }
-  .node:not(.selected):hover { box-shadow: inset 0 0 0 1px #696972 }
+  .node:not(.open):hover { box-shadow: inset 0 0 0 1px #696972 }
   .cable:hover .wire { stroke-width: 3px }
   .clip:hover { border-color: currentColor }
   .cell:hover { box-shadow: inset 0 0 0 1px white }
@@ -276,12 +409,14 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
   </div>
 </header>
 <main id="canvas" aria-label="Signal graph">
+  <div id="dots"></div>
   <div class="tools">
     <button id="add" class="control outlined" aria-haspopup="true">Add node</button>
     <div class="cluster" aria-label="Canvas mode" role="group">
       <button id="pointer" class="icon-btn" data-icon="pointer" title="Select and move nodes (V)" aria-pressed="true"></button>
       <button id="hand" class="icon-btn" data-icon="hand" title="Pan canvas (H)" aria-pressed="false"></button>
     </div>
+    <button id="return" class="control" hidden>Back to graph <kbd>Esc</kbd></button>
     <div class="grow" style="pointer-events:none"></div>
     <div class="cluster">
       <button id="minus" class="icon-btn" data-icon="minus" title="Zoom out (−)"></button>
@@ -300,21 +435,22 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
     <p>Connect an Oscillator to an Instrument, then send its audio to Master.</p>
     <button id="first" class="control primary">Add Oscillator</button>
   </div>
+  <section id="signal-panel" aria-label="Connection inspector" hidden></section>
   <div id="notice" role="status" hidden></div>
 </main>
-<section id="dock" aria-label="Timeline and editors"></section>
+<section id="dock" aria-label="Song timeline"></section>
 <div id="menu" class="menu" hidden></div>
 <dialog id="guide">
   <div class="row"><h2>Diva prototype</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide"></button></div>
   <p>This is a silent design study. Playback, spectra and meters are simulated. Reload to reset the session.</p>
-  <p>Click a node to edit it. Drag a node to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
+  <p>Pinch or use Command + scroll to zoom into a node. Click its preview to center it. Drag the header to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
   <p>Click a dashed MIDI connection to insert an Arpeggiator. Click an audio connection to choose its signal display.</p>
   <p>Drag a colored block to move it in time. Click the ruler to seek. Switch between the demo and a blank canvas from the project menu.</p>
   <div class="row">Play or pause <kbd>Space</kbd></div>
   <div class="row">Loop song <kbd>L</kbd></div>
   <div class="row">Select or pan <kbd>V / H</kbd></div>
   <div class="row">Fit graph <kbd>F</kbd></div>
-  <div class="row">Cancel or return to timeline <kbd>Esc</kbd></div>
+  <div class="row">Cancel or return to the graph <kbd>Esc</kbd></div>
 </dialog>
 <script>
 "use strict";
@@ -380,10 +516,10 @@ function makeNode(type, index, id) {
     color:palette[index % palette.length]};
   if (type === "master") Object.assign(n, {y:111, color:"#e4e4ea", gain:-3});
   if (type === "inst") Object.assign(n, {attack: [40,5,0][voice], release: [640,200,90][voice]});
-  if (type === "pack") Object.assign(n, {gain:0, split:"Through", eq:true, comp:true, nested:false});
+  if (type === "pack") Object.assign(n,packSettings(voice));
   if (type === "osc") Object.assign(n, {
-    notes:patterns[voice].flatMap(([x,...pitches]) => pitches.map(y => [x,y])),
-    clips:structuredClone(arrangement[voice]), muted:false, solo:false, rate:1, repeat:true
+    notes:patterns[voice].flatMap(([x,...pitches]) => pitches.map(y => [x,y,72+(x*19+y*13)%47])),
+    clips:structuredClone(arrangement[voice]), velocity:true, muted:false, solo:false, rate:1, repeat:true
   });
   return n;
 }
@@ -398,8 +534,7 @@ function makeProject(demo) {
   }
   return {name:demo?"Night Drive":"Untitled", nodes, edges, time:demo?8.5:0, tempo:124, loop:false};
 }
-const demo = makeProject(true), blank = makeProject(false);
-let song = demo, selected = null, inspected = null, pending = null, drag = null;
+let demo,blank,song,selected=null,inspected=null,pending=null,drag=null;
 let playing = false, previousTime = 0, mode = "pointer", signalView = "Spectrum + peak";
 let snap = 1, folded = false, view = {scale:1,x:0,y:0,auto:true};
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -488,16 +623,155 @@ function spectrum(w,h,voice,seed,bars=false) {
   });
   return `<path d="M0 ${h}${path}L${w} ${h}Z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="1.05" stroke-linejoin="round"/>`;
 }
-function eq(n) {
-  const curves=[
-    ["M0 49C18 49 17 21 41 21S72 32 91 27S115 10 142 10H178",[[24,28],[81,29],[135,10]]],
-    ["M0 28C16 26 19 8 42 8S64 24 89 24H114C148 24 132 48 178 48",[[35,9],[90,24],[139,33]]],
-    ["M0 33C30 33 32 16 53 16S77 35 100 35S124 15 150 15H178",[[46,17],[99,35],[144,15]]]
-  ];
-  const [curve, points]=n.eq?curves[n.voice]:["M0 25H178",[]];
-  return svg(178,50,grid(178,50)+`<g opacity=".36">${spectrum(178,50,n.voice,n.id,true)}</g>
-    <path d="${curve}" fill="none" stroke="currentColor" stroke-width="1.8"/>
-    ${points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3" fill="#141417" stroke="currentColor" stroke-width="1.6"/>`).join("")}`);
+// Parameters are illustrative. The graph description feeds both levels of detail.
+const params={
+  roomGain:["Gain",-24,12,.5,"dB",0], gain:["Gain",-24,12,.5,"dB",0],
+  cut:["Low cut",20,500,1,"Hz",86], high:["High shelf",-9,9,.5,"dB",3],
+  decay:["Decay",.2,8,.1,"s",2.4], wet:["Mix",0,100,1,"%",38],
+  time:["Time",40,900,1,"ms",324], feedback:["Feedback",0,95,1,"%",42],
+  threshold:["Threshold",-48,0,1,"dB",-18], ratio:["Ratio",1,10,.5,":1",3],
+  roomCut:["Low cut",20,800,1,"Hz",220], roomHigh:["High shelf",-9,9,.5,"dB",-2],
+  mix:["Mix",0,100,1,"%",67], drive:["Drive",0,24,1,"dB",6]
+};
+const devices={
+  input:["Blender","gain"], eq:["EQ","cut","high"], verb:["Reverb","decay","wet"],
+  delay:["Delay","time","feedback"], comp:["Compressor","threshold","ratio"],
+  roomEQ:["EQ","roomCut","roomHigh"], sat:["Saturator","drive","mix"], output:["Splitter"]
+};
+function packSettings(voice) {
+  const values=Object.fromEntries(Object.entries(params).map(([field,p])=>[field,p[5]]));
+  if(voice===1) Object.assign(values,{cut:32,high:-6,ratio:4});
+  if(voice===2) Object.assign(values,{cut:55,high:1.5,threshold:-12});
+  return {...values,split:"Through",nested:false,bypassed:{},routing:"Parallel"};
+}
+function rackLayout(n,room=false) {
+  // Feed names describe incoming edges. Each stage can branch or merge.
+  const layout=[], y=215;
+  function add(id,x,width,height,feeds=[],mid=y) {
+    layout.push({id,x,width,height,feeds,mid});
+  }
+  add("input",14,99,159);
+  if(room) {
+    add("roomEQ",202,163,202,["input"]);
+    add("verb",458,163,202,["roomEQ"]);
+  } else if(n.voice===0) {
+    add("eq",147,142,191,["input"]);
+    const parallel=n.routing==="Parallel";
+    add("verb",333,162,172,["eq"],112);
+    add("delay",333,162,172,[parallel?"eq":"verb"],316);
+    add("comp",539,143,191,parallel?["verb","delay"]:["delay"]);
+  } else if(n.voice===1) {
+    add("eq",200,168,200,["input"]);
+    add("comp",454,168,200,["eq"]);
+  } else {
+    add("eq",154,150,194,["input"]);
+    add("sat",340,150,194,["eq"]);
+    add("comp",526,150,194,["sat"]);
+  }
+  add("output",717,99,159,[layout.at(-1).id]);
+  return layout;
+}
+function rackWires(layout) {
+  return layout.map(b=>b.feeds.map((id,i)=>{
+    const a=layout.find(f=>f.id===id);
+    const x=a.x+a.width, end=b.x, m=(x+end)/2;
+    const y=a.mid, dest=b.mid+(i-(b.feeds.length-1)/2)*46;
+    const d=a.x===b.x ? `M${x} ${y}h12q9 0 9 9V${dest-119}q0 10 -10 10H${b.x-8}q-11 0-11 11V${dest-10}q0 10 10 10H${b.x}`
+      : `M${x} ${y}C${m} ${y} ${m} ${dest} ${end-12} ${dest}h12`;
+    return `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" opacity=".82"/>
+      <path d="M${end-13} ${dest-3.5}l6 3.5-6 3.5Z" fill="currentColor"/>`;
+  }).join("")).join("");
+}
+function fxChart(n,id) {
+  const w=130,h=50;
+  if(id==="eq" || id==="roomEQ") {
+    const cut=id==="eq"?n.cut:n.roomCut, gain=id==="eq"?n.high:n.roomHigh;
+    const x=6+Math.log2(cut/20)*9, end=25-gain*2.35;
+    return svg(w,h,grid(w,h)+`<g opacity=".43">${spectrum(w,h,n.voice,n.id,true)}</g>
+      <path d="M0 49C${x} 49 ${x-4} 25 ${x+12} 25H75C95 25 86 ${end} 112 ${end}H130" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="${x+8}" cy="26" r="3" fill="currentColor"/><circle cx="110" cy="${end}" r="3" fill="currentColor"/>`);
+  }
+  if(id==="comp") {
+    const x=113+n.threshold*1.94,y=47-x*.34;
+    return svg(w,h,grid(w,h)+`<path d="M0 47L130 3" stroke="#62626d" stroke-dasharray="3 3"/>
+      <path d="M0 47L${x} ${y}L130 ${y-(130-x)*.34/n.ratio}V50H0" fill="currentColor" opacity=".15"/>
+      <path d="M0 47L${x} ${y}L130 ${y-(130-x)*.34/n.ratio}" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="${x}" cy="${y}" r="3" fill="currentColor"/>`);
+  }
+  if(id==="sat") return svg(w,h,grid(w,h)+`<path fill="none" stroke="currentColor" stroke-width="2"
+    d="${seq(w,i=>`${i?"L":"M"}${i} ${25-22*Math.tanh((i/65-1)*(1+n.drive*.3))}`)}"/>`);
+  return svg(w,h,grid(w,h)+seq(w,i=>{
+    const distance=8+n.time*.041;
+    const magnitude=id==="verb" ? Math.exp(-i/(9+10*n.decay))*(.5+n.wet*.005)*(.32+.68*Math.abs(Math.sin(i*17))) :
+      Math.exp(-(i%distance)/3.7)*Math.pow(.27+n.feedback*.007,Math.floor(i/distance));
+    return `<path d="M${i} ${25-magnitude*24}v${magnitude*48}" stroke="currentColor" stroke-width="1"/>`;
+  }));
+}
+function rackPreview(n) {
+  const layout=rackLayout(n);
+  const links=layout.map(b=>b.feeds.map(id=>{
+    const a=layout.find(stage=>stage.id===id);
+    const x=a.x*.214+23,y=a.mid*.114,tx=b.x*.214,ty=b.mid*.114;
+    return `<path d="M${x} ${y}C${x+10} ${y} ${tx-10} ${ty} ${tx} ${ty}" fill="none" stroke="currentColor" opacity=".75"/>`;
+  }).join("")).join("");
+  return svg(178,50,links+layout.map(stage=>{
+    const {id}=stage,x=stage.x*.214,y=stage.mid*.114;
+    if(id==="input" || id==="output") return `<g fill="currentColor" opacity=".85">
+      ${seq(4,i=>`<rect x="${x+3+i*4}" y="${y-4-i%3*2}" width="2.4" height="${8+i%3*4}" rx="1"/>`)}</g>`;
+    const shape={eq:"M2 14C7 14 4 5 10 7S14 3 21 3",verb:"M2 14V2M5 4v9M8 5v7M11 6v5M14 7v3M17 7v2M20 8v1",
+      delay:"M3 2v12M8 4v10M13 7v7M18 10v4",comp:"M3 14l9-9 9-2",sat:"M2 13Q10 13 11 8T21 3"}[id];
+    return `<g transform="translate(${x} ${y-8})" opacity="${n.bypassed[id] ? .35 : 1}">
+      <rect width="23" height="16" rx="3" fill="#17171b" stroke="currentColor" stroke-opacity=".55"/>
+      <path d="${shape}" stroke="currentColor" fill="none" stroke-width="1.5" stroke-linecap="round"/></g>`;
+  }).join(""));
+}
+function dialValue(n,key) {
+  const unit=params[key][4];
+  return `${n[key]}${["%",":1"].includes(unit)?"":" "}${unit}`;
+}
+function dialFace(n,key) {
+  const [name,min,max]=params[key], ratio=(n[key]-min)/(max-min);
+  return `<span>${name}</span><svg viewBox="0 0 40 40" aria-hidden="true">
+    <g transform="rotate(135 20 20)" fill="none" stroke-width="2.8" stroke-linecap="round">
+      <circle cx="20" cy="20" r="17" pathLength="100" stroke="#42424b" stroke-dasharray="75 100"/>
+      <circle cx="20" cy="20" r="17" pathLength="100" stroke="var(--tint)" stroke-dasharray="${ratio*75} 100"/></g>
+    <circle cx="20" cy="20" r="12" fill="#28282f"/>
+    <path d="M20 9v7" transform="rotate(${ratio*270-135} 20 20)" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>
+    <output>${dialValue(n,key)}</output>`;
+}
+function dial(n,key) {
+  const [name,min,max]=params[key];
+  return `<div class="dial" tabindex="0" role="slider" aria-label="${name}" aria-valuemin="${min}" aria-valuemax="${max}"
+    aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="Drag vertically · double-click to reset">${dialFace(n,key)}</div>`;
+}
+function fxBox(n,stage) {
+  const {id,x,mid,width,height,feeds}=stage;
+  const [name,...fields]=devices[id];
+  const off=n.bypassed[id], input=id==="input", output=id==="output";
+  const room=id==="verb" && !n.nested;
+  const badge=room?`<button class="room" title="Open nested Audio Pack" data-room>Room ${icon("next",12)}</button>`:"";
+  const sockets=seq(feeds.length,i=>`<i class="fx-socket" style="top:calc(50% + ${(i-(feeds.length-1)/2)*46}px)"></i>`)+
+    (output?"":'<i class="fx-socket" style="top:50%;left:100%"></i>');
+  const sources=incoming(n.id);
+  const source=n.nested?"EQ":sources.length>1?sources.length+" inputs":sources.length?node(sources[0].from).name:"No input";
+  const split=n.nested?"Through":n.split;
+  const selector=n.nested?"Through":`<select class="compact" aria-label="Splitter" data-split>${options(["Through","Parallel","90 Hz split"],n.split)}</select>`;
+  const body=input?`<div class="source">${source}</div><div class="dials">${dial(n,n.nested?"roomGain":"gain")}</div>`:
+    output?`<div class="io">${selector}
+      ${svg(75,34,`<path d="M1 17H24${split==="Through"?"H74":"Q38 17 42 5H74M24 17Q38 17 42 29H74"}" stroke="currentColor" stroke-width="2" fill="none"/>`)}
+      <small>${split==="Through"?"1 output":split==="Parallel"?"A / B":"Low / High"}</small></div>`:
+    `<div class="scope">${fxChart(n,id)}</div><div class="dials">${fields.map(k=>dial(n,k)).join("")}</div>`;
+  return `<section class="fx ${off?"bypass":""}" data-fx="${id}" aria-label="${name}"
+    style="left:${x}px;top:${mid-height/2}px;width:${width}px;height:${height}px">
+    <h4 class="row">${input||output?icon(input?"bars":"signals",15):`<button class="switch" aria-label="Enable ${name}" aria-pressed="${!off}" data-bypass="${id}"></button>`}
+    ${name}<span class="grow"></span>${badge}</h4>${body}${sockets}</section>`;
+}
+function packEditor(n) {
+  const layout=rackLayout(n,n.nested);
+  return `<div class="rack">${svg(830,429,rackWires(layout))}${layout.map(f=>fxBox(n,f)).join("")}</div>
+    <div class="rack-footer row">${icon("signals",15)}
+      ${n.nested?"Room":n.name} · ${layout.length-2} effects
+      <span class="grow"></span>Drag a dial vertically · double-click to reset</div>`;
 }
 function master(n) {
   const hasInput = incoming(n.id).length>0;
@@ -510,7 +784,7 @@ function master(n) {
 }
 function nodeBody(n) {
   if(n.type==="master") return master(n);
-  const preview = midi(n,true)?notes(noteData(n)):n.type==="inst"?wave(n):eq(n);
+  const preview = midi(n,true)?notes(noteData(n)):n.type==="inst"?wave(n):rackPreview(n);
   return `<div class="type row">${icon(n.type,17)}${types[n.type]}<span class="grow"></span>${icon("more",16)}</div>
     <h3>${n.name}</h3><div class="node-preview">${preview}</div>`;
 }
@@ -532,9 +806,11 @@ function socket(n,out,i) {
     style="left:${x}px;top:${y}px;--tint:${color}"></button>`;
 }
 function renderNodes() {
-  $("#nodes").innerHTML=song.nodes.map(n=>`<button data-id="${n.id}" aria-label="Edit ${n.name} ${n.type==="master"?"":types[n.type]}"
-    class="node ${n.type} ${selected===n?"selected":""}" style="left:${n.x}px;top:${n.y}px;--tint:${branchColor(n)}">
-    ${nodeBody(n)}</button>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
+  $("#nodes").innerHTML=song.nodes.map(n=>`<div data-id="${n.id}" class="node ${n.type}"
+    style="left:${n.x}px;top:${n.y}px;--tint:${branchColor(n)}">
+    <button class="face" aria-label="Edit ${n.name} ${n.type==="master"?"":types[n.type]}">${nodeBody(n)}</button>
+    </div>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
+  if(closeup) mountEditors();
 }
 function peak(e) {
   const n=node(e.from);
@@ -564,7 +840,7 @@ function renderEdge(e,i) {
   return `<g data-edge="${i}" class="cable ${isMidi?"midi":""} ${e===inspected?"chosen":""}" tabindex="0" role="button"
     aria-label="Inspect ${label}" style="--tint:${color}">
     <path class="hit" d="${path}"/><path class="wire" d="${path}"/>
-    <path d="M${q.x-22} ${q.y-4}l7 4-7 4Z" fill="currentColor"/>${display}</g>`;
+    <path class="arrow" d="M${q.x-22} ${q.y-4}l7 4-7 4Z" fill="currentColor"/>${display}</g>`;
 }
 function renderLinks() { $("#links").innerHTML=song.edges.map(renderEdge).join("") }
 function renderGraph() {
@@ -572,12 +848,51 @@ function renderGraph() {
   renderNodes();
   renderLinks();
 }
+// Render controls only inside visible nodes. The world rectangle and ports never move on zoom.
+let overview=null, closeup=false, pendingFrame=0;
+const panelOf=n=>$(`.node[data-id="${n.id}"] .editor`);
+function mountEditors() {
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  for(const n of song.nodes) {
+    const box=$(`.node[data-id="${n.id}"]`);
+    const x=view.x+n.x*view.scale, y=view.y+n.y*view.scale;
+    const visible=x<w && y<h && x+(n.type==="master"?190:208)*view.scale>0 &&
+      y+(n.type==="master"?270:130)*view.scale>0;
+    const open=visible && closeup && (view.scale>=2.12 || n.type==="master");
+    if(open===box.classList.contains("open")) continue;
+    box.classList.toggle("open",open);
+    if(open) box.insertAdjacentHTML("beforeend",nodeEditor(n));
+    else box.querySelector(".editor")?.remove();
+  }
+}
 function transform() {
-  $("#scene").style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
-  $("#scale").textContent=`${Math.round(view.scale*100)}%`;
-  canvas.style.backgroundPosition=`${view.x}px ${view.y}px`;
+  if(pendingFrame) cancelAnimationFrame(pendingFrame);
+  pendingFrame=0;
+  const next=view.scale>=(closeup?2.12:2.33) || (selected?.type==="master" && view.scale>=1.48);
+  canvas.classList.toggle("midzoom",next && view.scale<3.35);
+  if(closeup!==next) {
+    closeup=next;
+    canvas.classList.toggle("closeup",closeup);
+    if(closeup && inspected) dismissCable();
+    dock.classList.toggle("collapsed",folded || closeup);
+    $("#collapse").setAttribute("aria-expanded",!(folded||closeup));
+    $("#collapse").innerHTML=icon(folded||closeup?"up":"down",16)+" Timeline";
+  }
+  $("#return").hidden=!overview;
+  if(closeup || $(".node.open")) mountEditors();
+  $("#scene").style.transform=`translate3d(${view.x}px,${view.y}px,0) scale(${view.scale})`;
+  const label=`${Math.round(view.scale*100)}%`;
+  if($("#scale").textContent!==label) $("#scale").textContent=label;
+  $("#dots").style.transform=`translate3d(${view.x%22}px,${view.y%22}px,0)`;
+  updateCursor();
+}
+function requestTransform() {
+  if(!pendingFrame) pendingFrame=requestAnimationFrame(transform);
 }
 function fit(auto=true) {
+  overview=null;
+  selected=null;
+  dock.classList.toggle("collapsed",folded);
   const w=canvas.clientWidth, h=canvas.clientHeight, ns=song.nodes;
   const x=Math.min(...ns.map(n=>n.x)), y=Math.min(...ns.map(n=>n.y));
   const width=Math.max(...ns.map(n=>n.x+(n.type==="master"?190:208)))-x;
@@ -589,17 +904,71 @@ function fit(auto=true) {
   transform();
 }
 function zoom(scale, x=canvas.clientWidth/2, y=canvas.clientHeight/2) {
-  scale=clamp(scale,.15,2.4);
+  scale=clamp(scale,.15,12);
+  if(!overview && scale>view.scale) overview={...view};
   const ratio=scale/view.scale;
   view={scale,x:x-(x-view.x)*ratio,y:y-(y-view.y)*ratio,auto:false};
+  if(overview && scale<=overview.scale && ratio<1) overview=null;
+  if(scale<1.48) selected=null;
+  requestTransform();
+}
+function focusNode(n) {
+  dismissCable();
+  if(!overview) overview={...view};
+  selected=n;
+  pending=null;
+  notice("");
+  dock.classList.add("collapsed");
+  centerNode(n);
+}
+function centerNode(n) {
+  const w=canvas.clientWidth,h=canvas.clientHeight, top=62;
+  const width=n.type==="master"?190:208, height=n.type==="master"?270:130;
+  const scale=clamp(Math.min((w-150)/width,(h-top-34)/height),n.type==="master"?1.5:2.36,5.8);
+  view={scale,x:(w-width*scale)/2-n.x*scale,y:top+(h-top-height*scale)/2-n.y*scale,auto:false,focused:true};
   transform();
 }
+function restoreView() {
+  if(inspected) { dismissCable();return }
+  const nested=$(".editor [data-room-back]");
+  if(nested) { nested.click();return }
+  selected=null;
+  for(const n of song.nodes) if(n.nested) n.nested=false;
+  if(overview) {
+    view=overview;
+    overview=null;
+    if(view.auto) fit();
+    else transform();
+  } else if(closeup) fit();
+}
+function dismissCable() {
+  inspected=null;
+  $("#signal-panel").hidden=true;
+  $("#signal-panel").replaceChildren();
+  $(".cable.chosen")?.classList.remove("chosen");
+}
+function inspectCable(e) {
+  pending=null;
+  dismissCable();
+  inspected=e;
+  $("#signal-panel").innerHTML=edgeEditor(e);
+  $("#signal-panel").hidden=false;
+  $(`[data-edge="${song.edges.indexOf(e)}"]`)?.classList.add("chosen");
+}
+$("#return").onclick=restoreView;
+new ResizeObserver(()=>{
+  if(view.auto) fit();
+  else if(view.focused && selected) centerNode(selected);
+  else if(closeup) mountEditors();
+}).observe(canvas);
 
-// Timeline and selection. Choosing an editor does not move the canvas.
 function options(values,value) {
   return values.map(v=>`<option${value===v?" selected":""}>${v}</option>`).join("");
 }
 function timeline() {
+  const compact=folded || closeup;
+  const mini=oscillators().map(n=>`<div style="--tint:${branchColor(n)}">${n.clips.map(([s,len])=>
+    `<b style="left:${s/32*100}%;width:calc(${len/32*100}% - 2px)"></b>`).join("")}</div>`).join("");
   const lanes=oscillators().map(n=>`<div class="lane" data-lane="${n.id}" style="--tint:${branchColor(n)}">
     <div class="lane-head row">
       <button class="name" data-edit="${n.id}">${n.name}</button><span class="grow"></span>
@@ -612,12 +981,13 @@ function timeline() {
         style="left:calc(${100*start/32}% + 1px);width:calc(${100*bars/32}% - 2px)">${notes(n,bars,true)}</button>`).join("")}
     </div></div>`).join("");
   return `<div class="dock-head">
-      <button class="control" id="collapse" aria-expanded="${!folded}">${icon(folded?"up":"down",16)} Timeline</button>
+      <button class="control" id="collapse" aria-expanded="${!compact}">${icon(compact?"up":"down",16)} Timeline</button>
       <i class="rule"></i>
       <span class="subtle">32 bars</span>
+      <div id="mini" title="Seek within song">${mini}<i></i></div>
       <span class="grow"></span>
       <span class="row subtle" title="This mockup does not produce sound">${icon("silent",15)}<span>Visual preview</span></span>
-      <i class="rule"></i><label class="row subtle">${icon("magnet",15)}
+      <i class="rule"></i><label class="row subtle snap">${icon("magnet",15)}
         <select id="snap" aria-label="Timeline snap">${options(["1 bar","1/2","1/4","1/8"],snap===1?"1 bar":"1/"+1/snap)}</select>
       </label>
     </div>
@@ -634,8 +1004,8 @@ function timeline() {
     </div>`;
 }
 function renderDock() {
-  dock.classList.toggle("collapsed",folded);
-  dock.innerHTML=selected?nodeEditor(selected):inspected?edgeEditor(inspected):timeline();
+  dock.classList.toggle("collapsed",folded||closeup);
+  dock.innerHTML=timeline();
   position();
 }
 function render() {
@@ -650,6 +1020,8 @@ function position() {
   const ticks=Math.min(511,Math.floor(song.time*16));
   const parts=[Math.floor(ticks/16)+1,Math.floor(ticks/4)%4+1,ticks%4+1];
   $("#position").innerHTML=parts.map((n,i)=>String(n).padStart(i?2:3,"0")).join("<span>.</span>");
+  updateCursor();
+  $("#mini i").style.left=song.time/32*100+"%";
   const head=$("#playhead");
   if(head) {
     const fraction=song.time/32;
@@ -657,93 +1029,86 @@ function position() {
     $(".ticks").setAttribute("aria-valuenow",parts[0]);
   }
 }
-function select(n=null,e=null) {
-  selected=n;
-  inspected=e;
-  pending=null;
-  folded=false;
-  notice("");
-  renderGraph();
-  renderDock();
-}
-new ResizeObserver(()=>{if(view.auto) fit()}).observe(canvas);
-render();
-fit();
 
 function range(label,field,n,min,max,unit="ms") {
   return `<label><span class="row">${label}<span class="grow"></span>
     <output data-value="${field}">${unit==="dB"?db(n[field]):n[field]+" "+unit}</output></span>
     <input type="range" min="${min}" max="${max}" value="${n[field]}" aria-label="${label}" data-field="${field}"></label>`;
 }
+function pitchName(n,y) { return noteNames[y]+(n.voice===1?2:4) }
+function velocity(n) {
+  return `<span>Velocity</span>`+seq(16,x=>`<div>${n.notes.filter(([step])=>step===x).map(([,pitch,v])=>
+    `<label class="stem" style="--level:${v*.51}px"><i></i><input aria-label="${pitchName(n,pitch)} velocity at step ${x+1}"
+      data-note="${x},${pitch}" type="range" min="1" max="127" value="${v}" title="Velocity ${v}"></label>`).join("")}</div>`);
+}
 function roll(n) {
-  return `<div class="roll">${noteNames.map((note,y)=>{
-    const pitch=note+(n.voice===1?2:4);
-    return `<span class="key ${note.includes("♯")?"sharp":""}">${pitch}</span>`+seq(16,x=>
-      `<button class="cell" aria-label="${pitch} step ${x+1}" data-step="${x}" data-pitch="${y}"
-        aria-pressed="${n.notes.some(([i,j])=>i===x && j===y)}"></button>`);
-  }).join("")}</div>`;
+  return `<div class="note-tools row">
+    <label>Rate<select data-rate aria-label="Rate">${options(["0.5×","1×","2×"],n.rate+"×")}</select></label>
+    <label><input type="checkbox" data-toggle="repeat" ${n.repeat?"checked":""}>Repeat pattern</label>
+    <i class="rule"></i><span class="subtle note-count">${n.notes.length} notes</span>
+    <span class="grow"></span>
+    <button class="toggle" data-velocity aria-pressed="${n.velocity}">${icon("signals",14)} Velocity</button>
+    <i class="rule"></i><span class="subtle metric">1 bar</span><span class="row metric">${icon("magnet",14)}1/16</span>
+    </div><div class="piano">
+    <div class="beats"><span>4/4</span>${seq(16,i=>`<span>${i%4?"·":"1."+(i/4+1)}</span>`)}</div>
+    <div class="roll">${noteNames.map((note,y)=>{
+      const pitch=pitchName(n,y),sharp=note.includes("♯")?"sharp":"";
+      return `<span class="key ${sharp}">${pitch}</span>`+seq(16,x=>
+        `<button class="cell ${sharp} ${x%4?"":"downbeat"}" aria-label="${pitch} step ${x+1}"
+          data-step="${x}" data-pitch="${y}" data-label="${pitch}" aria-pressed="${n.notes.some(([i,j])=>i===x && j===y)}"></button>`);
+    }).join("")}</div>
+    <div class="velocity" ${n.velocity?"":"hidden"}>${velocity(n)}</div><i class="pattern-cursor"></i></div>`;
 }
-function detailHeader(title,extra="") {
-  return `<div class="dock-head"><button class="control" id="back">${icon("back",15)}Timeline</button>
-    <i class="rule"></i><strong>${title}</strong><span class="grow"></span>${extra}
-    <button id="leave" class="icon-btn" title="Close editor (Esc)">${icon("close",16)}</button></div>`;
-}
-function packEditor(n) {
-  const sources=incoming(n.id);
-  const next=icon("next",19);
-  const toggles = `<div class="stage">
-    <label class="row">EQ<input type="checkbox" data-toggle="eq" ${n.eq?"checked":""}></label>
-    <label class="row">Compressor<input type="checkbox" data-toggle="comp" ${n.comp?"checked":""}></label>
-  </div>`;
-  const nested = `<div class="stage">
-    <button class="row" id="nested">${icon("pack",16)} Room ${icon("next",14)}</button>
-    <div class="subtle">Nested Audio Pack</div>
-  </div>`;
-  const pack = n.nested ? `<button id="nested" class="control outlined">${icon("back",14)} ${n.name}</button>
-    ${next}<div class="stage">Blender</div>${next}<div class="stage">Small room reverb</div>
-    ${next}<div class="stage">Splitter · Through</div>` :
-    `<div class="stage">${sources.length?sources.map(e=>node(e.from).name).join("<br>"):"No inputs"}</div>
-    ${next}<div class="stage">${range("Blender gain","gain",n,-24,12,"dB")}</div>
-    ${next}${toggles}${n.index===0?next+nested:""}${next}
-    <div class="stage"><label>Splitter
-      <select id="split">${options(["Through","Parallel","90 Hz split"],n.split)}</select></label></div>
-    ${next}<div class="stage">${n.split==="Through"?"Audio out":n.split==="Parallel"?"Copy A<br>Copy B":"Low · &lt; 90 Hz<br>High · &gt; 90 Hz"}</div>`;
-  return `<div class="route">${pack}</div>`;
+function updateCursor() {
+  for(const cursor of document.querySelectorAll(".pattern-cursor")) {
+    const n=owner(cursor);
+    const clip=n.clips.find(([s,len])=>song.time>=s && song.time<s+len);
+    const time=clip?(song.time-clip[0])*n.rate:0;
+    cursor.hidden=!clip || (!n.repeat && time>=1);
+    cursor.style.left=`calc(74px + (100% - 74px) * ${time%1})`;
+  }
 }
 function nodeEditor(n) {
-  let editor="", extra=`<span class="subtle">${types[n.type]}</span>`;
+  let editor, actions="", title=n.name;
   if(n.type==="osc") {
-    extra=`<span class="subtle">Piano roll · 1 bar · 1/16</span>`;
-    editor=`<aside>
-      <label class="row">Rate<select id="rate" aria-label="Rate">${options(["0.5×","1×","2×"],n.rate+"×")}</select></label>
-      <label class="row">Repeat pattern<input type="checkbox" data-toggle="repeat" ${n.repeat?"checked":""}></label>
-      <span class="subtle">${n.notes.length} notes · click cells to edit</span>
-      </aside>${roll(n)}`;
+    editor=roll(n);
+    actions='<small>Piano roll</small>';
+  } else if(n.type==="pack") {
+    if(n.nested) {
+      title=`<button data-room-back>${icon("back",15)}${n.name}</button> / Room`;
+    } else if(n.voice===0) {
+      actions=`<label class="row">Routing<select aria-label="Routing" data-routing>${options(["Parallel","Serial"],n.routing)}</select></label>`;
+    }
+    editor=packEditor(n);
   } else if(n.type==="arp") {
     const input=node(incoming(n.id)[0]?.from);
-    editor=`<aside>
-      <label class="row">Direction<select id="direction">${options(["Up","Down"],n.direction)}</select></label>
-      <label class="row">Bypass<input type="checkbox" data-toggle="bypass" ${n.bypass?"checked":""}></label>
-      <span class="subtle">MIDI in → MIDI out</span></aside>
-      <div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
-      <div class="row">${icon("next")}</div><div class="plot">${notes(noteData(n))}</div>`;
+    actions=`<label class="row">Direction<select data-direction>${options(["Up","Down"],n.direction)}</select></label>
+      <label class="row"><input type="checkbox" data-toggle="bypass" ${n.bypass?"checked":""}>Bypass</label>`;
+    editor=`<div class="panel"><div class="row subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
+      <div class="row subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
   } else if(n.type==="inst") {
-    editor=`<aside><span class="subtle">Instrument color</span><div class="swatches">
+    actions=`<div class="swatches">
       ${palette.map(c=>`<button data-color="${c}" style="--swatch:${c}" aria-label="Set color ${c}" aria-pressed="${c===n.color}"></button>`).join("")}
-      <input type="color" aria-label="Custom instrument color" value="${n.color}"></div>
-      <div class="subtle">${incoming(n.id).length} MIDI in · ${outgoing(n.id).length} audio out</div>
-      </aside><div class="plot">${wave(n,540,100)}</div>
-      <aside>${range("Attack","attack",n,0,300)}${range("Release","release",n,0,1200)}</aside>`;
-  } else if(n.type==="pack") {
-    editor=packEditor(n);
+      <input type="color" aria-label="Custom instrument color" value="${n.color}"></div>`;
+    editor=`<div class="panel">
+      <div class="row subtle">${incoming(n.id).length} MIDI in ${icon("next",14)} ${outgoing(n.id).length} audio out</div>
+      <div class="plot">${wave(n,640,160)}</div>
+      <div class="row">${range("Attack","attack",n,0,300)}${range("Release","release",n,0,1200)}</div></div>`;
   } else {
-    editor=`<aside><span>Master output</span><span class="subtle">Stereo · simulated</span>
-      ${range("Volume","gain",n,-30,6,"dB")}</aside>
-      <div class="plot">${svg(660,95,grid(660,95,16)+(incoming(0).length?spectrum(660,95,3,7):""))}</div>
-      <aside>${incoming(0).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${node(e.from).name}${icon("next",14)}</button>`).join("")}</aside>`;
+    editor=`<div class="panel"><span class="subtle">Stereo · simulated</span>
+      <div class="plot">${svg(340,132,grid(340,132,16)+(incoming(0).length?spectrum(340,132,3,7):""))}</div>
+      ${range("Volume","gain",n,-30,6,"dB")}
+      <div class="master-inputs">${incoming(0).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${node(e.from).name}${icon("next",14)}</button>`).join("")}</div></div>`;
   }
-  return detailHeader(n.name+(n.nested?" / Room":""),extra)+
-    `<div class="content"><div class="detail" style="--tint:${branchColor(n)}">${editor}</div></div>`;
+  return `<section class="editor" aria-label="${n.name} editor">
+    <div class="editor-head row">${icon(n.type,20)}<strong>${title}</strong>
+      ${n.type==="master"?"":`<i class="rule"></i><small>${types[n.type]}</small>`}
+      <span class="grow"></span>${actions}
+      <button class="icon-btn" data-zoom-node title="Center node">${icon("fit",16)}</button></div>${editor}</section>`;
+}
+function detailHeader(title,extra="") {
+  return `<div class="dock-head"><strong>${title}</strong><span class="grow"></span>${extra}
+    <button id="leave" class="icon-btn" title="Close inspector (Esc)">${icon("close",16)}</button></div>`;
 }
 const views=["Spectrum + peak","Spectrum only","Peak only","Wire only"];
 function edgeEditor(e) {
@@ -761,64 +1126,157 @@ function edgeEditor(e) {
   return detailHeader(`${a.name} → ${b.name}`,extra)+
     `<div class="content"><div class="detail" style="--tint:${branchColor(a)}">${content}</div></div>`;
 }
+function owner(el) { return node(Number(el.closest(".node").dataset.id)) }
 function refreshNode(n) {
-  $(`.node[data-id="${n.id}"]`).innerHTML=nodeBody(n);
+  $(`.node[data-id="${n.id}"] .face`).innerHTML=nodeBody(n);
 }
-dock.addEventListener("input",event=>{
-  const t=event.target;
-  if(t.type==="color") {
-    selected.color=t.value;
-    renderGraph();
-    $(".detail").style.setProperty("--tint",t.value);
-    dock.querySelectorAll("[data-color]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.color===t.value));
+function refreshPanel(n) {
+  const panel=panelOf(n);
+  if(panel) panel.outerHTML=nodeEditor(n);
+  updateCursor();
+}
+function refreshPattern(n) {
+  refreshNode(n);
+  for(const a of song.nodes.filter(a=>a.type==="arp")) {
+    refreshNode(a);
+    if(panelOf(a)) panelOf(a).querySelector(".plot:last-child").innerHTML=notes(noteData(a));
+  }
+  renderLinks();
+  if(n.type==="osc") {
+    const lane=$(`[data-lane="${n.id}"]`);
+    lane.querySelectorAll(".clip").forEach((el,i)=>el.innerHTML=notes(n,n.clips[i][1],true));
+    updateCursor();
+  }
+}
+function setColor(n,c) {
+  n.color=c;
+  for(const other of song.nodes) {
+    $(`.node[data-id="${other.id}"]`).style.setProperty("--tint",branchColor(other));
+  }
+  for(const el of document.querySelectorAll(".port")) {
+    const id=Number(el.dataset.node);
+    const edge=el.dataset.side==="in" && incoming(id)[Number(el.dataset.index)];
+    el.style.setProperty("--tint",branchColor(node(edge?edge.from:id)));
+  }
+  const panel=panelOf(n);
+  panel.querySelectorAll("[data-color]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.color===c));
+  panel.querySelector('[type="color"]').value=c;
+  renderLinks();
+  renderDock();
+}
+function setParameter(el,value) {
+  const n=owner(el), key=el.dataset.param;
+  const [,min,max,step]=params[key];
+  n[key]=Number(clamp(Math.round(value/step)*step,min,max).toFixed(2));
+  el.innerHTML=dialFace(n,key);
+  el.setAttribute("aria-valuenow",n[key]);
+  el.setAttribute("aria-valuetext",dialValue(n,key));
+  const box=el.closest(".fx");
+  const scope=box.querySelector(".scope");
+  if(scope) scope.innerHTML=fxChart(n,box.dataset.fx);
+  if(key==="gain") renderLinks();
+}
+const nodes=$("#nodes");
+nodes.addEventListener("input",event=>{
+  const t=event.target,n=owner(t);
+  if(t.type==="color") setColor(n,t.value);
+  if(t.dataset.note) {
+    const [x,y]=t.dataset.note.split(",").map(Number);
+    const hit=n.notes.find(([step,pitch])=>step===x && pitch===y);
+    hit[2]=Number(t.value);
+    t.title="Velocity "+t.value;
+    t.parentElement.style.setProperty("--level",hit[2]*.51+"px");
   }
   if(t.dataset.field) {
     const field=t.dataset.field;
-    selected[field]=Number(t.value);
-    $(`[data-value="${field}"]`).textContent=field==="gain"?db(selected[field]):t.value+" ms";
-    refreshNode(selected);
-    if(selected.type==="inst") $(".plot").innerHTML=wave(selected,540,100);
-    if(selected.type==="pack") renderLinks();
+    n[field]=Number(t.value);
+    panelOf(n).querySelector(`[data-value="${field}"]`).textContent=field==="gain"?db(n[field]):t.value+" ms";
+    refreshNode(n);
+    if(n.type==="inst") panelOf(n).querySelector(".plot").innerHTML=wave(n,640,160);
   }
 });
-dock.addEventListener("change",event=>{
-  const t=event.target;
-  if(t.id==="snap") snap=t.value==="1 bar"?1:1/Number(t.value.slice(2));
-  if(t.id==="rate") selected.rate=parseFloat(t.value);
-  if(t.id==="direction") selected.direction=t.value;
-  if(t.id==="override") {
-    inspected.view=t.value==="Use default"?null:t.value;
-    renderLinks();
+nodes.addEventListener("change",event=>{
+  const t=event.target,n=owner(t);
+  if(t.matches("[data-rate]")) n.rate=parseFloat(t.value);
+  if(t.matches("[data-direction]")) n.direction=t.value;
+  if(t.dataset.toggle) n[t.dataset.toggle]=t.checked;
+  if(t.matches("[data-routing]")) {
+    n.routing=t.value;
+    refreshPanel(n);
+    refreshNode(n);
   }
-  if(t.dataset.toggle) selected[t.dataset.toggle]=t.checked;
-  if(t.id==="split") {
-    if(t.value==="Through" && outgoing(selected.id).some(e=>e.out===1)) {
+  if(t.matches("[data-split]")) {
+    if(t.value==="Through" && outgoing(n.id).some(e=>e.out===1)) {
       notice("Disconnect the second output before switching to Through.");
-      t.value=selected.split;
+      t.value=n.split;
       return;
     }
-    selected.split=t.value;
-    renderGraph();
-    renderDock();
+    n.split=t.value;
+    renderNodes();
+    mountEditors();
+    renderLinks();
   }
-  if(selected && (t.dataset.toggle || t.id==="rate" || t.id==="direction")) {
-    refreshNode(selected);
-    if(midi(selected,true)) {
-      refreshProcessors();
-      if(selected.type==="arp") $(".detail .plot:last-child").innerHTML=notes(noteData(selected));
-    }
+  if(midi(n,true)) refreshPattern(n);
+});
+nodes.addEventListener("click",event=>{
+  const t=event.target.closest(".editor button");
+  if(!t) return;
+  const data=t.dataset, n=owner(t);
+  if(t.matches("[data-zoom-node]")) focusNode(n);
+  if(t.matches("[data-room],[data-room-back]")) {
+    n.nested=t.hasAttribute("data-room");
+    refreshPanel(n);
+  }
+  if(t.matches("[data-velocity]")) {
+    n.velocity=!n.velocity;
+    t.setAttribute("aria-pressed",n.velocity);
+    panelOf(n).querySelector(".velocity").hidden=!n.velocity;
+  }
+  if(data.bypass) {
+    const id=data.bypass;
+    n.bypassed[id]=!n.bypassed[id];
+    t.setAttribute("aria-pressed",!n.bypassed[id]);
+    t.closest(".fx").classList.toggle("bypass",n.bypassed[id]);
+    refreshNode(n);
+  }
+  if(data.inspect!==undefined) inspectCable(song.edges[Number(data.inspect)]);
+  if(data.color) setColor(n,data.color);
+  if(data.step!==undefined) {
+    const x=Number(data.step),y=Number(data.pitch);
+    const match=n.notes.findIndex(([i,j])=>x===i && y===j);
+    if(match<0) n.notes.push([x,y,100]);
+    else n.notes.splice(match,1);
+    t.setAttribute("aria-pressed",match<0);
+    panelOf(n).querySelector(".note-count").textContent=`${n.notes.length} notes`;
+    panelOf(n).querySelector(".velocity").innerHTML=velocity(n);
+    refreshPattern(n);
   }
 });
-function refreshProcessors() {
-  song.nodes.filter(n=>n.type==="arp").forEach(refreshNode);
-  renderLinks();
-}
-dock.addEventListener("click",event=>{
+nodes.addEventListener("dblclick",event=>{
+  const el=event.target.closest(".dial");
+  if(el) setParameter(el,params[el.dataset.param][5]);
+});
+nodes.addEventListener("keydown",event=>{
+  const el=event.target.closest(".dial");
+  if(!el) return;
+  const [,min,max,step]=params[el.dataset.param], current=Number(el.getAttribute("aria-valuenow"));
+  const value={ArrowUp:current+step,ArrowDown:current-step,ArrowRight:current+step,ArrowLeft:current-step,Home:min,End:max}[event.key];
+  if(value!==undefined) {
+    event.preventDefault();
+    event.stopPropagation();
+    setParameter(el,value);
+  }
+});
+$("#signal-panel").addEventListener("change",event=>{
+  if(event.target.id==="override") {
+    inspected.view=event.target.value==="Use default"?null:event.target.value;
+    renderLinks();
+  }
+});
+$("#signal-panel").addEventListener("click",event=>{
   const t=event.target.closest("button");
   if(!t) return;
-  const data=t.dataset;
-  if(t.id==="collapse") { folded=!folded; renderDock(); $("#collapse").focus() }
-  if(t.id==="back" || t.id==="leave") select();
+  if(t.id==="leave") dismissCable();
   if(t.id==="insert-arp") {
     const a=node(inspected.from), b=node(inspected.to);
     const n={type:"arp",id:song.nodes.length,name:"Arpeggiator",x:b.x-340,y:a.y,
@@ -827,39 +1285,42 @@ dock.addEventListener("click",event=>{
     song.nodes.push(n);
     inspected.to=n.id;
     song.edges.push({from:n.id,to:b.id});
-    select(n);
+    dismissCable();
+    renderGraph();
     fit();
+    focusNode(n);
   }
   if(t.id==="disconnect") {
     song.edges.splice(song.edges.indexOf(inspected),1);
-    select();
+    dismissCable();
+    renderGraph();
+    renderDock();
   }
-  if(t.id==="nested") { selected.nested=!selected.nested; renderDock() }
-  if(data.inspect!==undefined) select(null,song.edges[Number(data.inspect)]);
-  if(data.edit!==undefined) select(node(Number(data.edit)));
+  if(t.dataset.edit!==undefined) focusNode(node(Number(t.dataset.edit)));
+});
+dock.addEventListener("change",event=>{
+  if(event.target.id==="snap") snap=event.target.value==="1 bar"?1:1/Number(event.target.value.slice(2));
+});
+dock.addEventListener("click",event=>{
+  const t=event.target.closest("button");
+  if(!t) return;
+  const data=t.dataset;
+  if(t.id==="collapse") {
+    if(closeup) {
+      folded=false;
+      fit();
+    } else folded=!folded;
+    renderDock();
+    $("#collapse").focus();
+  }
+  if(data.edit!==undefined) focusNode(node(Number(data.edit)));
   if(data.flag) {
     const n=node(Number(t.closest(".lane").dataset.lane));
     n[data.flag]=!n[data.flag];
     t.setAttribute("aria-pressed",n[data.flag]);
     oscillators().forEach(o=>$(`[data-lane="${o.id}"] .placements`).classList.toggle("silent",muted(o)));
   }
-  if(data.color) {
-    selected.color=data.color;
-    renderGraph();
-    renderDock();
-    $(`[data-color="${data.color}"]`).focus();
-  }
-  if(data.step!==undefined) {
-    const x=Number(data.step), y=Number(data.pitch);
-    const match=selected.notes.findIndex(([i,j])=>x===i && y===j);
-    if(match<0) selected.notes.push([x,y]);
-    else selected.notes.splice(match,1);
-    refreshNode(selected);
-    refreshProcessors();
-    t.setAttribute("aria-pressed",match<0);
-    $(".detail aside .subtle").textContent=`${selected.notes.length} notes · click cells to edit`;
-  }
-  if(data.clip!==undefined && event.detail===0) select(node(Number(t.closest(".lane").dataset.lane)));
+  if(data.clip!==undefined && event.detail===0) focusNode(node(Number(t.closest(".lane").dataset.lane)));
 });
 
 // Menus and graph editing.
@@ -914,7 +1375,9 @@ function switchProject(project) {
   pause();
   song=project;
   setMode("pointer");
-  select();
+  dismissCable();
+  pending=null;
+  notice("");
   render();
   fit();
 }
@@ -926,8 +1389,11 @@ function addNode(type) {
   }
   while(song.nodes.some(o=>Math.abs(o.x-n.x)<225 && Math.abs(o.y-n.y)<(o.type==="master"?275:144))) n.y+=170;
   song.nodes.push(n);
-  select(n);
+  dismissCable();
+  pending=null;
+  render();
   fit();
+  if(type==="osc") focusNode(n);
 }
 $("#first").onclick=()=>addNode("osc");
 $("#add").onclick=()=>showMenu($("#add"),"Add node",["osc","inst","pack"].map(type=>[types[type],type,()=>addNode(type)]));
@@ -964,11 +1430,15 @@ function connect(button) {
   if(n.type==="arp" && incoming(n.id).length) return notice("Disconnect the existing Arpeggiator input first.",true);
   if(outgoing(a.id).some(e=>e.to===n.id && (e.out||0)===pending.index)) return notice("These ports are already connected.",true);
   song.edges.push({from:a.id,to:n.id,out:pending.index});
-  select();
+  pending=null;
+  dismissCable();
+  renderGraph();
+  renderDock();
   notice(`Connected ${a.name} → ${n.name}`);
 }
 function setMode(m) {
   mode=m;
+  document.body.classList.toggle("pan",mode==="hand");
   $("#pointer").setAttribute("aria-pressed",m==="pointer");
   $("#hand").setAttribute("aria-pressed",m==="hand");
   canvas.style.cursor=m==="hand"?"grab":"default";
@@ -982,7 +1452,15 @@ $("#fit").onclick=()=>fit(false);
 
 // Separate drag operations keep graph coordinates independent of time.
 canvas.addEventListener("pointerdown",event=>{
-  if(event.button!==0 || drag || event.target.closest(".tools,#empty,.port,.cable")) return;
+  if(event.button!==0 || drag || event.target.closest(".tools,#empty,.port,.cable,#signal-panel")) return;
+  if(inspected) dismissCable();
+  const dial=event.target.closest(".dial");
+  if(dial) {
+    drag={kind:"dial",el:dial,clientY:event.clientY,value:owner(dial)[dial.dataset.param],pointer:event.pointerId};
+    dial.setPointerCapture(event.pointerId);
+    return;
+  }
+  if(event.target.closest(".editor") && (!event.target.closest(".editor-head") || event.target.closest("button,select,input,label"))) return;
   const target=event.target.closest(".node");
   const n=target && mode==="pointer" ? node(Number(target.dataset.id)) : null;
   drag={kind:n?"node":"pan",n,clientX:event.clientX,clientY:event.clientY,
@@ -1002,13 +1480,13 @@ function moveNode(n,x,y) {
   renderLinks();
 }
 function seek(x) {
-  const box=$(".ticks").getBoundingClientRect();
+  const box=$(dock.classList.contains("collapsed")?"#mini":".ticks").getBoundingClientRect();
   song.time=clamp(Math.round((x-box.left)/box.width*512)/16,0,31.9375);
   position();
 }
 dock.addEventListener("pointerdown",event=>{
   if(event.button!==0 || drag) return;
-  if(event.target.closest(".ticks")) {
+  if(event.target.closest(".ticks,#mini")) {
     drag={kind:"seek",pointer:event.pointerId,time:song.time};
     seek(event.clientX);
   } else {
@@ -1024,6 +1502,12 @@ dock.addEventListener("pointerdown",event=>{
 document.addEventListener("pointermove",event=>{
   if(!drag || event.pointerId!==drag.pointer) return;
   if(drag.kind==="seek") return seek(event.clientX);
+  if(drag.kind==="dial") {
+    const [,min,max]=params[drag.el.dataset.param];
+    const delta=(drag.clientY-event.clientY)*(max-min)/(event.shiftKey?700:140);
+    setParameter(drag.el,drag.value+delta);
+    return;
+  }
   const dx=event.clientX-drag.clientX, dy=event.clientY-drag.clientY;
   if(!drag.moved && Math.hypot(dx,dy)<4) return;
   drag.moved=true;
@@ -1036,29 +1520,35 @@ document.addEventListener("pointermove",event=>{
     drag.interval[0]=start;
   } else {
     view.auto=false;
+    view.focused=false;
     if(drag.kind==="node") moveNode(drag.n,drag.x+dx/view.scale,drag.y+dy/view.scale);
-    else { view.x=drag.x+dx; view.y=drag.y+dy; transform() }
+    else { view.x=drag.x+dx; view.y=drag.y+dy; requestTransform() }
   }
 });
 function finishDrag(cancel=false) {
   if(!drag) return;
   const d=drag;
   drag=null;
+  if(d.kind==="dial") {
+    if(d.el.hasPointerCapture(d.pointer)) d.el.releasePointerCapture(d.pointer);
+    if(cancel) setParameter(d.el,d.value);
+    return;
+  }
   for(const area of [dock,canvas]) if(area.hasPointerCapture(d.pointer)) area.releasePointerCapture(d.pointer);
   if(d.kind==="seek") {
     if(cancel) { song.time=d.time;position() }
   } else if(d.kind==="clip") {
     if(cancel || d.conflict) d.interval[0]=d.x;
     if(d.conflict && !cancel) notice("Placements overlap. Moved back to the original bar.");
-    if(!d.moved && !cancel) select(d.n);
+    if(!d.moved && !cancel) focusNode(d.n);
     else renderDock();
   } else if(cancel) {
     view.auto=d.auto;
     if(d.n) moveNode(d.n,d.x,d.y);
     else { view.x=d.x;view.y=d.y;transform() }
   } else if(!d.moved) {
-    if(d.n) select(d.n);
-    else if(selected || inspected || pending) select();
+    if(d.n) focusNode(d.n);
+    else if(pending) {pending=null;notice("");renderNodes()}
   }
 }
 document.addEventListener("pointerup",e=>{if(e.pointerId===drag?.pointer) finishDrag()});
@@ -1066,17 +1556,24 @@ document.addEventListener("pointercancel",()=>finishDrag(true));
 canvas.addEventListener("click",event=>{
   const b=event.target.closest(".port");
   const cable=event.target.closest(".cable");
-  const n=event.target.closest(".node");
+  const n=event.target.closest(".face");
   if(b) connect(b);
-  if(cable) select(null,song.edges[Number(cable.dataset.edge)]);
-  if(n && event.detail===0) select(node(Number(n.dataset.id)));
+  if(cable) inspectCable(song.edges[Number(cable.dataset.edge)]);
+  if(n && event.detail===0) focusNode(owner(n));
 });
 canvas.addEventListener("wheel",e=>{
-  if(drag || e.target.closest(".tools")) return;
+  if(drag || e.target.closest(".tools,#signal-panel")) return;
   e.preventDefault();
   if(e.metaKey || e.ctrlKey) zoom(view.scale*Math.exp(-e.deltaY*.01),e.clientX,e.clientY-canvas.getBoundingClientRect().top);
-  else {view.auto=false;view.x-=e.deltaX;view.y-=e.deltaY;transform()}
+  else {view.auto=false;view.focused=false;view.x-=e.deltaX;view.y-=e.deltaY;requestTransform()}
 },{passive:false});
+// Safari sends magnification gestures separately from wheel input.
+let gestureScale;
+canvas.addEventListener("gesturestart",event=>{event.preventDefault();gestureScale=view.scale});
+canvas.addEventListener("gesturechange",event=>{
+  event.preventDefault();
+  if(!drag) zoom(gestureScale*event.scale,event.clientX,event.clientY-canvas.getBoundingClientRect().top);
+});
 
 // The visual transport reads no devices and creates no audio context.
 let request, lastPaint=0;
@@ -1141,7 +1638,7 @@ function play() {
 }
 $("#play").onclick=play;
 $("#start").onclick=()=>{song.time=0; position()};
-$("#stop").onclick=()=>{pause(); song.time=0; position(); renderGraph()};
+$("#stop").onclick=()=>{pause(); song.time=0; renderGraph(); position()};
 $("#loop").onclick=()=>{song.loop=!song.loop; $("#loop").setAttribute("aria-pressed",song.loop)};
 $("#bpm").onchange=event=>{
   song.tempo=clamp(Math.round(Number(event.target.value)||song.tempo),40,240);
@@ -1153,10 +1650,15 @@ document.addEventListener("keydown",event=>{
     if(anchor) closeMenu(true);
     else if(drag) finishDrag(true);
     else if(pending) {pending=null;notice("");renderNodes()}
-    else select();
+    else restoreView();
     return;
   }
   if(drag || anchor) return;
+  if(event.key===" " && event.target.closest(".editor") && !event.target.matches("select,input[type=checkbox]")) {
+    event.preventDefault();
+    if(!event.repeat) play();
+    return;
+  }
   if(event.target.matches("input,select")) {
     if(event.key==="Enter") event.target.blur();
     return;
@@ -1168,7 +1670,7 @@ document.addEventListener("keydown",event=>{
     return;
   }
   if(event.target.closest(".cable") && ["Enter"," "].includes(event.key)) {
-    select(null,song.edges[Number(event.target.closest(".cable").dataset.edge)]);
+    inspectCable(song.edges[Number(event.target.closest(".cable").dataset.edge)]);
     event.preventDefault();
     return;
   }
@@ -1179,6 +1681,12 @@ document.addEventListener("keydown",event=>{
     "?":()=>$("#guide").showModal()}[event.key.toLowerCase()];
   if(action) {event.preventDefault(); if(!event.repeat) action()}
 });
+
+demo=makeProject(true);
+blank=makeProject(false);
+song=demo;
+render();
+fit();
 </script>
 </body>
 </html>

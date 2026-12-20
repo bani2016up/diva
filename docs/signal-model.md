@@ -14,6 +14,8 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 **Oscillator** is Diva's name for a pattern source. It produces no audio. The note events describe pitch, start, duration and velocity. Attack, hold, decay, sustain and release describe how a sound evolves. The brief calls for control over articulation at the source. Its exact representation is open.
 
+An Oscillator and an Instrument are sufficient to generate audio. The Instrument can connect directly to Master for listening. An Audio Pack is optional. Its internal graph becomes visible as the musician zooms in.
+
 **Proposal** · Keep note duration and velocity on the pattern. Let the Instrument shape the sound with its envelope. Decide separately whether an Oscillator can supply per-note articulation overrides and how unsupported overrides behave.
 
 ```mermaid
