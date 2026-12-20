@@ -1,0 +1,83 @@
+use crate::{Asset, Command, Error, Id, Patch, Project};
+use std::collections::{HashMap, HashSet};
+
+/// Check births against the original revision, even when a nested edit removes the old owner.
+/// Only matching definitions and files can be shared across Instrument nodes.
+#[derive(Clone, Copy, PartialEq)]
+enum Claim<'a> {
+    Exclusive,
+    Patch(&'a Patch),
+    Asset(&'a Asset),
+}
+
+impl Command {
+    pub(crate) fn check_identities(
+        &self,
+        project: &Project,
+        live: &HashSet<Id>,
+        retired: &HashSet<Id>,
+    ) -> Result<(), Error> {
+        let mut claims = HashMap::new();
+        self.visit_claims(&mut |id, claim| {
+            if retired.contains(&id) {
+                return Err(Error::Duplicate(id));
+            }
+            if live.contains(&id) {
+                let shared = match claim {
+                    Claim::Exclusive => false,
+                    Claim::Patch(patch) => project
+                        .nodes
+                        .iter()
+                        .any(|n| n.patch.as_ref() == Some(patch)),
+                    Claim::Asset(asset) => project.assets.contains(asset),
+                };
+                if !shared {
+                    return Err(Error::Duplicate(id));
+                }
+            }
+            if let Some(previous) = claims.insert(id, claim)
+                && (previous != claim || claim == Claim::Exclusive)
+            {
+                return Err(Error::Duplicate(id));
+            }
+            Ok(())
+        })
+    }
+
+    fn visit_claims<'a>(
+        &'a self,
+        claim: &mut impl FnMut(Id, Claim<'a>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        match self {
+            Self::Compound(commands) => {
+                for command in commands {
+                    command.visit_claims(claim)?;
+                }
+            }
+            Self::AddNode(node) => {
+                claim(node.id, Claim::Exclusive)?;
+                if let Some(patch) = &node.patch {
+                    claim(patch.id, Claim::Patch(patch))?;
+                }
+            }
+            Self::AddPattern(pattern) => {
+                claim(pattern.id, Claim::Exclusive)?;
+                for note in &pattern.notes {
+                    claim(note.id, Claim::Exclusive)?;
+                }
+            }
+            Self::AddGroup(group) => claim(group.id, Claim::Exclusive)?,
+            Self::AddNote(_, note) => claim(note.id, Claim::Exclusive)?,
+            Self::AddPlacement(slice) => claim(slice.id, Claim::Exclusive)?,
+            Self::Connect(cable) => claim(cable.id, Claim::Exclusive)?,
+            Self::SetPatch(_, patch, assets) => {
+                claim(patch.id, Claim::Patch(patch))?;
+                for asset in assets {
+                    claim(asset.id, Claim::Asset(asset))?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

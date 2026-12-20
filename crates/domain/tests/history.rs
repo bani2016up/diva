@@ -118,6 +118,61 @@ fn retired_ids_cannot_be_recycled_by_fresh_edits() {
 }
 
 #[test]
+fn nested_compounds_cannot_reconnect_or_change_entity_kind_under_an_existing_identity() {
+    let mut s = session();
+    let osc = Node::new(NodeKind::Oscillator, "Chords", 0., 0.);
+    let keys = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+    let bass = Node::new(NodeKind::Instrument, "Bass", 0., 0.);
+    let mut audio = Connection::new(&keys, Port::Out, s.project().master(), 0);
+    audio.controls.insert(Param::Send, -17.);
+    s.execute(Compound(vec![
+        AddNode(osc.clone()),
+        AddNode(keys),
+        AddNode(bass.clone()),
+        Connect(audio.clone()),
+    ]))
+    .unwrap();
+    let original = s.snapshot();
+    audio.from = bass.id;
+    let mut replacement = Node::new(NodeKind::Instrument, "Replacement", 0., 0.);
+    replacement.id = osc.id;
+    let reconnect = Compound(vec![Disconnect(audio.id), Compound(vec![Connect(audio)])]);
+    let switch = Compound(vec![DeleteNode(osc.id), AddNode(replacement)]);
+    let temporary = Node::new(NodeKind::Blender, "Mix", 0., 0.);
+    let recycle = Compound(vec![
+        AddNode(temporary.clone()),
+        DeleteNode(temporary.id),
+        AddNode(temporary),
+    ]);
+    for edit in [reconnect, switch, recycle] {
+        assert!(s.execute(edit).is_err());
+        assert_eq!(s.snapshot(), original);
+    }
+}
+
+#[test]
+fn a_compound_edit_cannot_reuse_a_note_identity_for_a_placement() {
+    let mut s = session();
+    let osc = Node::new(NodeKind::Oscillator, "Chords", 0., 0.);
+    let mut pattern = Pattern::new("One", Time::ONE);
+    let note = Note::new(60, Time::ZERO, Time::ONE, 100);
+    pattern.notes.push(note.clone());
+    let mut slice = Placement::new(osc.id, &pattern, Time::ZERO);
+    slice.id = note.id;
+    s.execute(Compound(vec![AddNode(osc), AddPattern(pattern.clone())]))
+        .unwrap();
+    let before = s.snapshot();
+    assert!(
+        s.execute(Compound(vec![
+            DeleteNote(pattern.id, note.id),
+            AddPlacement(slice)
+        ]))
+        .is_err()
+    );
+    assert_eq!(s.snapshot(), before);
+}
+
+#[test]
 fn settings_are_one_history_per_open_project_and_do_not_retime_the_music() {
     let mut s = session();
     let before = s.snapshot();

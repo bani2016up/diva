@@ -81,6 +81,7 @@ impl Session {
     }
 
     pub fn prepare(&self, command: Command) -> Result<Prepared, Error> {
+        command.check_identities(&self.project, &self.live, &self.retired)?;
         let mut candidate = self.project.as_ref().clone();
         command.apply(&mut candidate)?;
         let ids = candidate.validated_ids()?;

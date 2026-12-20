@@ -194,3 +194,33 @@ fn replacement_preserves_bindings_and_retains_shared_files_until_the_last_user_l
     session.undo();
     assert_eq!(session.snapshot(), original);
 }
+
+#[test]
+fn newly_imported_patch_cannot_impersonate_an_active_definition_or_a_removed_node() {
+    let Phrase {
+        mut session,
+        keys,
+        osc,
+        ..
+    } = phrase();
+    let (a, asset_a) = bank("A");
+    session
+        .execute(SetPatch(keys, a.clone(), vec![asset_a]))
+        .unwrap();
+    let original = session.snapshot();
+    let mut renamed = a.clone();
+    renamed.bank = "B".into();
+    assert!(session.execute(SetPatch(keys, renamed, vec![])).is_err());
+    let (mut b, mut asset_b) = bank("B");
+    b.id = osc;
+    asset_b.patches = vec![osc];
+    assert!(
+        session
+            .execute(Compound(vec![
+                DeleteNode(osc),
+                SetPatch(keys, b, vec![asset_b])
+            ]))
+            .is_err()
+    );
+    assert_eq!(session.snapshot(), original);
+}

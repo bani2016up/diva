@@ -2,6 +2,7 @@
 
 mod arrangement;
 mod automation;
+mod identities;
 mod routing;
 
 use crate::{

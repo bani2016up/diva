@@ -108,6 +108,7 @@ The development run used a separate target directory to avoid waiting on concurr
 | `validation` | `Project::validate` missing | 8 passed. Structural corruption, typed routing, class solo, group and asset references. |
 | `validation` review | Duplicate source ID caused an underflow. A feedback cycle blamed an unrelated Master input. | Both failures reproduced. All 10 tests passed after guarding IDs and tracing blocked paths. |
 | `history`, `editing`, `routing`, `automation` | `Command` import missing in each target | 18 passed. Atomic edits, stable IDs, preview cancellation, late saves, arrangement, graph cascades and overrides. |
+| Independent D3a review | Nested disconnect/reconnect, node-kind swaps, note-to-placement identity reuse and mismatched shared definitions passed validation incorrectly. | 3 regression tests failed first. Each command now checks new identities against the original revision, including nested commands. |
 
-All 37 tests passed together. `cargo clippy -p diva-domain --all-targets -- -D warnings` passed.
+All 40 tests passed together. `cargo clippy -p diva-domain --all-targets -- -D warnings` passed.
 This tests the project contract without an audio device. Native delivery checks use the engine and desktop adapters separately.
