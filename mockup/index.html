@@ -2125,7 +2125,11 @@ function clipStyle(c) {
 function placementRange(c) {
   return `${musicalPosition(c.start)}–${musicalPosition(c.start+c.length)}<small>Length ${barCount(c.length)}</small>`;
 }
+function clipSelection() { return chosen?[{n:chosen.n,c:chosen.c},...(chosen.others||[])]:[] }
+function selectedClip(c) { return chosen?.c===c || !!chosen?.others?.some(entry=>entry.c===c) }
 function clipTools() {
+  if(chosen?.others?.length) return `<strong>${1+chosen.others.length} placements</strong><span class="subtle">Drag to move together · Shift-click to toggle</span>
+    <button class="icon-btn" id="remove-clip" title="Delete selected placements">${icon("trash",15)}</button>`;
   if(!chosen) return '<span class="hint">Drag in empty space to choose a pattern</span>';
   const {n,c}=chosen;
   return `<strong style="color:${branchColor(n)}">${nodeLabel(n)}</strong>
@@ -2143,12 +2147,14 @@ function markShared() {
   }
   $("#selection-loop span").textContent=chosen?"Selection":"Full song";
   for(const clip of dock.querySelectorAll(".clip")) {
-    clip.classList.toggle("shared",Number(clip.dataset.source)===chosen?.c.patternId);
+    const source=node(+clip.closest("[data-lane]").dataset.lane);
+    clip.classList.toggle("chosen",selectedClip(source.clips[+clip.dataset.clip]));
+    clip.classList.toggle("shared",!chosen?.others?.length && Number(clip.dataset.source)===chosen?.c.patternId);
   }
 }
-function choose(n,c) {
+function choose(n,c,others=[]) {
   if(c && c!==n.editClip && !(playing && song.follow)) selectSource(n,c);
-  chosen=c?{n,c}:null;
+  chosen=c?{n,c,others}:null;
   $(".clip.chosen")?.classList.remove("chosen");
   markShared();
   if(c) $(`[data-lane="${n.id}"] [data-clip="${n.clips.indexOf(c)}"]`)?.classList.add("chosen");
@@ -2163,13 +2169,13 @@ function insertClip(n,c) {
   renderDock();
 }
 function duplicateClip() {
+  if(chosen.others?.length) return notice("Choose one placement to repeat.");
   const {n,c}=chosen;
   insertClip(n,{...c,start:c.start+c.length});
 }
 function deleteClip() {
-  const {n,c}=chosen;
-  n.clips.splice(n.clips.indexOf(c),1);
-  selectSource(n,currentPlacement(n)||n.clips[0]||null);
+  for(const {n,c} of clipSelection()) n.clips.splice(n.clips.indexOf(c),1);
+  for(const n of new Set(clipSelection().map(item=>item.n))) selectSource(n,currentPlacement(n)||n.clips[0]||null);
   chosen=null;
   renderDock();
 }
@@ -3386,7 +3392,10 @@ function pointAt(event,box,key) {
 }
 function movePoint(d,time,value) {
   const points=d.n.curves[d.key].points, i=points.indexOf(d.point);
-  d.point[0]=clamp(time,i===0?0:points[i-1][0]+1/16,i===points.length-1?32:points[i+1][0]-1/16);
+  if(time!==d.point[0]) {
+    const lower=i===0?0:points[i-1][0]+EPS, upper=i===points.length-1?32:points[i+1][0]-EPS;
+    if(time>=lower && time<=upper) d.point[0]=time;
+  }
   d.point[1]=bounded(d.key,value);
   paintCurve(d.n,d.key,d.point);
   followCurves();
@@ -3487,7 +3496,7 @@ dock.addEventListener("pointerdown",event=>{
     const points=n.curves[key].points, original=structuredClone(points);
     const handle=nearestPoint(event);
     const point=handle?points[Number(handle.dataset.point)]:putPoint(points,...pointAt(event,box,key));
-    drag={kind:"curve",pointer:event.pointerId,n,key,original,point,box};
+    drag={kind:"curve",pointer:event.pointerId,n,key,original,point,box,clientX:event.clientX,initial:point[0]};
     paintCurve(n,key,point);
     followCurves();
   } else {
@@ -3513,6 +3522,19 @@ dock.addEventListener("pointerdown",event=>{
     document.activeElement?.blur();
     const original=n.clips[Number(clip.dataset.clip)];
     const copy=event.altKey, trim=trimEdge(clip,event);
+    const selected=clipSelection().filter(item=>item.c!==original);
+    if(event.shiftKey) {
+      if(!selectedClip(original)) choose(n,original,selected);
+      else if(selected.length) choose(selected[0].n,selected[0].c,selected.slice(1));
+      else choose();
+      return;
+    }
+    if(!copy && selectedClip(original) && selected.length) {
+      const items=clipSelection().map(({n,c})=>({n,c,el:$(`[data-lane="${n.id}"] [data-clip="${n.clips.indexOf(c)}"]`)}));
+      drag={kind:"bundle",items,clientX:event.clientX,clientY:event.clientY,width:row.getBoundingClientRect().width,pointer:event.pointerId};
+      dock.setPointerCapture(event.pointerId);
+      return;
+    }
     choose(n,original);
     drag={kind:"clip",n,original,clip,copy,trim,clientX:event.clientX,clientY:event.clientY,
       width:row.getBoundingClientRect().width,pointer:event.pointerId};
@@ -3525,7 +3547,10 @@ document.addEventListener("pointermove",event=>{
   if(drag.kind==="resize") return setDockHeight(drag.height+drag.clientY-event.clientY);
   if(drag.kind==="loop") return dragLoop(drag,event.clientX);
   if(drag.kind==="seek") return seek(event.clientX);
-  if(drag.kind==="curve") return movePoint(drag,...pointAt(event,drag.box,drag.key));
+  if(drag.kind==="curve") {
+    const [time,value]=pointAt(event,drag.box,drag.key);
+    return movePoint(drag,Math.abs(event.clientX-drag.clientX)<3?drag.initial:time,value);
+  }
   if(drag.kind==="dial") {
     const [,min,max]=params[drag.el.dataset.param];
     const delta=(drag.clientY-event.clientY)*(max-min)/(event.shiftKey?700:140);
@@ -3535,6 +3560,20 @@ document.addEventListener("pointermove",event=>{
   const dx=event.clientX-drag.clientX, dy=event.clientY-drag.clientY;
   if(!drag.moved && Math.hypot(dx,dy)<4) return;
   drag.moved=true;
+  if(drag.kind==="bundle") {
+    const {items,width}=drag;
+    const delta=Math.round(dx/width*32/snap)*snap;
+    drag.conflict=items.some(({n,c})=>{
+      const start=c.start+delta;
+      return start<0 || start+c.length>32 || n.clips.some(o=>!selectedClip(o) && start<o.start+o.length && start+c.length>o.start);
+    });
+    drag.delta=delta;
+    for(const {el,c} of items) {
+      el.style.cssText=clipStyle({...c,start:c.start+delta});
+      el.classList.toggle("invalid",drag.conflict);
+    }
+    return;
+  }
   if(drag.kind==="range") {
     const {box,origin,left,right,range}=drag;
     const end=clamp(Math.round((event.clientX-box.left)*32/box.width/snap)*snap,left,right);
@@ -3589,6 +3628,12 @@ function finishDrag(cancel=false) {
     return;
   }
   for(const area of [dock,canvas]) if(area.hasPointerCapture(d.pointer)) area.releasePointerCapture(d.pointer);
+  if(d.kind==="bundle") {
+    if(!cancel && d.conflict) notice("Move blocked. All placements kept their positions.");
+    else if(!cancel && d.delta) for(const {n,c} of d.items) { c.start+=d.delta; updatePicker(n) }
+    renderDock();
+    return;
+  }
   if(d.kind==="note") {
     d.ghost?.remove();
     if(!cancel && (d.next || !d.resize)) editNote(d.n,d.index,d.next || (d.index<0?d.note:null));
@@ -3810,7 +3855,9 @@ function enableLoop(enabled) {
 }
 $("#loop").onclick=()=>enableLoop(!song.loop);
 $("#selection-loop").onclick=()=>{
-  setLoop(chosen?.c.start??0,chosen?.c.length??32);
+  const clips=clipSelection().map(item=>item.c);
+  const start=chosen?Math.min(...clips.map(c=>c.start)):0;
+  setLoop(start,chosen?Math.max(...clips.map(c=>c.start+c.length))-start:32);
   enableLoop(true);
 };
 for(const id of ["loop-start","loop-length"]) {
