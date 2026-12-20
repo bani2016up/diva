@@ -10,7 +10,9 @@
 
 **Instruments** · Use a [shared node contract](instruments.md) for all implementations. Start with local SFZ banks and sfizz. Defer plugin hosting and in-app downloads.
 
-**Arrangement** · Give every Oscillator one row. Repeat by copying placements. Edit time-varying graph parameters on the [timeline](workspace.md#timeline). Keep downstream processing connected across placement boundaries.
+**Arrangement** · Give every Oscillator one row. Each placement references a [project MIDI pattern](signal-model.md#project-midi-patterns). Repeat a placement to reuse notes. Duplicate the pattern for independent edits.
+
+**Parameter curves** · Edit time-varying graph parameters on the [timeline](workspace.md#timeline). Keep downstream processing connected across placement boundaries.
 
 **Still open** · Rune revision, remaining audio libraries, canvas rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 

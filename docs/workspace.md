@@ -37,7 +37,7 @@ The time ruler belongs to the timeline and note editor. Quarter-note, eighth-not
 
 | Node | Controls on the canvas |
 | --- | --- |
-| Oscillator | Piano roll with pitch, beat subdivisions, velocity scale and a collapsible velocity lane |
+| Oscillator | Project pattern menu, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, envelope controls, volume and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
@@ -55,21 +55,40 @@ The timeline keeps the height the musician chose. Drag its top edge or click **T
 
 ![One row per Oscillator and the Glass Keys Volume curve below the placements](../mockup/timeline.png)
 
+### Project patterns
+
+![The Oscillator menu shows a shared MIDI pattern, its usage count and actions for new and independent patterns](../mockup/patterns.png)
+
+Open the pattern menu in an Oscillator header or on a selected placement. Both show the same project catalog. The menu identifies the target bar and the current pattern's use count. Selecting a placement highlights the top edge of its other uses.
+
+| Action | Scope |
+| --- | --- |
+| Choose an existing name | Change the source of the targeted placement. The original stays in the catalog. |
+| **Rename pattern** | Change the name everywhere. Other placements keep the same reference. |
+| **New pattern** | Create an empty pattern with an automatic name such as **MIDI 1**. Choose its length in bars. |
+| **Duplicate pattern** | Copy the notes, velocities and length into an independent pattern. Edit it without changing the original. |
+| **Repeat** or **⌘D** | Add another placement of the same pattern after the selection. |
+
+Select a placement and click **Edit** to center the Oscillator. Its piano roll shows one bar at a time. Use the arrows beside the bar counter to switch pages. Seeking on the ruler opens the relevant source bar for each active Oscillator.
+
 ### Place a pattern
 
-Adding an Oscillator creates one row. The mockup gives it a one-bar placement at bar 1. Adding an Instrument or an effect leaves the arrangement unchanged.
+Adding an Oscillator creates one row. The mockup gives it an empty, named pattern and a one-bar placement at bar 1. Adding an Instrument or an effect leaves the arrangement unchanged.
 
 | Action | Result |
 | --- | --- |
-| Click an empty spot | Place one full pattern if there is space. |
+| Drag across an empty range | Choose an existing pattern or create a new one. A shorter pattern leaves a gap. A longer one plays only the slice that fits. |
+| Click an empty spot | Place the current pattern once, within the free interval. |
 | Drag a placement | Move it along its own row. The snap menu sets the interval. |
-| Option-drag or select and press **⌘D** | Copy the placement to an empty spot or repeat it immediately after itself. **Duplicate** does the same as **⌘D**. |
+| Option-drag or select and press **⌘D** | Copy the placement to an empty spot or repeat it immediately after itself. Both share the pattern. |
 | Drag either edge | Trim the start or end. Drag back to restore material within the pattern. |
 | Select a placement and change **Rate** | Play that slice at 0.5×, 1× or 2×. A slower reading needs more space. |
 | Press **Delete** | Remove the selected placement. The row, Oscillator and shared pattern remain. |
-| Click a row name | Center its node. Edit the piano roll to update all copies of that pattern. |
+| Click a row name | Center its node. Piano roll edits update placements that reference the displayed pattern. |
 
-Try duplicating **Chords** from bar 7 into bar 8. Trim the copy from the left. Only the copy starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement.
+In **Night Drive**, add an Oscillator. Drag from bar 5 to bar 13 in its new row. Choose **Bridge**. It fills bars 5–8. Press **⌘D** to fill bars 9–12. Choose **Duplicate pattern** on the second placement. Change a note and compare the two placements.
+
+Trim the second placement from the left. Only this placement starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement.
 
 ### Change a graph parameter over time
 
@@ -126,8 +145,8 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 | --- | --- |
 | Press Space, click the ruler, then mute Chords | The playhead moves. A muted branch dims during visual playback. |
 | Drag an Instrument and press Escape before releasing | The node returns to its original location. The timeline stays intact. |
-| Drag the last Chords placement into the empty gap | The entrance changes without moving its Oscillator. Overlapping placements snap back in this study. |
-| Zoom into Chords, toggle cells and drag the velocity stems | Notes belong to the same pattern across all placements. The velocity lane can collapse to make room for the grid. |
+| Drag the Chords placement at bar 27 into the empty gap | The entrance changes without moving its Oscillator. Overlapping placements snap back in this study. |
+| Zoom into Chords, toggle cells and drag the velocity stems | Placements of MIDI 1 share the changes. Bridge stays independent. The velocity lane can collapse to make room for the grid. |
 | Click the dashed Chords connection and insert an Arpeggiator | Compare the input and output side by side. Switch direction, then bypass the processor. |
 | Change the Glass Keys color | Chords, Glass Keys, EQ, Delay and their cables follow it. The group tint stays independent. |
 | Disconnect Sub Pulse from Reverb and reconnect it | Reverb returns to neutral when shared. The two incoming cables retain their Instrument colors. |
@@ -143,7 +162,7 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 
 Pinch or use **⌘ + scroll** to zoom. Use **V** to select, **H** to pan, **F** to fit the graph and **Escape** to cancel or return. A selected connection has a floating inspector on the canvas.
 
-**Limits** · This study uses a fixed song length, a one-bar note grid and one level of visual grouping. Edits live in memory. There is no audio engine, plugin host, device access or file export. The visual transport follows placements, parameter curves and routes. Spectra and levels are synthetic. Recording live parameter gestures and navigating large projects remain open.
+**Limits** · The study has a 32-bar song, patterns of 1–32 bars, one visible octave per pattern and one level of visual grouping. Edits live in memory. There is no audio engine, plugin host, device access or file export. The visual transport follows placements, parameter curves and routes. Spectra and levels are synthetic. Recording live parameter gestures and navigating large projects remain open.
 
 ## Signals on connections
 

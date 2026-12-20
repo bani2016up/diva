@@ -15,7 +15,7 @@ The IDs below are local planning references. The first milestone is one playable
 | D5 | Render one local [SFZ Instrument](instruments.md) through Master | D3 | A known pattern produces sound. A missing sample preserves the working graph. Removing the route leaves silence after tails end. |
 | D6 | Edit one connected phrase in a native workspace | D3 | A musician enters notes, connects compatible ports and moves a node without changing event times |
 | D7 | Play the integrated phrase | D4, D5, D6 | Each placement plays once. Copy it for another entrance. Capture audio and interaction measurements. |
-| D8 | Arrange multiple Oscillators and Instruments | D7 | One row per Oscillator. Copy and trim a placement. Verify the [expected starts and gaps](signal-model.md#placement-examples) with two sources sharing an Instrument. |
+| D8 | Arrange multiple Oscillators and Instruments | D7 | Reuse a [project pattern](signal-model.md#project-midi-patterns) on two rows. Verify shared edits, independent duplication, trimming and [expected starts and gaps](signal-model.md#placement-examples). |
 | D9 | Connect standalone effects on the canvas | D7 | Compare dry and processed output. Verify effect order and shared inputs. Grouping and ungrouping preserve every route. |
 | D10 | Inspect a signal and color a branch | D7 | Compare two connections. An override survives a default change. Recoloring leaves audio unchanged. |
 | D11 | Split one input into effect and remainder, then recombine in Blender | D9 | Compare the unity sum with the input. Verify bypass, a two-stage chain, independent gains and rejection of a second input. |

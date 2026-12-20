@@ -6,7 +6,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
-| Oscillator | Pattern and timeline placements | MIDI | Emit note events for each scheduled slice |
+| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
 | MIDI processor | MIDI | MIDI | Transform events, for example with an Arpeggiator |
 | Instrument | MIDI from one or more sources | Audio | Render the notes as sound |
 | Effect | Audio | Audio | Process the combined input with EQ, Reverb, Delay, Compressor or Saturator |
@@ -86,9 +86,36 @@ In Night Drive, **Air & Space** groups EQ, Delay, Reverb and Compressor. The cab
 
 ## Song time
 
-**Decision** · Each Oscillator is a source with one MIDI pattern and one timeline row. A placement schedules one reading of that pattern or a slice of it. Repetition means copying a placement. The Oscillator has no repeat switch.
+**Decision** · Each Oscillator is a source with one timeline row. Each placement schedules one reading of a chosen project pattern or a slice of it. Repetition means copying a placement. The Oscillator has no repeat switch.
 
 The Oscillator emits MIDI into the connected graph. Instruments, effects, Blender, Splitter and Master follow their connections. They need no placements. A gap stops new note starts from that source. Shared paths can still receive input from other sources.
+
+### Project MIDI patterns
+
+| Entity | Owns |
+| --- | --- |
+| Project | A catalog of patterns, each with a stable project-local ID |
+| MIDI pattern | Name, musical length and notes including pitch, timing and velocity |
+| Oscillator | One row, outgoing MIDI connections and its own parameter values and curves |
+| Placement | Oscillator association, pattern ID, song start, source offset, duration and playback rate |
+
+```mermaid
+flowchart LR
+    P["MIDI 1 · ID 1"] --> A["Bars 1–4"]
+    P --> B["Bars 5–8"]
+    P --> C["Bars 9–12"]
+    A --> O[Chords]
+    B --> O
+    C --> L[Layer]
+    O --> K[Glass Keys]
+    L --> S[Sub Pulse]
+```
+
+In this example, three placements read the same four-bar pattern. Changing a note affects every placement whose slice contains it. Renaming the pattern leaves its ID intact. Pitch stays with the pattern even when another Oscillator uses a different octave in its editor.
+
+**Repeat** creates a placement with the same pattern ID. **Duplicate pattern** creates a new ID with a deep copy of the notes and length. Only the targeted placement switches to that ID. It keeps its trim, rate and routing. **New pattern** starts empty.
+
+Changing the pattern on one placement leaves its Oscillator's routing and parameter curves intact. Deleting the last placement leaves the pattern available in the project.
 
 ### Placement examples
 
@@ -102,7 +129,9 @@ The following example uses one-bar patterns. Bars start at 1 in the editor. Each
 
 Chords and Fill can feed the same Instrument. At bar 7.5 both contribute notes. At bar 8 neither schedules a new note. Moving the Instrument changes neither interval.
 
-**Mockup rules** · Each placement stores a start, duration in song bars, offset in source bars and rate. Copies share the pattern and routing. Each copy owns its timing. The playhead maps to a position inside the source pattern.
+**Mockup rules** · A new placement starts at the beginning of a drawn range. Its duration at 1× is the shorter of the range and the pattern. Any unused time stays empty. A shorter range preserves the full source for later use.
+
+The playhead maps to the source pattern in bars. Copies on different Oscillators follow their respective routes.
 
 ```text
 source position = offset + (song position − start) × rate

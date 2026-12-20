@@ -10,21 +10,23 @@ A programmer can reason about inputs, outputs, rates and composition. A musician
 
 | Question the musician asks | Where the answer lives |
 | --- | --- |
-| What notes play? | One MIDI pattern in an Oscillator |
-| When and how often does it play? | Explicit placements on that Oscillator's timeline row |
+| What notes play? | A named MIDI pattern from the project, chosen for each placement |
+| When and how often does it play? | Explicit placements on any Oscillator's timeline row |
 | What changes during the song? | Curves on graph parameters, edited on the timeline |
 | What makes the sound? | The Instrument receiving those notes |
 | What gets mixed, processed or split? | Connections between effects, Blender and Splitter on the canvas |
 | Where did that peak appear? | Signal displays on individual connections |
 | What reaches my headphones? | Audio routed to Master |
 
-There is no required track object. One Instrument can play several patterns. A signal can split, pass through different effects and rejoin. A row in an editor is just a view of project data.
+The project owns its MIDI patterns. Several Oscillators can play the same pattern through different Instruments. One Oscillator can play different patterns across the song. Each placement chooses the pattern by ID.
+
+There is no required track object. A signal can split, pass through different effects and rejoin. A row in an editor is just a view of project data.
 
 ## A session to design for
 
 1. Add an Oscillator. Enter a chord pattern. Copy its first placement on the timeline to repeat the intro.
 2. Connect it to a keyboard Instrument. Send the Instrument to Master and start playback.
-3. Add a second Oscillator for a short fill. Send it to the same Instrument later in the song.
+3. Use the same pattern on a second Oscillator. Duplicate the pattern there and edit the copy into a fill. The intro stays intact.
 4. Choose EQ inside Splitter. Process its output and the remainder independently, then set their levels in Blender.
 5. Compare signals before and after each effect. Find the loudest stage by following its connections.
 6. Bring in a bass Instrument for the next section. Give its branch a distinct color. Edit the timing without rebuilding the graph.

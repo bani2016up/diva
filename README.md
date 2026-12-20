@@ -11,6 +11,7 @@ Download [the standalone HTML file](mockup/index.html) and open it locally in a 
 - Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
 - Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Drag the top of the timeline to resize it.
 - Select the **Chords** placement at bar 7 and press **⌘D** to fill bar 8. Drag either edge to trim only that copy. Click a row name to focus its node.
+- Drag across empty time to choose a [project MIDI pattern](docs/workspace.md#project-patterns). **Repeat** shares notes. **Duplicate pattern** gives the selected placement an independent variation.
 - Click **Glass Keys** in the timeline and seek from bar 9 to 13. Watch Volume rise. Use **+ Parameter → Reverb → Decay** to draw another curve.
 - Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.
 - Click **Splitter** and switch EQ to Delay. Output A carries the effect. Output B carries the input minus A. Watch Blender recover the input at 0 dB on both channels.
