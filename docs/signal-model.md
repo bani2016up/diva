@@ -11,7 +11,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Instrument | MIDI from one or more sources | Audio | Render the notes as sound |
 | Effect | Audio | Audio | Process the combined input with EQ, Reverb, Delay, Compressor or Saturator |
 | Blender | Multiple audio sources | Audio | Adjust each source's gain before summing |
-| Splitter | Audio | One or more audio outputs | Pass audio through, copy it or separate frequency bands |
+| Splitter | One audio connection | Two audio outputs | Send the selected effect to A and the signed remainder to B |
 | Master | Audio | Device output | Collect routed audio for speakers or headphones |
 
 **Oscillator** is Diva's name for a pattern source. It produces no audio. The note events describe pitch, start, duration and velocity. Attack, hold, decay, sustain and release describe how a sound evolves. The brief calls for control over articulation at the source. Its exact representation is open.
@@ -44,18 +44,39 @@ flowchart LR
     E --> R[Reverb] --> C
     B["Sub Pulse"] --> R
     B --> S[Splitter]
-    S -->|High| T[Saturator] --> X[Blender]
-    S -->|Low| X
+    S -->|A · Effect| X[Blender]
+    S -->|B · Remainder| X
     X --> M[Master]
     C --> M
 ```
 
 - **Glass Keys** feeds EQ. Its output goes to Delay and Reverb. Both paths meet at Compressor.
 - **Sub Pulse** also feeds the same Reverb. A change to decay applies to both sources. Their levels can be adjusted independently by inserting Blender before Reverb.
-- **Splitter** separates a second copy of Sub Pulse at 90 Hz. Saturator processes the high band. The low band goes directly to Blender.
-- **Blender** gives each incoming connection a gain control. Its output goes to Master alongside the Compressor output.
+- **Splitter** receives a second copy of Sub Pulse. Its initial EQ uses a 90 Hz low cut and a flat high shelf.
+- **Blender** receives both outputs directly. Each input starts at 0 dB. The sum goes to Master alongside the Compressor output.
 
-The crossover is illustrative. Mixing laws, headroom, channel layouts, filter design, slope, phase and expected recombination behavior remain open. The mockup rejects feedback cycles and preserves the last valid graph.
+## Splitter
+
+A Splitter accepts exactly one audio connection and runs one selected effect. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
+
+For each channel, evaluate the effect once. Subtract the same signed output samples from the corresponding input samples before any downstream gain or processing.
+
+```text
+Input x ──┬──▶ Effect F ──┬────────▶ A = F(x)
+          │               │
+          │               ▼ (−)
+          └──────────▶ Subtract ───▶ B = x − A
+```
+
+- **Recombination.** Adding A and B at unity gain recovers x within floating-point precision. Compare the samples before clipping or other downstream processing.
+- **Bypass.** A carries x. B carries silence. No cables move.
+- **Delay.** With a single impulse and a fully wet delay without feedback, A carries the delayed impulse. B carries the original impulse and a negative delayed impulse. The latter cancels when summed with A.
+- **EQ.** B contains whatever the EQ changed, including any phase or gain differences. A fixed high or low label would be misleading.
+- **Multiple sources.** Use Blender upstream to combine them. An occupied Splitter input rejects another cable. To copy audio unchanged, connect one output to multiple destinations.
+
+To build three paths, feed B from the first Splitter to the second. The three leaves are A1, A2 and B2. At unity gain their sum is A1 + (A2 + B2) = A1 + B1 = x. Further stages follow the same rule. A single node with more outputs is deferred.
+
+The preview uses a short mono test signal and simplified effects. The native engine must align channels and account for processing latency before subtraction. An intentional echo stays part of the effect. Channel layouts, latency reporting, headroom and tail handling remain open.
 
 ## Visual groups
 

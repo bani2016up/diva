@@ -11,6 +11,7 @@ Download [the standalone HTML file](mockup/index.html) and open it locally in a 
 - Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
 - Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Drag the top of the timeline to resize it.
 - Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.
+- Click **Splitter** and switch EQ to Delay. Output A carries the effect. Output B carries the input minus A. Watch Blender recover the input at 0 dB on both channels.
 - Choose **Ungroup** in the **Air & Space** menu. All cables stay connected. Shift-click node headers, then press **⌘G** to create a visual group.
 - Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator**. Click a solid connection to inspect its level and spectrum.
 - Open **Night Drive → Blank canvas** to build a path from scratch. Click an output, then an input. Use **?** for shortcuts.
@@ -20,6 +21,10 @@ The [mockup review guide](docs/workspace.md#desktop-mockup) covers the design ch
 | [Oscillator at editing scale](mockup/piano-roll.png) | [Shared effects at editing scale](mockup/effects.png) |
 | --- | --- |
 | ![Chords with notes and velocity inside its node](mockup/piano-roll.png) | ![Sub Pulse feeds Reverb across the Air and Space group boundary](mockup/effects.png) |
+
+![Splitter sends the effect and the remainder to Blender at unity gain](mockup/splitter.png)
+
+The [Splitter example](docs/signal-model.md#splitter) uses a synthetic test note. Connect B to a second Splitter to create a third path.
 
 ## Signal flow
 
@@ -34,11 +39,11 @@ flowchart LR
     end
     S --> R
     S --> X[Splitter]
-    X -->|High| T[Saturator] --> B[Blender]
-    X -->|Low| B
+    X -->|A · Effect| B[Blender]
+    X -->|B · Remainder| B
     P --> M[Master]
     B --> M
-    M --> D["Headphones"]
+    M --> H["Headphones"]
 ```
 
 **Status** · Product definition and design exploration. The first native version will target macOS and use Rust with [Rune](https://github.com/anomalyco/rune) for the GUI. The audio backend is still open.

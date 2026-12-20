@@ -24,7 +24,7 @@ There is no required track object. One Instrument can play several patterns. A s
 1. Place an Oscillator on the canvas. Enter a chord pattern, give it a rate and repeat it for the intro.
 2. Connect it to a keyboard Instrument. Send the Instrument to Master and start playback.
 3. Add a second Oscillator for a short fill. Send it to the same Instrument later in the song.
-4. Connect EQ and Compressor on the canvas. Use Splitter to process two frequency bands separately. Set their levels in Blender.
+4. Choose EQ inside Splitter. Process its output and the remainder independently, then set their levels in Blender.
 5. Compare signals before and after each effect. Find the loudest stage by following its connections.
 6. Bring in a bass Instrument for the next section. Give its branch a distinct color. Edit the timing without rebuilding the graph.
 7. Play through the full arrangement. The intro, fill and bass entrance happen in sequence even when individual patterns repeat.
