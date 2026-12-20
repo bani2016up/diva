@@ -1,0 +1,29 @@
+[package]
+name = "diva-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "diva"
+path = "src/main.rs"
+
+[dependencies]
+diva-domain.workspace = true
+rune = { git = "https://github.com/anomalyco/rune", rev = "4c689150585389105ce1f3cc3bba7e77470d7fe0", default-features = false, features = [
+    "a11y-tree",
+    "accessibility",
+    "cpu-boot",
+    "embedded-fonts",
+    "macos-standard-menus",
+    "metal-backend",
+    "metal-wgsl-compiler",
+    "native-file-dialog",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "svg",
+    "text-edit",
+    "text-selection",
+    "tooling",
+] }

@@ -1,0 +1,26 @@
+# Native workspace
+
+The [decision index](../decisions.md) assigns interaction behavior to [Workspace](../workspace.md).
+The [HTML study](../../mockup/index.html) and its eight PNGs define the reference layout.
+
+## Platform trial
+
+- On arm64 macOS 27.2 (26B123), Rust 1.100.1, the native target built with the Command Line Tools.
+- Rune is pinned to [4c68915](https://github.com/anomalyco/rune/tree/4c689150585389105ce1f3cc3bba7e77470d7fe0).
+  Its Rust runtime handles rendering, input, menus and file panels. The desktop has no browser dependency.
+- The initial 1512×982 pt shell at 2× drew through Rune's CPU fallback inside the sandbox.
+  Outside the sandbox, the same snapshot used Metal. These smoke checks establish rendering only.
+
+## Reproduction
+
+```sh
+cargo test -p diva-desktop
+cargo run -p diva-desktop -- --snap /tmp/diva.png --size 1512x982 --scale 2
+```
+
+## Red and green evidence
+
+| Behavior | Observed before implementation | Check after the change |
+| --- | --- | --- |
+| Native split layout, dock drag and fold | Missing canvas and resize handle | The first two Rune runtime tests passed, including 255 → 319 → 37 → 319 pt |
+| Canceled resize from folded state | Reopening produced 137 pt | Reopening restores the prior 255 pt |
