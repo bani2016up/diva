@@ -15,3 +15,16 @@ The initial executable check failed with no library. Building required explicitl
 The ARM32 flags failed on this Mac until CMake used `aarch64` for the upstream processor check.
 Current clang also rejects a redundant template prefix in sfizz's bundled `atomic_queue` without a compatibility flag.
 The script now builds and verifies the native architecture and exported `sfizz_render_block` symbol.
+
+## SFZ definitions and portable banks
+
+`cargo test --offline -p diva-sfz --test collection` initially failed with unresolved `collect`, `open` and `SfzError`.
+Four tests now cover nested includes, definition-relative samples, path separators, spacing, comments, macros, simultaneous opcodes and round robin.
+They reopen a collected bank after deleting its source. Missing samples, escaping links, absolute paths and recursive definitions fail independently.
+`cargo clippy --offline -p diva-sfz --all-targets -- -D warnings` passed.
+
+The sampler and storage share this resolver. Each include keeps a portable file, while sfizz receives a validated flattened definition.
+Imported samples resolve beside their definition with a fallback to the main SFZ directory.
+Explicit `default_path` starts at the declaring definition. Imported sibling paths are rewritten before collection.
+Stored references cannot be absolute or traverse parents. V1 accepts local WAV and FLAC files.
+Embedded samples and SFZ generators are outside the local sample contract.
