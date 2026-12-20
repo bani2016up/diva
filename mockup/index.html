@@ -1504,6 +1504,13 @@ function focusNode(n) {
   centerNode(n);
   if(n.type) panelOf(n).parentElement.focus({preventScroll:true});
 }
+function revealAddition(n,source=null) {
+  // Return first to the editor that started the insertion, then to its overview.
+  overview={...view,previous:overview,origin:selected};
+  selected=source?{...bounds([source,n]),member:n}:n;
+  centerNode(selected);
+  panelOf(n).parentElement.focus({preventScroll:true});
+}
 function centerNode(n,top=62) {
   view=frameBounds(n,2.4,false,top);
   // Keep the sum visible when both outputs feed a nearby Blender.
@@ -1520,12 +1527,17 @@ function centerNode(n,top=62) {
 }
 function restoreView() {
   if(inspected) { dismissCable();return }
-  selected=null;
   if(overview) {
-    view=overview;
-    overview=null;
+    const {previous=null,origin=null,...camera}=overview;
+    const target=origin||selected;
+    selected=origin;
+    view=camera;
+    overview=previous;
     if(view.auto) fit();
+    else if(view.focused && selected) centerNode(selected);
     else transform();
+    const n=target?.member||target;
+    if(n?.type) panelOf(n).parentElement.focus({preventScroll:true});
   }
 }
 
@@ -2509,16 +2521,18 @@ $("#signal-panel").addEventListener("click",event=>{
   if(t.id==="insert-arp") {
     const a=node(inspected.from), b=node(inspected.to);
     const n=makeNode("arp",0,song.nodes.length);
+    const obstacles=song.nodes.filter(item=>item!==a);
     n.x=b.x-n.width-100; n.y=a.y+(a.height-n.height)/2;
     n.color=branchColor(a);
-    a.x=Math.min(a.x,n.x-a.width-100);
+    const x=Math.min(a.x,n.x-a.width-100);
+    if(roomFor(a,x,a.y,obstacles) && roomFor(n,n.x,n.y,obstacles)) a.x=x;
+    else placeBeside(n,a,song.nodes);
     song.nodes.push(n);
     inspected.to=n.id;
     song.edges.push({from:n.id,to:b.id,out:0,gain:0});
     dismissCable();
     renderGraph();
-    fit();
-    focusNode(n);
+    revealAddition(n);
   }
   if(t.id==="disconnect") {
     song.edges.splice(song.edges.indexOf(inspected),1);
@@ -2816,28 +2830,46 @@ function switchProject(project) {
   render();
   fit();
 }
+function roomFor(n,x,y,obstacles) {
+  return !obstacles.some(o=>o.x<x+n.width+25 && x<o.x+o.width+25 && o.y<y+n.height+22 && y<o.y+o.height+22);
+}
+function placeBeside(n,source,obstacles) {
+  const x=source.x+source.width+100, y=source.y+(source.height-n.height)/2;
+  // Prefer a straight connection. If occupied, try the nearest free edge.
+  const options=[{x,y}];
+  for(const o of obstacles) options.push({x:o.x+o.width+100,y},{x,y:o.y-n.height-30},{x,y:o.y+o.height+30});
+  const distance=p=>Math.hypot(p.x-x,p.y-y);
+  Object.assign(n,options.sort((a,b)=>distance(a)-distance(b)).find(p=>roomFor(n,p.x,p.y,obstacles)));
+}
 function addNode(type) {
   clearSelection();
   const source=pending?node(pending.id):view.focused?(selected?.member||selected):null;
   const n=makeNode(type,song.nodes.filter(n=>n.type===type).length,song.nodes.length);
   if(type==="splitter" && n.index) n.name=types.splitter+" "+(n.index+1);
+  const obstacles=[...song.nodes,...song.groups.map(groupBounds)];
   if(type==="osc") {
     const pattern=createPattern(song.patterns,n.voice);
     n.clips=[placement(0,pattern)];
     editPlacement(n,n.clips[0]);
-  }
-  const obstacles=[...song.nodes,...song.groups.map(groupBounds)];
-  while(obstacles.some(o=>o.x<n.x+n.width+25 && n.x<o.x+o.width+25 && o.y<n.y+n.height+22 && n.y<o.y+o.height+22)) n.y+=174;
+    // Keep source columns close to the existing three-row arrangement.
+    let slot=n.index;
+    do {
+      n.x=columns.osc-Math.floor(slot/3)*(n.width+100);
+      n.y=194+slot%3*rowHeight-n.height/2;
+      slot++;
+    } while(!roomFor(n,n.x,n.y,obstacles));
+  } else if(source) placeBeside(n,source,obstacles);
+  else while(!roomFor(n,n.x,n.y,obstacles)) n.y+=174;
   song.nodes.push(n);
   dismissCable();
   if(pending && inputs(n) && midi(source,true)===midi(n,false)) delete pending.error;
   else pending=null;
   render();
-  fit();
   if(type==="osc") {
-    focusNode(n);
     revealLane(`[data-lane="${n.id}"]`);
-  }
+    revealAddition(n);
+  } else if(source || !view.auto) revealAddition(n,source);
+  else fit();
 }
 $("#first").onclick=()=>addNode("osc");
 $("#next-instrument").onclick=()=>addNode("inst");
@@ -2915,7 +2947,7 @@ $("#pointer").onclick=()=>setMode("pointer");
 $("#minus").onclick=()=>zoom(view.scale/1.2);
 $("#plus").onclick=()=>zoom(view.scale*1.2);
 $("#scale").onclick=()=>zoom(1);
-$("#fit").onclick=()=>fit(false);
+$("#fit").onclick=()=>fit();
 
 // Separate drag operations keep graph coordinates independent of time.
 canvas.addEventListener("pointerdown",event=>{
@@ -3650,7 +3682,7 @@ document.addEventListener("keydown",event=>{
   }
   if(event.key===" " && event.target.closest("button:focus-visible")) return;
   const action={" ":play,"l":()=>$("#loop").click(),"home":()=>$("#start").click(),
-    "f":()=>fit(false),"h":()=>setMode("hand"),"v":()=>setMode("pointer"),
+    "f":()=>fit(),"h":()=>setMode("hand"),"v":()=>setMode("pointer"),
     "+":()=>zoom(view.scale*1.2),"=":()=>zoom(view.scale*1.2),"-":()=>zoom(view.scale/1.2),
     "?":openGuide}[event.key.toLowerCase()];
   if(action) {event.preventDefault(); if(!event.repeat) action()}
