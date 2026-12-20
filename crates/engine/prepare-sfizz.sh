@@ -18,6 +18,10 @@ if [ ! -f "$archive" ]; then
 fi
 printf '%s  %s\n' "$sha" "$archive" | shasum -a 256 -c -
 tar -xzf "$archive" -C "$root"
+# In the pinned release hint_ram_based falls through into hint_stealing.
+# Finish that case so preloading a patch does not emit a false diagnostic.
+sed -i '' 's/filePool.setRamLoading(member.read(Default::ramBased));/& break;/' \
+    "$root/sfizz-$version/src/sfizz/Synth.cpp"
 # atomic_queue uses a redundant template prefix rejected by recent Apple clang.
 cmake -S "$root/sfizz-$version" -B "$prefix/build" \
     -DCMAKE_CXX_FLAGS=-Wno-missing-template-arg-list-after-template-kw \

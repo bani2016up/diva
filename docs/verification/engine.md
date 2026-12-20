@@ -28,3 +28,62 @@ Imported samples resolve beside their definition with a fallback to the main SFZ
 Explicit `default_path` starts at the declaring definition. Imported sibling paths are rewritten before collection.
 Stored references cannot be absolute or traverse parents. V1 accepts local WAV and FLAC files.
 Embedded samples and SFZ generators are outside the local sample contract.
+
+## Local Instruments
+
+`cargo test --offline -p diva-engine --lib sampler_tests` first failed to resolve the native sampler.
+Seven tests now verify pitch, velocity layers, round robin, stereo balance, unmapped pitches, separate voices, envelopes and invalid replacements.
+One test removes the sample tree after preparation, then verifies the end of a 44,000-frame render.
+The native adapter injects two unused high-resolution CCs for Attack and Release. It samples them at note onset.
+Every Instrument owns an sfizz instance. Samples are loaded into RAM before activation.
+The first native run emitted an incorrect voice-stealing diagnostic for every RAM preload.
+The script now terminates the upstream `hint_ram_based` case before `hint_stealing`. Rebuilding and repeating the test eliminated these diagnostics.
+
+The generated stereo fixture measured a maximum channel ratio error of 0.154% through sfizz's pan stages.
+The test allows 0.2%. Envelope timing tests distinguish audible energy from voice retirement.
+A 440 Hz tone at 48 kHz initially took 2,397 frames to drop below −60 dB after note-off at Release 0.
+At 1 ms it took only 221 frames. sfizz 1.2.3 uses a 50 ms linear fade at zero and floors positive exponential releases at 6 ms.
+Diva maps 0–6 ms to that shortest exponential release. The low-level final fade can keep a voice active for about 56 ms.
+A separate regression asserts that the other held pitch continues and reset silences the very next sample.
+A filename without a directory also failed initially. It now resolves from the working directory.
+
+### FreePats input banks
+
+Run `cargo run --offline -p diva-engine --example bank_probe -- <paths to source .sfz files>`.
+The input banks below precede any arrangement-specific remapping. The probe rendered each MIDI pitch independently for 100 ms at 48 kHz.
+It used velocity 100 and Attack 0. Peaks are before Diva pan, Volume and sends.
+The number of audible keys can be smaller than the span. Preparation times are one run in a debug Rust build with a release sfizz library.
+
+| Source bank and revision | Channels | Load ms | First–last key | Audible keys | Peak dBFS |
+| --- | --- | ---: | --- | ---: | ---: |
+| Clarinet-20190818 | Mono | 51.6 | 45-91 | 47 | -15.7 |
+| ConcertHarp-20200702 | Mono | 96.3 | 28-102 | 75 | -11.3 |
+| DrawbarOrganEmulation-20190712 | Mono | 23.5 | 33-98 | 66 | -15.7 |
+| EGuitarFSBS-clean bridge small 20260807 | Mono | 53.9 | 35-86 | 52 | -15.6 |
+| EGuitarFSBS-jazz bridge small 20260807 | Mono | 63.3 | 35-86 | 52 | -15.6 |
+| FM-Piano2 20161112 | Mono | 80.5 | 26-103 | 78 | -15.4 |
+| FingerBassYR 20190930 | Mono | 27.7 | 26-45 | 20 | -15.7 |
+| Glass-20191227 | Mono | 215.8 | 69-93 | 25 | -15.5 |
+| Hang-D-minor 20220330 | Stereo | 133.2 | 57-74 | 9 | -15.7 |
+| Kalimba-20190723 | Mono | 54.9 | 48-84 | 37 | -15.2 |
+| LatelyBass 20240409 | Mono | 22.4 | 21-103 | 83 | -15.7 |
+| NewAge 20190730 | Mono | 48.1 | 34-98 | 65 | -15.6 |
+| PickedBassYR 20190930 | Mono | 24.8 | 26-46 | 21 | -15.7 |
+| SpanishClassicalGuitar-20190618 | Mono | 99.1 | 29-88 | 60 | -15.7 |
+| SweepPad 20190813 | Mono | 38.1 | 33-96 | 64 | -15.7 |
+| SynthBassLead 20200522 | Stereo | 46.1 | 21-108 | 88 | -15.3 |
+| SynthBrass2 20240610 | Stereo | 24.5 | 36-100 | 65 | -16.6 |
+| SynthCrystal 20190812 | Mono | 27.9 | 32-103 | 72 | -15.7 |
+| SynthPadChoir 20200516 | Stereo | 58.9 | 33-108 | 76 | -15.2 |
+| SynthStrings2 20200528 | Mono | 47.7 | 24-101 | 78 | -15.8 |
+| SynthesizerPercussion-20220718 | Mono | 15.8 | 48-66 | 19 | -15.7 |
+| TenorSaxophone-small-20200717 | Mono | 41.0 | 38-90 | 53 | -15.7 |
+| TubularBells small 20241130 | Mono | 41.1 | 57-85 | 29 | -15.0 |
+| Ukulele 20260811 | Mono | 23.7 | 47-86 | 31 | -18.7 |
+| UprightPianoKW-20220221 | Stereo | 253.0 | 21-108 | 88 | -15.6 |
+| WorldPercussion 20200905 | Mono | 172.0 | 48-71 | 24 | -15.7 |
+| Xylophone-MediumMallets-20200706 | Stereo | 30.1 | 46-99 | 54 | -15.5 |
+
+Repeating the probe with `--release=48` before the SynthesizerPercussion file measured a 20 ms kick gate.
+After note-off, the last frame above −60 dB relative to its attack was 181 at Release 0, 1 and 6 ms.
+At 50 ms it was 1,543 and at 350 ms it was 7,147. Explicit reset immediately returned silent samples.
