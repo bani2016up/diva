@@ -88,31 +88,19 @@ header {
 .tools > * { pointer-events: auto }
 #add { padding: 0 13px; height: 36px }
 #scale { width: 51px; height: 26px; font-size: 12px; color: #dedee4 }
-#scene { position: absolute; transform-origin: 0 0; width: 0; height: 0; will-change:transform }
+#scene { position: absolute; transform-origin: 0 0; width: 0; height: 0 }
 #links { position: absolute; width: 1px; height: 1px; overflow: visible }
 .cable { cursor: pointer; color: var(--tint) }
 .cable .hit { stroke: transparent; stroke-width: 24px; fill: none; pointer-events: stroke }
-.cable .wire { fill: none; stroke: currentColor; stroke-width: 1.8 }
-.cable.midi .wire { stroke-dasharray: 6 6; stroke-width: 1.7 }
+.cable .wire { fill: none; stroke: currentColor; stroke-width: var(--stroke) }
+.cable.midi .wire { stroke-dasharray: 6 6 }
 .cable:focus-visible, .cable.chosen { outline: none }
 .cable:is(:focus-visible, .chosen) .wire { stroke-width: 3.2; stroke: white }
 .edge-value { font-size: 11px; text-anchor: middle; fill: currentColor }
-.node {
-  position: absolute; display: block; text-align: left; width: 208px; height: 130px;
-  background: var(--surface); border-radius: 11px;
-  box-shadow: inset 0 0 0 1px #343438, 0 4px 12px #0006; color: var(--text);
-  cursor: grab; touch-action: none;
-}
-.node:active { cursor: grabbing }
-.node .type { font-size: 12px; color: #bebec7; gap: 8px; font-weight: 500; height: 18px }
-.type svg:first-child { color: var(--tint) }
-.type svg:last-child { color: #91919c }
-.node h3 { font-weight: 550; font-size: 17px; margin: 7px 0 10px; letter-spacing: -.4px }
-.node-preview { height: 50px; color: var(--tint); overflow: hidden }
-.node-preview svg { width: 100%; height: 100% }
+
 .port {
   display: block; position: absolute; z-index: 1; width: 24px; height: 24px;
-  transform: translate(-50%,-50%); border-radius: 50%; cursor: crosshair;
+  transform: translate(-50%,-50%) scale(var(--socket)); border-radius: 50%; cursor: crosshair;
 }
 .port::before {
   content: ""; display: block; margin: 6px; width: 8px; height: 8px;
@@ -121,19 +109,11 @@ header {
 }
 .port.midi::before { border-radius: 3px }
 .port.pending::before, .port:focus-visible::before { background: var(--tint) }
-.master { width: 190px; height: 270px }
-.master h3 { font-size: 18px; margin: 0 }
-.master .type { height: 23px }
-.master .type svg:first-child { color: #ebebef }
-.master .node-preview { height: 77px; margin: 16px 0 12px }
+
 .master-level { font: 10px var(--mono); gap: 8px; color: #b6b6be; margin: 4px 0 }
 .segments { flex: 1; height: 8px; background: #303035; mask: repeating-linear-gradient(90deg, black 0 3px, transparent 3px 5px) }
 .segments span { display: block; height: 100%; background: linear-gradient(90deg,#a5a5ad, white 79%,#ffb481 90%,var(--accent)) }
-.master-scale { justify-content: space-between; font: 10px var(--mono); color: #aaaab2; margin: 8px 0 14px 14px }
-.master-value { font-size: 12px; margin-top: 12px; border-top: 1px solid #303036; padding-top: 11px }
-.master-slider { height: 4px; background: #3c3c40; margin: 11px 0 0; border-radius: 4px }
-.master-slider span { display: block; height: 100%; position: relative; background: #d6d6dc; border-radius: 4px }
-.master-slider span::after { content: ""; position: absolute; width: 5px; height: 14px; background: white; right: 0; top: -5px; border-radius: 2px }
+
 #empty {
   position: absolute; left: 40%; top: 48%; transform: translate(-50%, -50%);
   text-align: center; color: var(--muted); padding: 10px; width: min(94%, 320px);
@@ -215,51 +195,91 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .swatches button:hover { background: var(--swatch); outline: 1px solid white; outline-offset: 2px }
 .swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px #111, 0 0 0 3px white }
 .swatches input { width: 24px; height: 25px; padding: 0; cursor: pointer }
-/* Content changes with magnification. Every editor stays in the node's bounds. */
+/* The editor is the node at every magnification. */
 #dots { pointer-events:none; position:absolute; inset:-24px; background:radial-gradient(circle,#202023 .8px,transparent 1px) 0 0/22px 22px; will-change:transform }
-.node .face { width:100%;height:100%;padding:13px 15px 14px;cursor:grab;display:block;text-align:left;border-radius:inherit }
-.node.master .face { padding:17px }
-.node.open { border-radius:3px;box-shadow:none;background:none }
-.node.open .face { display:none }
+.node { position:absolute; cursor:grab; border-radius:10px; touch-action:none; }
+.node:active,.editor-head:active,.group-head:active { cursor:grabbing }
 .editor {
-  position:absolute; inset:0 auto auto 0; width:832px;height:520px;transform:scale(.25);transform-origin:top left;
-  border:1px solid color-mix(in srgb,var(--tint) 48%,#37373a); background:#101013; border-radius:13px;
-  overflow:hidden;cursor:default; display:flex;flex-direction:column; font-size:14px;line-height:1.25;
+  position:absolute; inset:0; transform-origin:top left; border:1px solid #414147;
+  background:#131316; border-radius:inherit; overflow:hidden; display:flex;
+  flex-direction:column; font-size:14px; line-height:1.25;
 }
-.master .editor { width:380px;height:540px;transform:scale(.5) }
-.editor-head { background:#18181c; border-bottom:1px solid #333339; padding:0 16px; height:52px; flex:none; gap:11px;cursor:grab }
-.editor-head:active { cursor:grabbing }
+.editor-head {
+  background:#1b1b20; border-bottom:1px solid #333339; padding:0 9px;
+  height:35px; flex:none; gap:6px; cursor:grab; white-space:nowrap; letter-spacing:-.3px;
+}
 .editor-head > svg { color:var(--tint) }
-.editor-head strong { font-size:17px;letter-spacing:-.4px;font-weight:550 }
-.editor-head .rule { margin:0 2px;background:#393940 }
-.editor-head .icon-btn { width:28px;height:28px }
-.editor-head small { font-size:13px; color:var(--muted) }
+.editor-head strong { font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis }
+.editor-head .icon-btn { width:20px;height:21px;opacity:.65;margin-left:auto }
+.editor-head small { font-size:13px;color:var(--muted) }
 .editor select { padding:5px 8px; background:#26262c; border-color:#3a3a43 }
 .editor input { accent-color:var(--tint) }
 .editor .plot { color:var(--tint);flex:1;min-height:0 }
 .editor .plot svg { height:100%;width:100% }
 .editor label { font-size:13px }
 .editor output { color:var(--tint);font-size:13px }
-.editor .panel { padding:20px;display:flex;flex-direction:column;gap:22px;flex:1;min-height:0 }
-.editor .panel .plot { padding:16px;background:#09090b;border:1px solid var(--line);border-radius:8px }
+.editor .panel { padding:16px;display:flex;flex-direction:column;gap:14px;flex:1;min-height:0 }
+.editor .panel .plot { padding:10px;background:#09090b;border:1px solid var(--line);border-radius:8px }
 .editor .panel .row label { flex:1 }
-.editor .panel .row { gap:18px }
-.editor .panel .plot + .row { padding:0 6px }
-.editor .panel .plot { position:relative }
-.editor .panel .plot .caption { position:absolute;top:10px;left:15px;font-size:12px }
-.master .panel { overflow:auto }
-.master .panel .plot { flex:none;height:145px }
-.master-inputs { display:grid;gap:6px;overflow:auto }
-.master-inputs button { justify-content:space-between }
-#canvas.closeup .port { transform:translate(-50%,-50%) scale(.39) }
-#canvas.closeup .wire { stroke-width:.78px }
-#canvas.closeup .cable.midi .wire { stroke-dasharray:3 2 }
-#canvas.closeup .cable .hit { stroke-width:9px }
-#canvas.closeup .cable .arrow { display:none }
-#canvas.closeup .reading { opacity:.78 }
-#canvas.closeup .edge-value { font-size:6px }
-body.pan .editor, body.pan .face { pointer-events:none }
-body.pan .node { cursor:grab }
+.editor .panel .row { gap:16px }
+.osc .editor {width:832px;height:520px;transform:scale(.3125);border-radius:32px;border-width:3px}
+.osc .editor-head {height:98px;padding:0 23px;gap:16px}
+.osc .editor-head strong {font-size:48px;letter-spacing:-1.3px}
+.osc .editor-head small {font-size:26px}
+.osc .editor-head > svg {width:50px;height:50px}
+.osc .editor-head .icon-btn {width:50px;height:50px}
+.osc .editor-head .icon-btn svg {width:36px;height:36px}
+.inst .editor,.arp .editor {width:200%;height:200%;transform:scale(.5);border-radius:20px;border-width:2px}
+:is(.inst,.arp) .editor-head {height:63px;padding:0 16px;gap:12px}
+:is(.inst,.arp) .editor-head strong {font-size:30px;letter-spacing:-.6px}
+:is(.inst,.arp) .editor-head > svg {width:33px;height:33px}
+:is(.inst,.arp) .editor-head .icon-btn {width:32px;height:32px}
+:is(.inst,.arp) .editor-head .icon-btn svg {width:23px;height:23px}
+.inst .panel {gap:10px}
+.inst .swatches {margin-left:auto;gap:6px}
+.inst .swatches button {width:16px;height:16px}
+.inst .panel label,.inst output,.arp .panel label {font-size:16px}
+.inst .panel input[type=range] {margin-bottom:0}
+.arp .panel {gap:6px}
+.arp .plot {padding:2px 6px}
+.arp label {display:flex;gap:8px;align-items:center}
+.master .panel {gap:9px;padding:14px}
+.master .panel .plot {padding:0;border:0}
+.master-inputs { display:grid;gap:3px;overflow:auto;max-height:64px }
+.master-inputs button { justify-content:space-between;font-size:11px;height:19px;border-radius:4px;padding:0 6px }
+.master .panel label,.master output {font-size:12px}
+.master .panel input {margin-bottom:0}
+.node.marked .editor,.node:focus-visible .editor {border-color:var(--tint)}
+.node.marked {outline:2px solid var(--tint);outline-offset:3px}
+.node:focus-visible {outline:none}
+.node:hover .editor {border-color:#777781}
+.editor :is(.dial output,.note-tools,.beats,.cell[aria-pressed=true]::after,.panel .subtle,.editor-head small),
+.edge-value { opacity:var(--detail,1) }
+#canvas.distant .editor,body.pan :is(.editor,.port,.group-head,.group-resize,.cable,.cable .hit) {pointer-events:none}
+#canvas.distant .node {cursor:zoom-in}
+#canvas.distant .node:active,body.pan #canvas .node {cursor:grab}
+
+/* Group bounds and tint belong to the canvas. Cables and nodes remain siblings. */
+.group {
+  position:absolute;pointer-events:none;border-radius:16px;
+  background:color-mix(in srgb,var(--tint) 5%,transparent);
+  border:1.5px dashed color-mix(in srgb,var(--tint) 43%,transparent);
+}
+.group-head {height:37px;gap:8px;padding:0 10px 0 16px;pointer-events:auto;color:var(--tint);cursor:grab}
+.group-head strong {font-size:16px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-head .icon-btn {width:25px;height:25px;color:inherit}
+.group-resize {position:absolute;bottom:2px;right:2px;cursor:nwse-resize;width:18px;height:18px;pointer-events:auto}
+.group-resize::after {content:"";position:absolute;inset:2px;border-right:2px solid var(--tint);border-bottom:2px solid var(--tint);border-radius:0 0 10px 0;opacity:.7}
+#menu .swatches {padding:0 10px;margin:9px 0}
+#menu .swatches button {padding:0;width:18px;height:18px}
+#group-name {margin:3px 6px 6px;padding:7px;background:#101012;width:calc(100% - 12px);user-select:text}
+#group-selection {color:#e0e0e5}
+#dock {position:relative;max-height:calc(100dvh - 230px)}
+#resize {position:absolute;top:-5px;height:11px;width:100%;z-index:3;cursor:ns-resize;touch-action:none}
+#resize::before {content:"";border-radius:3px;background:#58585e;width:44px;height:3px}
+#resize:is(:hover,:active)::before {background:#d6d6dc}
+#resize:hover {background:transparent}
+
 #signal-panel {
   position:absolute; z-index:5; left:50%; top:66px; width:min(745px,94%); transform:translateX(-50%);
   background:#131316; border:1px solid #44444c; border-radius:11px;box-shadow:0 14px 60px #000b;overflow:hidden;
@@ -317,60 +337,37 @@ body.pan .node { cursor:grab }
 .stem:focus-within { outline:1px solid var(--accent) }
 .pattern-cursor { position:absolute;pointer-events:none;top:0;bottom:0;width:1px;background:var(--accent) }
 .pattern-cursor::before {content:"";position:absolute;left:-4px;top:0;border:4.5px solid transparent;border-top:7px solid var(--accent)}
-/* Audio Pack */
-.rack {
-  flex:1;position:relative;background:radial-gradient(circle,#28282e .8px,transparent .95px) #09090b 0 0/15px 15px;
-}
-.rack > svg { position:absolute;inset:0;width:100%;height:100%;color:var(--tint);pointer-events:none }
-.fx {
-  display:flex;flex-direction:column;position:absolute;border-radius:8px;background:#19191e;
-  border:1px solid #414149;color:#f6f6f9;box-shadow:0 4px 10px #0005;
-}
-.fx h4 { border-bottom:1px solid #36363e;margin:0;gap:7px;height:32px;padding:0 9px;font-weight:500;letter-spacing:-.15px;font-size:13px }
-.fx h4 svg {color:var(--tint)}
-.fx .switch {border-radius:50%;width:14px;height:14px;background:#37373d;border:1px solid #797980}
-.fx .switch[aria-pressed=true] {background:var(--tint);border:3px solid #28282d;box-shadow:0 0 0 1px color-mix(in srgb,var(--tint) 58%,transparent)}
+/* Standalone audio processors */
+.switch {border-radius:50%;width:13px;height:13px;background:#37373d;border:1px solid #797980}
+.switch[aria-pressed=true] {background:var(--tint);border:3px solid #28282d;box-shadow:0 0 0 1px color-mix(in srgb,var(--tint) 66%,transparent)}
 .fx.bypass .scope,.fx.bypass .dials { opacity:.35 }
-.fx .scope { margin:9px 9px 0;color:var(--tint); background:#0c0c10;border-radius:4px;flex:1;min-height:0;overflow:hidden }
+.fx .scope { margin:8px 9px 0;color:var(--tint);background:#0b0b0e;border-radius:4px;flex:1;min-height:0;overflow:hidden }
 .fx .scope svg {width:100%;height:100%}
-.fx .dials {display:flex;justify-content:space-evenly;gap:2px;padding:8px 3px 9px}
-.dial { position:relative;display:grid;justify-items:center;gap:3px; min-width:55px;cursor:ns-resize }
-.dial svg {width:36px;height:36px}
+.fx .dials {display:flex;justify-content:space-evenly;gap:2px;padding:7px 3px 8px}
+.dial { position:relative;display:grid;justify-items:center;gap:2px; min-width:55px;cursor:ns-resize }
+.dial svg {width:29px;height:29px}
 .dial span { color:#bdbdc6;font-size:11px }
 .dial output { color:#f4f4fa;font:11px var(--mono) }
 .dial:focus-visible {outline:1px solid var(--tint);border-radius:4px}
-.fx .compact {width:100%;border:0;background:#25252b;font:11px var(--font);padding:4px}
-.fx .source {color:#bcbcc4;text-align:center;font-size:11px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;margin:8px 6px 0}
-.fx .io { padding:9px;display:grid;gap:9px;text-align:center}
-.fx .io small {font-size:11px;color:#c5c5cc}
-.fx .io output { font-size:12px }
-.fx .io svg {width:100%;height:34px;color:var(--tint)}
-.fx .io .row {justify-content:center}
-.fx-socket { position:absolute; width:9px;height:9px;border:1.6px solid var(--tint);background:#101013;border-radius:50%;transform:translate(-50%,-50%) }
-.fx .room {font-size:11px;color:var(--tint);gap:1px}
-.fx .room:hover {color:white;background:#32323b}
-.rack-footer { height:37px;gap:8px; border-top:1px solid #2d2d34;background:#151519;padding:0 16px;color:#bfbfc8;font-size:12px }
-.rack-footer svg {color:var(--tint)}
-.rack-footer output {font-size:12px}
-.midzoom .node:not(.master) .editor-head strong {font-size:21px}
-.midzoom .editor-head small,.midzoom .editor label,.midzoom .editor select,
-.midzoom .editor .subtle,.midzoom .note-tools .toggle,.midzoom .fx h4 {font-size:16px}
-.midzoom .fx h4 {gap:5px;padding:0 6px}
-.midzoom .fx h4 svg,.midzoom .note-tools .note-count {display:none}
-.midzoom .dial span,.midzoom .dial output,.midzoom .fx .source,.midzoom .fx .room,
-.midzoom .key,.midzoom .cell[aria-pressed=true]::after,.midzoom .rack-footer,.midzoom .fx select {font-size:14px}
-.midzoom .fx .io {padding-inline:4px}
-.midzoom .editor .icon-btn {width:34px;height:34px}
+.splitter .io { padding:8px 10px;display:grid;gap:4px;text-align:center;flex:1}
+.splitter .io svg {width:100%;height:36px;color:var(--tint)}
+.splitter .io select {font-size:12px;width:100%}
+.splitter .io small {font-size:12px;color:#c5c5cc}
+.mix {display:flex;flex:1;flex-direction:column;justify-content:space-evenly;gap:4px;padding:6px 14px;overflow:auto}
+.mix,.master-inputs {overscroll-behavior:contain}
+.mix label {display:block;flex-shrink:0}
+.mix .row,.mix output {font-size:11px;gap:4px}
+.mix input[type=range] {display:block;margin:3px 0}
+.mix span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 
 .scale-labels { justify-content: space-between; font: 11px var(--mono); color: #aaaab5 }
 .plot.spectrum { padding-bottom: 18px }
 .danger { color: #ffa698 }
 @media (hover:hover) {
-  button:where(:not(:disabled,.node,.face,.port,.clip,.cell,.switch)):hover { background-color: #303035; color: white }
+  button:where(:not(:disabled,.node,.port,.clip,.cell,.switch,#resize)):hover { background-color: #303035; color: white }
   #play:hover, .primary:hover { background-color: #ffa375; color: black }
   .port:hover::before { background: var(--tint) }
-  .node:not(.open):hover { box-shadow: inset 0 0 0 1px #696972 }
-  .cable:hover .wire { stroke-width: 3px }
+  .cable:hover .wire { stroke-width: calc(var(--stroke) * 1.55) }
   .clip:hover { border-color: currentColor }
   .cell:hover { box-shadow: inset 0 0 0 1px white }
 }
@@ -416,6 +413,7 @@ body.pan .node { cursor:grab }
       <button id="pointer" class="icon-btn" data-icon="pointer" title="Select and move nodes (V)" aria-pressed="true"></button>
       <button id="hand" class="icon-btn" data-icon="hand" title="Pan canvas (H)" aria-pressed="false"></button>
     </div>
+    <button id="group-selection" class="control outlined" hidden></button>
     <button id="return" class="control" hidden>Back to graph <kbd>Esc</kbd></button>
     <div class="grow" style="pointer-events:none"></div>
     <div class="cluster">
@@ -427,6 +425,7 @@ body.pan .node { cursor:grab }
     </div>
   </div>
   <div id="scene">
+    <div id="groups"></div>
     <svg id="links" aria-label="Connections"></svg>
     <div id="nodes"></div>
   </div>
@@ -443,9 +442,11 @@ body.pan .node { cursor:grab }
 <dialog id="guide">
   <div class="row"><h2>Diva prototype</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide"></button></div>
   <p>This is a silent design study. Playback, spectra and meters are simulated. Reload to reset the session.</p>
-  <p>Pinch or use Command + scroll to zoom into a node. Click its preview to center it. Drag the header to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
+  <p>Pinch or use Command + scroll to zoom into a node. Click a small node or its header to center it. Drag the header to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
+  <p>Shift-click nodes and press ⌘G to group them. Drag the group title to move its members. Use the group menu to rename, recolor or ungroup.</p>
+  <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Connect several audio sources to sum them. Use Blender for separate gains.</p>
   <p>Click a dashed MIDI connection to insert an Arpeggiator. Click an audio connection to choose its signal display.</p>
-  <p>Drag a colored block to move it in time. Click the ruler to seek. Switch between the demo and a blank canvas from the project menu.</p>
+  <p>Drag the top edge of the timeline to resize it. Drag a colored block to move it in time. Click the ruler to seek. Switch between the demo and a blank canvas from the project menu.</p>
   <div class="row">Play or pause <kbd>Space</kbd></div>
   <div class="row">Loop song <kbd>L</kbd></div>
   <div class="row">Select or pan <kbd>V / H</kbd></div>
@@ -471,7 +472,11 @@ const shapes = {
   osc: "M3 16h4m-1-5h5m-1-5h6m-2 10h6m-3-5h4",
   arp: "M2 19h5v-5h5V9h5V4h5",
   inst: "M2 12h3l3-9 4 18 4-15 3 6h3",
-  pack: "M2 7l10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5",
+  group: "M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M8 8h8v8H8z",
+  eq:"M3 19C9 19 6 11 12 11S16 5 21 5", comp:"M3 20l10-12 8-2M3 4v16h18",
+  sat:"M2 19h4c7 0 5-14 12-14h4", verb:"M3 3v18m4-15v12m4-10v8m4-6v4m4-3v2",
+  delay:"M3 4v16m3-12v8m4-10v12m3-8v4m4-6v8m3-5v2",
+  blender:"M3 5h4c5 0 5 7 11 7h3M3 19h4c5 0 5-7 11-7", splitter:"M3 12h4c5 0 5-7 11-7h3M7 12c5 0 5 7 11 7h3",
   master: "M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14",
   silent: "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6",
   more: "M4 12h.2M12 12h.2M20 12h.2", check: "M4 12l5 5L20 6",
@@ -491,13 +496,14 @@ $("#add").insertAdjacentHTML("afterbegin", icon("plus",16));
 
 // Each fixture is a separate in-memory project. Time is measured in bars from zero.
 const palette = ["#b49aff","#5adcc5","#ffab72","#7ab7ff","#f58db5","#e2d674"];
-const types = {osc:"Oscillator", arp:"MIDI processor", inst:"Instrument", pack:"Audio Pack", master:"Master"};
-const titles = {
-  osc: ["Chords","Bassline","Drums"],
-  inst: ["Glass Keys","Sub Pulse","Studio Kit"],
-  pack: ["Air & Space","Low End","Drum Bus"]
+const types = {
+  osc:"Oscillator", arp:"Arpeggiator", inst:"Instrument", blender:"Blender",
+  eq:"EQ", splitter:"Splitter", verb:"Reverb", delay:"Delay", comp:"Compressor", sat:"Saturator", master:"Master"
 };
-const columns = {osc:0, inst:340, pack:680, master:1070};
+const titles = {osc:["Chords","Bassline","Drums"],inst:["Glass Keys","Sub Pulse","Studio Kit"]};
+const sizes = {osc:[260,162.5],inst:[198,162],arp:[198,162],master:[190,275],comp:[170,146],splitter:[138,146]};
+const columns = {osc:0,arp:350,inst:680,master:1420};
+
 const noteNames = ["B","A♯","A","G♯","G","F♯","F","E","D♯","D","C♯","C"];
 const patterns = [
   [[0,2,4,7],[3,4,7,11],[6,0,4,7],[8,2,6,9],[11,2,6,9],[14,0,4,7]],
@@ -509,31 +515,55 @@ const arrangement = [
   [[4,4],[8,4],[12,4],[16,4],[20,4],[24,4],[28,4]],
   [[2,2],[4,4],[8,8],[16,4],[20,4],[26,2],[28,4]]
 ];
-function makeNode(type, index, id) {
-  const voice = index % 3;
-  const n = {type, id, index, voice, x:columns[type], y:index*181,
-    name:(titles[type]?.[voice] || "Master") + (index < 3 ? "" : " " + (index+1)),
-    color:palette[index % palette.length]};
-  if (type === "master") Object.assign(n, {y:111, color:"#e4e4ea", gain:-3});
-  if (type === "inst") Object.assign(n, {attack: [40,5,0][voice], release: [640,200,90][voice]});
-  if (type === "pack") Object.assign(n,packSettings(voice));
-  if (type === "osc") Object.assign(n, {
-    notes:patterns[voice].flatMap(([x,...pitches]) => pitches.map(y => [x,y,72+(x*19+y*13)%47])),
-    clips:structuredClone(arrangement[voice]), velocity:true, muted:false, solo:false, rate:1, repeat:true
+function makeNode(type,index,id) {
+  const voice=index%3, [width,height]=sizes[type]||[150,146];
+  const n={type,id,index,voice,width,height,x:columns[type]??990,y:90+index*204,
+    name:(titles[type]?.[voice]||types[type])+(index<3?"":" "+(index+1)),
+    color:titles[type]?palette[index%palette.length]:"#cbcbd3"};
+  if(type==="master") Object.assign(n,{y:334.5,color:"#e4e4ea",gain:-3});
+  if(type==="inst") Object.assign(n,{attack:[40,5,0][voice],release:[640,200,90][voice]});
+  if(type==="arp") Object.assign(n,{direction:"Up",bypass:false});
+  if(type==="splitter") n.split="90 Hz split";
+  if(fields[type]) for(const key of fields[type]) n[key]=params[key][5];
+  if(type==="osc") Object.assign(n,{
+    notes:patterns[voice].flatMap(([x,...pitches])=>pitches.map(y=>[x,y,72+(x*19+y*13)%47])),
+    clips:structuredClone(arrangement[voice]),velocity:true,muted:false,solo:false,rate:1,repeat:true
   });
   return n;
 }
 function makeProject(demo) {
-  const nodes=[makeNode("master",0,0)], edges=[];
-  if (demo) {
-    for(let i=0;i<3;i++) {
-      const id=nodes.length;
-      nodes.push(makeNode("osc",i,id),makeNode("inst",i,id+1),makeNode("pack",i,id+2));
-      edges.push({from:id,to:id+1},{from:id+1,to:id+2},{from:id+2,to:0});
-    }
+  const nodes=[makeNode("master",0,0)], edges=[], groups=[];
+  function place(type,index,x,center) {
+    const n=makeNode(type,index,nodes.length);
+    n.x=x; n.y=center-n.height/2;
+    nodes.push(n);
+    return n.id;
   }
-  return {name:demo?"Night Drive":"Untitled", nodes, edges, time:demo?8.5:0, tempo:124, loop:false};
+  function link(from,to,out=0,gain=0) { edges.push({from,to,out,gain}) }
+  if(demo) {
+    const [keys,bass,kit]=[194,472,657].map((center,i)=>{
+      const source=place("osc",i,0,center), instrument=place("inst",i,349,center);
+      link(source,instrument);
+      return instrument;
+    });
+    const eq=place("eq",0,656,194), delay=place("delay",0,896,112);
+    const verb=place("verb",0,896,276), comp=place("comp",0,1136,194);
+    link(keys,eq);
+    link(eq,delay); link(eq,verb);
+    link(delay,comp); link(verb,comp); link(comp,0);
+    groups.push({name:"Air & Space",color:palette[0],members:[eq,delay,verb,comp],right:0,bottom:0});
+    link(bass,verb);
+    const split=place("splitter",1,662,472), sat=place("sat",1,896,452), blend=place("blender",1,1146,472);
+    link(bass,split);
+    link(split,sat); link(sat,blend,0,-4); link(split,blend,1,-1.5);
+    link(blend,0);
+    const drums=place("eq",2,896,657);
+    Object.assign(nodes[drums],{cut:44,high:5});
+    link(kit,drums); link(drums,0);
+  }
+  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,time:demo?8.5:0,tempo:124,loop:false};
 }
+
 let demo,blank,song,selected=null,inspected=null,pending=null,drag=null;
 let playing = false, previousTime = 0, mode = "pointer", signalView = "Spectrum + peak";
 let snap = 1, folded = false, view = {scale:1,x:0,y:0,auto:true};
@@ -623,69 +653,19 @@ function spectrum(w,h,voice,seed,bars=false) {
   });
   return `<path d="M0 ${h}${path}L${w} ${h}Z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="1.05" stroke-linejoin="round"/>`;
 }
-// Parameters are illustrative. The graph description feeds both levels of detail.
+// Each effect owns its own parameter values.
 const params={
-  roomGain:["Gain",-24,12,.5,"dB",0], gain:["Gain",-24,12,.5,"dB",0],
   cut:["Low cut",20,500,1,"Hz",86], high:["High shelf",-9,9,.5,"dB",3],
   decay:["Decay",.2,8,.1,"s",2.4], wet:["Mix",0,100,1,"%",38],
   time:["Time",40,900,1,"ms",324], feedback:["Feedback",0,95,1,"%",42],
   threshold:["Threshold",-48,0,1,"dB",-18], ratio:["Ratio",1,10,.5,":1",3],
-  roomCut:["Low cut",20,800,1,"Hz",220], roomHigh:["High shelf",-9,9,.5,"dB",-2],
   mix:["Mix",0,100,1,"%",67], drive:["Drive",0,24,1,"dB",6]
 };
-const devices={
-  input:["Blender","gain"], eq:["EQ","cut","high"], verb:["Reverb","decay","wet"],
-  delay:["Delay","time","feedback"], comp:["Compressor","threshold","ratio"],
-  roomEQ:["EQ","roomCut","roomHigh"], sat:["Saturator","drive","mix"], output:["Splitter"]
-};
-function packSettings(voice) {
-  const values=Object.fromEntries(Object.entries(params).map(([field,p])=>[field,p[5]]));
-  if(voice===1) Object.assign(values,{cut:32,high:-6,ratio:4});
-  if(voice===2) Object.assign(values,{cut:55,high:1.5,threshold:-12});
-  return {...values,split:"Through",nested:false,bypassed:{},routing:"Parallel"};
-}
-function rackLayout(n,room=false) {
-  // Feed names describe incoming edges. Each stage can branch or merge.
-  const layout=[], y=215;
-  function add(id,x,width,height,feeds=[],mid=y) {
-    layout.push({id,x,width,height,feeds,mid});
-  }
-  add("input",14,99,159);
-  if(room) {
-    add("roomEQ",202,163,202,["input"]);
-    add("verb",458,163,202,["roomEQ"]);
-  } else if(n.voice===0) {
-    add("eq",147,142,191,["input"]);
-    const parallel=n.routing==="Parallel";
-    add("verb",333,162,172,["eq"],112);
-    add("delay",333,162,172,[parallel?"eq":"verb"],316);
-    add("comp",539,143,191,parallel?["verb","delay"]:["delay"]);
-  } else if(n.voice===1) {
-    add("eq",200,168,200,["input"]);
-    add("comp",454,168,200,["eq"]);
-  } else {
-    add("eq",154,150,194,["input"]);
-    add("sat",340,150,194,["eq"]);
-    add("comp",526,150,194,["sat"]);
-  }
-  add("output",717,99,159,[layout.at(-1).id]);
-  return layout;
-}
-function rackWires(layout) {
-  return layout.map(b=>b.feeds.map((id,i)=>{
-    const a=layout.find(f=>f.id===id);
-    const x=a.x+a.width, end=b.x, m=(x+end)/2;
-    const y=a.mid, dest=b.mid+(i-(b.feeds.length-1)/2)*46;
-    const d=a.x===b.x ? `M${x} ${y}h12q9 0 9 9V${dest-119}q0 10 -10 10H${b.x-8}q-11 0-11 11V${dest-10}q0 10 10 10H${b.x}`
-      : `M${x} ${y}C${m} ${y} ${m} ${dest} ${end-12} ${dest}h12`;
-    return `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" opacity=".82"/>
-      <path d="M${end-13} ${dest-3.5}l6 3.5-6 3.5Z" fill="currentColor"/>`;
-  }).join("")).join("");
-}
+const fields={eq:["cut","high"],verb:["decay","wet"],delay:["time","feedback"],comp:["threshold","ratio"],sat:["drive","mix"]};
 function fxChart(n,id) {
   const w=130,h=50;
-  if(id==="eq" || id==="roomEQ") {
-    const cut=id==="eq"?n.cut:n.roomCut, gain=id==="eq"?n.high:n.roomHigh;
+  if(id==="eq") {
+    const cut=n.cut, gain=n.high;
     const x=6+Math.log2(cut/20)*9, end=25-gain*2.35;
     return svg(w,h,grid(w,h)+`<g opacity=".43">${spectrum(w,h,n.voice,n.id,true)}</g>
       <path d="M0 49C${x} 49 ${x-4} 25 ${x+12} 25H75C95 25 86 ${end} 112 ${end}H130" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -707,24 +687,7 @@ function fxChart(n,id) {
     return `<path d="M${i} ${25-magnitude*24}v${magnitude*48}" stroke="currentColor" stroke-width="1"/>`;
   }));
 }
-function rackPreview(n) {
-  const layout=rackLayout(n);
-  const links=layout.map(b=>b.feeds.map(id=>{
-    const a=layout.find(stage=>stage.id===id);
-    const x=a.x*.214+23,y=a.mid*.114,tx=b.x*.214,ty=b.mid*.114;
-    return `<path d="M${x} ${y}C${x+10} ${y} ${tx-10} ${ty} ${tx} ${ty}" fill="none" stroke="currentColor" opacity=".75"/>`;
-  }).join("")).join("");
-  return svg(178,50,links+layout.map(stage=>{
-    const {id}=stage,x=stage.x*.214,y=stage.mid*.114;
-    if(id==="input" || id==="output") return `<g fill="currentColor" opacity=".85">
-      ${seq(4,i=>`<rect x="${x+3+i*4}" y="${y-4-i%3*2}" width="2.4" height="${8+i%3*4}" rx="1"/>`)}</g>`;
-    const shape={eq:"M2 14C7 14 4 5 10 7S14 3 21 3",verb:"M2 14V2M5 4v9M8 5v7M11 6v5M14 7v3M17 7v2M20 8v1",
-      delay:"M3 2v12M8 4v10M13 7v7M18 10v4",comp:"M3 14l9-9 9-2",sat:"M2 13Q10 13 11 8T21 3"}[id];
-    return `<g transform="translate(${x} ${y-8})" opacity="${n.bypassed[id] ? .35 : 1}">
-      <rect width="23" height="16" rx="3" fill="#17171b" stroke="currentColor" stroke-opacity=".55"/>
-      <path d="${shape}" stroke="currentColor" fill="none" stroke-width="1.5" stroke-linecap="round"/></g>`;
-  }).join(""));
-}
+
 function dialValue(n,key) {
   const unit=params[key][4];
   return `${n[key]}${["%",":1"].includes(unit)?"":" "}${unit}`;
@@ -744,87 +707,83 @@ function dial(n,key) {
   return `<div class="dial" tabindex="0" role="slider" aria-label="${name}" aria-valuemin="${min}" aria-valuemax="${max}"
     aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="Drag vertically · double-click to reset">${dialFace(n,key)}</div>`;
 }
-function fxBox(n,stage) {
-  const {id,x,mid,width,height,feeds}=stage;
-  const [name,...fields]=devices[id];
-  const off=n.bypassed[id], input=id==="input", output=id==="output";
-  const room=id==="verb" && !n.nested;
-  const badge=room?`<button class="room" title="Open nested Audio Pack" data-room>Room ${icon("next",12)}</button>`:"";
-  const sockets=seq(feeds.length,i=>`<i class="fx-socket" style="top:calc(50% + ${(i-(feeds.length-1)/2)*46}px)"></i>`)+
-    (output?"":'<i class="fx-socket" style="top:50%;left:100%"></i>');
-  const sources=incoming(n.id);
-  const source=n.nested?"EQ":sources.length>1?sources.length+" inputs":sources.length?node(sources[0].from).name:"No input";
-  const split=n.nested?"Through":n.split;
-  const selector=n.nested?"Through":`<select class="compact" aria-label="Splitter" data-split>${options(["Through","Parallel","90 Hz split"],n.split)}</select>`;
-  const body=input?`<div class="source">${source}</div><div class="dials">${dial(n,n.nested?"roomGain":"gain")}</div>`:
-    output?`<div class="io">${selector}
-      ${svg(75,34,`<path d="M1 17H24${split==="Through"?"H74":"Q38 17 42 5H74M24 17Q38 17 42 29H74"}" stroke="currentColor" stroke-width="2" fill="none"/>`)}
-      <small>${split==="Through"?"1 output":split==="Parallel"?"A / B":"Low / High"}</small></div>`:
-    `<div class="scope">${fxChart(n,id)}</div><div class="dials">${fields.map(k=>dial(n,k)).join("")}</div>`;
-  return `<section class="fx ${off?"bypass":""}" data-fx="${id}" aria-label="${name}"
-    style="left:${x}px;top:${mid-height/2}px;width:${width}px;height:${height}px">
-    <h4 class="row">${input||output?icon(input?"bars":"signals",15):`<button class="switch" aria-label="Enable ${name}" aria-pressed="${!off}" data-bypass="${id}"></button>`}
-    ${name}<span class="grow"></span>${badge}</h4>${body}${sockets}</section>`;
+function effect(n) {
+  if(n.type==="blender") {
+    const channels=incoming(n.id).map((edge,i)=>{
+      const source=node(edge.from);
+      return `<label><span class="row"><span class="grow">${source.name}${band(source,edge.out)}</span>
+        <output>${db(edge.gain)}</output></span>
+        <input type="range" min="-48" max="12" step=".5" value="${edge.gain}" data-channel="${i}" aria-label="${source.name} input gain"></label>`;
+    });
+    return `<div class="mix">${channels.join("")||'<span class="subtle">Connect audio inputs</span>'}</div>`;
+  }
+  if(n.type==="splitter") {
+    return `<div class="io"><select aria-label="Splitter" data-split>${options(["Through","Parallel","90 Hz split"],n.split)}</select>
+      ${svg(75,34,`<path d="M1 17H24${n.split==="Through"?"H74":"Q38 17 42 5H74M24 17Q38 17 42 29H74"}" stroke="currentColor" stroke-width="2" fill="none"/>`)}
+      <small>${n.split==="Through"?"1 output":n.split==="Parallel"?"A / B":"High / Low"}</small></div>`;
+  }
+  return `<div class="scope">${fxChart(n,n.type)}</div><div class="dials">${fields[n.type].map(key=>dial(n,key)).join("")}</div>`;
 }
-function packEditor(n) {
-  const layout=rackLayout(n,n.nested);
-  return `<div class="rack">${svg(830,429,rackWires(layout))}${layout.map(f=>fxBox(n,f)).join("")}</div>
-    <div class="rack-footer row">${icon("signals",15)}
-      ${n.nested?"Room":n.name} · ${layout.length-2} effects
-      <span class="grow"></span>Drag a dial vertically · double-click to reset</div>`;
-}
-function master(n) {
-  const hasInput = incoming(n.id).length>0;
-  return `<div class="type row">${icon("master",19)}<h3>Master</h3><span class="grow"></span>${icon("more",16)}</div>
-    <div class="node-preview">${svg(156,77,grid(156,77)+(hasInput?spectrum(156,77,3,4):""))}</div>
-    ${["L","R"].map((side,i)=>`<div class="master-level">${side}<div class="segments"><span style="width:${hasInput?87-i*6:0}%"></span></div></div>`).join("")}
-    <div class="master-scale row"><span>−48</span><span>−24</span><span>−12</span><span>−6</span><span>0</span></div>
-    <div class="master-value row"><span class="subtle">Volume</span><span class="grow"></span><output>${db(n.gain)}</output></div>
-    <div class="master-slider"><span style="width:${(n.gain+30)/36*100}%"></span></div>`;
-}
-function nodeBody(n) {
-  if(n.type==="master") return master(n);
-  const preview = midi(n,true)?notes(noteData(n)):n.type==="inst"?wave(n):rackPreview(n);
-  return `<div class="type row">${icon(n.type,17)}${types[n.type]}<span class="grow"></span>${icon("more",16)}</div>
-    <h3>${n.name}</h3><div class="node-preview">${preview}</div>`;
+function band(n,index) {
+  if(n.type!=="splitter" || n.split==="Through") return "";
+  return n.split==="Parallel"?(index?" B":" A"):(index?" Low":" High");
 }
 function inputs(n) { return n.type==="osc"?0:Math.max(1,incoming(n.id).length) }
-function outputs(n) { return n.type==="master"?0:n.type==="pack" && n.split!=="Through"?2:1 }
+function outputs(n) { return n.type==="master"?0:n.type==="splitter" && n.split!=="Through"?2:1 }
 function midi(n,out) { return n.type==="arp" || (out?n.type==="osc":n.type==="inst") }
 function port(n,out,i) {
   const count=out?outputs(n):inputs(n);
-  const big=n.type==="master", gap=count===1?0:Math.min(big?70:40,(big?204:90)/(count-1));
-  return {x:n.x+(out?208:0), y:n.y+(big?135:65)+(i-(count-1)/2)*gap};
+  const gap=count===1?0:Math.min(n.type==="master"?92:40,(n.height-46)/(count-1));
+  return {x:n.x+(out?n.width:0),y:n.y+n.height/2+(i-(count-1)/2)*gap};
 }
+
 function socket(n,out,i) {
   const {x,y}=port(n,out,i);
   const source=out?null:incoming(n.id)[i];
   const color=branchColor(source?node(source.from):n);
-  const label=`${n.name} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}`;
+  const label=`${n.name} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}${out?band(n,i):""}`;
   return `<button class="port ${midi(n,out)?"midi":""} ${pending?.id===n.id && pending.index===i && out?"pending":""}"
     title="${label}" data-node="${n.id}" data-side="${out?"out":"in"}" data-index="${i}"
     style="left:${x}px;top:${y}px;--tint:${color}"></button>`;
 }
+const selection=new Set();
 function renderNodes() {
-  $("#nodes").innerHTML=song.nodes.map(n=>`<div data-id="${n.id}" class="node ${n.type}"
-    style="left:${n.x}px;top:${n.y}px;--tint:${branchColor(n)}">
-    <button class="face" aria-label="Edit ${n.name} ${n.type==="master"?"":types[n.type]}">${nodeBody(n)}</button>
-    </div>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
-  if(closeup) mountEditors();
+  $("#nodes").innerHTML=song.nodes.map(n=>`<div data-id="${n.id}" tabindex="0" role="group" aria-label="${n.name}"
+    class="node ${n.type}${selection.has(n.id)?" marked":""}"
+    style="left:${n.x}px;top:${n.y}px;width:${n.width}px;height:${n.height}px;--tint:${branchColor(n)}">
+    ${nodeEditor(n)}</div>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
+  updateCursor();
 }
 function peak(e) {
   const n=node(e.from);
-  return [-11.4,-8.6,-6.2][n.voice]+(n.type==="pack"?n.gain-1.2:0)-(e.out?3:0);
+  const channels=n.type==="blender"?incoming(n.id):[];
+  const gain=channels.length?10*Math.log10(channels.reduce((sum,c)=>sum+10**(c.gain/10),0)/channels.length):0;
+  return [-11.4,-8.6,-6.2][n.voice]+gain-(e.out?3:0);
 }
+
 function renderEdge(e,i) {
   const a=node(e.from), b=node(e.to), p=port(a,true,e.out||0), q=port(b,false,incoming(e.to).indexOf(e));
   const isMidi=midi(a,true), color=branchColor(a), label=`${a.name} to ${b.name}`;
-  const dx=q.x-p.x, pad=dx>120 && p.y!==q.y?82:0, bend=Math.max(46,(dx-pad)*.55);
-  const path=`M${p.x} ${p.y}h${pad}C${p.x+pad+bend} ${p.y} ${q.x-bend-18} ${q.y} ${q.x-22} ${q.y}h22`;
+  const dx=q.x-p.x, dy=q.y-p.y;
+  // Leave room for a signal reading on long runs. Route a parallel path around intervening nodes.
+  const along=song.nodes.filter(n=>n.x>p.x+15 && n.x+n.width<q.x-15);
+  const parallel=along.filter(n=>Math.abs(dy)<36 && n.y-12<=p.y && n.y+n.height+12>=p.y);
+  const split=outgoing(a.id).filter(other=>(other.out||0)===(e.out||0)).length>1;
+  const pad=dx>180 && !split && !parallel.length?85:0;
+  const bend=Math.max(32,(dx-pad)*.48);
+  let path=`M${p.x} ${p.y}h${pad}C${p.x+pad+bend} ${p.y} ${q.x-bend-12} ${q.y} ${q.x-12} ${q.y}h12`;
+  if(parallel.length) {
+    const lane=Math.max(...parallel.map(n=>n.y+n.height))+24, turn=Math.min(82,dx*.24);
+    path=`M${p.x} ${p.y}c${turn*.6} 0 ${turn*.4} ${lane-p.y} ${turn} ${lane-p.y}H${q.x-turn}c${turn*.6} 0 ${turn*.4} ${q.y-lane} ${turn} ${q.y-lane}`;
+  } else if(split && dx>190 && Math.abs(dy)>80) {
+    const turn=Math.min(100,dx*.32);
+    path=`M${p.x} ${p.y}c${turn*.6} 0 ${turn*.4} ${dy} ${turn} ${dy}H${q.x}`;
+  }
   const x=p.x+(pad?48:dx/2), y=p.y;
-  let display="";
   const mode=e.view||signalView;
-  if (dx>=92 && (pad || p.y===q.y) && (isMidi || mode!=="Wire only")) {
+  let display=split && dx>270 && Math.abs(dy)>80 && !isMidi && mode!=="Wire only"?
+    `<text x="${q.x-81}" y="${q.y-8}" class="edge-value">${a.name}</text>`:"";
+  if(dx>=85 && !parallel.length && (pad || dy===0) && (isMidi || mode!=="Wire only")) {
     if(isMidi) {
       display=`<g transform="translate(${x-19} ${y-10})" fill="currentColor">
         <rect x="-4" y="-2" width="46" height="24" rx="4" fill="black"/>
@@ -845,110 +804,96 @@ function renderEdge(e,i) {
 function renderLinks() { $("#links").innerHTML=song.edges.map(renderEdge).join("") }
 function renderGraph() {
   $("#empty").hidden=song.nodes.length>1;
+  renderGroups();
   renderNodes();
   renderLinks();
 }
-// Render controls only inside visible nodes. The world rectangle and ports never move on zoom.
-let overview=null, closeup=false, pendingFrame=0;
+// Camera changes never replace a node editor or resize the song timeline.
+let overview=null, pendingFrame=0, paintedScale=0;
 const panelOf=n=>$(`.node[data-id="${n.id}"] .editor`);
-function mountEditors() {
-  const w=canvas.clientWidth,h=canvas.clientHeight;
-  for(const n of song.nodes) {
-    const box=$(`.node[data-id="${n.id}"]`);
-    const x=view.x+n.x*view.scale, y=view.y+n.y*view.scale;
-    const visible=x<w && y<h && x+(n.type==="master"?190:208)*view.scale>0 &&
-      y+(n.type==="master"?270:130)*view.scale>0;
-    const open=visible && closeup && (view.scale>=2.12 || n.type==="master");
-    if(open===box.classList.contains("open")) continue;
-    box.classList.toggle("open",open);
-    if(open) box.insertAdjacentHTML("beforeend",nodeEditor(n));
-    else box.querySelector(".editor")?.remove();
-  }
-}
 function transform() {
   if(pendingFrame) cancelAnimationFrame(pendingFrame);
   pendingFrame=0;
-  const next=view.scale>=(closeup?2.12:2.33) || (selected?.type==="master" && view.scale>=1.48);
-  canvas.classList.toggle("midzoom",next && view.scale<3.35);
-  if(closeup!==next) {
-    closeup=next;
-    canvas.classList.toggle("closeup",closeup);
-    if(closeup && inspected) dismissCable();
-    dock.classList.toggle("collapsed",folded || closeup);
-    $("#collapse").setAttribute("aria-expanded",!(folded||closeup));
-    $("#collapse").innerHTML=icon(folded||closeup?"up":"down",16)+" Timeline";
-  }
-  $("#return").hidden=!overview;
-  if(closeup || $(".node.open")) mountEditors();
-  $("#scene").style.transform=`translate3d(${view.x}px,${view.y}px,0) scale(${view.scale})`;
-  const label=`${Math.round(view.scale*100)}%`;
-  if($("#scale").textContent!==label) $("#scale").textContent=label;
+  const scene=$("#scene");
+  scene.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
   $("#dots").style.transform=`translate3d(${view.x%22}px,${view.y%22}px,0)`;
-  updateCursor();
+  $("#return").hidden=!overview;
+  if(view.scale===paintedScale) return;
+  paintedScale=view.scale;
+  const detail=clamp((view.scale-.4)/.94,0,1);
+  scene.style.setProperty("--detail",.36+.64*detail*detail*(3-2*detail));
+  scene.style.setProperty("--socket",clamp(1.05/Math.sqrt(view.scale),.42,1.35));
+  scene.style.setProperty("--stroke",clamp(1.9/Math.sqrt(view.scale),.68,3)+"px");
+  canvas.classList.toggle("distant",view.scale<.98);
+  $("#scale").textContent=`${Math.round(view.scale*100)}%`;
 }
 function requestTransform() {
   if(!pendingFrame) pendingFrame=requestAnimationFrame(transform);
 }
+function bounds(items) {
+  const x=Math.min(...items.map(n=>n.x)), y=Math.min(...items.map(n=>n.y));
+  const width=Math.max(...items.map(n=>n.x+n.width))-x;
+  const height=Math.max(...items.map(n=>n.y+n.height))-y;
+  return {x,y,width,height};
+}
+function frameBounds(box,limit,auto=false) {
+  const w=canvas.clientWidth,h=canvas.clientHeight,top=62;
+  const scale=clamp(Math.min((w-2*clamp(w*.035,24,90))/box.width,(h-top-18)/box.height),.08,limit);
+  return {scale,x:(w-box.width*scale)/2-box.x*scale,y:top+(h-top-box.height*scale)/2-box.y*scale-4,auto};
+}
 function fit(auto=true) {
   overview=null;
   selected=null;
-  dock.classList.toggle("collapsed",folded);
-  const w=canvas.clientWidth, h=canvas.clientHeight, ns=song.nodes;
-  const x=Math.min(...ns.map(n=>n.x)), y=Math.min(...ns.map(n=>n.y));
-  const width=Math.max(...ns.map(n=>n.x+(n.type==="master"?190:208)))-x;
-  const height=Math.max(...ns.map(n=>n.y+(n.type==="master"?270:130)))-y;
-  const top=h>360?62:46;
-  const scale=clamp(Math.min((w-2*clamp(w*.05,24,96))/width,(h-top-22)/height),.15,1.3);
-  view={scale,x:(w-width*scale)/2-x*scale,y:top+(h-top-height*scale)/2-y*scale-5,auto};
-  if(ns.length===1) view.x+=w*.22;
+  view=frameBounds(bounds([...song.nodes,...song.groups.map(groupBounds)]),1.3,auto);
+  if(song.nodes.length===1) view.x+=canvas.clientWidth*.22;
   transform();
 }
 function zoom(scale, x=canvas.clientWidth/2, y=canvas.clientHeight/2) {
-  scale=clamp(scale,.15,12);
+  scale=clamp(scale,.08,12);
   if(!overview && scale>view.scale) overview={...view};
   const ratio=scale/view.scale;
   view={scale,x:x-(x-view.x)*ratio,y:y-(y-view.y)*ratio,auto:false};
   if(overview && scale<=overview.scale && ratio<1) overview=null;
-  if(scale<1.48) selected=null;
+  selected=null;
   requestTransform();
 }
 function focusNode(n) {
   dismissCable();
   if(!overview) overview={...view};
   selected=n;
-  pending=null;
-  notice("");
-  dock.classList.add("collapsed");
+  cancelConnection();
   centerNode(n);
 }
 function centerNode(n) {
-  const w=canvas.clientWidth,h=canvas.clientHeight, top=62;
-  const width=n.type==="master"?190:208, height=n.type==="master"?270:130;
-  const scale=clamp(Math.min((w-150)/width,(h-top-34)/height),n.type==="master"?1.5:2.36,5.8);
-  view={scale,x:(w-width*scale)/2-n.x*scale,y:top+(h-top-height*scale)/2-n.y*scale,auto:false,focused:true};
+  const limit=n.type==="osc"?5.8:n.type==="inst"||n.type==="arp"?3.4:2.4;
+  view=frameBounds(n,limit);
+  view.focused=true;
   transform();
 }
 function restoreView() {
   if(inspected) { dismissCable();return }
-  const nested=$(".editor [data-room-back]");
-  if(nested) { nested.click();return }
   selected=null;
-  for(const n of song.nodes) if(n.nested) n.nested=false;
   if(overview) {
     view=overview;
     overview=null;
     if(view.auto) fit();
     else transform();
-  } else if(closeup) fit();
+  }
 }
+
 function dismissCable() {
   inspected=null;
   $("#signal-panel").hidden=true;
   $("#signal-panel").replaceChildren();
   $(".cable.chosen")?.classList.remove("chosen");
 }
-function inspectCable(e) {
+function cancelConnection() {
   pending=null;
+  $(".port.pending")?.classList.remove("pending");
+  notice("");
+}
+function inspectCable(e) {
+  cancelConnection();
   dismissCable();
   inspected=e;
   $("#signal-panel").innerHTML=edgeEditor(e);
@@ -959,14 +904,13 @@ $("#return").onclick=restoreView;
 new ResizeObserver(()=>{
   if(view.auto) fit();
   else if(view.focused && selected) centerNode(selected);
-  else if(closeup) mountEditors();
 }).observe(canvas);
 
 function options(values,value) {
   return values.map(v=>`<option${value===v?" selected":""}>${v}</option>`).join("");
 }
 function timeline() {
-  const compact=folded || closeup;
+  const compact=folded;
   const mini=oscillators().map(n=>`<div style="--tint:${branchColor(n)}">${n.clips.map(([s,len])=>
     `<b style="left:${s/32*100}%;width:calc(${len/32*100}% - 2px)"></b>`).join("")}</div>`).join("");
   const lanes=oscillators().map(n=>`<div class="lane" data-lane="${n.id}" style="--tint:${branchColor(n)}">
@@ -980,7 +924,8 @@ function timeline() {
         title="${n.name} · bar ${start+1} · drag to move, click to edit"
         style="left:calc(${100*start/32}% + 1px);width:calc(${100*bars/32}% - 2px)">${notes(n,bars,true)}</button>`).join("")}
     </div></div>`).join("");
-  return `<div class="dock-head">
+  return `<button id="resize" title="Drag to resize timeline" aria-label="Resize timeline"></button>
+    <div class="dock-head">
       <button class="control" id="collapse" aria-expanded="${!compact}">${icon(compact?"up":"down",16)} Timeline</button>
       <i class="rule"></i>
       <span class="subtle">32 bars</span>
@@ -1004,7 +949,7 @@ function timeline() {
     </div>`;
 }
 function renderDock() {
-  dock.classList.toggle("collapsed",folded||closeup);
+  dock.classList.toggle("collapsed",folded);
   dock.innerHTML=timeline();
   position();
 }
@@ -1068,44 +1013,44 @@ function updateCursor() {
     cursor.style.left=`calc(74px + (100% - 74px) * ${time%1})`;
   }
 }
+function swatches(color,label) {
+  return `<div class="swatches">
+    ${palette.map(c=>`<button data-color="${c}" style="--swatch:${c}" aria-label="Set ${label} color ${c}" aria-pressed="${c===color}"></button>`).join("")}
+    <input type="color" aria-label="Custom ${label} color" value="${color}"></div>`;
+}
 function nodeEditor(n) {
-  let editor, actions="", title=n.name;
+  let editor, extra="", mark=icon(n.type,18);
   if(n.type==="osc") {
     editor=roll(n);
-    actions='<small>Piano roll</small>';
-  } else if(n.type==="pack") {
-    if(n.nested) {
-      title=`<button data-room-back>${icon("back",15)}${n.name}</button> / Room`;
-    } else if(n.voice===0) {
-      actions=`<label class="row">Routing<select aria-label="Routing" data-routing>${options(["Parallel","Serial"],n.routing)}</select></label>`;
-    }
-    editor=packEditor(n);
+    extra='<span class="grow"></span><small>Oscillator</small>';
   } else if(n.type==="arp") {
     const input=node(incoming(n.id)[0]?.from);
-    actions=`<label class="row">Direction<select data-direction>${options(["Up","Down"],n.direction)}</select></label>
-      <label class="row"><input type="checkbox" data-toggle="bypass" ${n.bypass?"checked":""}>Bypass</label>`;
-    editor=`<div class="panel"><div class="row subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
-      <div class="row subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
+    editor=`<div class="panel"><div class="row"><label>Direction<select data-direction>${options(["Up","Down"],n.direction)}</select></label>
+      <label><input type="checkbox" data-toggle="bypass" ${n.bypass?"checked":""}>Bypass</label></div>
+      <div class="subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
+      <div class="subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
   } else if(n.type==="inst") {
-    actions=`<div class="swatches">
-      ${palette.map(c=>`<button data-color="${c}" style="--swatch:${c}" aria-label="Set color ${c}" aria-pressed="${c===n.color}"></button>`).join("")}
-      <input type="color" aria-label="Custom instrument color" value="${n.color}"></div>`;
     editor=`<div class="panel">
-      <div class="row subtle">${incoming(n.id).length} MIDI in ${icon("next",14)} ${outgoing(n.id).length} audio out</div>
-      <div class="plot">${wave(n,640,160)}</div>
+      <div class="row subtle">Instrument · ${incoming(n.id).length} in / ${outgoing(n.id).length} out ${swatches(n.color,"instrument")}</div>
+      <div class="plot">${wave(n,340,100)}</div>
       <div class="row">${range("Attack","attack",n,0,300)}${range("Release","release",n,0,1200)}</div></div>`;
-  } else {
-    editor=`<div class="panel"><span class="subtle">Stereo · simulated</span>
-      <div class="plot">${svg(340,132,grid(340,132,16)+(incoming(0).length?spectrum(340,132,3,7):""))}</div>
+  } else if(n.type==="master") {
+    const connected=incoming(n.id).length>0;
+    editor=`<div class="panel">
+      <div class="plot">${svg(156,77,grid(156,77)+(connected?spectrum(156,77,3,7):""))}</div>
+      <div>${["L","R"].map((side,i)=>`<div class="master-level">${side}<div class="segments"><span style="width:${connected?87-i*6:0}%"></span></div></div>`).join("")}</div>
       ${range("Volume","gain",n,-30,6,"dB")}
-      <div class="master-inputs">${incoming(0).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${node(e.from).name}${icon("next",14)}</button>`).join("")}</div></div>`;
+      <div class="master-inputs">${incoming(n.id).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${node(e.from).name}${icon("next",12)}</button>`).join("")}</div></div>`;
+  } else {
+    if(fields[n.type]) mark=`<button class="switch" aria-label="Enable ${n.name}" aria-pressed="${!n.bypass}" data-bypass></button>`;
+    editor=effect(n);
   }
-  return `<section class="editor" aria-label="${n.name} editor">
-    <div class="editor-head row">${icon(n.type,20)}<strong>${title}</strong>
-      ${n.type==="master"?"":`<i class="rule"></i><small>${types[n.type]}</small>`}
-      <span class="grow"></span>${actions}
-      <button class="icon-btn" data-zoom-node title="Center node">${icon("fit",16)}</button></div>${editor}</section>`;
+  return `<section class="editor ${fields[n.type]?"fx":""} ${n.bypass?"bypass":""}" aria-label="${n.name} editor">
+    <div class="editor-head row">${mark}<strong>${n.name}</strong>
+      ${extra}
+      <button class="icon-btn" data-zoom-node title="Center ${n.name}">${icon("fit",14)}</button></div>${editor}</section>`;
 }
+
 function detailHeader(title,extra="") {
   return `<div class="dock-head"><strong>${title}</strong><span class="grow"></span>${extra}
     <button id="leave" class="icon-btn" title="Close inspector (Esc)">${icon("close",16)}</button></div>`;
@@ -1127,19 +1072,12 @@ function edgeEditor(e) {
     `<div class="content"><div class="detail" style="--tint:${branchColor(a)}">${content}</div></div>`;
 }
 function owner(el) { return node(Number(el.closest(".node").dataset.id)) }
-function refreshNode(n) {
-  $(`.node[data-id="${n.id}"] .face`).innerHTML=nodeBody(n);
-}
-function refreshPanel(n) {
-  const panel=panelOf(n);
-  if(panel) panel.outerHTML=nodeEditor(n);
-  updateCursor();
-}
 function refreshPattern(n) {
-  refreshNode(n);
   for(const a of song.nodes.filter(a=>a.type==="arp")) {
-    refreshNode(a);
-    if(panelOf(a)) panelOf(a).querySelector(".plot:last-child").innerHTML=notes(noteData(a));
+    const input=node(incoming(a.id)[0]?.from);
+    const plots=panelOf(a).querySelectorAll(".plot");
+    plots[0].innerHTML=input?notes(noteData(input)):"No MIDI input";
+    plots[1].innerHTML=notes(noteData(a));
   }
   renderLinks();
   if(n.type==="osc") {
@@ -1173,8 +1111,7 @@ function setParameter(el,value) {
   el.setAttribute("aria-valuetext",dialValue(n,key));
   const box=el.closest(".fx");
   const scope=box.querySelector(".scope");
-  if(scope) scope.innerHTML=fxChart(n,box.dataset.fx);
-  if(key==="gain") renderLinks();
+  if(scope) scope.innerHTML=fxChart(n,n.type);
 }
 const nodes=$("#nodes");
 nodes.addEventListener("input",event=>{
@@ -1187,12 +1124,17 @@ nodes.addEventListener("input",event=>{
     t.title="Velocity "+t.value;
     t.parentElement.style.setProperty("--level",hit[2]*.51+"px");
   }
+  if(t.dataset.channel!==undefined) {
+    const edge=incoming(n.id)[Number(t.dataset.channel)];
+    edge.gain=Number(t.value);
+    t.closest("label").querySelector("output").textContent=db(edge.gain);
+    renderLinks();
+  }
   if(t.dataset.field) {
     const field=t.dataset.field;
     n[field]=Number(t.value);
     panelOf(n).querySelector(`[data-value="${field}"]`).textContent=field==="gain"?db(n[field]):t.value+" ms";
-    refreshNode(n);
-    if(n.type==="inst") panelOf(n).querySelector(".plot").innerHTML=wave(n,640,160);
+    if(n.type==="inst") panelOf(n).querySelector(".plot").innerHTML=wave(n,340,100);
   }
 });
 nodes.addEventListener("change",event=>{
@@ -1200,21 +1142,16 @@ nodes.addEventListener("change",event=>{
   if(t.matches("[data-rate]")) n.rate=parseFloat(t.value);
   if(t.matches("[data-direction]")) n.direction=t.value;
   if(t.dataset.toggle) n[t.dataset.toggle]=t.checked;
-  if(t.matches("[data-routing]")) {
-    n.routing=t.value;
-    refreshPanel(n);
-    refreshNode(n);
-  }
+
   if(t.matches("[data-split]")) {
     if(t.value==="Through" && outgoing(n.id).some(e=>e.out===1)) {
       notice("Disconnect the second output before switching to Through.");
       t.value=n.split;
       return;
     }
+    if(t.value==="Through" && pending?.id===n.id && pending.index===1) cancelConnection();
     n.split=t.value;
-    renderNodes();
-    mountEditors();
-    renderLinks();
+    renderGraph();
   }
   if(midi(n,true)) refreshPattern(n);
 });
@@ -1223,21 +1160,16 @@ nodes.addEventListener("click",event=>{
   if(!t) return;
   const data=t.dataset, n=owner(t);
   if(t.matches("[data-zoom-node]")) focusNode(n);
-  if(t.matches("[data-room],[data-room-back]")) {
-    n.nested=t.hasAttribute("data-room");
-    refreshPanel(n);
-  }
+
   if(t.matches("[data-velocity]")) {
     n.velocity=!n.velocity;
     t.setAttribute("aria-pressed",n.velocity);
     panelOf(n).querySelector(".velocity").hidden=!n.velocity;
   }
-  if(data.bypass) {
-    const id=data.bypass;
-    n.bypassed[id]=!n.bypassed[id];
-    t.setAttribute("aria-pressed",!n.bypassed[id]);
-    t.closest(".fx").classList.toggle("bypass",n.bypassed[id]);
-    refreshNode(n);
+  if(t.hasAttribute("data-bypass")) {
+    n.bypass=!n.bypass;
+    t.setAttribute("aria-pressed",!n.bypass);
+    t.closest(".fx").classList.toggle("bypass",n.bypass);
   }
   if(data.inspect!==undefined) inspectCable(song.edges[Number(data.inspect)]);
   if(data.color) setColor(n,data.color);
@@ -1279,12 +1211,13 @@ $("#signal-panel").addEventListener("click",event=>{
   if(t.id==="leave") dismissCable();
   if(t.id==="insert-arp") {
     const a=node(inspected.from), b=node(inspected.to);
-    const n={type:"arp",id:song.nodes.length,name:"Arpeggiator",x:b.x-340,y:a.y,
-      direction:"Up",bypass:false,color:branchColor(a)};
-    a.x=Math.min(a.x,n.x-340);
+    const n=makeNode("arp",0,song.nodes.length);
+    n.x=b.x-n.width-80; n.y=a.y;
+    n.color=branchColor(a);
+    a.x=Math.min(a.x,n.x-a.width-80);
     song.nodes.push(n);
     inspected.to=n.id;
-    song.edges.push({from:n.id,to:b.id});
+    song.edges.push({from:n.id,to:b.id,out:0,gain:0});
     dismissCable();
     renderGraph();
     fit();
@@ -1306,10 +1239,7 @@ dock.addEventListener("click",event=>{
   if(!t) return;
   const data=t.dataset;
   if(t.id==="collapse") {
-    if(closeup) {
-      folded=false;
-      fit();
-    } else folded=!folded;
+    folded=!folded;
     renderDock();
     $("#collapse").focus();
   }
@@ -1371,7 +1301,88 @@ menu.addEventListener("keydown",event=>{
 menu.addEventListener("focusout",event=>{
   if(event.relatedTarget && !menu.contains(event.relatedTarget) && event.relatedTarget!==anchor) closeMenu();
 });
+// A group is a named selection. It owns neither ports nor audio.
+function groupBounds(g) {
+  const box=bounds(g.members.map(node));
+  return {x:box.x-22,y:box.y-39,width:box.width+44+g.right,height:box.height+55+g.bottom};
+}
+function placeGroup(g,box) {
+  const {x,y,width,height}=groupBounds(g);
+  Object.assign(box.style,{left:x+"px",top:y+"px",width:width+"px",height:height+"px"});
+}
+function renderGroups() {
+  $("#groups").replaceChildren();
+  song.groups.forEach((g,i)=>{
+    const box=document.createElement("section");
+    box.className="group";
+    box.dataset.group=i;
+    box.style.setProperty("--tint",g.color);
+    box.innerHTML=`<div class="group-head row" title="Drag to move group">
+      ${icon("group",17)}<strong></strong><span class="grow"></span>
+      <button class="icon-btn" title="Fit group" data-fit>${icon("fit",16)}</button>
+      <button class="icon-btn" title="Group options" data-options>${icon("more",20)}</button>
+      </div><div class="group-resize" title="Resize group"></div>`;
+    box.querySelector("strong").textContent=g.name;
+    placeGroup(g,box);
+    $("#groups").append(box);
+  });
+}
+function updateSelection() {
+  for(const el of document.querySelectorAll(".node")) el.classList.toggle("marked",selection.has(Number(el.dataset.id)));
+  $("#group-selection").hidden=!selection.size;
+  $("#group-selection").disabled=selection.size<2;
+  $("#group-selection").textContent=selection.size>1?`Group ${selection.size} nodes`:"Shift-click another node";
+}
+function clearSelection() { selection.clear();updateSelection() }
+function selectMember(n) {
+  if(song.groups.some(g=>g.members.includes(n.id))) return notice("Ungroup this node before adding it to a new group.");
+  if(selection.has(n.id)) selection.delete(n.id);
+  else selection.add(n.id);
+  updateSelection();
+}
+function createGroup() {
+  if(selection.size<2) return;
+  const members=[...selection];
+  const g={name:"Group",members,color:branchColor(node(members[0])),right:0,bottom:0};
+  song.groups.push(g);
+  clearSelection();
+  renderGroups();
+  groupOptions(g,$("#groups .group:last-child [data-options]"));
+}
+function groupOptions(g,button) {
+  if(anchor===button) return closeMenu();
+  showMenu(button,"Visual group",[["Ungroup","group",()=>{
+    song.groups.splice(song.groups.indexOf(g),1);
+    renderGroups();
+  }]]);
+  const box=button.closest(".group");
+  menu.querySelector("button").insertAdjacentHTML("beforebegin",`<input id="group-name" aria-label="Group name" maxlength="48">${swatches(g.color,"group")}<hr>`);
+  const name=$("#group-name");
+  name.value=g.name;
+  name.oninput=()=>{g.name=name.value.trim()||"Group";box.querySelector("strong").textContent=g.name};
+  name.onkeydown=e=>{if(e.key==="Enter") closeMenu(true)};
+  const tint=c=>{
+    g.color=c;
+    box.style.setProperty("--tint",c);
+    menu.querySelectorAll("[data-color]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.color===c));
+    menu.querySelector('[type="color"]').value=c;
+  };
+  menu.querySelectorAll("[data-color]").forEach(b=>b.onclick=()=>tint(b.dataset.color));
+  menu.querySelector('[type="color"]').oninput=e=>tint(e.target.value);
+  menu.style.top=Math.min(button.getBoundingClientRect().bottom+6,innerHeight-menu.offsetHeight-8)+"px";
+  name.select();
+}
+$("#group-selection").onclick=createGroup;
+$("#groups").onclick=event=>{
+  const button=event.target.closest("button");
+  if(!button) return;
+  const g=song.groups[Number(button.closest(".group").dataset.group)];
+  if(button.hasAttribute("data-options")) groupOptions(g,button);
+  else focusNode(groupBounds(g));
+};
+
 function switchProject(project) {
+  clearSelection();
   pause();
   song=project;
   setMode("pointer");
@@ -1382,12 +1393,14 @@ function switchProject(project) {
   fit();
 }
 function addNode(type) {
+  clearSelection();
   const n=makeNode(type,song.nodes.filter(n=>n.type===type).length,song.nodes.length);
   if(type==="osc") {
     n.clips=[[0,4]];
     n.notes=[];
   }
-  while(song.nodes.some(o=>Math.abs(o.x-n.x)<225 && Math.abs(o.y-n.y)<(o.type==="master"?275:144))) n.y+=170;
+  const obstacles=[...song.nodes,...song.groups.map(groupBounds)];
+  while(obstacles.some(o=>o.x<n.x+n.width+25 && n.x<o.x+o.width+25 && o.y<n.y+n.height+22 && n.y<o.y+o.height+22)) n.y+=174;
   song.nodes.push(n);
   dismissCable();
   pending=null;
@@ -1396,7 +1409,7 @@ function addNode(type) {
   if(type==="osc") focusNode(n);
 }
 $("#first").onclick=()=>addNode("osc");
-$("#add").onclick=()=>showMenu($("#add"),"Add node",["osc","inst","pack"].map(type=>[types[type],type,()=>addNode(type)]));
+$("#add").onclick=()=>showMenu($("#add"),"Add node",Object.keys(types).filter(type=>type!=="master").map(type=>[types[type],type,()=>addNode(type)]));
 $("#project").onclick=()=>showMenu($("#project"),"Projects in this session",[demo,blank].map(p=>[
   p===blank?"Blank canvas":p.name,p===song?"check":"",()=>switchProject(p)
 ]));
@@ -1418,7 +1431,8 @@ function connect(button) {
     const cancel=pending?.id===n.id && pending.index===index;
     pending=cancel?null:{id:n.id,index};
     notice(cancel?"":`${n.name} → choose a ${midi(n,true)?"MIDI":"compatible audio"} input · Esc to cancel`,true);
-    renderNodes();
+    $(".port.pending")?.classList.remove("pending");
+    button.classList.toggle("pending",!cancel);
     return;
   }
   if(!pending) return notice("Choose an output on the right of a node first.");
@@ -1429,7 +1443,7 @@ function connect(button) {
   if(reaches(n.id,a.id)) return notice("This connection would create a cycle. Choose another input.",true);
   if(n.type==="arp" && incoming(n.id).length) return notice("Disconnect the existing Arpeggiator input first.",true);
   if(outgoing(a.id).some(e=>e.to===n.id && (e.out||0)===pending.index)) return notice("These ports are already connected.",true);
-  song.edges.push({from:a.id,to:n.id,out:pending.index});
+  song.edges.push({from:a.id,to:n.id,out:pending.index,gain:0});
   pending=null;
   dismissCable();
   renderGraph();
@@ -1454,6 +1468,24 @@ $("#fit").onclick=()=>fit(false);
 canvas.addEventListener("pointerdown",event=>{
   if(event.button!==0 || drag || event.target.closest(".tools,#empty,.port,.cable,#signal-panel")) return;
   if(inspected) dismissCable();
+  const group=event.target.closest(".group");
+  if(group) {
+    if(event.target.closest("button")) return;
+    const g=song.groups[Number(group.dataset.group)];
+    const members=g.members.map(id=>({n:node(id),x:node(id).x,y:node(id).y}));
+    drag={kind:event.target.closest(".group-resize")?"resizeGroup":"group",group,g,members,right:g.right,bottom:g.bottom,
+      clientX:event.clientX,clientY:event.clientY,pointer:event.pointerId,auto:view.auto};
+    canvas.setPointerCapture(event.pointerId);
+    return;
+  }
+  const target=event.target.closest(".node");
+  const n=target && mode==="pointer"?node(Number(target.dataset.id)):null;
+  if(n && event.shiftKey && !event.target.closest(".dial")) {
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    selectMember(n);
+    return;
+  }
   const dial=event.target.closest(".dial");
   if(dial) {
     drag={kind:"dial",el:dial,clientY:event.clientY,value:owner(dial)[dial.dataset.param],pointer:event.pointerId};
@@ -1461,13 +1493,22 @@ canvas.addEventListener("pointerdown",event=>{
     return;
   }
   if(event.target.closest(".editor") && (!event.target.closest(".editor-head") || event.target.closest("button,select,input,label"))) return;
-  const target=event.target.closest(".node");
-  const n=target && mode==="pointer" ? node(Number(target.dataset.id)) : null;
+  if(selection.size) clearSelection();
   drag={kind:n?"node":"pan",n,clientX:event.clientX,clientY:event.clientY,
     x:n?n.x:view.x,y:n?n.y:view.y,auto:view.auto,moved:false,pointer:event.pointerId};
   canvas.setPointerCapture(event.pointerId);
 });
-function moveNode(n,x,y) {
+function moveGroup(d,dx,dy) {
+  if(d.kind==="resizeGroup") {
+    d.g.right=Math.max(0,d.right+dx);
+    d.g.bottom=Math.max(0,d.bottom+dy);
+  } else {
+    for(const {n,x,y} of d.members) moveNode(n,x+dx,y+dy,true);
+    renderLinks();
+  }
+  placeGroup(d.g,d.group);
+}
+function moveNode(n,x,y,batched=false) {
   n.x=x; n.y=y;
   const button=$(`.node[data-id="${n.id}"]`);
   button.style.left=x+"px";
@@ -1477,16 +1518,32 @@ function moveNode(n,x,y) {
     b.style.left=point.x+"px";
     b.style.top=point.y+"px";
   });
-  renderLinks();
+  if(!batched) {
+    song.groups.forEach((g,i)=>{if(g.members.includes(n.id)) placeGroup(g,$(`.group[data-group="${i}"]`))});
+    renderLinks();
+  }
 }
 function seek(x) {
   const box=$(dock.classList.contains("collapsed")?"#mini":".ticks").getBoundingClientRect();
   song.time=clamp(Math.round((x-box.left)/box.width*512)/16,0,31.9375);
   position();
 }
+function setDockHeight(height) {
+  const compact=height<95;
+  if(!compact) dock.style.setProperty("--dock",clamp(height,120,Math.max(120,innerHeight-230))+"px");
+  if(folded!==compact) {
+    folded=compact;
+    dock.classList.toggle("collapsed",compact);
+    $("#collapse").setAttribute("aria-expanded",!compact);
+    $("#collapse").innerHTML=icon(compact?"up":"down",16)+" Timeline";
+  }
+}
 dock.addEventListener("pointerdown",event=>{
   if(event.button!==0 || drag) return;
-  if(event.target.closest(".ticks,#mini")) {
+  if(event.target.closest("#resize")) {
+    drag={kind:"resize",pointer:event.pointerId,clientY:event.clientY,height:dock.offsetHeight,
+      folded,custom:dock.style.getPropertyValue("--dock")};
+  } else if(event.target.closest(".ticks,#mini")) {
     drag={kind:"seek",pointer:event.pointerId,time:song.time};
     seek(event.clientX);
   } else {
@@ -1501,6 +1558,7 @@ dock.addEventListener("pointerdown",event=>{
 });
 document.addEventListener("pointermove",event=>{
   if(!drag || event.pointerId!==drag.pointer) return;
+  if(drag.kind==="resize") return setDockHeight(drag.height+drag.clientY-event.clientY);
   if(drag.kind==="seek") return seek(event.clientX);
   if(drag.kind==="dial") {
     const [,min,max]=params[drag.el.dataset.param];
@@ -1521,7 +1579,8 @@ document.addEventListener("pointermove",event=>{
   } else {
     view.auto=false;
     view.focused=false;
-    if(drag.kind==="node") moveNode(drag.n,drag.x+dx/view.scale,drag.y+dy/view.scale);
+    if(drag.group) moveGroup(drag,dx/view.scale,dy/view.scale);
+    else if(drag.kind==="node") moveNode(drag.n,drag.x+dx/view.scale,drag.y+dy/view.scale);
     else { view.x=drag.x+dx; view.y=drag.y+dy; requestTransform() }
   }
 });
@@ -1535,7 +1594,16 @@ function finishDrag(cancel=false) {
     return;
   }
   for(const area of [dock,canvas]) if(area.hasPointerCapture(d.pointer)) area.releasePointerCapture(d.pointer);
-  if(d.kind==="seek") {
+  if(d.kind==="resize") {
+    if(folded) dock.style.setProperty("--dock",d.custom);
+    if(cancel) {
+      folded=d.folded;
+      dock.style.setProperty("--dock",d.custom);
+      renderDock();
+    }
+  } else if(d.group) {
+    if(cancel) {view.auto=d.auto;moveGroup(d,0,0)}
+  } else if(d.kind==="seek") {
     if(cancel) { song.time=d.time;position() }
   } else if(d.kind==="clip") {
     if(cancel || d.conflict) d.interval[0]=d.x;
@@ -1548,7 +1616,7 @@ function finishDrag(cancel=false) {
     else { view.x=d.x;view.y=d.y;transform() }
   } else if(!d.moved) {
     if(d.n) focusNode(d.n);
-    else if(pending) {pending=null;notice("");renderNodes()}
+    else if(pending) cancelConnection();
   }
 }
 document.addEventListener("pointerup",e=>{if(e.pointerId===drag?.pointer) finishDrag()});
@@ -1556,13 +1624,13 @@ document.addEventListener("pointercancel",()=>finishDrag(true));
 canvas.addEventListener("click",event=>{
   const b=event.target.closest(".port");
   const cable=event.target.closest(".cable");
-  const n=event.target.closest(".face");
   if(b) connect(b);
   if(cable) inspectCable(song.edges[Number(cable.dataset.edge)]);
-  if(n && event.detail===0) focusNode(owner(n));
 });
 canvas.addEventListener("wheel",e=>{
   if(drag || e.target.closest(".tools,#signal-panel")) return;
+  const list=e.target.closest(".mix,.master-inputs");
+  if(list && list.scrollHeight>list.clientHeight && !e.metaKey && !e.ctrlKey) return;
   e.preventDefault();
   if(e.metaKey || e.ctrlKey) zoom(view.scale*Math.exp(-e.deltaY*.01),e.clientX,e.clientY-canvas.getBoundingClientRect().top);
   else {view.auto=false;view.focused=false;view.x-=e.deltaX;view.y-=e.deltaY;requestTransform()}
@@ -1645,15 +1713,34 @@ $("#bpm").onchange=event=>{
   event.target.value=song.tempo;
 };
 document.addEventListener("keydown",event=>{
-  if($("#guide").open || event.ctrlKey || event.metaKey || event.altKey) return;
+  if($("#guide").open || event.altKey) return;
+  if(event.ctrlKey || event.metaKey) {
+    if(event.key.toLowerCase()==="g" && selection.size>1 && !anchor && !drag) {
+      event.preventDefault();
+      createGroup();
+    }
+    return;
+  }
   if(event.key==="Escape") {
     if(anchor) closeMenu(true);
     else if(drag) finishDrag(true);
-    else if(pending) {pending=null;notice("");renderNodes()}
+    else if(pending) cancelConnection();
+    else if(selection.size) clearSelection();
     else restoreView();
     return;
   }
   if(drag || anchor) return;
+  if(event.target.id==="resize" && ["ArrowUp","ArrowDown"].includes(event.key)) {
+    event.preventDefault();
+    setDockHeight(dock.offsetHeight+(event.key==="ArrowUp"?60:-60));
+    return;
+  }
+  if(event.target.matches(".node") && event.key==="Enter") {
+    event.preventDefault();
+    const n=owner(event.target);
+    if(event.shiftKey) selectMember(n); else focusNode(n);
+    return;
+  }
   if(event.key===" " && event.target.closest(".editor") && !event.target.matches("select,input[type=checkbox]")) {
     event.preventDefault();
     if(!event.repeat) play();
