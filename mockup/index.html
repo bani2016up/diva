@@ -139,6 +139,22 @@ svg { display: block; flex-shrink: 0 }
   top: 17px; gap: 10px; pointer-events: none;
 }
 .tools > * { pointer-events: auto }
+.tools .cluster { flex:none }
+#task { min-width:0; justify-content:center; pointer-events:none; gap:7px }
+#task button { pointer-events:auto }
+#task :is([role=status],#group-selection:disabled) {
+  min-width:0; font-size:12px; line-height:15px; color:#d5d5de; text-align:center;
+  background:#101014eb; border-radius:6px; padding:4px 8px; opacity:1;
+}
+#task #task-label.error { color:#ffb69e }
+#task:has(#notice:not([hidden])) > :not(#notice) {display:none}
+#group-selection kbd { font-size:11px; border:none; padding:0; color:var(--muted) }
+#next-instrument { height:32px; color:var(--accent) }
+@media (max-width:1180px) {
+  .tools { gap:7px }
+  #signals span, #return .wide { display:none }
+  #next-instrument { padding:0 6px; font-size:12px }
+}
 #add { padding: 0 13px; height: 36px }
 #scale { width: 51px; height: 26px; font-size: 12px; color: #dedee4 }
 #scene { position: absolute; transform-origin: 0 0; width: 0; height: 0 }
@@ -162,6 +178,7 @@ svg { display: block; flex-shrink: 0 }
 }
 .port.midi::before { border-radius: 3px }
 .port.pending::before, .port:focus-visible::before { background: var(--tint) }
+.port.compatible::before { background:var(--tint);box-shadow:0 0 0 3px #111,0 0 0 5px white }
 
 .master-level { font: 10px var(--mono); gap: 8px; color: #b6b6be; margin: 4px 0 }
 .segments { flex: 1; height: 8px; background: #303035; mask: repeating-linear-gradient(90deg, black 0 3px, transparent 3px 5px) }
@@ -173,11 +190,6 @@ svg { display: block; flex-shrink: 0 }
 }
 #empty h2 { font-size: 21px; letter-spacing: -.6px; margin: 0 0 8px; color: white }
 #empty p { margin: 0 0 20px; font-size: 13px }
-#notice {
-  pointer-events:none; position: absolute; bottom: 14px; left: 50%; z-index: 5; transform: translateX(-50%);
-  padding: 9px 14px; background: #27272c; color: white; border: 1px solid #44444a;
-  border-radius: 7px; font-size: 13px; max-width: 92%; width: max-content;
-}
 #dock { background: #0c0c0e; height: var(--dock); border-top: 1px solid #333337; min-height: 0 }
 #dock.collapsed { height: 45px }
 #dock.collapsed .content { display: none }
@@ -609,10 +621,15 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
       <button id="pointer" class="icon-btn" data-icon="pointer" title="Select and move nodes (V)" aria-pressed="true"></button>
       <button id="hand" class="icon-btn" data-icon="hand" title="Pan canvas (H)" aria-pressed="false"></button>
     </div>
-    <button id="group-selection" class="control outlined" hidden></button>
-    <button id="return" class="control" hidden>Back to graph <kbd>Esc</kbd></button>
-    <div class="grow" style="pointer-events:none"></div>
-    <button id="signals" class="control outlined" aria-haspopup="true"></button>
+    <button id="return" class="control" title="Back to graph (Esc)" hidden><span>Back<span class="wide"> to graph</span></span> <kbd>Esc</kbd></button>
+    <div id="task" class="grow row">
+      <div id="notice" role="status" hidden></div>
+      <div id="task-label" role="status" hidden></div>
+      <button id="group-selection" class="control outlined" hidden></button>
+      <button id="next-instrument" class="control outlined" hidden>Add Instrument</button>
+    </div>
+    <output id="output-status" hidden aria-live="off" title="Simulated Master peak"></output>
+    <button id="signals" class="control outlined" aria-haspopup="true" aria-label="Signals" title="Default signal display"></button>
     <div class="cluster">
       <button id="minus" class="icon-btn" data-icon="minus" title="Zoom out (−)"></button>
       <button id="scale" title="Reset zoom to 100%"></button>
@@ -632,7 +649,6 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
     <button id="first" class="control primary">Add Oscillator</button>
   </div>
   <section id="signal-panel" aria-label="Connection inspector" hidden></section>
-  <div id="notice" role="status" hidden></div>
 </main>
 <section id="arrangement" aria-label="Song timeline">
   <div id="transport" role="group" aria-label="Transport">
@@ -1357,6 +1373,8 @@ function renderGraph() {
   renderGroups();
   renderNodes();
   renderLinks();
+  highlightInputs();
+  refreshTask();
 }
 // Camera changes never replace a node editor or resize the song timeline.
 let overview=null, pendingFrame=0, paintedScale=0;
@@ -1378,6 +1396,7 @@ function transform() {
     canvas.classList.toggle("distant",distant);
     setEditorAccess(distant);
   }
+  refreshTask();
   if(view.scale===paintedScale) return;
   paintedScale=view.scale;
   const detail=clamp((view.scale-.4)/.94,0,1);
@@ -1453,11 +1472,14 @@ function dismissCable() {
   $("#signal-panel").hidden=true;
   $("#signal-panel").replaceChildren();
   $(".cable.chosen")?.classList.remove("chosen");
+  refreshTask();
 }
 function cancelConnection() {
   pending=null;
   $(".port.pending")?.classList.remove("pending");
   notice("");
+  highlightInputs();
+  refreshTask();
 }
 function inspectCable(e) {
   cancelConnection();
@@ -1466,6 +1488,7 @@ function inspectCable(e) {
   $("#signal-panel").innerHTML=edgeEditor(e);
   $("#signal-panel").hidden=false;
   $(`[data-edge="${song.edges.indexOf(e)}"]`)?.classList.add("chosen");
+  refreshTask();
 }
 $("#return").onclick=restoreView;
 new ResizeObserver(()=>{
@@ -2396,11 +2419,11 @@ dock.addEventListener("click",event=>{
 
 // Menus and graph editing.
 let hideTimer, anchor, backMenu, cancelMenu;
-function notice(message,hold=false) {
+function notice(message) {
   clearTimeout(hideTimer);
   $("#notice").textContent=message;
   $("#notice").hidden=!message;
-  if(message && !hold) hideTimer=setTimeout(()=>notice(""),3200);
+  if(message) hideTimer=setTimeout(()=>notice(""),3200);
 }
 function closeMenu(focus=false) {
   cancelMenu=backMenu=null;
@@ -2529,15 +2552,43 @@ function renderGroups() {
     $("#groups").append(box);
   });
 }
+function refreshTask() {
+  const task=$("#task-label"), group=$("#group-selection");
+  group.hidden=!selection.size || !!pending || !!inspected;
+  const offerInstrument=song===blank && oscillators().length && !song.nodes.some(n=>n.type==="inst");
+  $("#next-instrument").hidden=!offerInstrument || !group.hidden || !!inspected;
+  let text="";
+  if(pending) {
+    const source=node(pending.id);
+    const prompt=pending.error||(midi(source,true)?"Choose a MIDI input":"Choose an audio input");
+    text=`${outputName(source,pending.index)} → ${prompt} · Esc`;
+  } else if(inspected) {
+    text=`${outputName(node(inspected.from),inspected.out)} → ${nodeLabel(node(inspected.to))}`;
+  } else if(group.hidden && view.focused && selected?.type && song.nodes.includes(selected)) {
+    const names=nodes=>{
+      const labels=[...new Set(nodes.map(nodeLabel))];
+      return labels.length>3?`${labels[0]} + ${labels.length-1} more`:labels.join(" + ");
+    };
+    const before=names(incoming(selected.id).map(e=>node(e.from)));
+    const after=names(outgoing(selected.id).map(e=>node(e.to)));
+    if(before || after) text=[before,nodeLabel(selected),after].filter(Boolean).join(" → ");
+  }
+  task.classList.toggle("error",!!pending?.error);
+  task.hidden=!text;
+  if(task.textContent!==text) task.textContent=text;
+}
 function updateSelection() {
   for(const el of document.querySelectorAll(".node")) el.classList.toggle("marked",selection.has(Number(el.dataset.id)));
-  $("#group-selection").hidden=!selection.size;
   $("#group-selection").disabled=selection.size<2;
-  $("#group-selection").textContent=selection.size>1?`Group ${selection.size} nodes`:"Shift-click another node";
+  $("#group-selection").innerHTML=selection.size>1?`Group ${selection.size} nodes <kbd>⌘G</kbd>`:"Shift-click or ⇧Enter to select more";
+  refreshTask();
 }
 function clearSelection() { selection.clear();updateSelection() }
 function selectMember(n) {
   if(song.groups.some(g=>g.members.includes(n.id))) return notice("Ungroup this node before adding it to a new group.");
+  if(pending) cancelConnection();
+  if(inspected) dismissCable();
+  notice("");
   if(selection.has(n.id)) selection.delete(n.id);
   else selection.add(n.id);
   updateSelection();
@@ -2600,17 +2651,19 @@ function switchProject(project) {
   clearSelection();
   pause();
   chosen=null;
+  cancelConnection();
+  dismissCable();
+  song.folded=folded;
   song=project;
+  folded=song.folded??!oscillators().length;
   taps=[];
   setMode("pointer");
-  dismissCable();
-  pending=null;
-  notice("");
   render();
   fit();
 }
 function addNode(type) {
   clearSelection();
+  const source=pending?node(pending.id):view.focused?(selected?.member||selected):null;
   const n=makeNode(type,song.nodes.filter(n=>n.type===type).length,song.nodes.length);
   if(type==="splitter" && n.index) n.name=types.splitter+" "+(n.index+1);
   if(type==="osc") {
@@ -2622,7 +2675,8 @@ function addNode(type) {
   while(obstacles.some(o=>o.x<n.x+n.width+25 && n.x<o.x+o.width+25 && o.y<n.y+n.height+22 && n.y<o.y+o.height+22)) n.y+=174;
   song.nodes.push(n);
   dismissCable();
-  pending=null;
+  if(pending && inputs(n) && midi(source,true)===midi(n,false)) delete pending.error;
+  else pending=null;
   render();
   fit();
   if(type==="osc") {
@@ -2631,6 +2685,7 @@ function addNode(type) {
   }
 }
 $("#first").onclick=()=>addNode("osc");
+$("#next-instrument").onclick=()=>addNode("inst");
 $("#add").onclick=()=>showMenu($("#add"),"Add node",[
   "osc","arp","inst",null,"eq","verb","delay","comp","sat",null,"splitter","blender"
 ].map(type=>type && [types[type],type,()=>addNode(type)]));
@@ -2651,25 +2706,40 @@ function reaches(from,target,visited=new Set()) {
   visited.add(from);
   return outgoing(from).some(e=>reaches(e.to,target,visited));
 }
+function connectionError(n) {
+  const a=node(pending.id);
+  if(midi(a,true)!==midi(n,false)) return midi(a,true)?"MIDI needs an Instrument":"Choose an audio input";
+  if(reaches(n.id,a.id)) return "Cycle blocked. Choose another input";
+  if(["splitter","arp"].includes(n.type) && incoming(n.id).length) return nodeLabel(n)+" already has an input";
+  if(outgoing(a.id).some(e=>e.to===n.id && (e.out||0)===pending.index)) return "Already connected";
+  return "";
+}
+function highlightInputs() {
+  for(const port of nodes.querySelectorAll('.port[data-side="in"]')) {
+    const error=pending && connectionError(node(+port.dataset.node));
+    port.classList.toggle("compatible",!!pending && !error);
+    if(pending) port.setAttribute("aria-description",error||"Compatible input");
+    else port.removeAttribute("aria-description");
+  }
+}
 function connect(button) {
   const n=node(Number(button.dataset.node)), index=Number(button.dataset.index);
   if(button.dataset.side==="out") {
-    const cancel=pending?.id===n.id && pending.index===index;
-    pending=cancel?null:{id:n.id,index};
-    notice(cancel?"":`${outputName(n,index)} → choose a ${midi(n,true)?"MIDI":"compatible audio"} input · Esc to cancel`,true);
+    if(pending?.id===n.id && pending.index===index) return cancelConnection();
+    dismissCable();
+    clearSelection();
+    notice("");
+    pending={id:n.id,index};
     $(".port.pending")?.classList.remove("pending");
-    button.classList.toggle("pending",!cancel);
+    button.classList.add("pending");
+    highlightInputs();
+    refreshTask();
     return;
   }
   if(!pending) return notice("Choose an output on the right of a node first.");
+  pending.error=connectionError(n);
+  if(pending.error) return refreshTask();
   const a=node(pending.id);
-  if(midi(a,true)!==midi(n,false)) {
-    return notice(midi(a,true)?"MIDI needs an Instrument before audio processing. Choose a MIDI input.":"This input needs MIDI. Choose an audio input.",true);
-  }
-  if(reaches(n.id,a.id)) return notice("This connection would create a cycle. Choose another input.",true);
-  if(n.type==="splitter" && incoming(n.id).length) return notice("Splitter takes one audio input. Disconnect it first or combine sources in Blender.",true);
-  if(n.type==="arp" && incoming(n.id).length) return notice("Disconnect the existing Arpeggiator input first.",true);
-  if(outgoing(a.id).some(e=>e.to===n.id && (e.out||0)===pending.index)) return notice("These ports are already connected.",true);
   const out=pending.index;
   song.edges.push({from:a.id,to:n.id,out,gain:0});
   pending=null;
