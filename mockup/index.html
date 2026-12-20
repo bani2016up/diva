@@ -165,6 +165,8 @@ button[aria-haspopup=true][aria-expanded=true] { background-color: var(--hover);
   position: absolute; z-index: 4; inset: 0 0 auto; height: 40px;
   gap: 8px; padding: 0 8px; background: var(--bar); border-bottom: 1px solid var(--line);
 }
+.tools {overflow-x:auto;scrollbar-width:thin}
+.tools > button {flex-shrink:0}
 .tools .cluster { flex: none; gap: 0 }
 .tools .cluster::before, #return::before {
   content: ""; height: 16px; width: 1px; background: var(--line); margin-right: 8px;
@@ -601,6 +603,12 @@ kbd { font: 11px var(--mono) }
 #menu.patterns button span {overflow:hidden;text-overflow:ellipsis}
 #menu.patterns .used { color: white; background: var(--raised) }
 #pattern-dialog { width: 320px }
+.sheet {display:grid;gap:14px}
+.sheet label {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sheet input:not([type=checkbox]),.sheet select {background:var(--well);padding:7px 10px;color:var(--text);width:180px;border-radius:4px;height:32px}
+.sheet p {margin:0;color:var(--muted)}
+.sheet .row {border-top:1px solid var(--line);padding-top:12px}
+#project[data-dirty=true]::after {content:"•";color:var(--accent)}
 #pattern-dialog label { color: var(--muted); margin-top: 12px; display: block }
 #pattern-dialog input { margin-top: 4px; display: block; width: 100%; padding: 8px; color: var(--text); background: var(--well) }
 #pattern-dialog .row { justify-content: flex-end; margin-top: 16px }
@@ -765,6 +773,8 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
 <main id="canvas" aria-label="Signal graph">
   <div id="dots"></div>
   <div class="tools">
+    <button id="project" class="control" aria-haspopup="true">Project</button>
+    <button id="missing" class="control danger" hidden>Missing resources</button>
     <button class="icon-btn" id="undo" aria-label="Undo" title="Undo (⌘Z)" data-icon="undo" disabled></button>
     <button class="icon-btn" id="redo" aria-label="Redo" title="Redo (⇧⌘Z)" data-icon="redo" disabled></button>
     <i class="rule"></i>
@@ -853,6 +863,18 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
       <button class="control primary" id="save-pattern">Create</button></div>
   </form>
 </dialog>
+<input id="open-file" type="file" accept=".json" hidden>
+<dialog id="resources"><h2>Project dependencies</h2><p id="requirements" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+  <form method="dialog"><button class="control">Close</button></form></dialog>
+<dialog id="new-project">
+  <form id="create-project" class="sheet">
+    <h2>New project</h2>
+    <label>Project name<input id="project-name" required maxlength="48" value="Untitled"></label>
+    <p id="directory-hint">Choose a parent folder. Diva creates a folder with this name and saves project.diva.json inside it.</p>
+    <div class="row"><button class="control" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button class="control primary" type="submit">Create project</button></div>
+  </form>
+</dialog>
 <dialog id="guide" aria-labelledby="guide-title">
   <div class="row"><h2 id="guide-title">Keyboard shortcuts</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide (Esc)"></button></div>
   <div class="shortcuts">
@@ -891,6 +913,7 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
   <p class="subtle">This mockup is silent. Playback, spectra and meters are simulated. Reload to reset both projects.</p>
   <details>
     <summary>Editing and routing tips</summary>
+    <p>Use Project to create, open or save. Save writes to a linked project folder or downloads a self-contained .diva.json file. Open reads that file. Missing dependencies block playback and export.</p>
     <p>Pinch or use ⌘ + scroll to zoom. Click a small node or its header to center it. Drag a header to move a node.</p>
     <p>Shift-click nodes and press ⌘G to group them. Drag the group title to move its members. Use the group menu to rename, recolor or ungroup.</p>
     <p>Click an output, then a highlighted input. Inspect a cable to disconnect it, insert an Arpeggiator on MIDI or change the display for audio.</p>
@@ -1074,7 +1097,7 @@ function makeProject(demo) {
     Object.assign(nodes[drums],{cut:44,high:5});
     link(kit,drums); link(drums,0);
   }
-  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,
+  return {requirements:[],name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,
     tempo:124,beats:4,unit:4,metronome:false,rhythm:"Auto",follow:true,
     scaleOn:false,root:"A",mode:"Minor",loop:false,loopStart:demo?8:0,loopLength:demo?4:32};
 }
@@ -2150,6 +2173,7 @@ function namePattern(n,p,onSave,bars=1) {
   input.select();
 }
 function choosePattern(n,c,pattern,independent=false) {
+  if(playing && song.follow && currentPlacement(n)!==c) pause();
   if(!c) {
     n.patternId=pattern.id;
     selectSource(n,null);
@@ -2422,7 +2446,7 @@ function range(n,key) {
 }
 let audioContext;
 function audition(n,key,velocity) {
-  if(muted(n)) return;
+  if(missing().length || muted(n)) return;
   const ctx=audioContext??=new AudioContext();
   ctx.resume();
   const tone=ctx.createOscillator(), gain=ctx.createGain(), now=ctx.currentTime;
@@ -2943,7 +2967,7 @@ $("#signal-panel").addEventListener("click",event=>{
     else placeBeside(n,a,song.nodes);
     song.nodes.push(n);
     inspected.to=n.id;
-    song.edges.push({from:n.id,to:b.id,out:0,gain:0});
+    addRoute(song.nodes,song.edges,n.id,b.id,0);
     dismissCable();
     renderGraph();
     revealAddition(n);
@@ -3276,6 +3300,9 @@ function journal() {
 }
 function updateHistory() {
   const history=journal();
+  $("#project").dataset.dirty=history.current!==history.saved;
+  $("#project").title=song.name;
+  $("#missing").hidden=!missing().length;
   $("#undo").disabled=!history.undo.length;
   $("#redo").disabled=!history.redo.length;
   document.title=`Diva — ${song.name}${history.current===history.saved?"":" •"}`;
@@ -3334,6 +3361,189 @@ for(const type of ["pointerup","pointercancel","click","keydown","input","change
     historyTimer=setTimeout(commitGesture,0);
   },true);
 }
+// The portable mock format contains built-in demo voices only. External
+// requirements stay visible and unresolved until opened by a compatible host.
+const fileHandles=new WeakMap();
+function missing(project=song) { return project.requirements||[] }
+function showRequirements() {
+  $("#requirements").textContent=missing().length
+    ?"Playback and export unavailable. Missing resources:\n"+missing().map(r=>r.kind+" · "+r.name+(r.version?" · "+r.version:"")).join("\n")
+    :"Built-in demo voices only. All resources are available.";
+  $("#resources").showModal();
+}
+function readProject(text) {
+  function check(valid) { if(!valid) throw Error("Invalid or unsupported Diva mock project.") }
+  const between=(v,a,b)=>Number.isFinite(v) && v>=a && v<=b;
+  const name=v=>typeof v==="string" && v.trim().length && v.length<=256;
+  const color=v=>typeof v==="string" && /^#[a-f0-9]{6}$/i.test(v);
+  const {format,version,project:d}=JSON.parse(text, (key,v)=>{
+    check(!["__proto__","prototype","constructor"].includes(key));
+    return v;
+  });
+  check(format==="Diva mock" && version===1 && name(d.name));
+  check(between(d.tempo,40,240) && Number.isInteger(d.beats) && Number.isInteger(d.unit) &&
+    [...$("#meter").options].some(o=>o.value===d.beats+"/"+d.unit));
+  check([d.loop,d.metronome,d.scaleOn].every(v=>typeof v==="boolean"));
+  check(noteNames.includes(d.root) && Object.keys(scales).includes(d.mode) && ["Auto","1/8","1/16"].includes(d.rhythm));
+  check(between(d.loopStart,0,32) && between(d.loopLength,1/32,32-d.loopStart+EPS));
+  for(const key of ["nodes","edges","groups","patterns","requirements"]) check(Array.isArray(d[key]));
+  for(const r of d.requirements) check(name(r.kind) && name(r.name) && (!r.version || name(r.version)));
+  const ids=new Map();
+  for(const p of d.patterns) {
+    check(name(p.name) && p.id===ids.size+1 && [0,1,2].includes(p.voice) && Number.isInteger(p.bars) && between(p.bars,1,32));
+    ids.set(p.id,p);
+    delete p.octave;
+    check(Array.isArray(p.notes));
+    for(const note of p.notes) {
+      check(Array.isArray(note) && note.length===4);
+      const [t,k,v,duration]=note;
+      check(between(t,0,p.bars) && Number.isInteger(k) && between(k,0,127) && Number.isInteger(v) &&
+        between(v,1,127) && between(duration,EPS,p.bars-t+EPS));
+    }
+  }
+  check(d.nodes.length>0 && d.nodes.length<=512);
+  for(const [i,n] of d.nodes.entries()) {
+    check(n.id===i && Object.keys(types).includes(n.type) && (n.type==="master")===(i===0));
+    check(Number.isInteger(n.index) && n.index>=0 && name(n.name) && /^[a-zA-Z0-9 ]+$/.test(n.name) && color(n.color));
+    const base=makeNode(n.type,n.index,n.id);
+    check([n.x,n.y].every(Number.isFinite) && n.width===base.width && n.height===base.height && n.voice===base.voice);
+    check(n.curves && typeof n.curves==="object" && !Array.isArray(n.curves));
+    for(const k of Object.keys(n)) check((n.type==="osc" && k==="patternId") || Object.hasOwn(base,k) || /^(send|tap)_\d+_[01]$/.test(k));
+    if(n.type==="osc") {
+      check(ids.has(n.patternId) && Array.isArray(n.clips));
+      delete n.division;delete n.audition;delete n.velocity;delete n.editClip;
+      let end=0;
+      for(const c of [...n.clips].sort((a,b)=>a.start-b.start)) {
+        check(ids.has(c.patternId) && [.5,1,2].includes(c.rate) && between(c.start,end-EPS,32) &&
+          between(c.length,EPS,32-c.start+EPS) && between(c.offset,0,ids.get(c.patternId).bars-c.length*c.rate+EPS));
+        end=c.start+c.length;
+      }
+    }
+  }
+  const connected=new Set(),degree=new Map();
+  for(const e of d.edges) {
+    const a=d.nodes[e.from], b=d.nodes[e.to];
+    check(a && b && a.id===e.from && b.id===e.to && b.type!=="osc" && midi(a,true)===midi(b,false));
+    check(Number.isInteger(e.out) && between(e.out,0,outputs(a)-1) && (e.view==null || views.includes(e.view)));
+    const id=[e.from,e.out,e.to].join("/");
+    check(!connected.has(id));
+    connected.add(id);
+    degree.set(b,1+(degree.get(b)||0));
+    check(degree.get(b)<=({combiner:2,inst:1,arp:1,splitter:1}[b.type]??Infinity));
+  }
+  const visiting=new Set(), done=new Set();
+  function visit(n) {
+    if(done.has(n)) return;
+    check(!visiting.has(n));
+    visiting.add(n);
+    const allowed=Object.keys(makeNode(n.type,n.index,n.id)).filter(k=>Object.hasOwn(params,k));
+    for(const e of d.edges.filter(e=>e.to===n.id)) {
+      const a=d.nodes[e.from];
+      visit(a);
+      if(!midi(a,true)) allowed.push(sendKey(e));
+      if(a.type==="inst") allowed.push(tapKey(e));
+    }
+    for(const k of Object.keys(n.curves)) check(allowed.includes(k));
+    for(const k of allowed) {
+      const [,min,max]=spec(k);
+      const valid=v=>discrete(k)?discrete(k).includes(v):between(v,min,max);
+      check(valid(n[k]));
+      const curve=n.curves[k];
+      if(!curve) { check(!Object.hasOwn(n.curves,k)); continue }
+      check(valid(curve.base) && Array.isArray(curve.points) && curve.points.length);
+      let previous=-1;
+      for(const point of curve.points) {
+        check(Array.isArray(point) && point.length===2 && between(point[0],0,32) && point[0]>previous &&
+          between(point[1],min,max) && (!discrete(k)||Number.isInteger(point[1])));
+        previous=point[0];
+      }
+    }
+    visiting.delete(n);
+    done.add(n);
+  }
+  d.nodes.forEach(visit);
+  for(const g of d.groups) check(name(g.name) && color(g.color) && Array.isArray(g.members) && g.members.length>=2 &&
+    g.members.every(i=>Number.isInteger(i) && d.nodes[i]) && [g.right,g.bottom].every(Number.isFinite));
+  return materialize({...d,time:0,follow:true,folded:false,laneScroll:0});
+}
+function fileBlob(project) {
+  return new Blob([JSON.stringify({format:"Diva mock",version:1,project:JSON.parse(snapshot(project))},null,2)],{type:"application/json"});
+}
+function download(blob,name) {
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(blob);
+  link.download=name;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+function switchExample() {
+  if(song===demo || song===blank || mayReplace()) switchProject(song===demo?blank:demo);
+}
+function mayReplace() {
+  commitGesture();
+  return journal().saved===journal().current || confirm("Discard unsaved changes in "+song.name+"?");
+}
+async function saveProject(project=song,folder=false) {
+  commitGesture();
+  const state=snapshot(project),blob=fileBlob(project);
+  if(blob.size>8*1024*1024) throw Error("Project exceeds the 8 MB mock limit.");
+  readProject(await blob.text());
+  let handle=fileHandles.get(project);
+  if(folder && window.showDirectoryPicker) {
+    const parent=await showDirectoryPicker({mode:"readwrite"});
+    const dir=await parent.getDirectoryHandle(project.name,{create:true});
+    for await(const entry of dir.keys()) throw Error("Choose an empty project folder or another name.");
+    handle=await dir.getFileHandle("project.diva.json",{create:true});
+  }
+  if(handle) {
+    const file=await handle.createWritable();
+    await file.write(blob);
+    await file.close();
+    fileHandles.set(project,handle);
+  } else download(blob,project.name+".diva.json");
+  if(project===song) {journal().saved=state;updateHistory()}
+  notice(handle?"Saved project.diva.json":"Project download requested");
+}
+async function saveCurrent(folder=false) {
+  try { await saveProject(song,folder) }
+  catch(e) { if(e.name!=="AbortError") alert("Save failed. "+e.message) }
+}
+$("#project").onclick=()=>showMenu($("#project"),song.name,[
+  ["New project…","plus",()=>{ $("#new-project").showModal();$("#project-name").select() }],
+  ["Open project…","next",()=>$("#open-file").click(),{suffix:"⌘O"}],
+  ["Save","check",()=>saveCurrent(),{suffix:"⌘S"}],
+  ...(window.showDirectoryPicker?[["Save in new folder…","plus",()=>saveCurrent(true)]]:[]),
+  ["Dependencies…","signals",showRequirements,{suffix:missing().length?missing().length+" missing":"Ready"}],
+  null,["Export WAV…","next",()=>exportDialog()],
+  null,[song===demo?"Blank canvas":"Night Drive","osc",()=>switchExample(),{suffix:"⇧B"}]
+]);
+$("#open-file").onchange=async event=>{
+  const file=event.target.files[0];
+  event.target.value="";
+  if(!file) return;
+  try {
+    if(file.size>8*1024*1024) throw Error();
+    const next=readProject(await file.text());
+    if(!mayReplace()) return;
+    switchProject(next);
+    if(missing().length) showRequirements();
+  } catch { alert("Cannot open this file. Choose a valid Diva mock v1 project up to 8 MB.") }
+};
+$("#create-project").onsubmit=async event=>{
+  event.preventDefault();
+  const name=$("#project-name").value.trim();
+  if(!name || /[\\/:]/.test(name) || /^\.+$/.test(name)) return alert("Enter a valid folder name.");
+  if(!mayReplace()) return;
+  const next=makeProject(false);
+  next.name=name;
+  try {
+    await saveProject(next,true);
+    $("#new-project").close();
+    switchProject(next);
+  } catch(e) { if(e.name!=="AbortError") alert("Cannot create project. "+e.message) }
+};
+if(!window.showDirectoryPicker) $("#directory-hint").textContent="Your browser will download a self-contained project file. Keep it in its own folder.";
+$("#missing").onclick=showRequirements;
 function switchProject(project) {
   clearSelection();
   pause();
@@ -4168,6 +4378,7 @@ function frame(now) {
   request=requestAnimationFrame(frame);
 }
 function play() {
+  if(missing().length) return showRequirements();
   if(playing) return pause();
   if(song.loop && (song.time<song.loopStart || song.time>=song.loopStart+song.loopLength)) song.time=song.loopStart;
   else if(song.time>=32) song.time=0;
@@ -4184,7 +4395,12 @@ $("#play").onclick=play;
 $("#start").onclick=()=>{song.time=0; position(); followSeek()};
 $("#stop").onclick=()=>{pause(); song.time=0; renderGraph(); position(); followSeek()};
 document.addEventListener("keydown",event=>{
-  if($("#guide").open || $("#pattern-dialog").open || (event.altKey && event.key!=="Escape")) return;
+  if($("dialog[open]") || (event.altKey && event.key!=="Escape")) return;
+  if((event.metaKey || event.ctrlKey) && !drag && !anchor && ["s","o"].includes(event.key.toLowerCase())) {
+    event.preventDefault();
+    if(!event.repeat) event.key.toLowerCase()==="s"?saveCurrent():$("#open-file").click();
+    return;
+  }
   if(!drag && !anchor && !event.target.matches("input,select,.point")) {
     if((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="l") {
       event.preventDefault();
@@ -4193,7 +4409,7 @@ document.addEventListener("keydown",event=>{
     }
     if(event.shiftKey && !event.metaKey && !event.ctrlKey && event.key.toLowerCase()==="b") {
       event.preventDefault();
-      if(!event.repeat) switchProject(song===demo?blank:demo);
+      if(!event.repeat) switchExample();
       return;
     }
     if(chosen && (event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="d") {
