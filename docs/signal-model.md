@@ -137,7 +137,7 @@ The playhead maps to the source pattern in bars. Copies on different Oscillators
 source position = offset + (song position − start) × rate
 ```
 
-Trimming from the left advances the offset. Trimming from the right shortens the slice. The end cannot pass the pattern boundary. Changing rate preserves the source slice. Overlapping placements on one row are rejected. Transport looping independently repeats the whole preview.
+Trimming from the left advances the offset. Trimming from the right shortens the slice. The end cannot pass the pattern boundary. Changing rate preserves the source slice. Overlapping placements on one row are rejected. The [transport loop](workspace.md#transport) repeats a time range across all rows, including parameter curves. Changing the loop leaves patterns and placements intact.
 
 ### Parameter curves
 

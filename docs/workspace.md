@@ -3,16 +3,16 @@
 The canvas answers **how the sound is built**. The timeline answers **when it plays and what changes**. Each node is its own editor. Zoom changes the scale of that editor while its controls, ports and connections keep their positions.
 
 ```text
- Project                    Transport · position · tempo             Signal display
- ──────────────────────────────────────────────────────────────────────────────────
- + Add node                                                      Pan · Zoom · Fit
+ + Add node · Select · Pan                                      Signals · Zoom · Fit
 
  Chords   ┄┄ MIDI ┄┄▶ Glass Keys ───▶ EQ ───▶ Reverb ───╮
                                                ▲        ├──▶ Master
  Bassline ┄┄ MIDI ┄┄▶ Sub Pulse ───────────────┴────────╯
 
  ──────────────────────────────────────────────────────────────────────────────────
- Timeline           1               5               9               13
+ Tap · BPM · Meter · Scale        Playback · Position · Follow          Loop range
+ Timeline · + Parameter                                                     Snap
+                    1               5               9               13
  Chords             [=] [=] [=] [=] [=] [=] [=]     [=] [=] [=] [=] [=] [=] [=]
  Bassline                            [=] [=] [=] [=] [=] [=] [=] [=] [=] [=] [=]
  Glass Keys · Volume                 ●───────────────●───────────────●
@@ -53,7 +53,29 @@ The timeline keeps the height the musician chose. Drag its top edge or click **T
 
 ## Timeline
 
-![One row per Oscillator and the Glass Keys Volume curve below the placements](../mockup/timeline.png)
+![The transport loops Bridge on the Chords row from bar 28 to the start of bar 32](../mockup/timeline.png)
+
+### Transport
+
+Playback and musical settings sit on the top edge of the timeline. Folding the timeline keeps this strip and a seekable song overview. **Signals** and camera tools stay on the canvas. Project commands belong in the native macOS menus.
+
+| Control | Behavior in the desktop study |
+| --- | --- |
+| Tap and BPM | Tap quarter notes or type 40–240 BPM. Tap averages up to eight taps. A two-second pause starts a new estimate. |
+| Time signature | Changes bar duration, the position counter, piano roll beat labels and the automatic metronome rhythm. |
+| Metronome | Shows the pulse during playback. The first pulse of each bar lights orange. Choose Auto, eighths or sixteenths from the adjacent menu. |
+| Root and scale | Choose a root and mode to highlight matching rows in all piano rolls. The music note button toggles the guide. All pitches remain editable. |
+| Playback | **Space** plays or pauses. Stop rewinds. **Home** seeks to the beginning. |
+| Position | Enter a bar or `bar.beat.sixteenth`. In 4/4, `9.3.1` lands halfway through bar 9. **Esc** cancels an edit. |
+| Follow | During playback, each Oscillator shows the active placement's pattern and source bar. Turn it off to keep editing a page as playback advances. |
+| Loop | **L** toggles the range. Set Start and Length in bars. Drag the orange strip to move the range or either end to resize it. |
+| Selection or Full song | **⌘L** sets the loop from the selected placement. With no selection it spans all 32 bars. Use the button if the browser reserves the shortcut. |
+
+Try **Bridge** at bar 28. Select its placement and click **Selection**. Start reads 28 and Length reads 4. With **Follow** enabled, the piano roll advances through pages 1–4 and returns to page 1 at the start of bar 32. The Volume curve follows the same clock.
+
+The study keeps 16 equal pattern steps per bar in every meter. At 120 BPM a 4/4 bar lasts two seconds and a 3/4 bar lasts 1.5 seconds. Changing meter preserves each step's fraction of a bar. The scale guide is project-wide and leaves shared MIDI data unchanged.
+
+The reference is the Live 12 manual on [Tap Tempo](https://www.ableton.com/en/manual/audio-clips-tempo-and-warping/), [metronome rhythm](https://www.ableton.com/en/manual/recording-new-clips/), [scale awareness](https://www.ableton.com/en/manual/live-concepts/) and [arrangement loops](https://www.ableton.com/en/manual/arrangement-view/). Diva keeps parameter assignment in **+ Parameter**. Recording, external sync and computer MIDI keyboard controls are outside this study.
 
 ### Project patterns
 
@@ -139,7 +161,7 @@ The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settin
 
 ## Desktop mockup
 
-Open [index.html](../mockup/index.html) locally. This iteration targets desktop use with a mouse and keyboard. It opens on **Night Drive**, a 32-bar arrangement with three Instrument branches. **Blank canvas** starts with only Master. Switch between them from the project name.
+Open [index.html](../mockup/index.html) locally. This iteration targets desktop use with a mouse and keyboard. It opens on **Night Drive**, a 32-bar arrangement with three Instrument branches. **Blank canvas** starts with only Master. Use **Shift+B** to switch between the two in-memory examples.
 
 | Try this | Look for |
 | --- | --- |

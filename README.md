@@ -9,7 +9,9 @@ Diva is a concept for a native digital audio workstation. Connect nodes on a fre
 Download [the standalone HTML file](mockup/index.html) and open it locally in a desktop browser. It works offline without a build or server. The mockup is silent. Playback, meters and spectra are simulated. Reloading resets both projects.
 
 - Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
-- Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Drag the top of the timeline to resize it.
+- Zoom into **Chords** to edit notes and velocity. Pick a root and scale in the [timeline transport](docs/workspace.md#transport) to highlight the matching pitches.
+- Click **Tap** on each quarter note. Turn on the visual metronome and press **Space**. Drag the top of the timeline to resize it.
+- Select **Bridge** at bar 28 and click **Selection**. Turn on **Follow** to watch the piano roll advance through four bars. Press **L** to leave the loop.
 - Select the **Chords** placement at bar 7 and press **⌘D** to fill bar 8. Drag either edge to trim only that copy. Click a row name to focus its node.
 - Drag across empty time to choose a [project MIDI pattern](docs/workspace.md#project-patterns). **Repeat** shares notes. **Duplicate pattern** gives the selected placement an independent variation.
 - Click **Glass Keys** in the timeline and seek from bar 9 to 13. Watch Volume rise. Use **+ Parameter → Reverb → Decay** to draw another curve.
@@ -17,7 +19,7 @@ Download [the standalone HTML file](mockup/index.html) and open it locally in a 
 - Click **Splitter** and switch EQ to Delay. Output A carries the effect. Output B carries the input minus A. Watch Blender recover the input at 0 dB on both channels.
 - Choose **Ungroup** in the **Air & Space** menu. All cables stay connected. Shift-click node headers, then press **⌘G** to create a visual group.
 - Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator**. Click a solid connection to inspect its level and spectrum.
-- Open **Night Drive → Blank canvas** to build a path from scratch. Click an output, then an input. Use **?** for shortcuts.
+- Press **Shift+B** to try **Blank canvas** or return to **Night Drive**. Click an output, then an input. Use **?** for shortcuts.
 
 The [mockup review guide](docs/workspace.md#desktop-mockup) covers the design choices and limits of this example.
 
