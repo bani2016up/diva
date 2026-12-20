@@ -2244,6 +2244,12 @@ function placeInspector() {
   const path=$(".cable.chosen").getBoundingClientRect();
   const boxes=song.nodes.map(n=>panelOf(n).getBoundingClientRect());
   const route=[path,...[inspected.from,inspected.to].map(id=>panelOf(node(id)).getBoundingClientRect())];
+  // Leave room for the full reading when playback resumes or the display override changes.
+  const source=node(inspected.from);
+  if(!midi(source,true)) {
+    const y=view.y+port(source,true,inspected.out).y*view.scale;
+    route.push({left:path.left,right:path.right,top:y-30*view.scale,bottom:y+Math.max(15,22*view.scale)});
+  }
   // Try the space beside the route and the canvas edges. Prioritize both endpoints and the wire.
   let best={score:Infinity};
   const layouts=height<250?["compact strip","compact"]:["","slim","slim narrow","compact strip","compact"];
