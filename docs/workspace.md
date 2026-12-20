@@ -3,7 +3,7 @@
 The canvas answers **how the sound is built**. The timeline answers **when it plays and what changes**. Each node is its own editor. Zoom changes the scale of that editor while its controls, ports and connections keep their positions.
 
 ```text
- + Add node · Select · Pan                                      Signals · Zoom · Fit
+ Project · Undo · Redo · Add node · Select · Pan               Signals · Zoom · Fit
 
  Chords   ┄┄ MIDI ┄┄▶ Glass Keys ───▶ EQ ───▶ Reverb ───╮
                                                ▲        ├──▶ Master
@@ -20,9 +20,10 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 
 ## From an empty canvas to a song
 
-| Intent | Proposed interaction | What should stay true |
+| Intent | Interaction | What should stay true |
 | --- | --- | --- |
-| Start writing | Add an Oscillator and enter notes against a piano keyboard | An empty project imposes no track rows or beat grid on the canvas |
+| Create or recover a song | Use Project → New project, Open project or Save | The [project folder](project.md#manual-projects) contains the song and collected assets |
+| Start writing | Add an Oscillator and enter notes against a piano keyboard | An empty project starts with Master and no Oscillator rows |
 | Make a sound | Connect the MIDI output to an Instrument, then route audio to Master | Both conversions and destinations are visible |
 | Trace a change | Connect an effect and inspect the signals on either side | The signal type stays visible while inspecting levels |
 | Arrange a section | Copy, move or trim a placement on the Oscillator's row | The canvas layout and source pattern stay intact |
@@ -38,8 +39,9 @@ The time ruler belongs to the timeline and note editor. Quarter-note, eighth-not
 | Node | Controls on the canvas |
 | --- | --- |
 | Oscillator | Project pattern menu, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
+| MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | Input and output patterns, direction and bypass |
-| Instrument | Waveform, envelope controls, volume and branch color |
+| Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
 | Splitter | One effect selector, bypass, two dials and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
@@ -51,6 +53,8 @@ Each node has a fixed layout in canvas coordinates. At 200% zoom, every label, c
 
 ![Glass Keys at 100% and 200% zoom. The node grows from 260 × 180 to 520 × 360 with the same waveform and fader positions.](../mockup/node-zoom.png)
 
+At distant zoom, expose the node name on hover and focus. The native canvas must offer a name search that centers the chosen node. The mock supports centering via timeline labels, group Fit and direct node selection. Its small overview labels remain a limitation.
+
 The mockup keeps editors mounted and batches wheel input into one camera update per animation frame. Canvas zoom leaves the toolbar, transport, timeline and menus at their current size. Use the browser's page zoom preference to change the overall UI scale. Native performance remains unmeasured.
 
 The timeline keeps the height the musician chose. Drag its top edge or click **Timeline** to fold it into a compact overview. The transport and seeking remain available at every zoom level.
@@ -61,25 +65,55 @@ The timeline keeps the height the musician chose. Drag its top edge or click **T
 
 ### Transport
 
-Playback and musical settings sit on the top edge of the timeline. Folding the timeline keeps this strip and a seekable song overview. **Signals** and camera tools stay on the canvas. Project commands belong in the native macOS menus.
+Playback and musical settings sit on the top edge of the timeline. Folding the timeline keeps this strip and a seekable song overview. **Signals** and camera tools stay on the canvas. The toolbar exposes Project, Undo, Redo and **Re-enable automation** when needed. Mirror project commands in native macOS menus.
 
-| Control | Behavior in the desktop study |
+| Control | Behavior |
 | --- | --- |
 | Tap and BPM | Tap quarter notes or type 40–240 BPM. Tap averages up to eight taps. A two-second pause starts a new estimate. |
 | Time signature | Changes bar duration, the position counter, piano roll beat labels and the automatic metronome rhythm. |
 | Metronome | Shows the pulse during playback. The first pulse of each bar lights orange. Choose Auto, eighths or sixteenths from the adjacent menu. |
 | Root and scale | Choose a root and mode to highlight matching rows in all piano rolls. The music note button toggles the guide. All pitches remain editable. |
-| Playback | **Space** plays or pauses. Stop rewinds. **Home** seeks to the beginning. |
+| Playback | **Space** plays or pauses. Stop cuts sound immediately and rewinds. **Home** seeks to the beginning. |
 | Position | Enter a bar or `bar.beat.sixteenth`. In 4/4, `9.3.1` lands halfway through bar 9. **Esc** cancels an edit. |
-| Follow | During playback, each Oscillator shows the active placement's pattern and source bar. Turn it off to keep editing a page as playback advances. |
+| Follow | On by default. Each Oscillator follows its own active placement during playback. Turn it off to keep editing a page as playback advances. |
 | Loop | **L** toggles the range. Set Start and Length in bars. Drag the orange strip to move the range or either end to resize it. |
-| Selection or Full song | **⌘L** sets the loop from the selected placement. With no selection it spans all 32 bars. Use the button if the browser reserves the shortcut. |
+| Selection or Full song | **⌘L** spans the earliest selected start to the latest selected end, including gaps. With no selection it spans the song. Use the button if the browser reserves the shortcut. |
 
 Try **Bridge** at bar 28. Select its placement and click **Selection**. Start reads 28 and Length reads 4. With **Follow** enabled, the piano roll advances through pages 1–4 and returns to page 1 at the start of bar 32. The Volume curve follows the same clock.
 
-The study keeps 16 equal pattern steps per bar in every meter. At 120 BPM a 4/4 bar lasts two seconds and a 3/4 bar lasts 1.5 seconds. Changing meter preserves each step's fraction of a bar. The scale guide is project-wide and leaves shared MIDI data unchanged.
+Start is inclusive. End is Start + Length and exclusive. Enabling a loop from outside moves to Start. A seek is immediate. See [transport boundaries](audio-engine.md#transport-boundaries). At 120 BPM a 4/4 bar lasts two seconds and a 3/4 bar lasts 1.5 seconds. Changing meter preserves musical positions as bar fractions. The scale guide is project-wide and leaves shared MIDI data unchanged.
 
 The reference is the Live 12 manual on [Tap Tempo](https://www.ableton.com/en/manual/audio-clips-tempo-and-warping/), [metronome rhythm](https://www.ableton.com/en/manual/recording-new-clips/), [scale awareness](https://www.ableton.com/en/manual/live-concepts/) and [arrangement loops](https://www.ableton.com/en/manual/arrangement-view/). Diva keeps parameter assignment in **+ Parameter**. Recording, external sync and computer MIDI keyboard controls are outside this study.
+
+### Playback focus
+
+Keep timeline selection separate from the source visible in an Oscillator. Follow uses the [source position](signal-model.md#placement-examples) including offset and rate. Never interrupt playback for a selection.
+
+| Situation | Piano roll | Timeline and graph |
+| --- | --- | --- |
+| Playing with Follow on | Switch at placement and source bar boundaries. Replace notes, velocities, page and pattern name together. | Mark the current placement separately from the selected one. Update MIDI previews on every source change. |
+| Select another placement during playback | Keep showing the playing source. **Edit** pauses to open a different placement. | Repeat, Make independent, Delete and Loop still target selection. |
+| Rest, gap or mute | Show Rest, No placement or Muted. During a gap keep the last editable page. Clear sounding keys and held highlights. | No false active notes. Show muted routes separately from empty ones. |
+| Follow off | Keep the editable source and page. Re-enabling catches up immediately during playback. | The transport, activity and incoming data keep moving. |
+| Paused or stopped | Selection opens its source. Explicit seeking reveals placements under the playhead. | Stop rewinds and clears active notes. |
+
+Highlight sounding pitches and their note bars for the full gate. Keep simultaneous pitches visible. A muted source shows no active keys. Distinguish the MIDI gate from a downstream audio tail. V1 has no recording state. A lit row indicates note activity. Distinguish connected, scheduled, sounding and decaying in native inspectors. Report the scheduled slice after trim, rate and velocity scaling. Count active voices separately from scheduled attacks.
+
+### Piano roll
+
+The roll shows one bar and octave at a time. Page through a pattern and choose any octave from C−1 through C9. Disable rows above G9. Absolute MIDI pitch never depends on the view.
+
+| Gesture | Result |
+| --- | --- |
+| Choose note grid | Snap to 1/8, 1/16 (default) or 1/32 notes. A 1/16 grid has 16 cells in 4/4, 12 in 3/4 and 14 in 7/8. Changing grids preserves existing notes. |
+| Click or drag empty space | Insert velocity 100 and one grid step by default. Drag right for a longer gate. |
+| Drag body or right edge | Move in time and pitch or resize duration. Minimum one grid step for a new note. Keep the end within the pattern. Reject same-pitch intersections in one pattern. |
+| Click an existing note | Remove it. Escape cancels a drag. Undo restores one gesture. |
+| Use keyboard focus | Arrow keys move the cell cursor. Enter toggles an onset. Shift + Left or Right resizes an onset by one step. |
+| Drag a velocity stem | Set the paired note to 1–127. Left and Right navigate stems. Up and Down adjust velocity. Collapse the lane without changing values. |
+| Use speaker or piano keys | Audition on entry defaults on. A key previews the pitch without inserting. Native preview uses the connected Instrument paths, respects the mix and stops on release or after 380 ms. |
+
+The preview never creates a placement or writes an automation point. Changes to a shared note refresh every referencing placement. Keep an in-progress gesture bound to its original pattern even when Follow changes pages.
 
 ### Project patterns
 
@@ -92,7 +126,7 @@ Open the pattern menu in an Oscillator header or on a selected placement. Both s
 | Choose an existing name | Change the source of the targeted placement. The original stays in the catalog. |
 | **Rename pattern** | Change the name everywhere. Other placements keep the same reference. |
 | **New pattern** | Create an empty pattern with an automatic name such as **MIDI 1**. Choose its length in bars. |
-| **Duplicate pattern** | Copy the notes, velocities and length into an independent pattern. Edit it without changing the original. |
+| **Make independent** | Copy the notes, velocities and length into an independent pattern. Edit it without changing the original. |
 | **Repeat** or **⌘D** | Add another placement of the same pattern after the selection. |
 
 Select a placement and click **Edit** to center the Oscillator. Its piano roll shows one bar at a time. Use the arrows beside the bar counter to switch pages. Seeking on the ruler opens the relevant source bar for each active Oscillator.
@@ -105,34 +139,34 @@ Adding an Oscillator creates one row. The mockup gives it an empty, named patter
 | --- | --- |
 | Drag across an empty range | Choose an existing pattern or create a new one. A shorter pattern leaves a gap. A longer one plays only the slice that fits. |
 | Click an empty spot | Place the current pattern once, within the free interval. |
-| Drag a placement | Move it along its own row. The snap menu sets the interval. |
+| Drag a placement | Move it along its own row. Timeline snap uses 1, 1/2, 1/4 or 1/8 of a bar independently of note snap. |
+| Shift-click placements and drag | Toggle membership across rows. Move the entire selection by one snapped delta. Preserve row, gaps, trim, rate and pattern IDs. Reject the entire move on collision or a negative start. |
 | Option-drag or select and press **⌘D** | Copy the placement to an empty spot or repeat it immediately after itself. Both share the pattern. |
 | Drag either edge | Trim the start or end. Drag back to restore material within the pattern. |
 | Select a placement and change **Rate** | Play that slice at 0.5×, 1× or 2×. A slower reading needs more space. |
-| Press **Delete** | Remove the selected placement. The row, Oscillator and shared pattern remain. |
+| Press **Delete** | Remove all selected placements in one command. Keep rows and shared patterns. |
 | Click a row name | Center its node. Piano roll edits update placements that reference the displayed pattern. |
 
-In **Night Drive**, add an Oscillator. Drag from bar 5 to bar 13 in its new row. Choose **Bridge**. It fills bars 5–8. Press **⌘D** to fill bars 9–12. Choose **Duplicate pattern** on the second placement. Change a note and compare the two placements.
+In **Night Drive**, add an Oscillator. Drag from bar 5 to bar 13 in its new row. Choose **Bridge**. It fills bars 5–8. Press **⌘D** to fill bars 9–12. Choose **Make independent** on the second placement. Change a note and compare the two placements.
 
-Trim the second placement from the left. Only this placement starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement.
+Trim the second placement from the left. Only this placement starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement. Automation stays at absolute song time. Trim, source changes, Rate and Repeat operate on a single placement.
 
 ### Change a graph parameter over time
 
 1. Click **Glass Keys** in the Volume row. Seek from bar 9 to bar 13. The Instrument slider and the timeline slider follow the same rise.
-2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A linked control has a colored dot. Choosing it again reveals its existing row.
+2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A curve icon identifies a linked control. Choosing it again reveals its existing row.
 3. Click the curve area to add a point. Drag it horizontally for time and vertically for value. Right-click a point to remove it. **Esc** cancels a drag.
-4. Adjust either linked control to set a point at the playhead. The study pauses playback and rounds this edit to the nearest sixteenth note.
-5. Click **×** on the row to remove the curve and restore the original value. The node stays connected.
+4. Move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
+5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
+6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
-The study exposes Oscillator velocity scale, Instrument volume and envelope, effect dials, Splitter processor dials and Master volume. Velocity scale leaves individual note velocities intact. Blender's per-connection gains stay manual.
-
-Read the [song time examples](signal-model.md#song-time) for the placement boundaries and parameter behavior. A shared effect has one curve per parameter across all its inputs.
+Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and an Instrument **Pre/Post** tap where available. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
 
 ## Routing examples
 
 ### Air & Space
 
-The dashed frame groups four independent nodes. The mint connection crosses its boundary directly from Sub Pulse to Reverb. The same Instrument also feeds Splitter.
+This two-source excerpt omits Studio Kit. The dashed frame groups four independent nodes. The green connection crosses its boundary directly from Sub Pulse to Reverb. The same Instrument also feeds Splitter.
 
 ```mermaid
 flowchart LR
@@ -161,7 +195,7 @@ Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. Each c
 
 Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly. **Matches input** means the largest absolute difference is below 10⁻¹⁰ in the preview. **Modified sum** means it exceeds or meets that threshold.
 
-The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to this silent study. See the [signal model](signal-model.md#splitter) for the calculation.
+The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. See the [signal model](signal-model.md#splitter) for the calculation.
 
 ## Desktop mockup
 
@@ -169,7 +203,7 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 
 | Try this | Look for |
 | --- | --- |
-| Press Space, click the ruler, then mute Chords | The playhead moves. A muted branch dims during visual playback. |
+| Press Space, click the ruler, then mute Chords | The playhead moves. The muted MIDI branch dims. Other audible paths keep playing. |
 | Drag an Instrument and press Escape before releasing | The node returns to its original location. The timeline stays intact. |
 | Drag the Chords placement at bar 27 into the empty gap | The entrance changes without moving its Oscillator. Overlapping placements snap back in this study. |
 | Zoom into Chords, toggle cells and drag the velocity stems | Placements of MIDI 1 share the changes. Bridge stays independent. The velocity lane can collapse to make room for the grid. |
@@ -189,36 +223,63 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 
 Pinch or use **⌘ + scroll** to zoom. Use **V** to select, **H** to pan, **F** to fit the graph and **Escape** to cancel or return. A selected connection has a floating inspector on the canvas.
 
-**Limits** · The study has a 32-bar song, patterns of 1–32 bars, one visible octave per pattern and one level of visual grouping. Edits live in memory. There is no audio engine, plugin host, device access or file export. The visual transport follows placements, parameter curves and routes. Spectra and levels are synthetic. Recording live parameter gestures and navigating large projects remain open.
+### Project menu and mock limits
+
+Use **Project → New project** to select a parent folder in a browser with directory access. The mock creates a named subfolder and writes `project.diva.json`. Save updates a folder created during this session. **Save in new folder** creates another copy. Existing nonempty folders are protected.
+
+**Open project** reads a file. Without a linked folder, Save downloads a self-contained `.diva.json`. This also covers browsers without directory access. A download request cannot prove that the browser wrote the file. The toolbar dot marks edits. Save before reloading. The mock asks before discarding dirty work during New or Open.
+
+**Project → Dependencies** lists external requirements. Browser demo voices need no samples. Every external requirement in this format is unresolved. A missing resource blocks playback, audition and WAV export. The native [manifest and repair workflow](project.md#manual-projects) also collect real SFZ trees.
+
+**Project → Export WAV** opens range, end, tail, rate, format and normalization controls. Selection sets the time span of the entire mix. The mock renders the [stereo WAV](project.md#stereo-wav) using demo voices and approximate effects.
+
+| Study limit | Interpretation |
+| --- | --- |
+| 32-bar song, 1–32 bar patterns, 512 loaded nodes and 8 MB project file | Browser limits. No native song length cap follows from this example. |
+| 100 undo steps using snapshots | Native commands own stable IDs and inverses. The browser uses array indices and endpoint keys. It supports disconnecting cables but omits node deletion. |
+| Browser demo tones, 256-frame control updates and short audio buffers | The browser can restart preview on edits, cut held notes and keep the transport moving during rewiring. Audition uses a direct tone. No sfizz, device negotiation or listening evidence. |
+| Visual pulse, illustrative meters and spectra | Native measurements use the rules below. The mock draws synthetic signals. |
+| Mock v1 file, 16 million export frames | Separate from the native schema. The study has no real plugin loader, asset repair or audio import. |
+
+The reference screenshots use Night Drive in Chromium at 1512 × 982 CSS pixels, Retina scale 2 and browser zoom 100%. The overview uses Fit. The timeline crop selects and loops Bridge. The pattern menu opens on Chords at 9.3.1. The color example shows Studio Kit. The comparison uses Glass Keys at 100% and 200% canvas zoom.
 
 ## Signals on connections
 
 Use a visual vocabulary that survives color changes. Direction arrows indicate signal flow. A dashed connection with square ports carries MIDI. A solid connection with round ports carries audio.
 
-| Signal | Proposed default | On inspection |
+| Signal | Default | On inspection |
 | --- | --- | --- |
 | MIDI | Note activity or short pulses | Pitch, timing and velocity |
-| Audio | Small spectrum with a peak level beside it | Frequency and magnitude axes, level history or peak hold, and a separate clip indicator |
+| Audio | **Spectrum + peak** at Fit and editing zoom | Frequency and magnitude axes, stereo peak hold and a separate clip indicator |
 
-A spectrum can show which frequencies dominate while a peak readout shows the overall level. Keep the two scales explicit. A tall spectral peak alone cannot identify clipping. The exact measurement point, peak definition, clip threshold and reset behavior remain open.
+A spectrum can show which frequencies dominate while a peak readout shows the overall level. Keep the two scales explicit. A tall spectral peak alone cannot identify clipping. For native meters, sample after send gain on a cable and after Master Volume at the output. Show the greater absolute channel peak in dBFS on cables and separate L/R at Master. Silence reads −∞. Hold peaks for one second. Flag samples above 0 dBFS. Reset the clip latch on click or Stop. Display frequency in Hz on a logarithmic axis and magnitude in dBFS. Refresh up to 30 Hz. Distinguish unavailable analysis from silence.
 
-Set a default for all audio connections. Allow an individual connection to inherit the default or override it. Switching the display changes observation only. Compare an effect's input and output to locate a change.
+Set a default for all audio connections. Allow an individual connection to inherit the default or override it. Where the wire is too short for a legible plot, keep its inspector reachable. Switching the display changes observation only. Compare an effect's input and output to locate a change.
 
 ## Color and density
 
+![Studio Kit with Vivid Orange selected in the eight-hue, four-tone matrix](../mockup/instrument-color.png)
+
 - Start with one theme. Use true black for the canvas, grayscale for structure and text, and one contrasting UI accent for actions and transport.
-- Give each new Instrument a distinct default color. Let the musician replace it. Carry that identity through its pattern previews, connections, processing and timeline placements.
+- Assign a vivid hue, then cycle through the tone matrix. The header swatch opens a fixed palette. Arrow keys preview, Enter applies and Escape cancels. Carry that identity through its pattern previews, connections, processing and timeline placements.
 - Keep project colors independent of theme tokens. A theme change must preserve the musician's assignments.
 - Use shape, labels and port position alongside color. Keep shared processing and Master legible when several colors converge.
 - Prioritize readable controls and immediate response. Review dense and sparse projects at actual working size before committing to a native layout.
 
-## Questions for a mockup review
+Use the zero-based Instrument creation ordinal modulo 32. Read each row left to right, then advance to the next tone. After Deep Red, return to Vivid Violet. Manual assignments can repeat. The same palette is available for groups. Preserve swatches and fills. Lift foreground brightness on dark backgrounds for readability.
 
-1. Can you find the Instrument playing a particular pattern without selecting a track?
-2. Can you tell where MIDI ends and audio begins without opening an inspector?
-3. Does a signal display help you trace a change, or does it obscure the connection?
-4. Is it clear how to change the entrance of a pattern versus the position of its node?
-5. When two patterns feed one Instrument, should either own a separate color?
-6. At what zoom level do effect controls become useful? Does the condensed timeline provide enough context while editing?
+| Tone | Violet | Green | Orange | Blue | Pink | Yellow | Cyan | Red |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Vivid | #AF52FF | #18F58A | #FF7700 | #1A9FFF | #FF389E | #FFDA00 | #00E4FF | #FF5144 |
+| Bright | #C781FF | #65FDAA | #FF9947 | #65BBFF | #FF76B6 | #FFE65E | #61EBFF | #FF7B71 |
+| Soft | #D8AAFF | #A2F6CC | #FFBF8B | #9DD4FF | #FFA4D2 | #FFF096 | #9FF3FF | #FFAAA2 |
+| Deep | #9853D4 | #12BB74 | #E46100 | #3184DB | #E53E8D | #DCB024 | #18BACA | #E34B40 |
 
-Iterate on the HTML mockup first. Record which interactions to keep before implementing native controls in Rune.
+## Review checks
+
+1. Trace one sounding note to Master without selecting a track. Identify MIDI and audio by shape.
+2. Select Bridge during another placement. Verify the playing roll stays live and **Edit** opens the chosen source.
+3. Recolor two Instruments identically. Check that shared effects stay neutral and name both sources.
+4. Override a hidden automated send during playback. Restore it globally and verify that no point changed.
+5. Move a group of placements, undo once, reopen a saved project and export a bounded WAV.
+6. Record legibility at Fit and editing zoom, perceived latency, listening observations and any failed gesture.
