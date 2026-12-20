@@ -70,25 +70,21 @@ svg { display: block; flex-shrink: 0 }
   padding:0 var(--gutter); gap:12px; font-size:13px;
 }
 #transport .row { gap:5px }
-#transport .row:first-child { min-width:max-content }
+#transport > .row { min-width:max-content }
 #transport .rule { margin:0 6px; height:19px; background:#39393f }
 #transport button { height:30px; border-radius:5px }
 #transport .icon-btn { width:31px }
 #transport [aria-pressed=true] { color:var(--accent); background:#ff854e1c }
-#transport .segment {
-  display:flex; align-items:center; background:#1b1b20; border:1px solid #34343b;
-  height:30px; border-radius:6px; color:#ececf1;
-}
-#transport .segment:focus-within { border-color:var(--accent) }
+#transport .segment { display:flex; align-items:center; height:30px; color:#ececf1 }
 #transport .segment button { height:28px }
 #transport select { background:transparent; border:0; padding:0 4px; height:28px; font-size:13px }
 #transport select:hover { background:#2b2b32 }
 #transport select option { background:#1b1b20 }
-#transport input { text-align:center; font:14px var(--mono); height:28px; appearance:textfield }
+#transport input { text-align:center; font:14px var(--mono); height:28px; appearance:textfield; background:#1e1e24 }
 #transport input::-webkit-inner-spin-button { appearance:none }
 #transport input:focus { background:#28282f; outline:1px solid var(--accent); outline-offset:0 }
 #transport .unit { font-size:11px; font-weight:500; color:#aaaab5 }
-#tap { padding:0 10px; font-weight:550; background:#26262d }
+#tap { padding:0 10px; font-weight:550 }
 #tap:active { background:var(--accent); color:#080808 }
 #bpm { width:53px; margin:0 2px }
 .tempo { padding-right:8px }
@@ -99,8 +95,9 @@ svg { display: block; flex-shrink: 0 }
 #pulse:has(i:nth-child(16)) { gap:.5px }
 #pulse .lit { background:#f6f6fa }
 #pulse .lit:first-child { background:var(--accent) }
-#transport #root-note { width:51px; border-right:1px solid #34343b; border-radius:5px 0 0 5px }
+#transport #root-note { width:51px }
 #transport #mode { width:93px }
+#scale-options { display:none }
 #transport #play { color:#080808; background:var(--accent); width:36px; height:32px }
 #transport #play:hover { background:#ff9a6d }
 #transport #position { width:110px; height:32px; font-size:16px; letter-spacing:.4px; background:#09090b; border:1px solid #33333a }
@@ -110,6 +107,30 @@ svg { display: block; flex-shrink: 0 }
 #transport #selection-loop { width:92px; font-size:12px; padding:0 8px; gap:6px; color:#d5d5dc }
 #transport #selection-loop kbd { font:12px var(--font); color:#aaaab6; padding:0; border:0; background:none }
 #transport #loop { width:auto; padding:0 9px; gap:6px; font-weight:500 }
+@media (max-width:1280px) {
+  #transport { gap:8px }
+  #transport .row { gap:3px }
+  #transport .rule { margin:0 2px }
+  #tap { padding:0 5px }
+  .tempo { padding-right:0 }
+  #pulse { width:32px }
+  .region label { padding-left:4px }
+  #transport .region input { width:66px; font-size:13px }
+}
+@media (max-width:1180px) {
+  #transport :is(#root-note,#mode) { display:none }
+  #scale-options { display:inline-flex; width:22px; color:#b6b6bf }
+}
+@media (max-width:1060px) {
+  #transport :is(.rule,.tempo .unit,#selection-loop kbd) { display:none }
+  #transport #selection-loop { width:70px; padding:0 4px }
+  #transport #loop { padding:0 4px }
+  #pulse { width:26px }
+}
+/* Keep every control reachable below the 960px desktop layout. */
+@media (max-width:959px) {
+  #transport, #dock > .dock-head { overflow-x:auto; scrollbar-width:thin }
+}
 #canvas {
   position: relative; overflow: clip; isolation: isolate; touch-action: none; background:var(--canvas);
 }
@@ -241,8 +262,19 @@ svg { display: block; flex-shrink: 0 }
 }
 .dock-head .hint {font-size:12px;color:#96969f}
 #dock .content {scroll-padding-top:26px}
-#add-parameter {gap:4px;background:#1a1a1f}
+#add-parameter {gap:4px}
 #add-parameter:hover {background:#292930}
+#dock .snap {margin-left:auto;flex-shrink:0}
+#dock > .dock-head {white-space:nowrap}
+#solo-status {max-width:25%;overflow:hidden;text-overflow:ellipsis;color:var(--accent);font-size:12px}
+#dock:not(.collapsed) #solo-status {display:none}
+#mini .silent {opacity:.2}
+@media (max-width:1280px) {
+  #dock > .dock-head {gap:8px}
+  #dock > .dock-head > .rule, #dock:not(.collapsed) .song-size {display:none}
+  #dock .editing > .rule {margin:0 2px}
+  #dock #collapse {padding-right:0}
+}
 #dock :is(.name,.curve-name):hover {background:transparent;color:var(--tint)}
 .curve-lane {height:76px;border-top:1px solid #35353d;background:#101014}
 .curve-lane .lane-head {display:grid;grid-template-columns:16px minmax(0,1fr) auto 18px;gap:3px 7px;align-content:center}
@@ -601,6 +633,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
       <i class="rule"></i>
       <div class="segment">
         <button id="scale-mode" class="icon-btn" data-icon="scale" aria-pressed="false" title="Highlight scale in piano rolls"></button>
+        <button id="scale-options" aria-haspopup="true" data-icon="down" title="Root note and scale"></button>
         <select id="root-note" aria-label="Root note"></select>
         <select id="mode" aria-label="Scale"></select>
       </div>
@@ -1704,7 +1737,8 @@ function revealLane(selector) {
 }
 function timeline() {
   const compact=folded;
-  const mini=oscillators().map(n=>`<div style="--tint:${branchColor(n)}">${n.clips.map(c=>`<b style="${clipStyle(c)}"></b>`).join("")}</div>`).join("");
+  const rows=curves().filter(({n,key})=>!n.curves[key].hidden);
+  const mini=oscillators().map(n=>`<div data-mini-lane="${n.id}" style="--tint:${branchColor(n)}">${n.clips.map(c=>`<b style="${clipStyle(c)}"></b>`).join("")}</div>`).join("");
   const lanes=oscillators().map(n=>`<div class="lane" data-lane="${n.id}" style="--tint:${branchColor(n)}">
     <div class="lane-head row">
       <button class="name" data-edit="${n.id}">${n.name}</button><span class="grow"></span>
@@ -1720,14 +1754,13 @@ function timeline() {
     <div class="dock-head">
       <button class="control" id="collapse" aria-expanded="${!compact}">${icon(compact?"up":"down",16)} Timeline</button>
       <i class="rule"></i>
-      <span class="subtle">32 bars</span>
+      <span class="subtle song-size">32 bars</span>
       <div class="editing row"><button id="add-parameter" class="control outlined">${icon("plus",14)} Parameter</button>
         <i class="rule"></i><div class="editing row" id="edit-clip">${clipTools()}</div></div>
-      <div id="mini" title="Seek within song">${mini}${curves().map(({n,key})=>
+      <span id="solo-status" hidden></span>
+      <div id="mini" title="Seek within song">${mini}${rows.map(({n,key})=>
         `<div class="mini-curve" data-mini="${n.id}-${key}" style="--tint:${branchColor(n)}">${curveShape(n,key,true)}</div>`).join("")}<b class="mini-loop" hidden></b><i></i></div>
-      <span class="grow"></span>
-      <span class="row subtle" title="This mockup does not produce sound">${icon("silent",15)}<span>Visual preview</span></span>
-      <i class="rule"></i><label class="row subtle snap">${icon("magnet",15)}
+      <label class="row subtle snap">${icon("magnet",15)}
         <select id="snap" aria-label="Timeline snap">${options(["1 bar","1/2","1/4","1/8"],snap===1?"1 bar":"1/"+1/snap)}</select>
       </label>
     </div>
@@ -1742,17 +1775,42 @@ function timeline() {
             </div>
           </div>
         </div>
-        ${lanes}${curves().map(({n,key})=>curveLane(n,key)).join("")}<div id="playhead"></div>
+        ${lanes}${rows.map(({n,key})=>curveLane(n,key)).join("")}<div id="playhead"></div>
       </div>
     </div>`;
 }
+function laneActivity() {
+  const solo=oscillators().filter(n=>n.solo).map(nodeLabel);
+  const status=$("#solo-status");
+  status.hidden=!solo.length;
+  status.textContent=status.title="Solo · "+solo.join(", ");
+  for(const n of oscillators()) {
+    const silent=muted(n);
+    $(`[data-lane="${n.id}"] .placements`).classList.toggle("silent",silent);
+    $(`[data-mini-lane="${n.id}"]`).classList.toggle("silent",silent);
+  }
+}
+let dockProject;
+function rememberLaneScroll() {
+  if(dockProject && !dock.classList.contains("collapsed")) dockProject.laneScroll=$("#dock .content").scrollTop;
+}
+function setFolded(compact) {
+  rememberLaneScroll();
+  folded=compact;
+  dock.classList.toggle("collapsed",compact);
+  $("#collapse").setAttribute("aria-expanded",!compact);
+  $("#collapse").innerHTML=icon(compact?"up":"down",16)+" Timeline";
+  if(!compact) $("#dock .content").scrollTop=song.laneScroll||0;
+}
 function renderDock() {
+  rememberLaneScroll();
+  dockProject=song;
   dock.classList.toggle("collapsed",folded);
-  const scroll=dock.querySelector(".content")?.scrollTop||0;
   dock.innerHTML=timeline();
   paintLoop();
   markShared();
-  dock.querySelector(".content").scrollTop=scroll;
+  laneActivity();
+  if(!folded) $("#dock .content").scrollTop=song.laneScroll||0;
   position();
 }
 function render() {
@@ -2153,8 +2211,7 @@ dock.addEventListener("click",event=>{
   if(t.id==="duplicate") duplicateClip();
   if(t.id==="remove-clip") deleteClip();
   if(t.id==="collapse") {
-    folded=!folded;
-    renderDock();
+    setFolded(!folded);
     $("#collapse").focus();
   }
   if(data.edit!==undefined) {choose();focusNode(node(Number(data.edit)))}
@@ -2163,7 +2220,7 @@ dock.addEventListener("click",event=>{
     n[data.flag]=!n[data.flag];
     t.setAttribute("aria-pressed",n[data.flag]);
     updateCursor();
-    oscillators().forEach(o=>$(`[data-lane="${o.id}"] .placements`).classList.toggle("silent",muted(o)));
+    laneActivity();
   }
   if(data.clip!==undefined && event.detail===0) {
     const n=node(Number(t.closest(".lane").dataset.lane));
@@ -2598,12 +2655,7 @@ function seek(x) {
 function setDockHeight(height) {
   const compact=height<95;
   if(!compact) dock.style.setProperty("--dock",clamp(height,120,Math.max(120,innerHeight-230))+"px");
-  if(folded!==compact) {
-    folded=compact;
-    dock.classList.toggle("collapsed",compact);
-    $("#collapse").setAttribute("aria-expanded",!compact);
-    $("#collapse").innerHTML=icon(compact?"up":"down",16)+" Timeline";
-  }
+  if(folded!==compact) setFolded(compact);
 }
 function trimEdge(clip,event) {
   if(event.altKey) return "";
@@ -2822,7 +2874,7 @@ function renderTransport() {
   $("#meter").innerHTML=options(["2/4","3/4","4/4","5/4","6/8","7/8","9/8","12/8"],song.beats+"/"+song.unit);
   $("#root-note").innerHTML=options([...noteNames].reverse(),song.root);
   $("#mode").innerHTML=options(Object.keys(scales),song.mode);
-  $("#scale-mode").setAttribute("aria-pressed",song.scaleOn);
+  scaleStatus();
   $("#follow").setAttribute("aria-pressed",song.follow);
   renderRhythm();
 }
@@ -2874,11 +2926,24 @@ $("#rhythm").onclick=()=>showMenu($("#rhythm"),"Metronome rhythm",["Auto","1/8",
     renderRhythm();
   }
 ]));
+function scaleStatus() {
+  $("#scale-mode").setAttribute("aria-pressed",song.scaleOn);
+  $("#scale-options").title=`Root note and scale · ${song.root} ${song.mode}`;
+}
+$("#scale-options").onclick=()=>showMenu($("#scale-options"),"Scale settings",
+  [$("#root-note"),$("#mode")].map(select=>[
+    select.getAttribute("aria-label")+" · "+select.value,"",null,{
+      children:Array.from(select.options,option=>[option.text,option.selected?"check":"",()=>{
+        select.value=option.value;
+        highlightScale(true);
+      }])
+    }
+  ]));
 function highlightScale(enabled) {
   song.scaleOn=enabled;
   song.root=$("#root-note").value;
   song.mode=$("#mode").value;
-  $("#scale-mode").setAttribute("aria-pressed",enabled);
+  scaleStatus();
   oscillators().forEach(redrawRoll);
 }
 $("#scale-mode").onclick=()=>highlightScale(!song.scaleOn);
