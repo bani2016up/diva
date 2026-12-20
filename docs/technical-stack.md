@@ -10,7 +10,9 @@ The first native target is macOS. Diva will use Rust, Rune and its own [audio en
 | Scheduling, routing and rendering | Rust code owned by Diva | Chosen. The renderer can run without Rune or a device. |
 | Device access on macOS | [Core Audio](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/CoreAudioOverview/WhatisCoreAudio/WhatisCoreAudio.html) through [CPAL](https://github.com/RustAudio/cpal) | CPAL is the first adapter to evaluate. |
 | Sound synthesis and effects | Evaluate [FunDSP](https://github.com/SamiPerttu/fundsp) components inside individual Instruments and effects | Select algorithms after listening tests and CPU measurements. |
-| External MIDI devices | [midir](https://github.com/Boddlnagg/midir) through Core MIDI | Candidate if hardware MIDI input is needed. Internal Oscillator events stay in the engine. |
+| Sampler | [sfizz and local SFZ](instruments.md) | First native implementation. Verify patch support and loading costs. |
+| Project and export | [Versioned JSON, collected assets and offline stereo WAV](project.md) | Engine and file workers operate on immutable project revisions. |
+| External MIDI devices | [midir](https://github.com/Boddlnagg/midir) through Core MIDI | Deferred beyond V1. Internal Oscillator events stay in the engine. |
 
 [Firewheel](https://github.com/BillyDM/firewheel) is a useful reference for compiling an acyclic audio graph and supporting custom processors. Diva needs direct control over shared processing, [Splitter alignment](audio-engine.md#keeping-parallel-paths-aligned) and state across edits. Keep those rules in Diva.
 
@@ -21,14 +23,14 @@ Library versions remain open. See the [product scope](product.md#scope-from-the-
 ```text
 Diva                 Device adapter        macOS              Hardware
 Master L/R ────────▶ CPAL output stream ──▶ Core Audio ──────▶ Scarlett outputs 1–2
-       └───────────▶ offline test buffer
+       └───────────▶ offline test buffer or WAV writer
 ```
 
 Core Audio exposes the available devices. Diva uses the driver provided by macOS or the manufacturer. [Focusrite confirms](https://support.focusrite.com/hc/en-gb/articles/115003932669-My-Scarlett-doesn-t-show-as-an-Output-Device-on-macOS) that Scarlett, Clarett USB and Clarett+ work on Mac without an additional driver. The example assumes a compatible interface with a stereo output pair.
 
 The adapter lists devices, negotiates a supported format and maps Master to the selected channels. It opens and restores streams outside the audio callback. Device names, identifiers and channel selections belong to local settings. A project can play on another Mac without changing its graph.
 
-### Proposed device behavior
+### Device behavior
 
 | Situation | Expected behavior |
 | --- | --- |
@@ -68,6 +70,6 @@ Use the [D2 trials](delivery.md#candidate-work-packages) to choose the adapter a
 1. Play the tone through built-in output and a USB interface. Change the system default, then disconnect and reconnect a selected interface.
 2. Repeat the same workload at supported buffer sizes. Record callback durations, missed deadlines and reported buffer underruns. Listen for interruptions.
 3. Repeat with Rune under continuous editing load. Compare analysis off, one selected connection and all visible connections using the [performance review procedure](decisions.md#performance-review-proposal).
-4. For live monitoring, send an impulse through a physical output-to-input loop and measure the return in frames. Keep the hardware and processing path identical across adapters.
+4. Verify offline rendering and export without an attached interface. Live input monitoring and its round-trip measurements are deferred.
 
-Record which trials passed, which failed and which remain untested. The silent HTML mockup supplies no evidence about device compatibility or native performance.
+Record which trials passed, which failed and which remain untested. The browser demo supplies no evidence about device compatibility or native performance.

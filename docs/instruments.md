@@ -1,6 +1,6 @@
 # Instruments and local sounds
 
-**Decision** · Use one node contract across Diva. An Instrument accepts MIDI and produces audio. Its implementation can be a sampler, a built-in synthesizer or a hosted instrument.
+**Decision** · Use one node contract across Diva. An Instrument accepts one MIDI connection and produces stereo audio. Combine multiple inputs upstream using [MIDI Combiner](signal-model.md#overlap). Its implementation can be a sampler, a built-in synthesizer or a hosted instrument.
 
 ## What the graph sees
 
@@ -21,7 +21,7 @@ Solid arrows carry signals. Dashed arrows show a parameter binding and alternati
 | Project and graph | Own the node instance ID, typed ports, connections, parameter identities and values. Use the same routing and timeline rules for every implementation. |
 | Implementation | Resolve its own resources and state. Provide a prepared processor and expose supported parameters with stable IDs, units, ranges and defaults. |
 | Editor | Show a common node frame with ports and exposed controls. The implementation can supply an inline editor or open a dedicated window. |
-| Timeline | Address the instance and parameter by ID. Keep the binding when the node moves or the editor closes. |
+| Timeline | Automate every adjustable sound parameter. Address the instance and parameter by ID. Keep the binding when the node moves or the editor closes. |
 
 For example, two nodes can use the same piano recordings with different release times. Each has its own voices and parameters. A change to one leaves the other untouched.
 
@@ -33,7 +33,9 @@ Use local [SFZ](https://sfzformat.com/) definitions and their referenced WAV or 
 
 Start with [sfizz](https://github.com/sfztools/sfizz) behind the Instrument contract. Use its [C API](https://sfztools.github.io/sfizz/api/) from Rust. This is the sampler choice for the first native trial. It leaves [Diva's renderer](audio-engine.md) and device selection independent.
 
-Prepare definitions, sample paths and initial data outside the audio callback. Check each patch against [sfizz's supported opcodes](https://sfztools.github.io/sfizz/). Report missing files before activating an Instrument. Preserve the playing graph if preparation fails.
+Prepare definitions, sample paths and initial data outside the audio callback. Check each patch against [sfizz's supported opcodes](https://sfztools.github.io/sfizz/). Report missing files before activating an Instrument. Preserve the playing graph if preparation fails. This applies when replacing a patch in an open project. Opening a project with missing dependencies instead blocks playback and export under the [project contract](project.md#manual-projects).
+
+Collect SFZ definitions, nested includes and samples under the project root. Resolve the saved patch from its collected copy. Keep the original bank name and version for diagnosis. Two nodes can share the asset tree while retaining independent voice state. In V1 the Instrument owns Attack and Release. The pattern supplies note duration and velocity. Apply the [mixing rules](signal-model.md#stereo-mixing) to its output.
 
 ### Starter selection
 
@@ -57,6 +59,7 @@ The first version uses files already available on the creator's Mac. In-app down
 1. Run the same MIDI phrase through two local SFZ Instruments. Check pitch coverage, velocity layers, repeated hits and release behavior against each patch.
 2. Move an Instrument and close its editor during playback. Its ports, parameter bindings and audible result stay unchanged.
 3. Use a second test implementation with the same ports. Check that the graph, parameter editor and scheduler need no implementation-specific branches.
-4. Open a patch with a missing sample. Identify the missing file and keep the last valid processor running.
+4. Try replacing a patch with one missing a sample. Identify the file and keep the last valid processor running.
+5. Move a saved project, remove access to the original library and render again. Remove one collected sample. Reopen, verify the dependency list and repair the sample before playback.
 
 Listening tests, SFZ compatibility and callback measurements on macOS remain outstanding.

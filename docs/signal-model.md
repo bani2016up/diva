@@ -7,35 +7,47 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
 | Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
-| MIDI processor | MIDI | MIDI | Transform events, for example with an Arpeggiator |
-| Instrument | MIDI from one or more sources | Audio | Render the notes as sound |
-| Effect | Audio | Audio | Process the combined input with EQ, Reverb, Delay, Compressor or Saturator |
-| Blender | Multiple audio sources | Audio | Adjust each source's gain before summing |
-| Splitter | One audio connection | Two audio outputs | Send the selected effect to A and the signed remainder to B |
-| Master | Audio | Device output | Collect routed audio for speakers or headphones |
+| MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
+| Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
+| Instrument | One MIDI connection | Stereo audio | Render notes with a local patch |
+| Effect | Any number of audio connections | Stereo audio | Sum inputs, then run EQ, Reverb, Delay, Compressor or Saturator once |
+| Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
+| Splitter | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
+| Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
 
-**Oscillator** is Diva's name for a pattern source. It produces no audio. The note events describe pitch, start, duration and velocity. Attack, hold, decay, sustain and release describe how a sound evolves. The brief calls for control over articulation at the source. Its exact representation is open.
+Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
 
-An Oscillator and an Instrument are sufficient to generate audio. The Instrument can connect directly to Master for listening. Every processor is optional.
-
-**Proposal** · Keep note duration and velocity on the pattern. Let the Instrument shape the sound with its envelope. Decide separately whether an Oscillator can supply per-note articulation overrides and how unsupported overrides behave.
+**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
 
 ```mermaid
 flowchart LR
-    A["Oscillator · Chords"] -->|MIDI| R["Arpeggiator"]
-    R -->|MIDI| I["Instrument · Keys"]
-    B["Oscillator · Fill"] -->|MIDI| I
-    I -->|Audio| M["Master"]
-    M -->|Output| D["Headphones"]
+    A["Oscillator · Chords"] --> R["Arpeggiator"]
+    R -->|MIDI 1| J["MIDI Combiner · Overlap"]
+    B["Oscillator · Fill"] -->|MIDI 2| J
+    J -->|MIDI| I["Instrument · Keys"]
+    I -->|Stereo| M["Master"]
 ```
 
-Remove the optional Arpeggiator and connect Chords directly to Keys for the core path. With it present, a four-note chord can become four successive notes. Fill still feeds Keys directly.
+A single Oscillator can connect straight to an Instrument. To layer sources, insert a MIDI Combiner. To combine more than two, chain Combiners. Fan-out supplies identical MIDI copies without a separate MIDI Splitter.
 
-**Proposed validation** · An Oscillator connected directly to Master has the wrong signal type. Identify both ports, explain that an Instrument converts MIDI to audio and preserve all existing connections. A disconnected branch contributes nothing to Master.
+### Overlap
+
+Use one logical note stream per port. First convert placements, rates, trims, mute and velocity to song events. For each pitch independently, merge intersecting half-open intervals transitively. Emit the earliest attack with its velocity and one release at the last end. Break equal-start ties by stable input order, then source note ID. Preserve that order on save and undo. Different pitches remain polyphonic.
+
+| Input 1 | Input 2 | Output |
+| --- | --- | --- |
+| C4 [1, 3), velocity 100 | C4 [2, 4), velocity 80 | C4 [1, 4), velocity 100 |
+| C4 [1, 3) | C4 [3, 4) | Off then On at 3 |
+| C4 [1, 3) | E4 [2, 4) | Both original notes |
+| C4 [1, 3) | Disconnected | Unchanged C4 |
+
+Track each live contribution. Muting or removing one input ends its contribution immediately. Keep sounding while another contribution is held. Unmuting never invents an attack for an earlier start. Overlap is the only V1 mode.
+
+The Arpeggiator orders each group of simultaneous starts by pitch, Up or Down. Divide the shortest duration equally among its notes. Play one pass, retaining each velocity. A single note passes through. Sample direction and bypass at the group onset. Bypass preserves the original notes.
 
 ## Shared audio paths
 
-One output can feed several destinations. Each receives the signal. Audio arriving from multiple sources at an ordinary effect input sums before processing. The mockup draws a separate contact for each incoming cable so its source remains visible.
+The diagram shows two branches from Night Drive. Each receives the signal. Audio arriving from multiple sources at an ordinary effect input sums before processing. The mockup draws a separate contact for each incoming cable so its source remains visible.
 
 ```mermaid
 flowchart LR
@@ -51,9 +63,18 @@ flowchart LR
 ```
 
 - **Glass Keys** feeds EQ. Its output goes to Delay and Reverb. Both paths meet at Compressor.
-- **Sub Pulse** also feeds the same Reverb. A change to decay applies to both sources. Their levels can be adjusted independently by inserting Blender before Reverb.
+- **Sub Pulse** also feeds the same Reverb. A change to decay applies to both sources. Adjust each send on its cable. Use separate Reverb nodes for distinct decays.
 - **Splitter** receives a second copy of Sub Pulse. Its initial EQ uses a 90 Hz low cut and a flat high shelf.
 - **Blender** receives both outputs directly. Each input starts at 0 dB. The sum goes to Master alongside the Compressor output.
+
+### Stereo mixing
+
+Sum left and right independently at unity with floating-point headroom. There is no automatic attenuation, crossfeed or limiter. Convert a gain in dB to amplitude with `10^(dB/20)`. Master starts at −3 dB in Night Drive and 0 dB in new native projects.
+
+- Instrument pan precedes Volume. For mono, use equal-power coefficients `cos(θ), sin(θ)` with `θ = (pan + 100) × π / 400`. For stereo balance, leave the favored side unchanged. Multiply the other side by `cos(|pan| × π / 200)`.
+- Every audio connection has one send gain, initially 0 dB. Instrument connections can tap **Pre** after pan before Volume, or **Post** after Volume (default). Both respect Instrument mute and solo. Other connections use their source output. A Blender fader edits that same connection gain exactly once.
+- Oscillator mute/solo filters MIDI contributions. Instrument mute/solo gates audio before both taps. Evaluate solo independently within each class. Multiple solos form a set. Mute wins. Shared returns can finish existing tails. Stop clears all tails immediately.
+- For an insert, route Instrument → Reverb → Master. For a shared return, keep the direct route and send each Instrument to a 100% wet Reverb in parallel. Change the send for one source or duplicate Reverb for independent processing.
 
 ## Splitter
 
@@ -76,7 +97,7 @@ Input x ──┬──▶ Effect F ──┬────────▶ A = F(x
 
 To build three paths, feed B from the first Splitter to the second. The three leaves are A1, A2 and B2. At unity gain their sum is A1 + (A2 + B2) = A1 + B1 = x. Further stages follow the same rule. A single node with more outputs is deferred.
 
-The preview uses a short mono test signal and simplified effects. The native engine must align channels and account for processing latency before subtraction. An intentional echo stays part of the effect. Channel layouts, latency reporting, headroom and tail handling remain open.
+The preview uses a short mono test signal and simplified effects. The native engine must align channels and account for processing latency before subtraction. An intentional echo stays part of the effect. See [latency compensation](audio-engine.md#keeping-parallel-paths-aligned) and [WAV tails](project.md#stereo-wav).
 
 ## Visual groups
 
@@ -113,13 +134,13 @@ flowchart LR
 
 In this example, three placements read the same four-bar pattern. Changing a note affects every placement whose slice contains it. Renaming the pattern leaves its ID intact. Pitch stays with the pattern even when another Oscillator uses a different octave in its editor.
 
-**Repeat** creates a placement with the same pattern ID. **Duplicate pattern** creates a new ID with a deep copy of the notes and length. Only the targeted placement switches to that ID. It keeps its trim, rate and routing. **New pattern** starts empty.
+**Repeat** creates a placement with the same pattern ID. **Make independent** creates a new ID with a deep copy of the notes and length. Only the targeted placement switches to that ID. It keeps its trim, rate and routing. **New pattern** starts empty.
 
-Changing the pattern on one placement leaves its Oscillator's routing and parameter curves intact. Deleting the last placement leaves the pattern available in the project.
+Changing the pattern on one placement leaves its Oscillator's routing and parameter curves intact. Keep start, rate and length on replacement when they fit. Clamp the source offset to the nearest valid offset first. Shorten only if the new pattern cannot cover the duration. Never expand a trimmed interval on replacement. Deleting the last placement leaves the pattern available in the project.
 
 ### Placement examples
 
-The following example uses one-bar patterns. Bars start at 1 in the editor. Each interval includes its start and excludes its end.
+This independent example uses one-bar patterns. It is separate from Night Drive and the [D4 reference phrase](delivery.md#reference-event-log). Bars start at 1 in the editor. Each interval includes its start and excludes its end.
 
 | Oscillator | Placements in song bars | Source slice | Rate | Result |
 | --- | --- | --- | --- | --- |
@@ -127,9 +148,9 @@ The following example uses one-bar patterns. Bars start at 1 in the editor. Each
 | Fill | [7.5, 8) | Second half | 1× | The source midpoint plays at bar 7.5 |
 | Bassline | [5, 5.5), [6, 6.5) | Whole pattern | 2× | Two short entries with silence between them |
 
-Chords and Fill can feed the same Instrument. At bar 7.5 both contribute notes. At bar 8 neither schedules a new note. Moving the Instrument changes neither interval.
+Chords and Fill can feed the same Instrument through a MIDI Combiner. At bar 7.5 both contribute notes. At bar 8 neither schedules a new note. Moving the Instrument changes neither interval.
 
-**Mockup rules** · A new placement starts at the beginning of a drawn range. Its duration at 1× is the shorter of the range and the pattern. Any unused time stays empty. A shorter range preserves the full source for later use.
+A new placement starts at the beginning of a drawn range. Its duration at 1× is the shorter of the range and the pattern. Any unused time stays empty. A shorter range preserves the full source for later use.
 
 The playhead maps to the source pattern in bars. Copies on different Oscillators follow their respective routes.
 
@@ -137,11 +158,13 @@ The playhead maps to the source pattern in bars. Copies on different Oscillators
 source position = offset + (song position − start) × rate
 ```
 
+Read only attacks within the source slice. Clip each note end to the slice boundary. A left trim through a sustained note omits its onset. A right trim releases it at the boundary. Natural releases can ring past a placement.
+
 Trimming from the left advances the offset. Trimming from the right shortens the slice. The end cannot pass the pattern boundary. Changing rate preserves the source slice. Overlapping placements on one row are rejected. The [transport loop](workspace.md#transport) repeats a time range across all rows, including parameter curves. Changing the loop leaves patterns and placements intact.
 
 ### Parameter curves
 
-**Decision** · A graph node owns its parameter and the optional curve describing that value in song time. The timeline displays the same control. Identify it by node instance ID and parameter ID, including when two effects share a name.
+A node or connection owns each musical parameter and at most one curve in song time. Use [stable target keys](project.md#identity-and-commands). A linked timeline slider and graph control always share a value.
 
 ```text
 Chords placements ──▶ Oscillator ── MIDI ──▶ Glass Keys ── Audio ──▶ EQ
@@ -155,12 +178,37 @@ In Night Drive, the Volume curve rises between bars 9 and 13. Seeking to bar 11 
 
 Changing the shared Reverb's Decay affects both Glass Keys and Sub Pulse. To change only Glass Keys, bind its own control or a control upstream of the merge. A curve follows project time across every placement and gap.
 
-**Mockup rules** · Store the original value and ordered time/value points. Interpolate linearly in the parameter's unit. Display values at the control's precision. Hold the nearest value outside the points. Removing the curve restores the original value.
+### Parameter registry
 
-The native [scheduler and renderer](audio-engine.md) must agree on note and parameter positions across block sizes. Open questions include sustained notes at cuts and seeks, release tails, tempo changes and parameter smoothing.
+Every adjustable musical control must register its ID, units, range or choices, default, display precision and interpolation. Expose all registered controls through **+ Parameter**, including the following V1 set.
+
+| Owner | Continuous controls and defaults | Stepped controls and defaults |
+| --- | --- | --- |
+| Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
+| Arpeggiator | — | Up / Down (Up), Bypass off |
+| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Attack 0–300 ms (40), Release 0–1200 ms (640) | Mute and Solo off |
+| Audio connection | Send −48…+12 dB (0) | Instrument tap Post / Pre (Post) |
+| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3) | Bypass off |
+| Reverb | Decay 0.2–8 s (2.4), Mix 0–100% (38) | Bypass off |
+| Delay | Time 40–900 ms (324), Feedback 0–95% (42) | Bypass off |
+| Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
+| Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
+| Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
+| Master | Volume −30…+6 dB (0) | — |
+
+Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
+
+Store the original base and ordered time/value points. A new curve starts flat at the base. Replace an existing value at the same time. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+
+| Interaction | Effective value | Points |
+| --- | --- | --- |
+| Play or seek with active curve | Evaluate at song time | Unchanged |
+| Turn linked control or row fader | Manual override, curve inactive until re-enabled | Preserved |
+| Edit points directly | Follow the edited curve if active. Keep an existing override otherwise. | Explicit edit only |
+| Re-enable automation | Resume all inactive curves at current time, including hidden rows. Row menu resumes one. | Preserved |
+| Hide row | Preserve active or inactive state | Preserved |
+| Remove curve | Restore pre-automation base | Removed, recoverable by Undo |
 
 ## Instrument identity
 
-The brief describes an Instrument's full branch converging at an Instrument-level output before Master. A branch includes upstream pattern sources and downstream processing. The graph can share nodes, so branch membership can overlap.
-
-**Proposal** · Treat the final connection or connections to Master as the Instrument output for now. Decide whether an explicit Instrument output node needs independent gain, mute or other behavior. Shared effects keep a neutral body and distinct input colors. A group's tint is independent of signal colors.
+The Instrument output is its audio port. The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two Instruments have the same tint. Group colors are independent.

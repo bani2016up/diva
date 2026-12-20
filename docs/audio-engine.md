@@ -2,18 +2,20 @@
 
 Diva will compile the editable graph into a **render plan**. The plan lists the operations that produce the next block of audio at Master. Playback can keep running while the compiler prepares a change or a worker computes a spectrum.
 
-**Design direction** · Diva owns the graph compiler, scheduling and rendering in Rust. Live playback and offline tests use the same renderer. The examples below propose a first implementation. No native engine or performance measurements exist yet.
+**Design direction** · Diva owns the graph compiler, scheduling and rendering in Rust. Live playback, WAV export and offline tests use the same renderer. No native engine or performance measurements exist yet.
 
 ## Who does what
 
 ```mermaid
 flowchart TB
-    Project["Editor · project model"] -->|Routing edit| Compiler["Graph compiler"]
+    Edit["Editor"] --> Command["Command dispatcher · Undo / Redo"]
+    Command --> Project["Committed project revision"]
+    Project -->|Routing edit| Compiler["Graph compiler"]
     Compiler -->|Prepared plan| Render["Audio renderer"]
     Project -->|Parameter changes| Render
     Events["Oscillators"] -->|MIDI with frame offsets| Render
     Render -->|Master| Device["Device output"]
-    Render -->|Master| Test["Offline test buffer"]
+    Render -->|Master| Test["Offline test buffer or stereo WAV"]
     Render -.->|Selected signal| Worker["Spectrum analysis"]
     Worker -.-> Display["Editor · signal display"]
 ```
@@ -32,7 +34,7 @@ During playback, the audio system periodically calls a function to fill its next
 
 One frame contains one sample per channel. The first experiment uses a preallocated `f32` buffer per channel and stereo output at Master. The adapter handles any conversion to the device's sample format and channel layout.
 
-The working assumption is that the timeline determines which Oscillators are active and when. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
+The timeline determines which Oscillators are active and when. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
 
 ```text
 Frame       5760             5806                       5888
@@ -44,13 +46,30 @@ Block offset  0              46                         128
 
 The block covers frames `[5760, 5888)`. The Instrument renders the first 46 frames with its existing voices, starts C4, then renders the remaining 82 frames. An event at frame 5888 belongs to the next block at offset zero.
 
-Changing the block size must preserve each scheduled event's absolute frame. During playback the editor follows the audio clock. A slow redraw cannot postpone a note. Timeline representation, loop rules, seeking and note release remain separate product decisions.
+Changing the block size must preserve each scheduled event's absolute frame. During playback the editor follows the audio clock. A slow redraw cannot postpone a note. Compute each absolute boundary from rational project time. At constant tempo, frames per bar equal `sample_rate × 60 × beats × 4 / (BPM × denominator)`. Round absolute frames to nearest, ties upward. Never accumulate rounded durations. Use at least one frame per positive gate. Process releases before attacks on the same frame. At a shared frame apply parameter changes before triggering new notes.
+
+### Transport boundaries
+
+| Transition | Native rule |
+| --- | --- |
+| Play or resume | Begin at the cursor. At song end restart at zero. With Loop enabled, start at loop start if outside its range. |
+| Pause | Cut voices and effect history. Keep position. |
+| Stop | Cut immediately, including releases, echoes, audition and metronome. Rewind to bar 1 and retain loop settings. |
+| Seek | Jump immediately. Flush pending events, voices and tails. Evaluate controls at destination. Trigger onsets there and later. No beat quantization or recreation of earlier held notes. |
+| Loop [start, end) | Split blocks at the boundary. Release all held contributions, clear old voices and tails, reset event cursors, then play loop start exactly once. Never schedule an onset at the excluded end. |
+| Placement end | Release remaining notes from the slice. Keep downstream processing active through gaps. |
+| Song end | Stop at the exclusive end and silence remaining output. Tail extension belongs to [WAV export](project.md#stereo-wav). |
+| Tempo or meter edit | Apply at the next block boundary, retaining fractional bar position. Recompute future boundaries and pending releases. One global tempo and meter per song. |
+
+Sample active continuous curves at full precision in parameter units. Preserve the same interpolation across block sizes. Apply a 5 ms linear amplitude ramp for direct gain changes and returning from an override. Do not smooth scheduled points a second time. Discrete controls switch at their exact event frame. Prepare selectable Splitter processors outside the callback. Reset newly selected state on switch and retain its stored controls.
+
+A note edit affects future onsets at the next block. Match held notes by placement and note ID. Release deleted, retuned or newly out-of-range notes immediately. Recalculate a changed remaining duration. A backward start edit never creates a late attack. Apply the same rules on undo and redo.
 
 ## From connections to a render plan
 
-The compiler runs outside the audio callback. It checks port types and connection counts, finds the paths feeding Master, then orders each operation after its inputs. For the first experiment, reject cycles and keep the last valid plan.
+The compiler runs outside the audio callback. It checks port types and connection counts, finds the paths feeding Master, then orders each operation after its inputs. Reject cycles and keep the last valid plan.
 
-Consider the [shared paths in Night Drive](signal-model.md#shared-audio-paths). The table shows one valid order after the Instruments receive their MIDI events. Each result names a block of audio.
+Consider the [shared paths in Night Drive](signal-model.md#shared-audio-paths). The table shows one valid order after the Instruments receive their MIDI events. Each result names a block of audio. The example uses Post taps and 0 dB connection gains. Apply [Instrument pan, Volume and mute](signal-model.md#stereo-mixing) before these taps.
 
 | Step | Operation | Result |
 | --- | --- | --- |
@@ -61,7 +80,8 @@ Consider the [shared paths in Night Drive](signal-model.md#shared-audio-paths). 
 | 5 | Sum D and R, then run Compressor | C |
 | 6 | Run Splitter on S, evaluating its effect once | A and B |
 | 7 | Apply Blender's input gains and sum A and B | Mix |
-| 8 | Sum C and Mix at Master | Output |
+| 8 | Render Studio Kit and process it through EQ 2 | Drums |
+| 9 | Sum C, Mix and Drums, then apply −3 dB Master Volume | Stereo output |
 
 Step 4 must preserve S for step 6. The compiler can reuse a buffer only after its last reader finishes. This lets several connections share one output without copying it for every destination.
 
@@ -88,11 +108,11 @@ At unity gain, A + B recovers the aligned input within floating-point precision.
 | Edit notes in a pattern | Update scheduled events while keeping the routing plan |
 | Turn a gain dial | Send a parameter change and smooth the gain in the renderer |
 | Inspect a connection | Enable a bounded copy of its signal for analysis |
-| Rewire ports or change processing latency | Prepare and validate a replacement plan |
+| Rewire ports or change processing latency | Validate and prepare before switching. Pause for a structural commit in V1. |
 
 The [audio callback has a deadline](https://files.portaudio.com/docs/v19-doxydocs/writing_a_callback.html) on every block. Allocate buffers, load data and prepare processors ahead of time. Keep locks, file access, logging, allocation and deallocation outside the callback.
 
-Use bounded, nonblocking communication in both directions. The editor can replace a pending gain value with the latest one. The renderer can skip a spectrum update if the worker's queue is full. Dropping a Note Off could leave a voice playing. Event capacity and recovery from overflow need a dedicated test before live input.
+Use bounded, nonblocking communication in both directions. The editor can replace a pending gain value with the latest one. The renderer can skip a spectrum update if the worker's queue is full. Dropping a Note Off could leave a voice playing. Size bounded event queues from preflight density. Reject a plan that exceeds capacity. Coalesce obsolete manual control changes. Apply late releases at the first available frame. Drop stale attacks. On unexpected overflow, silence the affected block, flush notes and pending events, pause and report a recoverable error. Restart from the cursor only on Play.
 
 ### Replacing a plan
 
@@ -109,7 +129,7 @@ Editor                                            └── retire v1 off the au
 3. Switch plans at a block boundary. If the replacement is incomplete or invalid, continue with the current plan.
 4. Return unused resources for cleanup outside the callback. Keep any state still referenced by the new plan.
 
-A boundary switch alone cannot prevent clicks or release a held note whose route disappears. First validate edits while stopped. Before enabling live rewiring, test sustained notes, effect tails and sudden gain changes under load.
+In V1 keep the current plan playing during preparation. On success, pause and clear held notes and effect state before a structural edit, including disconnect and patch replacement. Preserve song position. Resume only on Play. Failed validation or preparation leaves the original plan running. Continuous live rewiring requires separate evidence on clicks, tails and hung notes.
 
 ## Checks without a device
 

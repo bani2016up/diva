@@ -1,0 +1,83 @@
+# Project lifecycle
+
+V1 lets a musician save a song manually, move its folder and deliver a stereo WAV. The project is the common model for editing, playback and export. The [workspace](workspace.md#desktop-mockup) documents the separate HTML study.
+
+## Identity and commands
+
+Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, curves and points. Ports and parameters have stable keys within their owner. A node parameter uses `(node_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
+
+| Edit | Identity and consequences |
+| --- | --- |
+| Move, rename, resize or recolor | Preserve every ID and musical reference |
+| Repeat or Option-drag | Allocate a placement ID. Keep the pattern ID. |
+| Make independent | Allocate a pattern ID and fresh note IDs. Retarget only the chosen placement. |
+| Delete placement | Remove that reference. Keep the catalog entry even at zero uses. |
+| Disconnect | Remove the connection, its controls and attached curves in the same command. Reconnecting creates a fresh connection at defaults. |
+| Delete node | Remove incident connections, owned controls and curves, group membership and any owned row with placements. Keep project patterns. Dissolve groups with fewer than two members. Master cannot be deleted. |
+| Change a patch | Prepare first. Retain the Instrument ID, routes and common controls. Reject incompatible bindings and list them before changing the project. |
+| Undo / redo | Restore the same IDs and references. Fresh edits never reuse retired IDs. |
+
+Build **Command** into the first mutable project model, before native editors or device integration. All project mutations pass through one dispatcher per open project. Commands retain enough before and after data to invert themselves. The renderer consumes immutable revisions. Undo never mutates a live audio processor directly.
+
+1. Begin a gesture against the current revision. Preview updates are allowed. Validate the entire change against the model.
+2. On release or confirmation, commit one command. A multi-placement move, note stroke, routing change with dependent curves or compound import is one step.
+3. On Escape, failed validation or a no-op, restore the previous state. Leave both stacks intact.
+4. **⌘Z** undoes the last committed edit across the whole project. **⇧⌘Z** redoes it. A new successful edit clears redo. Text fields own shortcuts while editing text.
+5. Keep history across manual saves within the session. A successful save records a clean revision. Returning to it clears the dirty indicator. A new or reopened project starts with empty stacks.
+
+Include notes, velocity, placements, catalog operations, graph edits, groups, colors, mix, curve edits, overrides, tempo, meter, scale, metronome settings and loop bounds/state. Play, Pause, Stop, seek, audition, selection, Follow, zoom, scroll, editor page, snap, device selection, file operations and export stay outside history. Curve visibility and connection display overrides are saved project preferences with undo. Default display and device preferences belong to the local workspace.
+
+## Manual projects
+
+**New project** asks for a parent directory and project name. Create a fresh child directory or use an empty one. Reject a collision without overwriting existing files. Start with one Master, no sources, 4/4, 124 BPM, 32 bars and an inactive full-range loop. Extend the native song to the next whole-bar boundary when an edit reaches beyond its end. Never shorten the song on deletion. Saving persists that length. The mock stays at 32 bars.
+
+```text
+Night Drive/
+  project.diva.json
+  Assets/
+    <bank-id>/
+      patch.sfz
+      Includes/...
+      Samples/...
+  Exports/                 optional destination
+```
+
+The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. Times are reduced rational numbers in bars from zero. The editor labels the first bar 1. Stable IDs are strings. Persist the following sections.
+
+| Section | Contents |
+| --- | --- |
+| Project | ID, name, song length, tempo, meter, scale guide, metronome settings, loop state and bounds |
+| Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, ordered Oscillators and placement slices |
+| Graph | Typed nodes, implementation and patch IDs, ports, positions, color assignments, groups, connections, controls and parameter bindings |
+| Curves | Target, base, ordered points, visibility, active state and manual override value if inactive |
+| Assets | ID, type, project-relative path, byte length, checksum and referencing patch IDs for every required file |
+| Requirements | External kind, stable product ID, display name, vendor, required version and affected node IDs. Include state references where applicable. |
+
+Use an empty requirements list when all resources are local. Record only dependencies used by the project. Future plugin metadata can identify VST3 products and external libraries. V1 cannot load hosted plugins. Never package plugin binaries, licenses or machine-specific device paths.
+
+**Import** copies the entire referenced SFZ tree, nested includes and sample files into Assets. Resolve paths from their definition context. Preserve or rewrite references so moving the root works. Validate the copied patch with the original library unavailable. Distinct banks with equal filenames must coexist. Reject missing or uncollectable files before activating a patch. Keep the previous patch and graph on failure.
+
+**Save** or **⌘S** snapshots a committed revision. Stage new assets and a temporary manifest under the same root. Verify them and atomically replace the manifest last. Never replace referenced assets in place. A failed or canceled save leaves the last readable revision and unsaved edits intact. Keep resources needed by undo. Only mark the saved revision clean. Offer Save, Discard or Cancel before abandoning dirty work. No autosave in V1.
+
+**Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
+
+For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+
+## Stereo WAV
+
+Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an isolated offline instance. Export a committed snapshot of the stereo Master after its gain. Include current routing, mute, solo, pre/post sends, effects and active or overridden parameter values. Exclude audition, metronome and display processing.
+
+| Option | V1 behavior |
+| --- | --- |
+| Range | Full song, loop bounds even when disabled, selection span including gaps, or custom start and exclusive end. Selection sets time only. All audible rows participate. |
+| Defaults | Prefer selection, then enabled loop, otherwise full song. Use 48 kHz, 24-bit PCM, no normalization and zero tail. |
+| Rate and format | 44.1 or 48 kHz. Interleaved stereo RIFF/WAVE, little-endian 16/24-bit PCM or 32-bit float. |
+| Start | Start from reset processors. Evaluate controls at the boundary. Include onsets at start, omit earlier onsets and preroll. Render once regardless of loop state. |
+| End | Exclude onsets at end. Release held notes there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
+| Peak | Report maximum absolute sample over both channels. Optional normalization uses one gain to reach −1 dBFS. Leave silence unchanged. |
+| Clipping | Warn on silence or unnormalized PCM peaks above 0 dBFS. Allow cancel or explicit continuation. Round PCM to nearest representable sample with saturation. Float preserves overs. No automatic limiter. |
+| Destination | Suggest Exports and the project name. Let the musician choose the path. Confirm replacement, show progress and allow cancel. |
+
+Reject empty or reversed bounds, times outside the song, unresolved resources and sizes beyond RIFF capacity before writing. Round total duration including tail to the nearest frame. Align processing latency before trimming. Abort on nonfinite samples or I/O failure. Write a temporary file and publish only a complete result. Existing output and the project stay intact on failure.
+
+**Acceptance** · At 120 BPM in 4/4, bars [1, 3) at 48 kHz produce 192,000 stereo frames. A 0.5 s tail adds 24,000. Confirm the first attack, absence of the bar 3 onset, preserved delay, channel balance, peak and header. Reopen the moved project without its original library and repeat the render.
