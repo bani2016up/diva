@@ -2,9 +2,9 @@
 
 **Product direction** · Native interaction, uninterrupted audio, a free canvas and full-song composition are central. The graph and timeline must describe the same project. VST hosting stays outside the initial scope.
 
-**Decided** · Build the desktop application in Rust. Target macOS only for the first version. HTML is the format for disposable interaction studies.
+**Decided** · Build the desktop application in Rust with [Rune](https://github.com/anomalyco/rune) for the UI. Target macOS only for the first version. HTML is the format for disposable interaction studies.
 
-**Still open** · UI library, audio backend, rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
+**Still open** · Rune revision, audio backend, graph rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 
 ## Proposed order of investigation
 
@@ -33,7 +33,7 @@ These cuts protect a first experiment. They do not remove capabilities from the 
 | What is the Instrument output? | Decide if it needs its own node. Resolve shared paths, splitting, recombination and coloring. |
 | Which graphs are valid? | Feedback, maximum practical depth, channel layouts, fan-in, fan-out and behavior during edits |
 | Which information belongs on a connection? | Spectrum, level, clipping, note activity, refresh behavior and per-connection overrides |
-| Which libraries should the Rust application use? | Compare candidates with the same project, workload, target Mac and acceptance criteria |
+| How should Rune render the graph? | Measure pan, pinch zoom and transitions from previews to controls on the target Mac. Repeat with playback and visible analyzers. |
 | How will the project be distributed? | Economics, licensing, availability and whether the working name will remain |
 
 ## Performance review proposal

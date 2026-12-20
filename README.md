@@ -28,7 +28,7 @@ flowchart LR
     M --> D["Headphones"]
 ```
 
-**Status** · Product definition and design exploration. The first native version will target macOS and use Rust. The UI library and audio backend are still open.
+**Status** · Product definition and design exploration. The first native version will target macOS and use Rust with [Rune](https://github.com/anomalyco/rune) for the GUI. The audio backend is still open.
 
 ## Start here
 
