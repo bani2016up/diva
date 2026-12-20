@@ -87,3 +87,26 @@ The number of audible keys can be smaller than the span. Preparation times are o
 Repeating the probe with `--release=48` before the SynthesizerPercussion file measured a 20 ms kick gate.
 After note-off, the last frame above −60 dB relative to its attack was 181 at Release 0, 1 and 6 ms.
 At 50 ms it was 1,543 and at 350 ms it was 7,147. Explicit reset immediately returned silent samples.
+
+## D4 and D12 timing
+
+`cargo test --offline -p diva-engine --lib schedule_tests` first reported unresolved clock and schedule modules.
+The seven tests passed against both the validated model at `d5544f8` and the working dispatcher.
+The [D4 reference phrase](../delivery.md#reference-event-log) produced this frame log at 48 kHz, 4/4 and 120 BPM.
+
+| Absolute frame | Expected | Observed |
+| ---: | --- | --- |
+| 0 | C4 on, 100 | C4 on, 100 |
+| 24,000 | C4 off | C4 off |
+| 48,000 | E4 on, 80 | E4 on, 80 |
+| 96,000 | E4 off, C4 on | E4 off, C4 on, 100 |
+| 120,000 | C4 off | C4 off |
+| 144,000 | E4 on, 80 | E4 on, 80 |
+| 192,000 | E4 off | E4 off once |
+
+The same records passed at fixed 64, 127, 128 and 256 frames and repeating 64, 3, 511, 128, 127 and 7 frames.
+The 96,000 boundary fell at offsets 115 and 0 in the 127 and 128 cases.
+Further tests cover half-frame rounding, one-frame minimum gates, 7/8, fractional tempo, trim, rate and velocity.
+MIDI tests cover transitive same-pitch intersections, touching intervals, stable wire order, mute/solo and Arpeggiator direction/bypass.
+Plans reject over 4,096 elementary transitions in a 128-frame window per MIDI feed.
+A 3,000-note sparse track passes. A 3,000-note burst fails preparation.

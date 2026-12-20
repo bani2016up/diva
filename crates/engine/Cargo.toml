@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+diva-domain.workspace = true
 diva-sfz = { path = "../sfz" }
 thiserror.workspace = true
 libloading = "0.9"

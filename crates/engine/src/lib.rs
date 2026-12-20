@@ -1,12 +1,26 @@
 //! Diva's device-independent audio renderer and macOS output adapter.
+mod clock;
 mod sampler;
+mod schedule;
+pub use clock::frames_for_range;
 pub use sampler::{Instrument, Layout, PatchInfo, Sampler, inspect_patch};
+pub use schedule::{MidiGate, midi_preview};
 
 /// Maximum working block. Hosts may request any number of frames.
 pub const BLOCK: usize = 128;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
+    #[error("Invalid project: {0}")]
+    Project(#[from] diva_domain::Error),
+    #[error(transparent)]
+    Time(#[from] diva_domain::TimeError),
+    #[error("This time, tempo, meter or rate cannot be rendered")]
+    Timing,
+    #[error("Select a positive song range, 44.1 or 48 kHz and a tail of 0–30 seconds")]
+    InvalidRange,
+    #[error("The schedule exceeds {limit} MIDI transitions in a processing block")]
+    Density { limit: usize },
     #[error("{0}")]
     Definition(#[from] diva_sfz::SfzError),
     #[error("Cannot prepare {path}: {reason}")]
@@ -22,3 +36,5 @@ pub enum EngineError {
 mod fixtures;
 #[cfg(test)]
 mod sampler_tests;
+#[cfg(test)]
+mod schedule_tests;

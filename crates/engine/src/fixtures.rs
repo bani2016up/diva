@@ -26,3 +26,46 @@ pub fn wave(path: &Path, channels: u16, hz: f32, gain: f32) {
     }
     fs::write(path, bytes).unwrap();
 }
+
+use diva_domain::*;
+
+/// docs/delivery.md D4/D7. The Instrument can be assigned a real patch or a test voice.
+pub fn reference() -> (Project, Id, Id) {
+    let mut p = Project::new("Delivery phrase");
+    p.bpm = 120.;
+    p.length = Time::bars(2);
+    p.loop_range.end = p.length;
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let instrument = Node::new(NodeKind::Instrument, "Instrument", 300., 0.);
+    let mut pattern = Pattern::new("Piano", Time::ONE);
+    pattern
+        .notes
+        .push(Note::new(60, Time::ZERO, Time::new(1, 4), 100));
+    pattern
+        .notes
+        .push(Note::new(64, Time::new(1, 2), Time::new(1, 2), 80));
+    let ids = (osc.id, instrument.id);
+    for start in [Time::ZERO, Time::ONE] {
+        p.placements.push(Placement::new(osc.id, &pattern, start));
+    }
+    p.patterns.push(pattern);
+    p.connections
+        .push(Connection::new(&osc, Port::Out, &instrument, 0));
+    p.connections
+        .push(Connection::new(&instrument, Port::Out, p.master(), 0));
+    p.nodes.extend([osc, instrument]);
+    (p, ids.0, ids.1)
+}
+
+pub fn node_mut(p: &mut Project, id: Id) -> &mut Node {
+    p.nodes.iter_mut().find(|node| node.id == id).unwrap()
+}
+
+pub fn automation(p: &mut Project, target: Target, values: &[(Time, f64)]) {
+    let mut curve = Curve::new(target, p.base(target).unwrap());
+    curve.points = values
+        .iter()
+        .map(|&(time, value)| Point::new(time, value))
+        .collect();
+    p.curves.push(curve);
+}

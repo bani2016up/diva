@@ -1,0 +1,96 @@
+//! Musical positions become absolute sample boundaries once, at plan preparation.
+use crate::EngineError;
+use diva_domain::{Project, Time};
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Clock {
+    numerator: u128,
+    denominator: u128,
+}
+
+impl Clock {
+    pub fn new(project: &Project, rate: u32) -> Result<Self, EngineError> {
+        let meter = project.meter;
+        if !(40.0..=240.0).contains(&project.bpm)
+            || !(8_000..=384_000).contains(&rate)
+            || meter.beats == 0
+            || meter.denominator == 0
+        {
+            return Err(EngineError::Timing);
+        }
+        // Decompose the stored tempo into an exact binary ratio. For 40–240 BPM
+        // the significand uses 53 bits and the denominator uses at most 48 bits.
+        let bits = project.bpm.to_bits();
+        let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
+        let exponent = 1075 - (bits >> 52);
+        Ok(Self {
+            numerator: (u128::from(rate) * 60 * 4 * u128::from(meter.beats)) << exponent,
+            denominator: u128::from(meter.denominator) * u128::from(mantissa),
+        })
+    }
+
+    fn parts(self, position: Time) -> Result<(u64, u128, u128), EngineError> {
+        let bars = u128::try_from(position.num()).map_err(|_| EngineError::Timing)?;
+        let den = self.denominator * position.den() as u128;
+        let (whole, remainder) = if let Some(num) = self.numerator.checked_mul(bars) {
+            (num / den, num % den)
+        } else {
+            // Long division avoids a 145-bit intermediate for large fractions.
+            // den < 2^124, so doubling a remainder plus one bar is safe.
+            let (mut quotient, mut rem) = (0u128, 0u128);
+            for bit in (0..63).rev() {
+                rem = 2 * rem + ((bars >> bit) & 1) * self.numerator;
+                quotient = 2 * quotient + rem / den;
+                rem %= den;
+            }
+            (quotient, rem)
+        };
+        Ok((
+            whole.try_into().map_err(|_| EngineError::Timing)?,
+            remainder,
+            den,
+        ))
+    }
+
+    pub fn at(self, position: Time) -> Result<u64, EngineError> {
+        let (whole, rest, den) = self.parts(position)?;
+        whole
+            .checked_add(u64::from(2 * rest >= den))
+            .ok_or(EngineError::Timing)
+    }
+
+    pub fn frames_per_bar(self) -> f64 {
+        self.numerator as f64 / self.denominator as f64
+    }
+    pub fn bars(self, frame: u64) -> f64 {
+        frame as f64 / self.frames_per_bar()
+    }
+}
+
+/// Number of stereo frames in a bounded export. Round the total including tail once.
+pub fn frames_for_range(
+    project: &Project,
+    rate: u32,
+    start: Time,
+    end: Time,
+    tail_seconds: f64,
+) -> Result<u64, EngineError> {
+    if !matches!(rate, 44_100 | 48_000)
+        || !(0.0..=30.0).contains(&tail_seconds)
+        || start < Time::ZERO
+        || end <= start
+        || end > project.length
+    {
+        return Err(EngineError::InvalidRange);
+    }
+    let clock = Clock::new(project, rate)?;
+    let duration = end.checked_sub(start)?;
+    if tail_seconds == 0. {
+        return clock.at(duration);
+    }
+    let (whole, rest, den) = clock.parts(duration)?;
+    let extra = rest as f64 / den as f64 + f64::from(rate) * tail_seconds;
+    whole
+        .checked_add(extra.round() as u64)
+        .ok_or(EngineError::Timing)
+}
