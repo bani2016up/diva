@@ -6,7 +6,9 @@
 
 **Audio architecture** · Build Diva's [audio engine](audio-engine.md) around a compiled render plan. Keep editing, graph compilation and spectrum analysis outside the audio callback. Use the same renderer for playback and offline tests.
 
-**Still open** · Rune revision, audio backend, graph rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
+**First trial** · Evaluate CPAL over Core Audio on macOS. The [technical stack](technical-stack.md) describes the device adapter, alternatives and evidence needed to select libraries.
+
+**Still open** · Rune revision, final audio libraries, canvas rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 
 ## Proposed order of investigation
 

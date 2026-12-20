@@ -9,7 +9,7 @@ The IDs below are local planning references. The first milestone is one playable
 | ID | Outcome | Depends on | Acceptance evidence |
 | --- | --- | --- | --- |
 | D1 | Review the canvas and timeline mockup | Product brief | A musician traces a path, changes a pattern and identifies when it plays |
-| D2 | Validate Rune on macOS and choose audio libraries and performance budgets | Owner discussion and comparable trials | Decision record with evidence, constraints, rejected options and remaining risks |
+| D2 | Validate Rune on macOS and choose audio libraries and performance budgets | Owner discussion and [comparable trials](technical-stack.md#evidence-for-the-stack-decision) | Decision record with evidence, constraints, rejected options and remaining risks |
 | D3 | Specify time, event, port and routing contracts | D1, D2 | Worked examples including overlap, invalid connections, note release and seeking |
 | D4 | Schedule a finite pattern | D3 | Event log matches expected starts, durations and velocities across buffer boundaries |
 | D5 | Render one Instrument through Master | D3 | A known input produces sound at Master. Removing the route leaves silence after tails end. |
