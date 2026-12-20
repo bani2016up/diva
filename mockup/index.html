@@ -350,6 +350,16 @@ button[aria-haspopup=true][aria-expanded=true] { background-color: var(--hover);
   display: grid; grid-template-columns: 16px minmax(0,1fr) auto 24px;
   gap: 0 4px; align-content: center;
 }
+.curve-lane.inactive .graph {opacity:.5}
+.curve-lane.inactive .curve-name small::before {content:"Inactive · ";color:var(--accent)}
+.inst .mix-flags {display:flex;gap:2px}
+.mix-flags button {height:20px;width:20px;font-size:11px;background:var(--well)}
+.mix-flags [aria-pressed=true] {background:var(--tint);color:var(--well)}
+.inst .panel {gap:5px}
+.inst .parameter {min-width:0}
+#signal-panel .send {margin-top:5px;flex-wrap:wrap}
+.send .fader {min-width:60px;flex:1}
+#signal-panel .send output {min-width:7ch}
 .curve-lane .fader { grid-column: 2/4 }
 .curve-name {display:grid;gap:2px;justify-items:start;min-width:0;flex-shrink:1}
 .curve-name span {max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -763,6 +773,7 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
       <button id="pointer" class="icon-btn" data-icon="pointer" title="Select and move nodes (V)" aria-pressed="true"></button>
       <button id="hand" class="icon-btn" data-icon="hand" title="Pan canvas (H)" aria-pressed="false"></button>
     </div>
+    <button id="reenable" class="control primary" hidden title="Re-enable all inactive automation">Re-enable automation</button>
     <button id="return" class="control" title="Back to graph (Esc)" hidden><span>Back<span class="wide"> to graph</span></span> <kbd>Esc</kbd></button>
     <div id="task" class="grow row">
       <div id="notice" role="status" hidden></div>
@@ -885,7 +896,10 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
     <p>Click an output, then a highlighted input. Inspect a cable to disconnect it, insert an Arpeggiator on MIDI or change the display for audio.</p>
     <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Splitter sends the effect to A and the remainder to B. Set both Blender gains to 0 dB to recover the input.</p>
     <p>Use + Parameter or right-click a dial or slider to reveal its curve. Click to add a point, drag to move it or right-click to remove it.</p>
-    <p>Adjusting a linked control pauses playback and writes a point at the playhead. Hide row keeps the curve active. Remove curve restores the original value.</p>
+    <p>Adjust a linked control to override its curve without changing points. Re-enable automation resumes at the playhead. Hide row keeps its state. Remove curve restores the base value.</p>
+    <p>Use M and S on Instrument headers or timeline rows. Click an audio cable to change its send level. Pre skips Instrument Volume. Post follows it.</p>
+    <p>Drag on a piano roll to draw a note. Drag its right edge to resize. Click a note to remove it. Select the octave, grid and speaker in the roll toolbar.</p>
+    <p>Shift-click placements and drag to move them together. Automation stays at its song position. Feed up to two MIDI sources through MIDI Combiner to merge overlapping notes of the same pitch.</p>
     <p>Click an empty slot to place a pattern once. Drag across a gap to choose a project pattern or create one. Drag either edge to trim. Option-drag to copy.</p>
     <p>Repeat placement shares notes. Choose Make independent before editing a variation. Follow keeps each piano roll on the playing placement. Selecting another placement leaves playback running. Edit pauses to open it.</p>
     <p>Tap quarter notes to set tempo. Use the metronome for a visual beat. Choose a root and scale to highlight matching pitches.</p>
@@ -1002,13 +1016,14 @@ function makeNode(type,index,id) {
     name:(titles[type]?.[voice]||types[type])+(index<3?"":" "+(index+1)),
     color:titles[type]?palette[index%palette.length]:"#cbcbd3"};
   if(type==="master") Object.assign(n,{y:n.y+rowHeight,color:"#e4e4ea",gain:-3});
-  if(type==="inst") Object.assign(n,{gain:0,attack:[40,5,0][voice],release:[640,200,90][voice]});
+  if(type==="inst") Object.assign(n,{gain:0,pan:0,muted:false,solo:false,attack:[40,5,0][voice],release:[640,200,90][voice]});
   if(type==="arp") Object.assign(n,{direction:"Up",bypass:false});
   if(type==="splitter") {
     n.processor="eq";
     for(const key of Object.values(fields).flat()) n[key]=parameterDefault(n,key);
   }
-  if(fields[type]) for(const key of fields[type]) n[key]=params[key][5];
+  if(fields[type] || type==="splitter") n.bypass=false;
+  if(fields[type]) for(const key of fields[type]) n[key]=spec(key)[5];
   if(type==="osc") Object.assign(n,{
     clips:[],editClip:null,page:0,
     division:16,audition:true,velocity:true,strength:100,muted:false,solo:false
@@ -1023,7 +1038,7 @@ function makeProject(demo) {
     nodes.push(n);
     return n.id;
   }
-  function link(from,to,out=0,gain=0) { edges.push({from,to,out,gain}) }
+  function link(from,to,out=0) { addRoute(nodes,edges,from,to,out) }
   if(demo) {
     const top=194, middle=top+rowHeight, bottom=middle+rowHeight;
     const [keys,bass,kit]=[top,middle,bottom].map((center,i)=>{
@@ -1073,7 +1088,7 @@ const node = id => song.nodes.find(n=>n.id===id);
 const incoming = id => song.edges.filter(e=>e.to===id);
 const outgoing = id => song.edges.filter(e=>e.from===id);
 const oscillators = () => song.nodes.filter(n=>n.type==="osc");
-const muted = n => n.muted || (!n.solo && oscillators().some(o=>o.solo));
+const muted = n => n.muted || (!n.solo && song.nodes.some(o=>o.type===n.type && o.solo));
 const db = number => number===-Infinity?"−∞ dB":`${number>0?"+":""}${number.toFixed(1)} dB`.replace("-","−");
 // A shared route keeps its identity even when its Instruments use the same color.
 function instruments(n,seen=new Set(),sources=new Set()) {
@@ -1161,7 +1176,10 @@ function arpeggiate(events,n) {
 }
 function valueAt(n,key,time) {
   const curve=n.curves[key];
-  return curve && !curve.inactive ? atTime(curve.points,time) : n[key];
+  if(!curve || curve.inactive) return n[key];
+  if(!discrete(key)) return atTime(curve.points,time);
+  const point=curve.points.findLast(([t])=>t<=time)||curve.points[0];
+  return decode(key,point[1]);
 }
 function scheduled(n,cache=new Map()) {
   if(cache.has(n)) return cache.get(n);
@@ -1247,7 +1265,12 @@ function spectrum(w,h,voice,seed,bars=false) {
   return `<path d="M0 ${h}${path}L${w} ${h}Z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="1.05" stroke-linejoin="round"/>`;
 }
 // Each effect owns its own parameter values.
+const choices={muted:[false,true],solo:[false,true],bypass:[false,true],direction:["Up","Down"],processor:["eq","verb","delay","comp","sat"],tap:["Post","Pre"]};
 const params={
+  pan:["Pan",-100,100,1,"",0],send:["Send",-48,12,.5,"dB",0],
+  ...Object.fromEntries(Object.entries(choices).map(([key,values],i)=>
+    [key,[["Mute","Solo","Bypass","Direction","Effect","Tap"][i],0,values.length-1,1,"",values[0]]])),
+
   gain:["Volume",-30,6,1,"dB",0],attack:["Attack",0,300,1,"ms",40],
   release:["Release",0,1200,1,"ms",640],strength:["Velocity scale",1,150,1,"%",100],
   cut:["Low cut",20,500,1,"Hz",86], high:["High shelf",-9,9,.5,"dB",3],
@@ -1257,10 +1280,27 @@ const params={
   mix:["Mix",0,100,1,"%",67], drive:["Drive",0,24,1,"dB",6]
 };
 const fields={eq:["cut","high"],verb:["decay","wet"],delay:["time","feedback"],comp:["threshold","ratio"],sat:["drive","mix"]};
+// A destination owns a unique control for each incoming audio port pair.
+const sendKey=e=>`send_${e.from}_${e.out}`;
+const tapKey=e=>`tap_${e.from}_${e.out}`;
+const kind=key=>key.split("_")[0];
+const spec=key=>params[kind(key)];
+const discrete=key=>choices[kind(key)];
+function encode(key,value) { return discrete(key)?.indexOf(value)??value }
+function decode(key,value) { return discrete(key)?.[value]??value }
+function addRoute(nodes,edges,from,to,out) {
+  const edge={from,to,out};
+  edges.push(edge);
+  const a=nodes.find(n=>n.id===from), b=nodes.find(n=>n.id===to);
+  if(!midi(a,true)) b[sendKey(edge)]=0;
+  if(a.type==="inst") b[tapKey(edge)]="Post";
+}
+function routeGain(e) { return node(e.to)[sendKey(e)]??0 }
+function preFader(e) { return node(e.to)[tapKey(e)]==="Pre" }
 function parameterDefault(n,key) {
   if(n.type==="splitter" && key==="cut") return 90;
   if(n.type==="splitter" && key==="high") return 0;
-  return params[key][5];
+  return spec(key)[5];
 }
 
 // A short mono test note drives the silent Splitter study, independently of transport.
@@ -1341,7 +1381,7 @@ function previewFor(n) {
   let longView=false, connected=n.type==="inst";
   for(const edge of edges) {
     const source=previewFor(node(edge.from)), samples=source.outputs[edge.out];
-    const gain=n.type==="blender"?10**(edge.gain/20):1;
+    const gain=10**((routeGain(edge)-(preFader(edge)?node(edge.from).gain:0))/20);
     for(let i=0;i<input.length;i++) input[i]+=gain*samples[i];
     longView||=source.longView;
     connected||=source.connected;
@@ -1442,19 +1482,24 @@ function fxChart(n,id) {
 }
 
 function dialValue(n,key) {
-  const unit=params[key][4];
+  if(discrete(key)) {
+    const v=decode(key,n[key]);
+    return typeof v==="boolean"?(v?"On":"Off"):types[v]||v;
+  }
+  if(key==="pan") return n.pan===0?"C":Math.abs(n.pan)+(n.pan>0?"R":"L");
+  const unit=spec(key)[4];
   return `${n[key]}${["%",":1"].includes(unit)?"":" "}${unit}`;
 }
 function parameterName(key) {
-  return `<span class="parameter-name">${params[key][0]}${icon("curve",12)}</span>`;
+  return `<span class="parameter-name">${spec(key)[0]}${icon("curve",12)}</span>`;
 }
 function parameterHint(n,key) {
   if(n.curves[key]) return "";
   return fields[n.processor||n.type]?"Drag vertically · double-click to reset · right-click for timeline":
-    "Right-click to show "+params[key][0]+" on the timeline";
+    "Right-click to show "+spec(key)[0]+" on the timeline";
 }
 function dialFace(n,key) {
-  const [,min,max]=params[key], ratio=(n[key]-min)/(max-min);
+  const [,min,max]=spec(key), ratio=(n[key]-min)/(max-min);
   // A bipolar arc starts at unity. Unipolar controls start at their minimum.
   const origin=min<0 && max>0?-min/(max-min):0;
   return `${parameterName(key)}<svg viewBox="0 0 40 40" aria-hidden="true">
@@ -1467,7 +1512,7 @@ function dialFace(n,key) {
     </svg><output>${dialValue(n,key)}</output>`;
 }
 function dial(n,key) {
-  const [name,min,max]=params[key];
+  const [name,min,max]=spec(key);
   return `<div class="dial${n.curves[key]?" linked":""}" tabindex="0" role="slider" aria-label="${name}" aria-valuemin="${min}" aria-valuemax="${max}"
     aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="${parameterHint(n,key)}">${dialFace(n,key)}</div>`;
 }
@@ -1487,8 +1532,8 @@ function effect(n) {
     const channels=incoming(n.id).map((edge,i)=>{
       const source=outputName(node(edge.from),edge.out);
       return `<div class="channel"><label><span class="row"><span class="grow" title="${source}">${source}</span>
-        <output>${db(edge.gain)}</output></span>
-        ${fader(-48,12,.5,edge.gain,`data-channel="${i}" aria-label="${source} input gain" title="Double-click to reset to 0 dB"`,0)}</label>
+        <output data-value="${sendKey(edge)}">${db(routeGain(edge))}</output></span>
+        ${fader(-48,12,.5,routeGain(edge),`data-field="${sendKey(edge)}" data-channel="${i}" aria-label="${source} input gain" title="Double-click to reset to 0 dB"`,0)}</label>
         <button data-unity="${i}" aria-label="Reset ${source} to 0 dB" title="Reset ${source} to 0 dB">0 dB</button></div>`;
     });
     return `<div class="mix">${channels.join("")||'<span class="subtle">Connect audio inputs</span>'}</div>
@@ -1545,7 +1590,8 @@ function renderNodes() {
 }
 function peak(e) {
   const n=node(e.from);
-  return splitPreviews.get(n.id)?.peaks[e.out]??([-11.4,-8.6,-6.2][n.voice]+(n.gain||0));
+  const source=splitPreviews.get(n.id)?.peaks[e.out]??([-11.4,-8.6,-6.2][n.voice]+(n.gain||0));
+  return source+routeGain(e)-(preFader(e)?n.gain:0);
 }
 function silentEdge(e) {
   return splitPreviews.get(e.from)?.peaks[e.out]===-Infinity;
@@ -1761,8 +1807,10 @@ function options(values,value) {
 }
 // Curves belong to the controls on graph nodes. The timeline projects them into rows.
 function parameterKeys(n) {
-  const keys={osc:["strength"],inst:["gain","attack","release"],master:["gain"]};
-  return keys[n.type]||fields[n.processor||n.type]||[];
+  const keys={osc:["strength","muted","solo"],inst:["gain","pan","muted","solo","attack","release"],master:["gain"],arp:["direction","bypass"]};
+  const fx=fields[n.processor||n.type];
+  const base=keys[n.type]||(fx?[...fx,"bypass",...(n.type==="splitter"?["processor"]:[])]:[]);
+  return base.concat(incoming(n.id).flatMap(e=>[sendKey(e),tapKey(e)].filter(key=>key in n)));
 }
 function curves() {
   return song.nodes.flatMap(n=>Object.keys(n.curves).map(key=>({n,key})));
@@ -1772,14 +1820,18 @@ function nodeLabel(n) {
   return matches.length===1?n.name:`${n.name} ${matches.indexOf(n)+1}`;
 }
 function parameterLabel(n,key) {
+  if(key.includes("_")) {
+    const [,id,out]=key.split("_");
+    return spec(key)[0]+" · "+outputName(node(+id),+out);
+  }
   const type=n.type==="splitter" && Object.keys(fields).find(f=>fields[f].includes(key));
-  return (type?types[type]+" · ":"")+params[key][0];
+  return (type?types[type]+" · ":"")+spec(key)[0];
 }
 function parameterMenu(button) {
   const available=song.nodes.filter(n=>parameterKeys(n).length);
   const items=available.map(n=>[nodeLabel(n),n.type,null,{
     tint:branchColor(n),
-    children:parameterKeys(n).map(key=>[params[key][0],n.curves[key]?"check":"curve",()=>showCurve(n,key),
+    children:parameterKeys(n).map(key=>[parameterLabel(n,key),n.curves[key]?"check":"curve",()=>showCurve(n,key),
       {suffix:n.curves[key]?.hidden?"Hidden":""}])
   }]);
   showMenu(button,"Choose a node",items,"parameters");
@@ -1787,7 +1839,8 @@ function parameterMenu(button) {
 function showCurve(n,key) {
   choose();
   if(!n.curves[key]) {
-    n.curves[key]={base:n[key],points:[[0,n[key]],[32,n[key]]]};
+    const v=encode(key,n[key]);
+    n.curves[key]={base:n[key],points:[[0,v],[32,v]]};
   }
   n.curves[key].hidden=false;
   syncControl(n,key);
@@ -1804,6 +1857,7 @@ function curveMenu(button) {
   const n=node(+lane.dataset.target), key=lane.dataset.key;
   const base=readout({...n,[key]:n.curves[key].base},key);
   showMenu(button,nodeLabel(n)+" · "+parameterLabel(n,key),[
+    ...(n.curves[key].inactive?[["Re-enable automation","curve",()=>reenable(n,key)]]:[]),
     ["Hide row","down",()=>{n.curves[key].hidden=true;renderDock()},{suffix:"Keep curve"}],
     null,["Remove curve","trash",()=>detachCurve(n,key),{suffix:"Restores "+base}]
   ],"curve-actions");
@@ -1818,7 +1872,7 @@ function detachCurve(n,key) {
   notice(`Removed ${parameterLabel(n,key)} curve · restored ${readout(n,key)} · Undo ⌘Z`);
 }
 function bounded(key,value) {
-  const [,min,max,step]=params[key];
+  const [,min,max,step]=spec(key);
   return Number(clamp(Math.round(value/step)*step,min,max).toFixed(2));
 }
 function atTime(points,time) {
@@ -1837,12 +1891,12 @@ function putPoint(points,time,value) {
   return next;
 }
 function curveY(key,value) {
-  const [,min,max]=params[key];
+  const [,min,max]=spec(key);
   return 100*(max-value)/(max-min);
 }
 function curveShape(n,key,mini=false) {
   const points=n.curves[key].points;
-  const path=points.map(([t,v])=>`L${100*t/32} ${curveY(key,v)}`).join(" ");
+  const path=points.map(([t,v])=>discrete(key)?`H${100*t/32} V${curveY(key,v)}`:`L${100*t/32} ${curveY(key,v)}`).join(" ");
   const line=`M0 ${curveY(key,points[0][1])} ${path} H100`;
   const shape=svg(100,100,`<path d="${line}V114H0Z" fill="currentColor" opacity=".10"/>
     <path d="${line}" fill="none" stroke="currentColor" stroke-width="${mini?1:1.75}" vector-effect="non-scaling-stroke"/>`);
@@ -1852,7 +1906,7 @@ function curveShape(n,key,mini=false) {
 }
 function curveLane(n,key) {
   const label=parameterLabel(n,key);
-  return `<div class="lane curve-lane" data-curve="${n.id}-${key}" data-target="${n.id}" data-key="${key}" style="--tint:${branchColor(n)}">
+  return `<div class="lane curve-lane${n.curves[key].inactive?" inactive":""}" data-curve="${n.id}-${key}" data-target="${n.id}" data-key="${key}" style="--tint:${branchColor(n)}">
     <div class="lane-head row">${icon("curve",16)}
       <button class="curve-name" data-edit="${n.id}" title="Focus ${nodeLabel(n)}"><span>${nodeLabel(n)}</span><small>${label}</small></button>
       <output>${readout(n,key)}</output>
@@ -1900,19 +1954,51 @@ function syncControl(n,key) {
         if(edges.some(e=>e.to===0)) updateOutput();
       }
     }
-    if(n.type==="master" && key==="gain") updateOutput();
+    if(n.type==="master" || n.type==="inst") updateOutput();
     if(n.type==="osc") panel.style.setProperty("--strength",n.strength/100);
+  }
+  if(key==="muted" || key==="solo") {
+    const flag=panel.querySelector(`[data-mix="${key}"]`)||$(`[data-lane="${n.id}"] [data-flag="${key}"]`);
+    flag?.setAttribute("aria-pressed",n[key]);
+    laneActivity();
+    refreshActivity();
+  }
+  if(key==="bypass") {
+    const button=panel.querySelector("[data-bypass]");
+    button.setAttribute("aria-pressed",!n.bypass);
+    button.closest(".split-processor,.editor").classList.toggle("bypass",n.bypass);
+  }
+  if(key==="direction") panel.querySelector("[data-direction]").value=n.direction;
+  if(key==="processor") {
+    const box=panel.querySelector(".split-processor");
+    box.querySelector("select").value=n.processor;
+    box.querySelector(".scope").remove();
+    box.querySelector(".dials").remove();
+    box.insertAdjacentHTML("beforeend",effectControls(n,n.processor));
+  }
+  if(midi(n,true)) refreshMidi();
+  if(key.includes("_")) {
+    const e=incoming(n.id).find(e=>sendKey(e)===key || tapKey(e)===key);
+    if(e) syncReading(e);
+    if(e===inspected) {
+      setFader($("#send-level"),routeGain(e));
+      $("#send-db").textContent=db(routeGain(e));
+      if($("#send-tap")) $("#send-tap").value=n[tapKey(e)];
+    }
+    updateOutput();
   }
   const row=$(`[data-curve="${n.id}-${key}"]`);
   if(row) {
     row.querySelector("output").textContent=readout(n,key);
-    setFader(row.querySelector("[data-fader]"),n[key]);
+    setFader(row.querySelector("[data-fader]"),encode(key,n[key]));
+    row.classList.toggle("inactive",!!n.curves[key]?.inactive);
   }
 }
 function followCurves() {
   let refresh=false;
   for(const {n,key} of curves()) {
-    const value=bounded(key,atTime(n.curves[key].points,song.time));
+    if(n.curves[key].inactive) continue;
+    const raw=valueAt(n,key,song.time), value=discrete(key)?raw:bounded(key,raw);
     if(n[key]===value) continue;
     n[key]=value;
     syncControl(n,key);
@@ -1922,8 +2008,22 @@ function followCurves() {
 }
 const cue=$("#automation-cue");
 let cueControl;
-function writeTime() { return Math.round(song.time*ticksPerBar())/ticksPerBar() }
-function showWriteHint(control,written=false) {
+function automationStatus() {
+  const count=curves().filter(({n,key})=>n.curves[key].inactive).length;
+  $("#reenable").hidden=!count;
+  $("#reenable").textContent=`Re-enable automation (${count})`;
+}
+function reenable(target=null,field=null) {
+  for(const {n,key} of curves()) {
+    if(!n.curves[key].inactive || (target && (target!==n || field!==key))) continue;
+    delete n.curves[key].inactive;
+    syncControl(n,key);
+  }
+  automationStatus();
+  followCurves();
+}
+$("#reenable").onclick=()=>reenable();
+function showWriteHint(control) {
   const lane=control?.closest(".curve-lane");
   const input=control?.matches("label")?control.querySelector("input"):control;
   const key=input?.dataset.param||input?.dataset.field||input?.dataset.fader;
@@ -1937,8 +2037,8 @@ function showWriteHint(control,written=false) {
   if(!n?.curves[key]) return;
   cueControl=control;
   input.setAttribute("aria-describedby",cue.id);
-  const label=parameterLabel(n,key), time=writeTime()===32?"End":musicalPosition(writeTime());
-  const message=written?`Wrote ${label} · ${readout(n,key)} at ${time}`:`Writes ${label} at ${time} · pauses playback`;
+  const label=parameterLabel(n,key);
+  const message=n.curves[key].inactive?`${label} · Inactive · Re-enable in toolbar`:`Adjust ${label} to override automation · points stay intact`;
   if(!cue.hidden && cue.textContent===message) return;
   cue.textContent=message;
   cue.hidden=false;
@@ -1959,14 +2059,11 @@ for(const name of ["pointerout","focusout"]) {
   });
 }
 function editControl(n,key,value,control) {
-  n[key]=bounded(key,value);
+  n[key]=discrete(key)?decode(key,value):bounded(key,value);
   if(n.curves[key]) {
-    if(playing) pause();
-    song.time=writeTime();
-    putPoint(n.curves[key].points,song.time,n[key]);
-    paintCurve(n,key);
-    position();
-    showWriteHint(control,true);
+    n.curves[key].inactive=true;
+    automationStatus();
+    showWriteHint(control);
   }
   syncControl(n,key);
   if(splitPreviews.has(n.id)) refreshPreviews();
@@ -2061,11 +2158,11 @@ function choosePattern(n,c,pattern,independent=false) {
   if(pattern.id!==c.patternId) {
     if(independent) c.patternId=pattern.id;
     else {
-      const end=Math.min(32,...n.clips.filter(o=>o!==c && o.start>c.start).map(o=>o.start));
+      const end=c.start+c.length;
       c.patternId=pattern.id;
-      c.offset=0;
-      c.length=Math.min(pattern.bars/c.rate,end-c.start);
-      if(c.length*c.rate<pattern.bars) notice("Only the part that fits will play. The full pattern stays in the project.");
+      c.offset=Math.min(c.offset,Math.max(0,pattern.bars-c.length*c.rate));
+      c.length=Math.min((pattern.bars-c.offset)/c.rate,end-c.start);
+      if(c.start+c.length<end-EPS) notice("Placement shortened to fit the new pattern.");
     }
   }
   chosen={n,c};
@@ -2257,6 +2354,7 @@ function renderDock() {
   dockProject=song;
   dock.classList.toggle("collapsed",folded);
   dock.innerHTML=timeline();
+  automationStatus();
   paintLoop();
   markShared();
   laneActivity();
@@ -2313,14 +2411,14 @@ function setFader(input,value) {
   input.parentElement.style.setProperty("--fill",faderPosition(input.min,input.max,input.value));
 }
 function parameterFader(n,key,attributes) {
-  const [,min,max,step]=params[key];
+  const [,min,max,step]=spec(key);
   const mark=key==="strength"?100:min<0 && max>0?0:null;
-  return fader(min,max,step,n[key],attributes,mark);
+  return fader(min,max,step,encode(key,n[key]),attributes,mark);
 }
 function range(n,key) {
   return `<label class="parameter${n.curves[key]?" linked":""}" title="${parameterHint(n,key)}">
     <span class="row">${parameterName(key)}<span class="grow"></span><output data-value="${key}">${readout(n,key)}</output></span>
-    ${parameterFader(n,key,`aria-label="${params[key][0]}" data-field="${key}"`)}</label>`;
+    ${parameterFader(n,key,`aria-label="${spec(key)[0]}" data-field="${key}"`)}</label>`;
 }
 let audioContext;
 function audition(n,key,velocity) {
@@ -2494,11 +2592,12 @@ function nodeEditor(n) {
       <div class="subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
       <div class="subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
   } else if(n.type==="inst") {
-    extra=`<span class="grow"></span><small class="io">Instrument<span>${incoming(n.id).length} in / ${outgoing(n.id).length} out</span></small>
+    extra=`<span class="grow"></span><span class="mix-flags">${["muted","solo"].map((key,i)=>
+      `<button data-mix="${key}" title="${spec(key)[0]} ${nodeLabel(n)}" aria-pressed="${n[key]}">${i?"S":"M"}</button>`).join("")}</span><small class="io" title="Instrument · MIDI in / audio out">${incoming(n.id).length} in<span>${outgoing(n.id).length} out</span></small>
       <button class="branch-color" aria-haspopup="true" title="${nodeLabel(n)} color · ${n.color}"></button>`;
     editor=`<div class="panel">
       <div class="plot">${wave(n,340,100)}</div>
-      <div class="row">${range(n,"attack")}${range(n,"release")}${range(n,"gain")}</div></div>`;
+      <div class="row">${range(n,"attack")}${range(n,"release")}${range(n,"pan")}${range(n,"gain")}</div></div>`;
   } else if(n.type==="master") {
     const connected=incoming(n.id).length>0;
     editor=`<div class="panel">
@@ -2536,6 +2635,12 @@ function edgeEditor(e) {
     `<div class="row"><span>Peak <output aria-live="off"></output></span>
       <span class="signal-state"></span>
       <select aria-label="Signal display override" id="override">${options(["Use default",...views],e.view||"Use default")}</select></div>
+      <div class="row send">
+        <button id="send-auto" title="Show send automation">${icon("curve",15)} Send</button>
+        ${fader(-48,12,.5,routeGain(e),'id="send-level" aria-label="Send level"',0)}
+        <output id="send-db">${db(routeGain(e))}</output>
+        ${a.type==="inst"?`<select id="send-tap" aria-label="Instrument fader tap">${options(["Post","Pre"],b[tapKey(e)])}</select>`:""}
+      </div>
       ${shared?`<div class="source-list" title="${shared}">${shared}</div>`:""}
       <div class="plot spectrum"><small>Relative magnitude · simulated</small>
         ${svg(760,96,grid(760,96,12)+`<g>${spectrum(760,96,a.voice,song.edges.indexOf(e))}</g>`)}
@@ -2746,13 +2851,6 @@ nodes.addEventListener("input",event=>{
       }
     }
   }
-  if(t.dataset.channel!==undefined) {
-    const edge=incoming(n.id)[Number(t.dataset.channel)];
-    edge.gain=Number(t.value);
-    setFader(t,edge.gain);
-    t.closest(".channel").querySelector("output").textContent=db(edge.gain);
-    refreshPreviews();
-  }
   if(t.dataset.field) editControl(n,t.dataset.field,Number(t.value),t.closest("label"));
 });
 nodes.addEventListener("change",event=>{
@@ -2762,16 +2860,8 @@ nodes.addEventListener("change",event=>{
     for(const o of oscillators()) if(editedPattern(o)===editedPattern(n)) redrawRoll(o);
   }
   if(t.matches("[data-division]")) { n.division=Number(t.value.slice(2));redrawRoll(n) }
-  if(t.matches("[data-direction]")) n.direction=t.value;
-
-  if(t.matches("[data-processor]")) {
-    n.processor=t.value;
-    const box=t.closest(".split-processor");
-    box.querySelector(".scope").remove();
-    box.querySelector(".dials").remove();
-    box.insertAdjacentHTML("beforeend",effectControls(n,n.processor));
-    refreshPreviews();
-  }
+  if(t.matches("[data-direction]")) editControl(n,"direction",t.value);
+  if(t.matches("[data-processor]")) editControl(n,"processor",t.value);
   if(midi(n,true)) refreshPattern(n);
 });
 nodes.addEventListener("click",event=>{
@@ -2790,13 +2880,8 @@ nodes.addEventListener("click",event=>{
     t.setAttribute("aria-pressed",n.velocity);
     panelOf(n).querySelector(".velocity").hidden=!n.velocity;
   }
-  if(t.hasAttribute("data-bypass")) {
-    n.bypass=!n.bypass;
-    t.setAttribute("aria-pressed",!n.bypass);
-    t.closest(".split-processor,.editor").classList.toggle("bypass",n.bypass);
-    if(n.type==="arp") refreshMidi();
-    if(splitPreviews.has(n.id)) refreshPreviews();
-  }
+  if(data.mix) editControl(n,data.mix,!n[data.mix]);
+  if(t.hasAttribute("data-bypass")) editControl(n,"bypass",!n.bypass);
   if(data.inspect!==undefined) inspectCable(song.edges[Number(data.inspect)]);
   if(t.matches(".branch-color")) colorOptions(t,"instrument",n.color,c=>setColor(n,c));
   if(data.unity!==undefined) resetChannel(t.closest(".channel").querySelector("input"));
@@ -2832,7 +2917,11 @@ nodes.addEventListener("keydown",event=>{
     setParameter(el,value);
   }
 });
+$("#signal-panel").addEventListener("input",event=>{
+  if(event.target.id==="send-level") editControl(node(inspected.to),sendKey(inspected),+event.target.value);
+});
 $("#signal-panel").addEventListener("change",event=>{
+  if(event.target.id==="send-tap") editControl(node(inspected.to),tapKey(inspected),event.target.value);
   if(event.target.id==="override") {
     inspected.view=event.target.value==="Use default"?null:event.target.value;
     renderLinks();
@@ -2841,6 +2930,7 @@ $("#signal-panel").addEventListener("change",event=>{
 $("#signal-panel").addEventListener("click",event=>{
   const t=event.target.closest("button");
   if(!t) return;
+  if(t.id==="send-auto") showCurve(node(inspected.to),sendKey(inspected));
   if(t.id==="leave") dismissCable();
   if(t.id==="insert-arp") {
     const a=node(inspected.from), b=node(inspected.to);
@@ -2859,6 +2949,11 @@ $("#signal-panel").addEventListener("click",event=>{
     revealAddition(n);
   }
   if(t.id==="disconnect") {
+    const target=node(inspected.to);
+    for(const key of [sendKey(inspected),tapKey(inspected)]) {
+      delete target[key];
+      delete target.curves[key];
+    }
     song.edges.splice(song.edges.indexOf(inspected),1);
     dismissCable();
     renderGraph();
@@ -2903,7 +2998,7 @@ dock.addEventListener("click",event=>{
   if(data.edit!==undefined) {choose();focusNode(node(Number(data.edit)))}
   if(data.flag) {
     const n=node(Number(t.closest(".lane").dataset.lane));
-    n[data.flag]=!n[data.flag];
+    editControl(n,data.flag,!n[data.flag]);
     t.setAttribute("aria-pressed",n[data.flag]);
     updateCursor();
     laneActivity();
@@ -3355,7 +3450,7 @@ function connect(button) {
   if(pending.error) return refreshTask();
   const a=node(pending.id);
   const out=pending.index;
-  song.edges.push({from:a.id,to:n.id,out,gain:0});
+  addRoute(song.nodes,song.edges,a.id,n.id,out);
   pending=null;
   dismissCable();
   renderGraph();
@@ -3404,7 +3499,7 @@ canvas.addEventListener("pointerdown",event=>{
   if(dial) {
     const curve=n.curves[dial.dataset.param];
     drag={kind:"dial",el:dial,clientY:event.clientY,value:n[dial.dataset.param],pointer:event.pointerId,
-      points:curve?structuredClone(curve.points):null};
+      inactive:curve?.inactive,points:curve?structuredClone(curve.points):null};
     dial.setPointerCapture(event.pointerId);
     return;
   }
@@ -3464,7 +3559,7 @@ dock.addEventListener("pointermove",event=>{
 });
 dock.addEventListener("pointerleave",()=>dock.querySelector(".point.nearest")?.classList.remove("nearest"));
 function pointAt(event,box,key) {
-  const [,min,max]=params[key];
+  const [,min,max]=spec(key);
   const time=clamp(Math.round((event.clientX-box.left)/box.width*32/snap)*snap,0,32);
   const value=bounded(key,max-(event.clientY-box.top)/box.height*(max-min));
   return [time,value];
@@ -3498,7 +3593,7 @@ dock.addEventListener("keydown",event=>{
     event.preventDefault();
     const point=n.curves[key].points[index];
     const dt=event.key==="ArrowLeft"?-snap:event.key==="ArrowRight"?snap:0;
-    const step=params[key][3];
+    const step=spec(key)[3];
     const dv=event.key==="ArrowUp"?step:event.key==="ArrowDown"?-step:0;
     movePoint({n,key,point},point[0]+dt,point[1]+dv);
     lane.querySelector(`[data-point="${index}"]`).focus();
@@ -3701,6 +3796,11 @@ function finishDrag(cancel=false) {
     if(cancel && d.points) {
       const n=owner(d.el),key=d.el.dataset.param;
       n.curves[key].points=d.points;
+      if(d.inactive) n.curves[key].inactive=true;
+      else delete n.curves[key].inactive;
+      n[key]=d.value;
+      syncControl(n,key);
+      automationStatus();
       paintCurve(n,key);
       followCurves();
     } else if(cancel) setParameter(d.el,d.value);
@@ -3959,7 +4059,7 @@ let request, lastPaint=0, midiSignature="";
 function activeNodes(atPlayhead=playing,includeMuted=false) {
   const active=new Set();
   function follow(id) {
-    if(active.has(id)) return;
+    if(active.has(id) || (!includeMuted && node(id).type==="inst" && muted(node(id)))) return;
     active.add(id);
     for(const edge of outgoing(id)) if(!silentEdge(edge)) follow(edge.to);
   }
@@ -3973,14 +4073,29 @@ function activeNodes(atPlayhead=playing,includeMuted=false) {
   return active;
 }
 function updateOutput() {
-  // The stereo meter and the compact Master readout share one simulated observation.
-  let power=0;
-  for(const edge of incoming(0)) {
-    if($(`.cable[data-edge="${song.edges.indexOf(edge)}"]`)?.dataset.state==="active") power+=10**(peak(edge)/10);
+  // Approximate stereo power at the Master. Spectra and meters remain illustrative.
+  const powers=new Map();
+  function power(n) {
+    if(powers.has(n)) return powers.get(n);
+    const sum=[0,0];
+    for(const e of incoming(n.id)) {
+      if($(`.cable[data-edge="${song.edges.indexOf(e)}"]`)?.dataset.state!=="active") continue;
+      const a=node(e.from);
+      if(a.type==="inst") {
+        const angle=(a.pan+100)*Math.PI/400;
+        const level=10**(peak(e)/10);
+        sum[0]+=level*Math.cos(angle)**2;
+        sum[1]+=level*Math.sin(angle)**2;
+      } else {
+        const base=power(a), gain=10**(routeGain(e)/10)*(a.type==="splitter"?.5:1);
+        for(let i=0;i<2;i++) sum[i]+=base[i]*gain;
+      }
+    }
+    powers.set(n,sum);
+    return sum;
   }
-  const base=10*Math.log10(power)+node(0).gain;
   const t=Math.floor(song.time*16)*Math.PI/2;
-  const levels=[0,1].map(i=>base-i*1.5+(playing?1.8*Math.sin(t+i*.5):0));
+  const levels=power(node(0)).map((p,i)=>10*Math.log10(p)+node(0).gain+(playing?1.8*Math.sin(t+i*.5):0));
   document.querySelectorAll(".master-level").forEach((el,i)=>{
     const level=levels[i];
     el.classList.toggle("clipping",level>0);
@@ -3995,7 +4110,7 @@ function updateOutput() {
 function refreshActivity() {
   const audible=activeNodes(false);
   const active=playing?activeNodes():audible;
-  const routed=oscillators().some(muted)?activeNodes(false,true):audible;
+  const routed=activeNodes(false,true);
   const signature=Math.floor(song.time)+":"+oscillators().map(n=>noteData(n).id||0).join("/");
   if(signature!==midiSignature) {
     midiSignature=signature;
