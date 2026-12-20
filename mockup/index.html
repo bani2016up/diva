@@ -385,9 +385,12 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .note-tools .parameter input {width:75px}
 .note-tools .parameter .row {gap:3px}
 .note-tools .parameter output {min-width:32px;text-align:right}
-.inst .swatches {margin-left:auto;gap:6px;height:20px}
-.inst .swatches button {width:14px;height:14px}
-.inst .swatches input {width:19px;height:20px}
+.inst .branch-color {width:22px;height:22px;border-radius:50%;margin-left:3px}
+.branch-color::before {content:"";width:13px;height:13px;border-radius:50%;background:var(--assigned);border:1px solid var(--tint)}
+.inst .editor-head .icon-btn {margin-left:0}
+.shared-sources {color:#cbcbd3;cursor:help;display:inline-flex}
+.editor-head:has(.shared-sources) {gap:4px}
+.comp .editor-head:has(.shared-sources) {padding:0 6px;gap:3px}
 .inst .panel input[type=range] {display:block;margin:4px 0 0}
 .arp .panel {gap:3px;padding:6px 9px}
 .arp .panel .plot {padding:2px 4px}
@@ -504,10 +507,10 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .cell.sharp { background:#131317 }
 .cell.downbeat {border-left-color:#505058}
 .cell::before { content:"";position:absolute;inset:1px 1px 1px 0;border-radius:2px }
-.cell[aria-pressed=true]::before { background:var(--tint);box-shadow:inset 0 1px 0 #ffffff35 }
+.cell[aria-pressed=true]::before { background:var(--assigned);box-shadow:inset 0 0 0 1px var(--tint) }
 .cell[aria-pressed=true]::after {
   content:attr(data-label); position:absolute;inset:0 1px 0 0;display:grid;place-items:center;
-  font-weight:550;line-height:1;color:#181621;
+  font-weight:550;line-height:1;color:var(--ink);
 }
 .cell:focus-visible { z-index:2;outline-offset:-2px }
 .key { padding:0 5px;display:flex;align-items:center;justify-content:flex-end;color:#1b1b1f;
@@ -536,7 +539,10 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 /* Standalone audio processors */
 .switch {border-radius:50%;width:13px;height:13px;background:#37373d;border:1px solid #797980}
 .switch[aria-pressed=true] {background:var(--tint);border:3px solid #28282d;box-shadow:0 0 0 1px color-mix(in srgb,var(--tint) 66%,transparent)}
-.fx.bypass .scope,.fx.bypass .dials { opacity:.35 }
+.bypass .scope {opacity:.55}
+.bypass .switch {border-color:#d0d0da;background:linear-gradient(-45deg,#27272d 44%,#d0d0da 45% 55%,#27272d 56%)}
+.bypass .editor-head, .split-processor.bypass .row {background:#26262e}
+.bypass .dials output {opacity:1}
 .fx .scope { margin:8px 9px 0;color:var(--tint);background:#0b0b0e;border-radius:4px;flex:1;min-height:0;overflow:hidden }
 .fx .scope svg {width:100%;height:100%}
 .fx .dials {display:flex;justify-content:space-evenly;gap:2px;padding:7px 3px 8px}
@@ -565,10 +571,12 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .sum .row {color:#bdbdc6}
 .mix {display:flex;flex:1;flex-direction:column;justify-content:space-evenly;gap:4px;padding:6px 14px;overflow:auto}
 .mix,.master-inputs {overscroll-behavior:contain}
-.mix label {display:block;flex-shrink:0}
+.mix .channel {position:relative;flex-shrink:0}
+.mix label {display:block}
 .mix .row {gap:4px}
-.mix input[type=range] {display:block;margin:3px 0}
+.mix input[type=range] {display:block;width:calc(100% - 39px);margin:3px 0}
 .mix span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mix [data-unity] {position:absolute;bottom:1px;right:0;color:var(--tint);font:11px var(--mono);padding:2px 3px;border:1px solid #484853;border-radius:4px}
 
 .scale-labels { justify-content: space-between; font: 11px var(--mono); color: #aaaab5 }
 .plot.spectrum { padding-bottom: 18px }
@@ -865,6 +873,23 @@ const outgoing = id => song.edges.filter(e=>e.from===id);
 const oscillators = () => song.nodes.filter(n=>n.type==="osc");
 const muted = n => n.muted || (!n.solo && oscillators().some(o=>o.solo));
 const db = number => number===-Infinity?"−∞ dB":`${number>0?"+":""}${number.toFixed(1)} dB`.replace("-","−");
+// A shared route keeps its identity even when its Instruments use the same color.
+function instruments(n,seen=new Set(),sources=new Set()) {
+  if(seen.has(n)) return sources;
+  seen.add(n);
+  if(n.type==="inst") sources.add(n);
+  else if(midi(n,true)) {
+    for(const edge of outgoing(n.id)) instruments(node(edge.to),seen,sources);
+  } else {
+    for(const edge of incoming(n.id)) instruments(node(edge.from),seen,sources);
+  }
+  return sources;
+}
+function assignedColor(n) {
+  if(n.type==="master") return n.color;
+  const sources=instruments(n);
+  return sources.size>1?"#cbcbd3":([...sources][0]?.color||n.color);
+}
 function linearRGB(color) {
   return color.slice(1).match(/../g).map(pair=>{
     const c=parseInt(pair,16)/255;
@@ -879,11 +904,12 @@ function readableColor(color) {
   const white=(.34-light)/(1-light);
   return "#"+rgb.map(c=>Math.round(255*(1.055*(c+(1-c)*white)**(1/2.4)-.055)).toString(16).padStart(2,"0")).join("");
 }
-function branchColor(n) {
-  if(n.type==="inst" || n.type==="master") return n.color;
-  const neighbors = midi(n,true) ? outgoing(n.id).map(e=>node(e.to)) : incoming(n.id).map(e=>node(e.from));
-  const colors = new Set(neighbors.map(branchColor));
-  return colors.size>1 ? "#cbcbd3" : [...colors][0] || n.color;
+const branchColor=n=>readableColor(assignedColor(n));
+function paintBranch(n) {
+  const style=$(`.node[data-id="${n.id}"]`).style, color=assignedColor(n);
+  style.setProperty("--assigned",color);
+  style.setProperty("--tint",readableColor(color));
+  style.setProperty("--ink",luminance(linearRGB(color))>.18?"#060606":"white");
 }
 
 // Vector previews share the project's note data, colors and display preferences.
@@ -1177,8 +1203,12 @@ function dial(n,key) {
     aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="${parameterHint(n,key)}">${dialFace(n,key)}</div>`;
 }
 function outputName(n,index) {
-  if(n.type!=="splitter") return n.name;
-  return n.name+(index?" B · Remainder":" A · Effect");
+  if(n.type!=="splitter") return nodeLabel(n);
+  return nodeLabel(n)+(index?" B · Remainder":" A · Effect");
+}
+function enableSwitch(n) {
+  const title=n.type==="splitter"?"Bypass sends the input to A and silence to B":"Bypass keeps the controls editable";
+  return `<button class="switch" aria-label="Enable ${nodeLabel(n)}" title="${title}" aria-pressed="${!n.bypass}" data-bypass></button>`;
 }
 function effectControls(n,type) {
   return `<div class="scope">${fxChart(n,type)}</div><div class="dials">${fields[type].map(key=>dial(n,key)).join("")}</div>`;
@@ -1187,9 +1217,10 @@ function effect(n) {
   if(n.type==="blender") {
     const channels=incoming(n.id).map((edge,i)=>{
       const source=outputName(node(edge.from),edge.out);
-      return `<label><span class="row"><span class="grow" title="${source}">${source}</span>
+      return `<div class="channel"><label><span class="row"><span class="grow" title="${source}">${source}</span>
         <output>${db(edge.gain)}</output></span>
-        <input type="range" min="-48" max="12" step=".5" value="${edge.gain}" data-channel="${i}" aria-label="${source} input gain"></label>`;
+        <input type="range" min="-48" max="12" step=".5" value="${edge.gain}" data-channel="${i}" aria-label="${source} input gain" title="Double-click to reset to 0 dB"></label>
+        <button data-unity="${i}" aria-label="Reset ${source} to 0 dB" title="Reset ${source} to 0 dB">0 dB</button></div>`;
     });
     return `<div class="mix">${channels.join("")||'<span class="subtle">Connect audio inputs</span>'}</div>
       <div class="sum">${mixPreview(n)}</div>`;
@@ -1198,7 +1229,7 @@ function effect(n) {
     return `<div class="split-body">
       <div class="split-processor fx ${n.bypass?"bypass":""}">
         <div class="row">
-          <button class="switch" aria-label="Enable splitting effect" title="Bypass sends the input to A and silence to B" aria-pressed="${!n.bypass}" data-bypass></button>
+          ${enableSwitch(n)}
           <select aria-label="Splitter effect" data-processor>${Object.keys(fields).map(type=>
             `<option value="${type}"${type===n.processor?" selected":""}>${types[type]}</option>`).join("")}</select>
         </div>
@@ -1223,17 +1254,18 @@ function socket(n,out,i) {
   const {x,y}=port(n,out,i);
   const source=out?null:incoming(n.id)[i];
   const color=branchColor(source?node(source.from):n);
-  const label=`${out?outputName(n,i):n.name} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}`;
+  const label=`${out?outputName(n,i):nodeLabel(n)} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}`;
   return `<button class="port ${midi(n,out)?"midi":""} ${pending?.id===n.id && pending.index===i && out?"pending":""}"
     title="${label}" data-node="${n.id}" data-side="${out?"out":"in"}" data-index="${i}"
     style="left:${x}px;top:${y}px;--tint:${color}"></button>`;
 }
 const selection=new Set();
 function renderNodes() {
-  $("#nodes").innerHTML=song.nodes.map(n=>`<div data-id="${n.id}" tabindex="0" role="group" aria-label="${n.name}"
+  $("#nodes").innerHTML=song.nodes.map(n=>`<div data-id="${n.id}" tabindex="0" role="group" aria-label="${nodeLabel(n)}"
     class="node ${n.type}${selection.has(n.id)?" marked":""}"
-    style="left:${n.x}px;top:${n.y}px;width:${n.width}px;height:${n.height}px;--tint:${branchColor(n)}">
+    style="left:${n.x}px;top:${n.y}px;width:${n.width}px;height:${n.height}px">
     ${nodeEditor(n)}</div>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
+  for(const n of song.nodes) paintBranch(n);
   updateCursor();
   for(const n of song.nodes) if(n.type==="inst" || n.type==="osc") syncControl(n,n.type==="inst"?"gain":"strength");
 }
@@ -1247,7 +1279,7 @@ function silentEdge(e) {
 
 function renderEdge(e,i) {
   const a=node(e.from), b=node(e.to), p=port(a,true,e.out||0), q=port(b,false,incoming(e.to).indexOf(e));
-  const isMidi=midi(a,true), color=branchColor(a), label=`${outputName(a,e.out)} to ${b.name}`;
+  const isMidi=midi(a,true), color=branchColor(a), label=`${outputName(a,e.out)} to ${nodeLabel(b)}`;
   const dx=q.x-p.x, dy=q.y-p.y;
   // Leave room for a signal reading on long runs. Route a parallel path around intervening nodes.
   const along=song.nodes.filter(n=>n.x>p.x+15 && n.x+n.width<q.x-15);
@@ -1266,7 +1298,7 @@ function renderEdge(e,i) {
   const x=p.x+(pad?48:dx/2), y=p.y;
   const mode=e.view||signalView;
   let display=split && dx>270 && Math.abs(dy)>80 && !isMidi && mode!=="Wire only"?
-    `<text x="${q.x-81}" y="${q.y-8}" class="edge-value">${a.name}</text>`:"";
+    `<text x="${q.x-81}" y="${q.y-8}" class="edge-value">${nodeLabel(a)}</text>`:"";
   if(dx>=85 && !parallel.length && (pad || dy===0) && (isMidi || mode!=="Wire only")) {
     if(isMidi) {
       display=`<g transform="translate(${x-19} ${y-10})" fill="currentColor">
@@ -1998,14 +2030,15 @@ function nodeEditor(n) {
     extra=`<span class="grow"></span><span class="play-context" hidden><span></span><span class="metric"></span></span>${patternPicker(n)}`;
   } else if(n.type==="arp") {
     const input=node(incoming(n.id)[0]?.from);
-    editor=`<div class="panel"><div class="row"><label>Direction<select data-direction>${options(["Up","Down"],n.direction)}</select></label>
-      <label><input type="checkbox" data-toggle="bypass" ${n.bypass?"checked":""}>Bypass</label></div>
+    mark=enableSwitch(n);
+    editor=`<div class="panel"><div class="row"><label>Direction<select data-direction>${options(["Up","Down"],n.direction)}</select></label></div>
       <div class="subtle">MIDI input</div><div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
       <div class="subtle">MIDI output</div><div class="plot">${notes(noteData(n))}</div></div>`;
   } else if(n.type==="inst") {
-    extra='<span class="grow"></span><small>Instrument</small>';
+    extra=`<span class="grow"></span><small>Instrument</small>
+      <button class="branch-color" aria-haspopup="true" title="${nodeLabel(n)} color · ${n.color}"></button>`;
     editor=`<div class="panel">
-      <div class="row subtle">${incoming(n.id).length} in / ${outgoing(n.id).length} out ${swatches(n.color,"instrument")}</div>
+      <div class="row subtle">${incoming(n.id).length} in / ${outgoing(n.id).length} out</div>
       <div class="plot">${wave(n,340,100)}</div>
       <div class="row">${range(n,"attack")}${range(n,"release")}${range(n,"gain")}</div></div>`;
   } else if(n.type==="master") {
@@ -2017,13 +2050,15 @@ function nodeEditor(n) {
       <div class="master-inputs">${incoming(n.id).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${outputName(node(e.from),e.out)}${icon("next",12)}</button>`).join("")}</div></div>`;
   } else {
     if(n.type==="splitter") extra='<span class="equation">A + B = Input</span>';
-    if(fields[n.type]) mark=`<button class="switch" aria-label="Enable ${n.name}" aria-pressed="${!n.bypass}" data-bypass></button>`;
+    if(fields[n.type]) mark=enableSwitch(n);
+    const sources=instruments(n);
+    if(sources.size>1) extra+=`<span class="shared-sources" title="Shared by ${[...sources].map(nodeLabel).join(", ")}">${icon("blender",15)}</span>`;
     editor=effect(n);
   }
-  return `<section class="editor ${fields[n.type]?"fx":""} ${n.bypass && fields[n.type]?"bypass":""}" aria-label="${n.name} editor">
-    <div class="editor-head row">${mark}<strong>${n.name}</strong>
+  return `<section class="editor ${fields[n.type]?"fx":""} ${n.bypass && n.type!=="splitter"?"bypass":""}" aria-label="${nodeLabel(n)} editor">
+    <div class="editor-head row">${mark}<strong>${nodeLabel(n)}</strong>
       ${extra}
-      <button class="icon-btn" data-zoom-node title="Center ${n.name}">${icon("fit",14)}</button></div>${editor}</section>`;
+      <button class="icon-btn" data-zoom-node title="Center ${nodeLabel(n)}">${icon("fit",14)}</button></div>${editor}</section>`;
 }
 
 function detailHeader(title,extra="") {
@@ -2072,17 +2107,14 @@ function refreshPattern(n) {
 }
 function setColor(n,c) {
   n.color=c;
-  for(const other of song.nodes) {
-    $(`.node[data-id="${other.id}"]`).style.setProperty("--tint",branchColor(other));
-  }
+  for(const other of song.nodes) paintBranch(other);
   for(const el of document.querySelectorAll(".port")) {
     const id=Number(el.dataset.node);
     const edge=el.dataset.side==="in" && incoming(id)[Number(el.dataset.index)];
     el.style.setProperty("--tint",branchColor(node(edge?edge.from:id)));
   }
-  const panel=panelOf(n);
-  panel.querySelectorAll("[data-color]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.color===c));
-  panel.querySelector('[type="color"]').value=c;
+  panelOf(n).querySelector(".branch-color").title=`${nodeLabel(n)} color · ${c}`;
+  if(inspected) $("#signal-panel .detail").style.setProperty("--tint",branchColor(node(inspected.from)));
   renderLinks();
   renderDock();
 }
@@ -2143,7 +2175,6 @@ nodes.addEventListener("contextmenu",event=>{
 });
 nodes.addEventListener("input",event=>{
   const t=event.target,n=owner(t);
-  if(t.type==="color") setColor(n,t.value);
   if(t.dataset.note) {
     const [x,y]=t.dataset.note.split(",").map(Number);
     const hit=editedPattern(n).notes.find(([step,pitch])=>step===x && pitch===y);
@@ -2164,7 +2195,7 @@ nodes.addEventListener("input",event=>{
   if(t.dataset.channel!==undefined) {
     const edge=incoming(n.id)[Number(t.dataset.channel)];
     edge.gain=Number(t.value);
-    t.closest("label").querySelector("output").textContent=db(edge.gain);
+    t.closest(".channel").querySelector("output").textContent=db(edge.gain);
     refreshPreviews();
   }
   if(t.dataset.field) editControl(n,t.dataset.field,Number(t.value),t.closest("label"));
@@ -2172,7 +2203,6 @@ nodes.addEventListener("input",event=>{
 nodes.addEventListener("change",event=>{
   const t=event.target,n=owner(t);
   if(t.matches("[data-direction]")) n.direction=t.value;
-  if(t.dataset.toggle) n[t.dataset.toggle]=t.checked;
 
   if(t.matches("[data-processor]")) {
     n.processor=t.value;
@@ -2203,11 +2233,13 @@ nodes.addEventListener("click",event=>{
   if(t.hasAttribute("data-bypass")) {
     n.bypass=!n.bypass;
     t.setAttribute("aria-pressed",!n.bypass);
-    t.closest(".fx").classList.toggle("bypass",n.bypass);
+    t.closest(".split-processor,.editor").classList.toggle("bypass",n.bypass);
+    if(n.type==="arp") refreshMidi();
     if(splitPreviews.has(n.id)) refreshPreviews();
   }
   if(data.inspect!==undefined) inspectCable(song.edges[Number(data.inspect)]);
-  if(data.color) setColor(n,data.color);
+  if(t.matches(".branch-color")) colorOptions(t,"instrument",n.color,c=>setColor(n,c));
+  if(data.unity!==undefined) resetChannel(t.closest(".channel").querySelector("input"));
   if(data.step!==undefined) {
     const x=Number(data.step),y=Number(data.pitch);
     const list=editedPattern(n).notes;
@@ -2221,7 +2253,12 @@ nodes.addEventListener("click",event=>{
     refreshPattern(n);
   }
 });
+function resetChannel(input) {
+  input.value=0;
+  input.dispatchEvent(new Event("input",{bubbles:true}));
+}
 nodes.addEventListener("dblclick",event=>{
+  if(event.target.matches("[data-channel]")) resetChannel(event.target);
   const el=event.target.closest(".dial");
   if(el) setParameter(el,parameterDefault(owner(el),el.dataset.param));
 });
@@ -2588,7 +2625,7 @@ function connect(button) {
   dismissCable();
   renderGraph();
   renderDock();
-  notice(`Connected ${outputName(a,out)} → ${n.name}`);
+  notice(`Connected ${outputName(a,out)} → ${nodeLabel(n)}`);
 }
 function setMode(m) {
   mode=m;
