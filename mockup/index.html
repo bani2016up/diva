@@ -289,10 +289,10 @@ svg { display: block; flex-shrink: 0 }
 .curve {position:relative;cursor:crosshair;touch-action:none;overflow:hidden}
 .curve .graph {position:absolute;inset:8px 0}
 .curve svg {width:100%;height:100%;color:var(--tint);overflow:visible}
-.curve .point {position:absolute;color:var(--tint);width:16px;height:16px;margin:-8px;cursor:grab;touch-action:none}
+.curve .point {position:absolute;color:var(--tint);width:22px;height:22px;margin:-11px;cursor:grab;touch-action:none}
 .curve .point::before {content:"";width:6px;height:6px;border:1.6px solid currentColor;background:#101014;border-radius:50%}
 .curve .point:hover,.curve .point:focus-visible {background:transparent}
-.curve .point:hover::before,.curve .point:focus-visible::before {background:var(--tint);box-shadow:0 0 0 4px color-mix(in srgb,var(--tint) 24%,transparent)}
+.curve .point.nearest::before,.curve .point:focus-visible::before {background:var(--tint);box-shadow:0 0 0 4px color-mix(in srgb,var(--tint) 24%,transparent)}
 .curve .point:active {cursor:grabbing}
 .curve .bubble {position:absolute;pointer-events:none;color:#fff;top:2px;padding:3px 6px;font:11px var(--mono);background:#26262e;border:1px solid #484853;border-radius:4px}
 .curve-lane.flash {box-shadow:inset 3px 0 var(--tint)}
@@ -374,9 +374,14 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .inst .parameter .grow {display:none}
 .inst .parameter output {grid-row:2}
 .parameter,.dial {position:relative}
-.linked::after {position:absolute;content:"";width:5px;height:5px;border-radius:50%;right:1px;top:4px;background:var(--tint)}
-.dial.linked::after {top:21px;right:4px}
-.master .linked::after,.note-tools .linked::after {left:-7px}
+.parameter-name {display:inline-flex;align-items:center;gap:3px}
+.editor .parameter-name svg {display:none;color:var(--tint);width:12px;height:12px}
+.editor .linked .parameter-name svg {display:block}
+#automation-cue {
+  position:fixed; z-index:7; pointer-events:none; padding:6px 9px;
+  background:#24242b; color:white; border:1px solid #494952; border-radius:5px;
+  font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; box-shadow:0 3px 16px #0006;
+}
 .note-tools .parameter input {width:75px}
 .note-tools .parameter .row {gap:3px}
 .note-tools .parameter output {min-width:32px;text-align:right}
@@ -655,6 +660,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
   </div>
   <div id="dock"></div>
 </section>
+<div id="automation-cue" role="tooltip" hidden></div>
 <div id="menu" class="menu" hidden></div>
 <dialog id="pattern-dialog" aria-labelledby="pattern-title">
   <form id="pattern-form">
@@ -843,7 +849,7 @@ function makeProject(demo) {
     Object.assign(nodes[drums],{cut:44,high:5});
     link(kit,drums); link(drums,0);
   }
-  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,
+  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,removedCurves:[],time:demo?8.5:0,
     tempo:124,beats:4,unit:4,metronome:false,rhythm:"Auto",follow:false,
     scaleOn:false,root:"A",mode:"Minor",loop:false,loopStart:demo?8:0,loopLength:demo?4:32};
 }
@@ -1147,9 +1153,17 @@ function dialValue(n,key) {
   const unit=params[key][4];
   return `${n[key]}${["%",":1"].includes(unit)?"":" "}${unit}`;
 }
+function parameterName(key) {
+  return `<span class="parameter-name">${params[key][0]}${icon("curve",12)}</span>`;
+}
+function parameterHint(n,key) {
+  if(n.curves[key]) return "";
+  return fields[n.processor||n.type]?"Drag vertically · double-click to reset · right-click for timeline":
+    "Right-click to show "+params[key][0]+" on the timeline";
+}
 function dialFace(n,key) {
-  const [name,min,max]=params[key], ratio=(n[key]-min)/(max-min);
-  return `<span>${name}</span><svg viewBox="0 0 40 40" aria-hidden="true">
+  const [,min,max]=params[key], ratio=(n[key]-min)/(max-min);
+  return `${parameterName(key)}<svg viewBox="0 0 40 40" aria-hidden="true">
     <g transform="rotate(135 20 20)" fill="none" stroke-width="2.8" stroke-linecap="round">
       <circle cx="20" cy="20" r="17" pathLength="100" stroke="#42424b" stroke-dasharray="75 100"/>
       <circle cx="20" cy="20" r="17" pathLength="100" stroke="var(--tint)" stroke-dasharray="${ratio*75} 100"/></g>
@@ -1160,7 +1174,7 @@ function dialFace(n,key) {
 function dial(n,key) {
   const [name,min,max]=params[key];
   return `<div class="dial${n.curves[key]?" linked":""}" tabindex="0" role="slider" aria-label="${name}" aria-valuemin="${min}" aria-valuemax="${max}"
-    aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="Drag vertically · double-click to reset · right-click for timeline">${dialFace(n,key)}</div>`;
+    aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="${parameterHint(n,key)}">${dialFace(n,key)}</div>`;
 }
 function outputName(n,index) {
   if(n.type!=="splitter") return n.name;
@@ -1410,11 +1424,17 @@ function parameterMenu(button) {
     children:parameterKeys(n).map(key=>[params[key][0],n.curves[key]?"check":"curve",()=>showCurve(n,key),
       {suffix:n.curves[key]?.hidden?"Hidden":""}])
   }]);
+  const removed=song.removedCurves.at(-1);
+  if(removed) items.push(null,["Undo remove "+parameterLabel(removed.n,removed.key),"back",undoCurveRemoval,{suffix:"⌘Z"}]);
   showMenu(button,"Choose a node",items,"parameters");
 }
 function showCurve(n,key) {
   choose();
-  if(!n.curves[key]) n.curves[key]={base:n[key],points:[[0,n[key]],[32,n[key]]]};
+  if(!n.curves[key]) {
+    song.removedCurves=song.removedCurves.filter(item=>item.n!==n || item.key!==key);
+    n.curves[key]={base:n[key],points:[[0,n[key]],[32,n[key]]]};
+  }
+  n.curves[key].hidden=false;
   syncControl(n,key);
   folded=false;
   renderDock();
@@ -1424,12 +1444,30 @@ function showCurve(n,key) {
   lane.classList.add("flash");
   setTimeout(()=>lane.classList.remove("flash"),1200);
 }
+function curveMenu(button) {
+  const lane=button.closest(".curve-lane");
+  const n=node(+lane.dataset.target), key=lane.dataset.key;
+  const base=readout({...n,[key]:n.curves[key].base},key);
+  showMenu(button,nodeLabel(n)+" · "+parameterLabel(n,key),[
+    ["Hide row","down",()=>{n.curves[key].hidden=true;renderDock()},{suffix:"Keep curve"}],
+    null,["Remove curve","trash",()=>detachCurve(n,key),{suffix:"Restores "+base}]
+  ],"curve-actions");
+}
 function detachCurve(n,key) {
-  n[key]=n.curves[key].base;
+  const curve=n.curves[key];
+  song.removedCurves.push({n,key,curve});
+  n[key]=curve.base;
   delete n.curves[key];
   syncControl(n,key);
   if(splitPreviews.has(n.id)) refreshPreviews();
   renderDock();
+  notice(`Removed ${parameterLabel(n,key)} curve · restored ${readout(n,key)} · Undo ⌘Z`);
+}
+function undoCurveRemoval() {
+  const {n,key,curve}=song.removedCurves.pop();
+  n.curves[key]=curve;
+  showCurve(n,key);
+  notice(`Restored ${nodeLabel(n)} · ${parameterLabel(n,key)} curve`);
 }
 function bounded(key,value) {
   const [,min,max,step]=params[key];
@@ -1470,20 +1508,21 @@ function curveLane(n,key) {
     <div class="lane-head row">${icon("curve",16)}
       <button class="curve-name" data-edit="${n.id}" title="Focus ${nodeLabel(n)}"><span>${nodeLabel(n)}</span><small>${label}</small></button>
       <output>${readout(n,key)}</output>
-      <button class="icon-btn" data-detach="${key}" data-target="${n.id}" title="Remove ${label} curve and restore ${dialValue({[key]:n.curves[key].base},key)}">${icon("close",14)}</button>
+      <button class="icon-btn" data-curve-menu aria-haspopup="true" title="${label} curve options">${icon("more",17)}</button>
       <input type="range" min="${min}" max="${max}" step="${step}" value="${n[key]}" data-fader="${key}"
-        aria-label="${nodeLabel(n)} ${label} at playhead" title="Set ${label} at the playhead">
+        aria-label="${nodeLabel(n)} ${label} at playhead">
     </div>
     <div class="curve placements" title="Click to add a point · Drag to move · Right-click to remove"><div class="graph">${curveShape(n,key)}</div></div>
   </div>`;
 }
 function paintCurve(n,key,point=null) {
   const graph=$(`[data-curve="${n.id}-${key}"] .graph`);
+  if(!graph) return;
   graph.innerHTML=curveShape(n,key);
   if(point) {
     const [time,value]=point;
-    const left=`clamp(0px, ${time/32*100}% + 10px, 100% - 130px)`;
-    graph.insertAdjacentHTML("beforeend",`<span class="bubble" style="left:${left}">${time===32?"End":time+1} · ${dialValue({[key]:value},key)}</span>`);
+    const side=time<16?"left":"right", offset=(time<16?time:32-time)/32*100;
+    graph.insertAdjacentHTML("beforeend",`<span class="bubble" style="${side}:calc(${offset}% + 12px)">${time===32?"End":musicalPosition(time)} · ${dialValue({[key]:value},key)}</span>`);
   }
   $(`[data-mini="${n.id}-${key}"]`).innerHTML=curveShape(n,key,true);
 }
@@ -1491,15 +1530,18 @@ function syncControl(n,key) {
   const panel=panelOf(n);
   const dial=panel.querySelector(`[data-param="${key}"]`);
   const field=panel.querySelector(`[data-field="${key}"]`);
+  const control=dial||field?.closest("label");
+  if(control) {
+    control.classList.toggle("linked",!!n.curves[key]);
+    control.title=parameterHint(n,key);
+  }
   if(dial) {
-    dial.classList.toggle("linked",!!n.curves[key]);
     dial.innerHTML=dialFace(n,key);
     dial.setAttribute("aria-valuenow",n[key]);
     dial.setAttribute("aria-valuetext",dialValue(n,key));
     dial.closest(".fx").querySelector(".scope").innerHTML=fxChart(n,n.processor||n.type);
   } else if(field) {
     field.value=n[key];
-    field.closest("label").classList.toggle("linked",!!n.curves[key]);
     panel.querySelector(`[data-value="${key}"]`).textContent=readout(n,key);
     if(n.type==="inst") {
       const plot=panel.querySelector(".plot");
@@ -1529,14 +1571,53 @@ function followCurves() {
   }
   if(refresh) refreshPreviews();
 }
-function editControl(n,key,value) {
+const cue=$("#automation-cue");
+let cueControl;
+function writeTime() { return Math.round(song.time*ticksPerBar())/ticksPerBar() }
+function showWriteHint(control,written=false) {
+  const lane=control?.closest(".curve-lane");
+  const input=control?.matches("label")?control.querySelector("input"):control;
+  const key=input?.dataset.param||input?.dataset.field||input?.dataset.fader;
+  const n=control?.isConnected?(lane?node(+lane.dataset.target):owner(control)):null;
+  if(cueControl!==control || !n?.curves[key]) {
+    cueControl?.querySelector("input")?.removeAttribute("aria-describedby");
+    cueControl?.removeAttribute("aria-describedby");
+    cueControl=null;
+    cue.hidden=true;
+  }
+  if(!n?.curves[key]) return;
+  cueControl=control;
+  input.setAttribute("aria-describedby",cue.id);
+  const label=parameterLabel(n,key), time=writeTime()===32?"End":musicalPosition(writeTime());
+  const message=written?`Wrote ${label} · ${readout(n,key)} at ${time}`:`Writes ${label} at ${time} · pauses playback`;
+  if(!cue.hidden && cue.textContent===message) return;
+  cue.textContent=message;
+  cue.hidden=false;
+  const rect=control.getBoundingClientRect();
+  cue.style.left=clamp(rect.left+(rect.width-cue.offsetWidth)/2,6,innerWidth-cue.offsetWidth-6)+"px";
+  cue.style.top=(rect.top>cue.offsetHeight+12?rect.top-cue.offsetHeight-6:rect.bottom+6)+"px";
+}
+for(const name of ["pointerover","focusin"]) {
+  document.addEventListener(name,event=>{
+    const control=event.target.closest(".linked,[data-fader]");
+    if(control && control!==cueControl) showWriteHint(control);
+  });
+}
+for(const name of ["pointerout","focusout"]) {
+  document.addEventListener(name,event=>{
+    if(cueControl?.contains(event.target) && !cueControl.contains(event.relatedTarget) &&
+      !(name==="pointerout" && cueControl.matches(":focus-within"))) showWriteHint(null);
+  });
+}
+function editControl(n,key,value,control) {
   n[key]=bounded(key,value);
   if(n.curves[key]) {
     if(playing) pause();
-    song.time=Math.round(song.time*ticksPerBar())/ticksPerBar();
+    song.time=writeTime();
     putPoint(n.curves[key].points,song.time,n[key]);
     paintCurve(n,key);
     position();
+    showWriteHint(control,true);
   }
   syncControl(n,key);
   if(splitPreviews.has(n.id)) refreshPreviews();
@@ -1544,7 +1625,7 @@ function editControl(n,key,value) {
 function removePoint(lane,i) {
   const n=node(+lane.dataset.target), key=lane.dataset.key;
   const points=n.curves[key].points;
-  if(points.length===1) return detachCurve(n,key);
+  if(points.length===1) return curveMenu(lane.querySelector("[data-curve-menu]"));
   points.splice(i,1);
   paintCurve(n,key);
   followCurves();
@@ -1833,6 +1914,7 @@ function position() {
   paintPulse();
   updateCursor();
   followCurves();
+  if(cueControl) showWriteHint(cueControl);
   $("#mini i").style.left=song.time/32*100+"%";
   const head=$("#playhead");
   if(head) {
@@ -1848,8 +1930,8 @@ function readout(n,key) {
 }
 function range(n,key) {
   const [label,min,max,step]=params[key];
-  return `<label class="parameter${n.curves[key]?" linked":""}" title="Right-click to show ${label} on the timeline">
-    <span class="row">${label}<span class="grow"></span><output data-value="${key}">${readout(n,key)}</output></span>
+  return `<label class="parameter${n.curves[key]?" linked":""}" title="${parameterHint(n,key)}">
+    <span class="row">${parameterName(key)}<span class="grow"></span><output data-value="${key}">${readout(n,key)}</output></span>
     <input type="range" min="${min}" max="${max}" step="${step}" value="${n[key]}" aria-label="${label}" data-field="${key}"></label>`;
 }
 function pitchName(n,y) { return noteNames[y]+(editedPattern(n).voice===1?2:4) }
@@ -2005,7 +2087,7 @@ function setColor(n,c) {
   renderDock();
 }
 function setParameter(el,value) {
-  editControl(owner(el),el.dataset.param,value);
+  editControl(owner(el),el.dataset.param,value,el);
 }
 const nodes=$("#nodes");
 function pairVelocity(piano,target) {
@@ -2085,7 +2167,7 @@ nodes.addEventListener("input",event=>{
     t.closest("label").querySelector("output").textContent=db(edge.gain);
     refreshPreviews();
   }
-  if(t.dataset.field) editControl(n,t.dataset.field,Number(t.value));
+  if(t.dataset.field) editControl(n,t.dataset.field,Number(t.value),t.closest("label"));
 });
 nodes.addEventListener("change",event=>{
   const t=event.target,n=owner(t);
@@ -2188,7 +2270,7 @@ $("#signal-panel").addEventListener("click",event=>{
 });
 dock.addEventListener("input",event=>{
   const fader=event.target;
-  if(fader.dataset.fader) editControl(node(+fader.closest(".lane").dataset.target),fader.dataset.fader,Number(fader.value));
+  if(fader.dataset.fader) editControl(node(+fader.closest(".lane").dataset.target),fader.dataset.fader,Number(fader.value),fader);
 });
 dock.addEventListener("change",event=>{
   if(event.target.matches("[data-rate]") && chosen) {
@@ -2205,7 +2287,7 @@ dock.addEventListener("click",event=>{
   if(!t) return;
   const data=t.dataset;
   if(t.id==="add-parameter") parameterMenu(t);
-  if(t.dataset.detach) detachCurve(node(Number(t.dataset.target)),t.dataset.detach);
+  if(t.hasAttribute("data-curve-menu")) curveMenu(t);
   if(data.pattern) patternMenu(t,node(+data.pattern));
   if(t.id==="edit-pattern") focusNode(chosen.n);
   if(t.id==="duplicate") duplicateClip();
@@ -2583,6 +2665,28 @@ function moveNode(n,x,y,batched=false) {
     renderLinks();
   }
 }
+function nearestPoint(event) {
+  const curve=event.target.closest(".curve");
+  if(!curve) return null;
+  let closest=null, distance=Infinity;
+  for(const point of curve.querySelectorAll(".point")) {
+    const box=point.getBoundingClientRect();
+    const x=event.clientX-box.left-box.width/2, y=event.clientY-box.top-box.height/2;
+    if(Math.abs(x)>box.width/2 || Math.abs(y)>box.height/2) continue;
+    const d=x*x+y*y;
+    if(d<distance) {distance=d;closest=point}
+  }
+  return closest;
+}
+dock.addEventListener("pointermove",event=>{
+  if(drag) return;
+  const active=dock.querySelector(".point.nearest"), next=nearestPoint(event);
+  if(active!==next) {
+    active?.classList.remove("nearest");
+    next?.classList.add("nearest");
+  }
+});
+dock.addEventListener("pointerleave",()=>dock.querySelector(".point.nearest")?.classList.remove("nearest"));
 function pointAt(event,box,key) {
   const [,min,max]=params[key];
   const time=clamp(Math.round((event.clientX-box.left)/box.width*32/snap)*snap,0,32);
@@ -2597,7 +2701,7 @@ function movePoint(d,time,value) {
   followCurves();
 }
 dock.addEventListener("contextmenu",event=>{
-  const point=event.target.closest(".point");
+  const point=nearestPoint(event)||event.target.closest(".point");
   if(!point || drag) return;
   event.preventDefault();
   removePoint(point.closest(".curve-lane"),Number(point.dataset.point));
@@ -2690,7 +2794,7 @@ dock.addEventListener("pointerdown",event=>{
     const lane=event.target.closest(".curve-lane"), n=node(+lane.dataset.target), key=lane.dataset.key;
     const box=lane.querySelector(".graph").getBoundingClientRect();
     const points=n.curves[key].points, original=structuredClone(points);
-    const handle=event.target.closest(".point");
+    const handle=nearestPoint(event);
     const point=handle?points[Number(handle.dataset.point)]:putPoint(points,...pointAt(event,box,key));
     drag={kind:"curve",pointer:event.pointerId,n,key,original,point,box};
     paintCurve(n,key,point);
@@ -3124,6 +3228,12 @@ document.addEventListener("keydown",event=>{
     }
   }
   if(event.ctrlKey || event.metaKey) {
+    if(event.key.toLowerCase()==="z" && !event.shiftKey && !anchor && !drag && song.removedCurves.length &&
+        !event.target.matches("input:not([type=range]),select")) {
+      event.preventDefault();
+      if(!event.repeat) undoCurveRemoval();
+      return;
+    }
     if(event.key.toLowerCase()==="g" && selection.size>1 && !anchor && !drag) {
       event.preventDefault();
       createGroup();
