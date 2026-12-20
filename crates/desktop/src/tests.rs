@@ -264,3 +264,5 @@ fn the_group_fit_action_sits_to_the_right_of_its_title() {
     click(&mut rt, &fit);
     assert!(rt.presented(&group).unwrap().0[2] > w * 2.);
 }
+
+mod search;

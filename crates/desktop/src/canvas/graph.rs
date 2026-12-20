@@ -4,7 +4,7 @@ use diva_domain::{Group, Node, NodeKind, PALETTE};
 use rune::{Cursor, El, Tx, el};
 
 impl Workspace {
-    fn focus_node(&mut self, id: diva_domain::Id) {
+    pub fn focus_node(&mut self, id: diva_domain::Id) {
         let layout = Geometry::new(self.project());
         if let Some(camera) = layout.focus(self.project(), id, self.canvas.size.get()) {
             self.canvas.previous.get_or_insert(self.canvas.camera());

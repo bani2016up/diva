@@ -26,3 +26,4 @@ cargo run -p diva-desktop -- --snap /tmp/diva.png --size 1512x982 --scale 2
 | Canceled resize from folded state | Reopening produced 137 pt | Reopening restores the prior 255 pt |
 | Camera, pointer and hand tools | Missing hand control and zoom history | Rune clicks, V/H/F, Escape, separate ⌘-wheel gestures and pinch pass. The pointer remains over the same world location. |
 | Fit, zoom and groups | No node, group or header targets in the mounted tree | Runtime checks cover Master placement, negative coordinates, padded group bounds, a direct Splitter–Blender pair and Escape. A misplaced group Fit button failed the header position check before correction. |
+| Node search | Search and ⌘F had no target. Enter initially left the old layout visible. | Filtered results center immediately. Escape dismisses the search first and leaves the prior camera intact. |

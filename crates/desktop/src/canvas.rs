@@ -155,11 +155,16 @@ impl Canvas {
                         s.canvas.fit();
                     }),
             );
+        bar = bar.child(
+            tool("search", "Find a node (⌘F)", SEARCH, false)
+                .absolute(348., 6.)
+                .on_press(Workspace::search),
+        );
         if self.previous.is_some() {
             bar = bar.child(
                 button("back-to-graph", "Back to graph (Esc)")
                     .size(132., 28.)
-                    .absolute(352., 6.)
+                    .absolute(388., 6.)
                     .child(label("Back to graph   Esc"))
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();

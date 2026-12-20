@@ -92,3 +92,13 @@ pub const BLENDER: &str = "M3 5h4c5 0 5 7 11 7h3M3 19h4c5 0 5-7 11-7";
 pub const MASTER: &str = "M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14";
 pub const GROUP: &str = "M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M8 8h8v8H8z";
 pub const POWER: &str = "M12 3v9M7 5.5a8.5 8.5 0 1 0 10 0";
+
+pub const WELL: u32 = 0x101113;
+pub const SEARCH: &str = "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6";
+pub const CHECK: &str = "M4 12l5 5L20 6";
+
+pub fn field(value: impl Into<String>) -> rune::TextEdit {
+    let mut field = rune::TextEdit::new(value);
+    field.set_single_line(true);
+    field
+}

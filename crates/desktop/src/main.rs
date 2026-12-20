@@ -2,6 +2,7 @@
 
 mod canvas;
 mod layout;
+mod menu;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -12,6 +13,8 @@ use rune::{App, AppSpec, Color, Cx, El, KeyEvent, Tx, el};
 
 struct Workspace {
     project: Project,
+    menu: Option<menu::Menu>,
+    input: rune::TextEdit,
     dock: Dock,
     canvas: canvas::Canvas,
 }
@@ -26,6 +29,8 @@ impl Workspace {
     fn for_project(project: Project) -> Self {
         Self {
             project,
+            menu: None,
+            input: ui::field(""),
             dock: Dock::default(),
             canvas: canvas::Canvas::default(),
         }
@@ -37,21 +42,33 @@ impl Workspace {
 
 fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     let layout = Layout::new(cx.window_size(), s.dock);
-    el().w_full()
+    let mut surface = el()
+        .w_full()
         .h_full()
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
         .child(s.canvas.toolbar(layout))
         .child(layout.transport())
         .child(layout.timeline(s.dock))
-        .child(layout.resize_handle())
+        .child(layout.resize_handle());
+    if let Some(menu) = &s.menu {
+        surface = surface.child(menu.view(s, layout));
+    }
+    surface
 }
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.menu.is_some() {
+        return s.menu_key(event, tx);
+    }
     if tx.text_focused() {
         return false;
     }
     tx.instant();
+    if event.is_command('f') {
+        s.search(tx);
+        return true;
+    }
     s.canvas.shortcut(&event.key)
 }
 
