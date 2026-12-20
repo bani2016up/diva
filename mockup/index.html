@@ -352,7 +352,7 @@ button[aria-haspopup=true][aria-expanded=true] { background-color: var(--hover);
   display: grid; grid-template-columns: 16px minmax(0,1fr) auto 24px;
   gap: 0 4px; align-content: center;
 }
-.curve-lane.inactive .graph {opacity:.5}
+.curve-lane:is(.inactive,.dormant) .graph {opacity:.5}
 .curve-lane.inactive .curve-name small::before {content:"Inactive · ";color:var(--accent)}
 .inst .mix-flags {display:flex;gap:2px}
 .mix-flags button {height:20px;width:20px;font-size:11px;background:var(--well)}
@@ -1071,6 +1071,7 @@ function makeNode(type,index,id) {
 }
 function makeProject(demo) {
   const nodes=[makeNode("master",0,0)], edges=[], groups=[],patterns=[];
+  if(!demo) nodes[0].gain=0;
   function place(type,index,x,center) {
     const n=makeNode(type,index,nodes.length);
     n.x=x; n.y=center-n.height/2;
@@ -1970,6 +1971,14 @@ function paintCurve(n,key,point=null) {
   }
   $(`[data-mini="${n.id}-${key}"]`).innerHTML=curveShape(n,key,true);
 }
+function updateDormant(n,key) {
+  if(n.type!=="splitter") return;
+  const type=Object.keys(fields).find(f=>fields[f].includes(key));
+  const lane=$(`[data-curve="${n.id}-${key}"]`);
+  if(!type || !lane) return;
+  lane.classList.toggle("dormant",type!==n.processor);
+  lane.querySelector(".curve-name small").textContent=(type!==n.processor?"Unused · ":"")+parameterLabel(n,key);
+}
 function syncControl(n,key) {
   const panel=panelOf(n);
   const dial=panel.querySelector(`[data-param="${key}"]`);
@@ -2013,13 +2022,14 @@ function syncControl(n,key) {
   }
   if(key==="direction") panel.querySelector("[data-direction]").value=n.direction;
   if(key==="processor") {
+    for(const k of Object.keys(n.curves)) updateDormant(n,k);
     const box=panel.querySelector(".split-processor");
     box.querySelector("select").value=n.processor;
     box.querySelector(".scope").remove();
     box.querySelector(".dials").remove();
     box.insertAdjacentHTML("beforeend",effectControls(n,n.processor));
   }
-  if(midi(n,true)) refreshMidi();
+  if(midi(n,true) && key!=="strength") refreshMidi();
   if(key.includes("_")) {
     const e=incoming(n.id).find(e=>sendKey(e)===key || tapKey(e)===key);
     if(e) syncReading(e);
@@ -2038,16 +2048,18 @@ function syncControl(n,key) {
   }
 }
 function followCurves() {
-  let refresh=false;
+  let refresh=false, midiChanged=false;
   for(const {n,key} of curves()) {
     if(n.curves[key].inactive) continue;
     const raw=valueAt(n,key,song.time), value=discrete(key)?raw:bounded(key,raw);
     if(n[key]===value) continue;
     n[key]=value;
+    if(key==="strength") midiChanged=true;
     syncControl(n,key);
     if(splitPreviews.has(n.id)) refresh=true;
   }
   if(refresh) refreshPreviews();
+  if(midiChanged) refreshMidi();
 }
 const cue=$("#automation-cue");
 let cueControl;
@@ -2109,6 +2121,7 @@ function editControl(n,key,value,control) {
     showWriteHint(control);
   }
   syncControl(n,key);
+  if(key==="strength") refreshMidi();
   if(splitPreviews.has(n.id)) refreshPreviews();
 }
 function removePoint(lane,i) {
@@ -2193,7 +2206,6 @@ function namePattern(n,p,onSave,bars=1) {
   input.select();
 }
 function choosePattern(n,c,pattern,independent=false) {
-  if(playing && song.follow && currentPlacement(n)!==c) pause();
   if(!c) {
     n.patternId=pattern.id;
     selectSource(n,null);
@@ -2398,6 +2410,7 @@ function renderDock() {
   dockProject=song;
   dock.classList.toggle("collapsed",folded);
   dock.innerHTML=timeline();
+  for(const {n,key} of curves()) updateDormant(n,key);
   automationStatus();
   paintLoop();
   markShared();
@@ -2564,8 +2577,7 @@ function roll(n) {
     }).join("")}<div class="note-layer">${bars}</div></div>
     <div class="velocity" role="group" aria-label="Velocity · use Left and Right to select a note, Up and Down to adjust" ${n.velocity?"":"hidden"}>${velocity(n)}</div><i class="pattern-cursor"></i></div>`;
 }
-function editNote(n,index,note) {
-  const p=editedPattern(n);
+function editNote(n,index,note,p=editedPattern(n)) {
   if(note) {
     const [t,key,,d]=note;
     if(t<0 || d<=0 || t+d>p.bars+EPS || key<0 || key>127 ||
@@ -2574,15 +2586,15 @@ function editNote(n,index,note) {
     else p.notes[index]=note;
     if(n.audition) audition(n,key,note[2]);
   } else if(index>=0) p.notes.splice(index,1);
-  redrawRoll(n);
-  refreshPattern(n);
+  if(editedPattern(n)===p) redrawRoll(n);
+  refreshPattern(n,p);
 }
 function startNote(event,n,target) {
   const layer=panelOf(n).querySelector(".note-layer"), box=layer.getBoundingClientRect();
   const index=target.dataset.hit===undefined?-1:Number(target.dataset.hit);
   const old=editedPattern(n).notes[index];
   const note=old?[...old]:[+target.dataset.step,+target.dataset.pitch,100,1/gridSize(n)];
-  drag={kind:"note",pointer:event.pointerId,n,layer,index,note,box,resize:event.target.matches("i"),
+  drag={kind:"note",pointer:event.pointerId,n,pattern:editedPattern(n),page:n.page,layer,index,note,box,resize:event.target.matches("i"),
     clientX:event.clientX,clientY:event.clientY};
   canvas.setPointerCapture(event.pointerId);
   event.preventDefault();
@@ -2590,7 +2602,7 @@ function startNote(event,n,target) {
 function moveNote(event,d) {
   const dx=event.clientX-d.clientX, dy=event.clientY-d.clientY;
   if(!d.next && Math.hypot(dx,dy)<4) return;
-  const count=gridSize(d.n), p=editedPattern(d.n);
+  const count=gridSize(d.n), p=d.pattern;
   const [t,k,v,duration]=d.note,delta=Math.round(dx/d.box.width*count)/count;
   d.next=d.resize || d.index===-1 ?
     [t,k,v,clamp(duration+delta,1/count,p.bars-t)] :
@@ -2601,7 +2613,7 @@ function moveNote(event,d) {
     d.ghost.className="note-bar ghost";
     d.layer.append(d.ghost);
   }
-  Object.assign(d.ghost.style,{left:(start-d.n.page)*100+"%",width:length*100+"%",top:((p.octave+1)*12+11-key)*100/12+"%"});
+  Object.assign(d.ghost.style,{left:(start-d.page)*100+"%",width:length*100+"%",top:((p.octave+1)*12+11-key)*100/12+"%"});
   d.ghost.textContent=pitchName(d.n,key);
 }
 function updateCursor() {
@@ -2823,10 +2835,9 @@ function refreshMidi() {
   }
   if(inspected && midi(node(inspected.from),true)) inspectedMidi();
 }
-function refreshPattern(n) {
+function refreshPattern(n,pattern=editedPattern(n)) {
   refreshMidi();
   if(n.type!=="osc") return;
-  const pattern=editedPattern(n);
   for(const other of oscillators()) {
     if(other!==n && editedPattern(other)===pattern) redrawRoll(other);
     const lane=$(`[data-lane="${other.id}"]`);
@@ -2931,6 +2942,11 @@ nodes.addEventListener("input",event=>{
         stem.title=t.title;
         stem.parentElement.style.setProperty("--level",hit[2]/127);
       }
+    }
+    refreshMidi();
+    for(const o of oscillators()) for(const c of o.clips) if(patternFor(c)===editedPattern(n)) {
+      const el=$(`[data-lane="${o.id}"] [data-clip="${o.clips.indexOf(c)}"]`);
+      if(el) el.innerHTML=clipBody(c);
     }
   }
   if(t.dataset.field) editControl(n,t.dataset.field,Number(t.value),t.closest("label"));
@@ -3170,7 +3186,7 @@ function showMenu(button,label,items,kind="") {
   return true;
 }
 document.addEventListener("pointerdown",e=>{
-  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#transport,.ticks,#mini,#collapse,#menu,#pattern-dialog,.osc .editor,#help,#guide")) choose();
+  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#transport,.ticks,#mini,#collapse,#menu,#project,dialog,.osc .editor,#help")) choose();
   if(anchor && !anchor.contains(e.target) && !menu.contains(e.target)) closeMenu();
 });
 menu.addEventListener("keydown",event=>{
@@ -3182,6 +3198,7 @@ menu.addEventListener("keydown",event=>{
     event.target.tabIndex=-1;
     next.tabIndex=0;
     next.focus();
+    next.click();
     return;
   }
   if(event.key==="Enter" && event.target.matches("#group-name,[data-color]")) {
@@ -3366,12 +3383,19 @@ function updateHistory() {
   document.title=`Diva — ${song.name}${history.current===history.saved?"":" •"}`;
 }
 let gesture=false, historyTimer;
+function soundRevision(state) {
+  // Moving or coloring nodes must not interrupt a sustained note.
+  const data=JSON.parse(state);
+  return JSON.stringify([data.tempo,data.unit,data.beats,data.loop,data.loopStart,data.loopLength,
+    data.patterns.map(p=>p.notes),data.edges.map(e=>[e.from,e.to,e.out]),
+    data.nodes.map(({x,y,color,name,...n})=>n)]);
+}
 function commitGesture() {
   clearTimeout(historyTimer);
   if(!song || drag || gesture || (anchor && menu.classList.contains("colors"))) return;
   const h=journal(), after=snapshot(song);
   if(h.current===after) return;
-  if(playing) silence();
+  if(playing && soundRevision(h.current)!==soundRevision(after)) silence();
   h.undo.push({before:h.current,after});
   if(h.undo.length>100) h.undo.shift();
   h.current=after;
@@ -3395,8 +3419,8 @@ function travel(redo) {
   commitGesture();
   const h=journal(), from=redo?h.redo:h.undo, to=redo?h.undo:h.redo;
   if(!from.length) return;
-  if(playing) silence();
   const command=from.pop();
+  if(playing && soundRevision(command.before)!==soundRevision(command.after)) silence();
   to.push(command);
   const state=redo?command.after:command.before;
   const id=selected?.id;
@@ -3953,7 +3977,7 @@ canvas.addEventListener("pointerdown",event=>{
     return;
   }
   const noteTarget=event.target.closest(".cell,.note-bar");
-  if(n && noteTarget) return startNote(event,n,noteTarget);
+  if(n && noteTarget && !noteTarget.disabled) return startNote(event,n,noteTarget);
   const dial=event.target.closest(".dial");
   if(dial) {
     const curve=n.curves[dial.dataset.param];
@@ -4062,6 +4086,7 @@ dock.addEventListener("focusout",event=>{
   if(event.target.matches(".point") && !drag) event.target.closest(".curve")?.querySelector(".bubble")?.remove();
 });
 function followSeek() {
+  if(playing && !song.follow) return updateCursor();
   let changed=false;
   for(const n of oscillators()) {
     const c=currentPlacement(n);
@@ -4275,7 +4300,7 @@ function finishDrag(cancel=false) {
   }
   if(d.kind==="note") {
     d.ghost?.remove();
-    if(!cancel && (d.next || !d.resize)) editNote(d.n,d.index,d.next || (d.index<0?d.note:null));
+    if(!cancel && (d.next || !d.resize)) editNote(d.n,d.index,d.next || (d.index<0?d.note:null),d.pattern);
     return;
   }
   if(d.kind==="resize") {
@@ -4526,7 +4551,10 @@ function activeNodes(atPlayhead=playing,includeMuted=false) {
   }
   for(const n of oscillators()) {
     if(!includeMuted && muted(n)) continue;
-    if(!atPlayhead) { follow(n.id);continue }
+    if(!atPlayhead) {
+      if(n.clips.some(c=>patternFor(c).notes.some(([t])=>t>=c.offset-EPS && t<c.offset+c.rate*c.length-EPS))) follow(n.id);
+      continue;
+    }
     const inPlacement=currentPlacement(n);
     if(inPlacement && patternFor(inPlacement).notes.some(([step])=>
       step>=inPlacement.offset-EPS && step<inPlacement.offset+inPlacement.length*inPlacement.rate-EPS)) follow(n.id);
@@ -4677,7 +4705,7 @@ document.addEventListener("keydown",event=>{
       if(!event.repeat) duplicateClip();
       return;
     }
-    if(chosen && ["Delete","Backspace"].includes(event.key)) {
+    if(chosen && !event.target.closest("#scene,#signal-panel") && ["Delete","Backspace"].includes(event.key)) {
       event.preventDefault();
       deleteClip();
       return;
