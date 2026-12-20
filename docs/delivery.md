@@ -1,42 +1,71 @@
-# Delivery and acceptance proposal
+# Delivery and acceptance
 
-The goal is to let an orchestrator coordinate independent GitHub issues from a shared product definition. This is a draft workflow. It grants no permissions and creates no issues, branches, worktrees, CI jobs or automations.
+Use the [V1 decision index](decisions.md#source-of-truth) for product rules. This page defines acceptance and a proposed sequence. It grants no permissions and creates no issues, branches, worktrees, CI jobs or automations.
 
 ## Candidate work packages
 
-The IDs below are local planning references. The first milestone is one playable phrase with a beginning and an end. The next is a short arrangement with independent sections.
+The IDs below are local planning references. The first milestone is one playable phrase with a beginning and an end. The V1 milestone is a complete song that survives transfer and exports to WAV. D1–D3 have no recorded sign-off yet.
 
 | ID | Outcome | Depends on | Acceptance evidence |
 | --- | --- | --- | --- |
 | D1 | Review the canvas and timeline mockup | Product brief | A musician traces a path, changes a pattern and identifies when it plays |
 | D2 | Validate Rune on macOS and choose audio libraries and performance budgets | Owner discussion and [comparable trials](technical-stack.md#evidence-for-the-stack-decision) | Decision record with evidence, constraints, rejected options and remaining risks |
-| D3 | Specify time, event, port and routing contracts | D1, D2 | Worked examples including overlap, invalid connections, note release and seeking |
-| D4 | Schedule a finite pattern | D3 | Event log matches expected starts, durations and velocities across buffer boundaries |
-| D5 | Render one local [SFZ Instrument](instruments.md) through Master | D3 | A known pattern produces sound. A missing sample preserves the working graph. Removing the route leaves silence after tails end. |
-| D6 | Edit one connected phrase in a native workspace | D3 | A musician enters notes, connects compatible ports and moves a node without changing event times |
-| D7 | Play the integrated phrase | D4, D5, D6 | Each placement plays once. Copy it for another entrance. Capture audio and interaction measurements. |
-| D8 | Arrange multiple Oscillators and Instruments | D7 | Reuse a [project pattern](signal-model.md#project-midi-patterns) on two rows. Verify shared edits, independent duplication, trimming and [expected starts and gaps](signal-model.md#placement-examples). |
+| D3 | Freeze model, command, file, timing, processor and port contracts | D1, D2 | Shared Rust interfaces, schema and fixtures, reproducible checks, reference log below and [failure rules](audio-engine.md#transport-boundaries) |
+| D3a | Establish the project model, validation, Command dispatcher and history before the first editor | D3 | Undo and redo compound edits with identical IDs. Reject invalid mutations without changing either stack. |
+| D4 | Schedule a finite pattern | D3a | Event log matches expected starts, durations and velocities across buffer boundaries |
+| D5 | Render one local [SFZ Instrument](instruments.md) through Master | D3a | A known pattern produces sound. Attempting to replace a patch with a missing sample preserves the working graph. Removing the route pauses and clears voices. |
+| D6 | Edit one connected phrase in a native workspace | D3a | Verify [piano roll](workspace.md#piano-roll) duration, audition events, snap, velocity, octave limits and shortcuts. Move the Instrument without changing any event times. |
+| D7 | Play the integrated phrase | D4, D5, D6 | Use a two-bar song fixture. Each placement plays once. Verify loop, Stop, seek, audible note entry and playback priority. Capture audio and interaction measurements. |
+| D8 | Arrange multiple Oscillators and Instruments | D7 | Reuse a [project pattern](signal-model.md#project-midi-patterns) on two rows. Verify Make independent, trimming, rates, [gaps](signal-model.md#placement-examples) and all-or-nothing moves across rows. Curves stay fixed. |
 | D9 | Connect standalone effects on the canvas | D7 | Compare dry and processed output. Verify effect order and shared inputs. Grouping and ungrouping preserve every route. |
 | D10 | Inspect a signal and color a branch | D7 | Compare two connections. An override survives a default change. Recoloring leaves audio unchanged. |
 | D11 | Split one input into effect and remainder, then recombine in Blender | D9 | Compare the unity sum with the input. Verify bypass, a two-stage chain, independent gains and rejection of a second input. |
-| D12 | Insert an Arpeggiator | D8, core review | A held chord becomes ordered notes. Bypass restores the chord without hanging notes. |
-| D13 | Edit a graph parameter over time | D8, D9 | Seek to bar 11 in the [Volume example](signal-model.md#parameter-curves). Verify −8 dB. Edit from both views and check that routing and note timing stay fixed. |
+| D12 | Route MIDI Combiner and Arpeggiator | D8 | Test [Overlap](signal-model.md#overlap), touching intervals, mute during overlap, bypass, and rejection of a second direct Instrument input. |
+| D13 | Automate every registered musical parameter | D8, D9, D11, D12, D15 | Check −8 dB at bar 11 and −15.75 dB at 9.1.2. Verify stepped toggles, manual override, hidden rows, global restore and removal. |
+| D14 | Save, move, validate and reopen a project | D3a, D5 | [Manual projects](project.md#manual-projects) round-trip with the original library offline. Missing dependencies block Play and export. Interrupted save preserves the old revision. |
+| D15 | Mix and inspect stereo paths | D9, D10 | Test pan extremes, mute and solo, independent Pre/Post sends, wet shared return, Master headroom and clipping. |
+| D16 | Export stereo WAV | D13, D14 | Compare [frames, peaks, tails and formats](project.md#stereo-wav) against the offline renderer. Cancel without replacing an existing target. |
+| D17 | Complete a personal MIDI song | D16 | Arrange distinct sections. Undo and redo across editors. Move the complete project, reopen on a compatible Mac and deliver a WAV. Record listening and performance results. |
 
 ```mermaid
 flowchart LR
     D1 --> D3
     D2 --> D3
-    D3 --> D4 --> D7
-    D3 --> D5 --> D7
-    D3 --> D6 --> D7
-    D7 --> D8 --> D12
-    D7 --> D9 --> D11
-    D7 --> D10
+    D3 --> D3a
+    D3a --> D4 --> D7
+    D3a --> D5 --> D7
+    D3a --> D6 --> D7
+    D3a --> D14
+    D5 --> D14
+    D7 --> D8 --> D12 --> D13
+    D7 --> D9 --> D11 --> D13
+    D7 --> D10 --> D15 --> D13
+    D9 --> D15
     D8 --> D13
     D9 --> D13
+    D13 --> D16
+    D14 --> D16 --> D17
 ```
 
-D4, D5 and D6 can proceed in parallel once the shared contracts and test fixtures are stable. D7 integrates all three. No release date or overnight completion is assumed.
+D4, D5 and D6 can proceed in parallel once D3a passes. D7 integrates all three. Every later package must verify history and file round-trip for its data. D17 repeats the checks on the combined revision.
+
+## Reference event log
+
+Use 4/4, 120 BPM, 48 kHz, velocity scale 100%, rate 1×, no mute, loop, processors or offsets. Connect one Oscillator to one Instrument and then Master. Place the same one-bar pattern at bars 1 and 2. C4 starts on beat 1 for one beat with velocity 100. E4 starts on beat 3 for two beats with velocity 80.
+
+| Absolute frame | Expected ordered events |
+| ---: | --- |
+| 0 | On 60, velocity 100 |
+| 24,000 | Off 60 |
+| 48,000 | On 64, velocity 80 |
+| 96,000 | Off 64 then On 60, velocity 100 |
+| 120,000 | Off 60 |
+| 144,000 | On 64, velocity 80 |
+| 192,000 | Off 64 once. No bar 3 onset. |
+
+Compare 64, 127, 128 and 256-frame buffers and a variable sequence. Frame 96,000 falls at offset 115 in a 127-frame block and zero in a 128-frame block. At the final exclusive boundary flush releases even when no further samples are requested. Loop bars [1, 3) and expect a single On 60 after the final release. Seek to beat 4 of bar 1 and expect no E4 attack.
+
+Also test the [MIDI merge cases](signal-model.md#overlap), invalid port matrix, stale events, forced overflow, a failed patch switch and a missing collected sample. Log versioned inputs, expected result and observed result separately. These examples define checks. They do not claim a passing native run.
 
 ## Feature acceptance
 
@@ -55,7 +84,7 @@ A failed check returns the issue to its owner with the exact failing operation, 
 
 **Outcome** · As a musician, I can tidy the canvas while preserving my arrangement.
 
-**Given** · A two-bar Oscillator starts at bar five and feeds an Instrument connected to Master.
+**Given** · An Oscillator reads a two-bar placement at bar 5 and feeds an Instrument connected to Master. Load a fixture with one Volume curve.
 
 **When** · I drag the Instrument to a new canvas position.
 
@@ -63,7 +92,7 @@ A failed check returns the issue to its owner with the exact failing operation, 
 
 **Recovery** · Cancel a drag. The Instrument returns to its initial position and retains both connections.
 
-**Evidence** · Compare event logs, graph connections and a before/after recording of the interaction. Retest while playing if live edits are in scope.
+**Evidence** · Compare event logs, graph connections and a before/after recording of the interaction. Retest during playback at D7. Moving a node must leave the sound uninterrupted.
 
 **Excluded** · Changing pattern start, duration, timing rules or port types.
 

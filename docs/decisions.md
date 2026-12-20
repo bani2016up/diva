@@ -1,20 +1,23 @@
-# Scope, risks and open decisions
+# V1 decisions and evidence
 
-**Product direction** · Native interaction, uninterrupted audio, a free canvas and full-song composition are central. The graph and timeline must describe the same project. VST hosting stays outside the initial scope.
+**Decision** · The first release is a personal, MIDI-based macOS DAW. Read the [product brief](product.md) for scope. The native application uses Rust, Rune and Diva's own render plan. The browser prototype demonstrates interactions.
 
-**Decided** · Build the desktop application in Rust with [Rune](https://github.com/anomalyco/rune) for the UI. Target macOS only for the first version. HTML is the format for disposable interaction studies.
+## Source of truth
 
-**Audio architecture** · Build Diva's [audio engine](audio-engine.md) around a compiled render plan. Keep editing, graph compilation and spectrum analysis outside the audio callback. Use the same renderer for playback and offline tests.
+Each topic has one owner document. Read the corresponding section before changing a contract. Examples, screenshots, issue descriptions and the mock never override a rule here. Report any conflicting rule against its owner before implementing that part.
 
-**First trial** · Evaluate CPAL over Core Audio on macOS. The [technical stack](technical-stack.md) describes the device adapter, alternatives and evidence needed to select libraries.
+| Topic | Authoritative contract |
+| --- | --- |
+| Included and deferred outcomes | [Product scope](product.md#scope-from-the-brief) |
+| Musical entities, typed ports, Overlap, placements, mix and parameter laws | [Signal model](signal-model.md) |
+| Gestures, Follow, instrument colors, displays and prototype limits | [Workspace](workspace.md) |
+| Stable IDs, commands, history, file layout, dependency validation and WAV options | [Project lifecycle](project.md) |
+| Patch preparation, SFZ implementation and starter library | [Instruments](instruments.md) |
+| Frame scheduling, transport discontinuities, rendering, state and failures | [Audio engine](audio-engine.md) |
+| Platform, adapters and device evidence | [Technical stack](technical-stack.md) |
+| Gates, fixtures and integrated evidence | [Delivery](delivery.md) |
 
-**Instruments** · Use a [shared node contract](instruments.md) for all implementations. Start with local SFZ banks and sfizz. Defer plugin hosting and in-app downloads.
-
-**Arrangement** · Give every Oscillator one row. Each placement references a [project MIDI pattern](signal-model.md#project-midi-patterns). Repeat a placement to reuse notes. Duplicate the pattern for independent edits.
-
-**Parameter curves** · Edit time-varying graph parameters on the [timeline](workspace.md#timeline). Keep downstream processing connected across placement boundaries.
-
-**Still open** · Rune revision, remaining audio libraries, canvas rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
+Use the same vocabulary everywhere. A **pattern** stores notes. A **placement** reads a slice. An **Oscillator** emits MIDI. An **Instrument** renders audio. A **MIDI Combiner** joins note streams. A **Blender** sums audio. A **group** organizes the canvas. A **connection** carries one signal. A **curve** controls one parameter.
 
 ## Proposed order of investigation
 
@@ -22,7 +25,7 @@ The ranking below is an engineering hypothesis. No native performance measuremen
 
 | Risk | Why it could dominate the project | Small experiment and evidence | Possible first cut |
 | --- | --- | --- | --- |
-| Highest · Live graph changes | A change during playback could interrupt audio or leave a hanging note | Reconnect a playing branch under load. Record missed audio deadlines, discontinuities and stuck notes. | Apply graph edits while stopped |
+| Highest · Live graph changes | A change during playback could interrupt audio or leave a hanging note | Reconnect a playing branch under load. Record missed audio deadlines, discontinuities and stuck notes. | Pause at structural commit in V1 |
 | Highest · Song time and multiple rates | Loops, seeks and overlapping sources can disagree at boundaries | Compare an event log against the [worked example](signal-model.md#song-time) across repeated runs and buffer sizes | One project tempo with relative rates |
 | High · Native editing under load | A large graph can make dragging and note entry lag | Measure input-to-display latency and frame times during playback and continuous edits | Limit detail at distant zoom levels |
 | High · Analysis on every connection | Spectrum work scales with the number of visible signals | Compare identical playback with analysis off, selected only and all visible. Record CPU, memory, frame times and audio dropouts. | Analyze the selected connection first |
@@ -32,19 +35,15 @@ The ranking below is an engineering hypothesis. No native performance measuremen
 
 These cuts protect a first experiment. They do not remove capabilities from the product brief.
 
-## Decisions before implementation
+## Evidence before unattended implementation
 
-| Decision | Evidence or owner input needed |
-| --- | --- |
-| What does native mean for Diva? | Reference Mac, device support, expected keyboard and trackpad behavior, and acceptable deployment constraints |
-| What makes the first build usable? | A real song section to recreate, required Instruments and effects, and whether save, reopen, export or recording are essential |
-| Which timing rules should the native build adopt? | Review per-placement rate, overlap and trimming. Define transport loop boundaries, release behavior, seek, tempo changes and parameter interpolation. |
-| Who controls articulation? | Compare envelope controls on an Instrument with per-note information on an Oscillator |
-| What is the Instrument output? | Decide if it needs its own node. Resolve shared paths, splitting, recombination and coloring. |
-| Which graphs are valid? | Feedback, maximum practical depth, channel layouts, fan-in, fan-out and behavior during edits |
-| Which information belongs on a connection? | Spectrum, level, clipping, note activity, refresh behavior and per-connection overrides |
-| How should Rune render the graph? | Measure pan and pinch zoom with fixed node geometry on the target Mac. Repeat with playback and visible analyzers. |
-| How will the project be distributed? | Economics, licensing, availability and whether the working name will remain |
+Three review gates still lack evidence. D3a then establishes the shared implementation before D4–D6 split.
+
+- **D1** · Have the musician reproduce a real phrase and review the [workspace checks](workspace.md#review-checks). Record the reference section, chosen local patch and observations.
+- **D2** · Select a Rune revision, rendering strategy, toolchain, minimum macOS target and device adapter from trials. Record the reference Mac, interface, supported configurations and measured budgets.
+- **D3** · Freeze shared Rust interfaces, schema fixtures, event logs, processor presets and test commands on that toolchain. Verify the [reference event log](delivery.md#reference-event-log) arithmetic and a manifest fixture before parallel feature work. D14 verifies real project I/O.
+
+A dependency can block one work package without blocking unrelated investigation. No HTML screenshot or synthetic tone closes a native evidence gate.
 
 ## Performance review proposal
 

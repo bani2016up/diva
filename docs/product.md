@@ -6,13 +6,14 @@
 
 Start with an empty canvas. Put a pattern, an instrument and its processing where you can see them together. A connection carries data and shows what changed. A timeline spans the composition from its first event to its end.
 
-A programmer can reason about inputs, outputs, rates and composition. A musician can enter notes on a keyboard, connect an instrument and hear a result without writing code.
+A programmer can reason about inputs, outputs, rates and composition. A musician can enter notes in a piano roll, connect an instrument and hear a result without writing code.
 
 | Question the musician asks | Where the answer lives |
 | --- | --- |
 | What notes play? | A named MIDI pattern from the project, chosen for each placement |
 | When and how often does it play? | Explicit placements on any Oscillator's timeline row |
 | What changes during the song? | Curves on graph parameters, edited on the timeline |
+| How do two rows play one patch? | MIDI Combiner merges their notes before the Instrument |
 | What makes the sound? | The Instrument receiving those notes |
 | What gets mixed, processed or split? | Connections between effects, Blender and Splitter on the canvas |
 | Where did that peak appear? | Signal displays on individual connections |
@@ -26,28 +27,30 @@ There is no required track object. A signal can split, pass through different ef
 
 1. Add an Oscillator. Enter a chord pattern. Copy its first placement on the timeline to repeat the intro.
 2. Connect it to a keyboard Instrument. Send the Instrument to Master and start playback.
-3. Use the same pattern on a second Oscillator. Duplicate the pattern there and edit the copy into a fill. The intro stays intact.
+3. Use the same pattern on a second Oscillator. Choose **Make independent** on its placement and edit the copy into a fill. The intro stays intact. Route both rows through a MIDI Combiner into the keyboard Instrument.
 4. Choose EQ inside Splitter. Process its output and the remainder independently, then set their levels in Blender.
 5. Compare signals before and after each effect. Find the loudest stage by following its connections.
 6. Bring in a bass Instrument for the next section. Give its branch a distinct color. Edit the timing without rebuilding the graph.
 7. Add the keyboard's Volume parameter to the timeline. Draw a rise across four bars. Play through the intro, fill and bass entrance.
+8. Save the project. Move its folder to another Mac, open it and export the selected section as stereo WAV.
 
-The [signal model](signal-model.md) describes the ports. The [workspace proposal](workspace.md) explores how to edit them.
+Use the [decision index](decisions.md) to locate the specification for each behavior.
 
 ## Scope from the brief
 
-| Horizon | Capability |
-| --- | --- |
-| Core | Free canvas, one timeline row per Oscillator, MIDI note entry, pattern placements, parameter curves, Instruments, audio routing and Master output |
-| Core | Standalone effects, shared inputs, parallel paths, optional Blender and Splitter nodes, and visual groups on one canvas |
-| Core design | Native responsiveness, true black theme, editable Instrument colors and signal displays with defaults and individual overrides |
-| Next layer | MIDI processors between Oscillator and Instrument. Start with an Arpeggiator that turns a held chord into a sequence. |
-| First sounds | A sampler with local SFZ banks. Built-in synths and hosted instruments use the same Instrument contract. |
-| Deferred | VST hosting, a library storefront and in-app downloads |
-| First platform | Native macOS desktop application written in Rust |
-| Open | Final sound selection, effects, recording, export, persistence, distribution, licensing and economics |
+V1 is a personal macOS DAW written in Rust. The musical source is project MIDI. Local SFZ Instruments turn that MIDI into audio.
 
-The [local sound library](instruments.md) describes the starter selection and the boundary between nodes and their implementations. The first build is for personal use. Pricing and distribution remain open.
+| V1 includes | Boundary |
+| --- | --- |
+| Piano roll, named patterns, placements, group moves, meter, tempo and loop | Timeline curves stay at song time during moves |
+| One MIDI input per Instrument, MIDI Combiner with Overlap, Arpeggiator | A MIDI output can feed multiple destinations |
+| EQ, Reverb, Delay, Compressor, Saturator, Splitter, Blender and stereo Master | Shared effects process the sum. Use separate effects for independent processing. |
+| Instrument mixing, connection sends, automation of every adjustable musical parameter and temporary overrides | No live gesture recording |
+| Canvas, visual groups, signal inspection, Follow and branch colors | No mandatory track hierarchy |
+| Project-wide undo and redo from the first edit, manual save, portable project folders and dependency checks | Restore saved content after moving the folder. History lasts for the editing session. |
+| Bounded stereo WAV export with tail, rate, format and peak controls | Render the Master mix |
+
+**Outside V1** · Audio clips and external audio sources, recording, hardware MIDI input, VST hosting, downloads, a store, additional MIDI merge modes, automatic saving and moving automation with placements. Sample files inside SFZ patches are Instrument resources. Distribution, pricing and branding have no bearing on the personal build.
 
 ## What success feels like
 
@@ -57,4 +60,4 @@ The [local sound library](instruments.md) describes the starter selection and th
 - A dense project stays legible when multiple patterns share an Instrument or multiple Instruments share processing.
 - The musician can hear a whole arrangement with distinct sections. Every pattern repetition has a visible placement.
 
-The first useful implementation can be smaller than the core. See the [proposed sequence and risks](decisions.md). An interactive mockup can test comprehension and interaction. Audio quality and responsiveness require separate measurements in a native build.
+The [first integrated phrase](delivery.md#candidate-work-packages) establishes the foundation. V1 acceptance requires arranging, saving, reopening, listening to and exporting a complete song. The browser study cannot establish native responsiveness or sound quality.
