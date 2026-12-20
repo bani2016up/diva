@@ -8,7 +8,9 @@
 
 **First trial** · Evaluate CPAL over Core Audio on macOS. The [technical stack](technical-stack.md) describes the device adapter, alternatives and evidence needed to select libraries.
 
-**Still open** · Rune revision, final audio libraries, canvas rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
+**Instruments** · Use a [shared node contract](instruments.md) for all implementations. Start with local SFZ banks and sfizz. Defer plugin hosting and in-app downloads.
+
+**Still open** · Rune revision, remaining audio libraries, canvas rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 
 ## Proposed order of investigation
 

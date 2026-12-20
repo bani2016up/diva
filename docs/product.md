@@ -39,11 +39,12 @@ The [signal model](signal-model.md) describes the ports. The [workspace proposal
 | Core | Standalone effects, shared inputs, parallel paths, optional Blender and Splitter nodes, and visual groups on one canvas |
 | Core design | Native responsiveness, true black theme, editable Instrument colors and signal displays with defaults and individual overrides |
 | Next layer | MIDI processors between Oscillator and Instrument. Start with an Arpeggiator that turns a held chord into a sequence. |
-| Deferred | VST hosting. A future plugin node would expose the ports its plugin supports. No plugin host is required for the first version. |
+| First sounds | A sampler with local SFZ banks. Built-in synths and hosted instruments use the same Instrument contract. |
+| Deferred | VST hosting, a library storefront and in-app downloads |
 | First platform | Native macOS desktop application written in Rust |
-| Open | Exact instrument and effect library, recording, export, persistence, distribution, licensing and economics |
+| Open | Final sound selection, effects, recording, export, persistence, distribution, licensing and economics |
 
-A synth and a guitar are examples of Instruments. EQ and compression are examples of effects. The first library still needs a decision. A different economic model is part of the ambition. Pricing and a business model have yet to be defined.
+The [local sound library](instruments.md) describes the starter selection and the boundary between nodes and their implementations. The first build is for personal use. Pricing and distribution remain open.
 
 ## What success feels like
 

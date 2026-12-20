@@ -54,6 +54,7 @@ flowchart LR
 | --- | --- |
 | What would make Diva worth switching to? | [Product brief](docs/product.md) |
 | What flows between nodes? | [Signal model and worked examples](docs/signal-model.md) |
+| Where do Instruments get their sounds? | [Shared node contract and local SFZ library](docs/instruments.md) |
 | How will the graph produce sound during editing? | [Audio engine architecture](docs/audio-engine.md) |
 | Which libraries and audio devices will Diva use? | [Technical stack and device trials](docs/technical-stack.md) |
 | How can a musician edit a song and see the result? | [Workspace and interaction design](docs/workspace.md) |
