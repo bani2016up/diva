@@ -165,6 +165,7 @@ header {
 }
 .clip:active { cursor: grabbing }
 .clip svg { width: 100%; height: 100%; pointer-events:none }
+.clip.shared:not(.chosen) {border-top-color:var(--tint)}
 .clip.chosen {border-color:var(--tint);box-shadow:inset 0 0 0 1px var(--tint);background:color-mix(in srgb,var(--tint) 34%,#0c0c0e);z-index:1}
 .clip.invalid {border-color:#ff7468;background:#5b2527}
 .clip i {position:absolute;top:0;bottom:0;width:min(6px,24%);cursor:ew-resize}
@@ -343,6 +344,35 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 #dock:not(.collapsed) #mini, #dock.collapsed .dock-head > .grow { display:none }
 #dock.collapsed .snap { display:none }
 
+/* Shared MIDI patterns */
+.pattern-picker {font-size:12px;gap:6px;max-width:176px;padding:4px 7px;border-radius:5px;border:1px solid #3b3b42;background:#24242b;color:#f2f2f5}
+.pattern-picker span {overflow:hidden;text-overflow:ellipsis}
+.pattern-picker small {color:#b4b4bf;font:10px var(--mono)}
+.editor-head .pattern-picker {font-size:11px;padding:3px 6px}
+.editor-head .pattern-picker svg:first-child {color:var(--tint)}
+.osc .editor-head .icon-btn {margin-left:0}
+#menu.patterns {width:272px}
+#menu.patterns button {overflow:hidden}
+#menu.patterns button span {overflow:hidden;text-overflow:ellipsis}
+#menu.patterns button output {margin-left:auto;color:var(--muted);font-size:11px}
+#menu.patterns .used {color:#fff;background:#313137}
+#pattern-dialog {width:320px}
+#pattern-dialog label {font-size:13px;color:#c4c4cb;margin-top:16px;display:block}
+#pattern-dialog input {margin-top:5px;display:block;width:100%;padding:8px 10px;color:white;background:#0c0c0e;border:1px solid #404047}
+#pattern-dialog .row {justify-content:flex-end;margin:21px 0 0}
+#pattern-dialog .primary {background:var(--accent);color:black}
+#length-label[hidden] {display:none}
+.pager.row {gap:4px}
+.pager button {width:16px;height:20px;font-size:16px;background:#28282e}
+.note-tools:has(.pager) {gap:5px}
+.note-tools:has(.pager) .parameter input {width:48px}
+.clip {container-type:inline-size}
+.clip span {display:none;pointer-events:none}
+@container (min-width:72px) {
+  .clip span {display:block;position:absolute;top:2px;left:4px;max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis;font-size:10px}
+  .clip svg {margin-top:14px;height:calc(100% - 14px)}
+}
+.place-range {position:absolute;top:3px;bottom:3px;pointer-events:none;border:1px dashed var(--tint);border-radius:3px;color:var(--tint);font-size:11px;overflow:hidden;background:color-mix(in srgb,var(--tint) 14%,#0c0c0e)}
 /* Oscillator */
 .note-tools { height:32px; padding:0 9px; gap:8px; white-space:nowrap; background:#151518;border-bottom:1px solid #2d2d32 }
 .note-tools label { display:flex;align-items:center;gap:4px;color:#c5c5ce }
@@ -500,6 +530,15 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 </main>
 <section id="dock" aria-label="Song timeline"></section>
 <div id="menu" class="menu" hidden></div>
+<dialog id="pattern-dialog" aria-labelledby="pattern-title">
+  <form id="pattern-form">
+    <h2 id="pattern-title">New MIDI pattern</h2>
+    <label>Name<input id="pattern-name" required maxlength="48" autocomplete="off"></label>
+    <label id="length-label">Bars<input type="number" id="pattern-bars" min="1" max="32" step="1" required></label>
+    <div class="row"><button type="button" class="control" id="cancel-pattern">Cancel</button>
+      <button class="control primary" id="save-pattern">Create</button></div>
+  </form>
+</dialog>
 <dialog id="guide">
   <div class="row"><h2>Diva prototype</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide"></button></div>
   <p>This is a silent design study. Playback, spectra and meters are simulated. Reload to reset the session.</p>
@@ -509,8 +548,9 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
   <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Use Blender for separate gains.</p>
   <p>Splitter takes one audio input. A plays the selected effect's output. B carries the input minus A. Connect both to Blender at 0 dB to recover the input, or feed B into another Splitter.</p>
   <p>Click a dashed MIDI connection to insert an Arpeggiator. Click an audio connection to choose its signal display.</p>
+  <p>Drag across empty time to choose a project pattern or create a new one. Use the pattern menu to rename it everywhere or duplicate it for independent edits. Repeat (⌘D) shares the source.</p>
   <p>Drag the top edge of the timeline to resize it. Click the ruler to seek. Click an empty Oscillator slot to place the pattern once.</p>
-  <p>Drag a placement to move it or drag either edge to trim. Option-drag to copy. Select a placement to change its rate, duplicate it with ⌘D or remove it with Delete. Click its row name to edit all copies.</p>
+  <p>Drag a placement to move it or drag either edge to trim. Option-drag to copy. Select a placement to change its rate, repeat it with ⌘D or remove it with Delete. Use Edit to open the pattern. All placements using it share changes.</p>
   <div class="row">Play or pause <kbd>Space</kbd></div>
   <div class="row">Loop song <kbd>L</kbd></div>
   <div class="row">Select or pan <kbd>V / H</kbd></div>
@@ -545,6 +585,7 @@ const shapes = {
   silent: "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6",
   more: "M4 12h.2M12 12h.2M20 12h.2", check: "M4 12l5 5L20 6",
   curve:"M3 16h4l10-9h4M7 14a2 2 0 1 0 .1 0M17 5a2 2 0 1 0 .1 0",
+  edit:"M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4",
   copy:"M9 9h11v12H9zM5 15H3V3h11v2",
   trash:"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   bars: "M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M11 17v4",
@@ -573,13 +614,32 @@ const columns = {osc:0,arp:596,inst:894,master:1860};
 const rowHeight = sizes.osc[1]+30;
 
 const noteNames = ["B","A♯","A","G♯","G","F♯","F","E","D♯","D","C♯","C"];
-const patterns = [
+const demoNotes = [
   [[0,2,4,7],[3,4,7,11],[6,0,4,7],[8,2,6,9],[11,2,6,9],[14,0,4,7]],
   [[0,9],[2,9],[3,2],[5,7],[6,7],[8,5],[10,5],[11,0],[12,7],[14,9],[15,7]],
   [[0,10,5],[1,1],[2,5],[3,1],[4,7,10],[5,1],[6,5],[7,10],[8,10,5],[9,1],[10,5],[11,1],[12,7,10],[13,1],[14,5],[15,1,7]]
 ];
-// Every placement reads one slice of its Oscillator's pattern. Offset is in source bars.
-function placement(start) { return {start,length:1,offset:0,rate:1} }
+// Patterns live in the project. A placement only references a pattern and its source slice.
+function nextName(library) {
+  let serial=library.length+1;
+  while(library.some(p=>p.name===`MIDI ${serial}`)) serial++;
+  return `MIDI ${serial}`;
+}
+function createPattern(library,voice,bars=1,notes=[],name=nextName(library)) {
+  const pattern={id:library.length+1,name,bars,notes,voice};
+  library.push(pattern);
+  return pattern;
+}
+function placement(start,pattern,length=pattern.bars) {
+  return {patternId:pattern.id,start,length:Math.min(length,pattern.bars),offset:0,rate:1};
+}
+function patternFor(c) { return song.patterns.find(p=>p.id===c.patternId) }
+function editedPattern(n) { return patternFor(n.editClip||n) }
+function editPlacement(n,c) {
+  n.editClip=c;
+  if(c) n.patternId=c.patternId;
+  n.page=c?Math.floor(c.offset):0;
+}
 const arrangement = [
   [[0,7],[8,15],[16,23],[26,31]],
   [[4,15],[16,24],[25,32]],
@@ -599,14 +659,13 @@ function makeNode(type,index,id) {
   }
   if(fields[type]) for(const key of fields[type]) n[key]=params[key][5];
   if(type==="osc") Object.assign(n,{
-    notes:patterns[voice].flatMap(([x,...pitches])=>pitches.map(y=>[x,y,72+(x*19+y*13)%47])),
-    clips:arrangement[voice].flatMap(([start,end])=>Array.from({length:end-start},(_,i)=>placement(start+i))),
+    clips:[],editClip:null,page:0,
     velocity:true,strength:100,muted:false,solo:false
   });
   return n;
 }
 function makeProject(demo) {
-  const nodes=[makeNode("master",0,0)], edges=[], groups=[];
+  const nodes=[makeNode("master",0,0)], edges=[], groups=[],patterns=[];
   function place(type,index,x,center) {
     const n=makeNode(type,index,nodes.length);
     n.x=x; n.y=center-n.height/2;
@@ -618,9 +677,21 @@ function makeProject(demo) {
     const top=194, middle=top+rowHeight, bottom=middle+rowHeight;
     const [keys,bass,kit]=[top,middle,bottom].map((center,i)=>{
       const source=place("osc",i,0,center), instrument=place("inst",i,616,center);
+      const n=nodes[source];
+      const notes=demoNotes[i].flatMap(([x,...pitches])=>pitches.map(y=>[x,y,72+(x*19+y*13)%47]));
+      const pattern=createPattern(patterns,i,1,notes);
+      n.clips=arrangement[i].flatMap(([start,end])=>Array.from({length:end-start},(_,j)=>placement(start+j,pattern)));
+      editPlacement(n,n.clips[0]);
       link(source,instrument);
       return instrument;
     });
+    const bridgeNotes=[0,1,2,3].flatMap(bar=>patterns[0].notes
+      .filter(([step])=>bar!==3 || step<10)
+      .map(([step,pitch,v])=>[16*bar+step,(pitch+bar*2)%12,v]));
+    const bridge=createPattern(patterns,0,4,bridgeNotes,"Bridge");
+    const chords=nodes.find(n=>n.type==="osc");
+    chords.clips.splice(-4,4,placement(27,bridge));
+    editPlacement(chords,chords.clips.find(c=>c.start===8));
     nodes[keys].curves.gain={base:0,points:[[0,-24],[4,-16],[8,-16],[12,0],[16,0],[20,-9],[24,-9],[26,-18],[29,-3],[32,-18]]};
     const eq=place("eq",0,1022,top), delay=place("delay",0,1262,top-82);
     const verb=place("verb",0,1262,top+82), comp=place("comp",0,1502,top);
@@ -637,7 +708,7 @@ function makeProject(demo) {
     Object.assign(nodes[drums],{cut:44,high:5});
     link(kit,drums); link(drums,0);
   }
-  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,time:demo?8.5:0,tempo:124,loop:false};
+  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,tempo:124,loop:false};
 }
 
 let demo,blank,song,selected=null,inspected=null,pending=null,drag=null;
@@ -667,24 +738,24 @@ function grid(w,h,cols=8,rows=4) {
     seq(cols+1,i=>`M${i*w/cols} 0v${h}`)+seq(rows+1,i=>`M0 ${i*h/rows}h${w}`)}"/>`;
 }
 function noteData(n) {
-  if(n.type==="osc") return n;
+  if(n.type==="osc") return editedPattern(n);
   const input=node(incoming(n.id)[0]?.from);
-  const source=input ? noteData(input) : {notes:[], voice:0};
+  const source=input ? noteData(input) : {notes:[], voice:0,bars:1};
   if(n.bypass) return source;
   // Spread each simultaneous chord over the interval before the next onset.
   const steps=[...new Set(source.notes.map(([x])=>x))].sort((a,b)=>a-b);
   const result=steps.flatMap((step,i)=>{
     const chord=source.notes.filter(([x])=>x===step).sort((a,b)=>b[1]-a[1]);
     if(n.direction==="Down") chord.reverse();
-    const length=(steps[i+1]??16)-step;
+    const length=(steps[i+1]??16*source.bars)-step;
     return chord.map(([,y],j)=>[step+j*length/chord.length,y]);
   });
   return {...source,notes:result,voice:2};
 }
 function notes(n,clip=null) {
   const h=clip?30:50, unit=clip?72:178, step=unit/16;
-  const offset=clip?clip.offset*unit:0, w=clip?unit*clip.length*clip.rate:unit;
-  const hits=n.notes.map(([x,y])=>{
+  const offset=clip?clip.offset*unit:0, w=clip?unit*clip.length*clip.rate:unit*n.bars;
+  const hits=n.notes.filter(([x])=>!clip || (x>=clip.offset*16 && x<(clip.offset+clip.length*clip.rate)*16)).map(([x,y])=>{
     const len=n.voice===0 ? 1.88 : n.voice===1 ? .9 : .65;
     return `<rect x="${x*step-offset}" y="${2+y*(h-7)/11}" width="${Math.max(1,step*len-.6)}"
       height="${clip?2.3:3.4}" rx=".85" fill="currentColor"/>`;
@@ -1330,6 +1401,117 @@ function removePoint(lane,i) {
   paintCurve(n,key);
   followCurves();
 }
+function escapeName(name) {
+  return name.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+}
+function barCount(bars) { return `${bars} ${bars===1?"bar":"bars"}` }
+function patternPicker(n) {
+  const p=editedPattern(n);
+  const target=n.editClip?`bar ${n.editClip.start+1}`:"no placement";
+  return `<button class="pattern-picker" data-pattern="${n.id}" aria-haspopup="true"
+    title="${escapeName(p.name)} · ${barCount(p.bars)} · ${target}">${icon("osc",14)}
+    <span>${escapeName(p.name)}</span><small>${barCount(p.bars)}</small>${icon("down",12)}</button>`;
+}
+function redrawRoll(n) {
+  const panel=panelOf(n);
+  panel.querySelector(".pattern-picker").outerHTML=patternPicker(n);
+  panel.querySelector(".note-tools").remove();
+  panel.querySelector(".piano").remove();
+  panel.insertAdjacentHTML("beforeend",roll(n));
+  updateCursor();
+}
+function selectSource(n,c) {
+  editPlacement(n,c);
+  redrawRoll(n);
+  refreshMidi();
+}
+function namePattern(n,p,onSave,bars=1) {
+  const dialog=$("#pattern-dialog"), input=$("#pattern-name"), length=$("#pattern-bars");
+  $("#pattern-title").textContent=p?"Rename MIDI pattern":"New MIDI pattern";
+  $("#save-pattern").textContent=p?"Rename":"Create";
+  input.value=p?p.name:nextName(song.patterns);
+  input.setCustomValidity("");
+  input.oninput=()=>input.setCustomValidity("");
+  $("#length-label").hidden=!!p;
+  length.value=bars;
+  $("#cancel-pattern").onclick=()=>dialog.close();
+  $("#pattern-form").onsubmit=event=>{
+    event.preventDefault();
+    const name=input.value.trim();
+    if(!name || song.patterns.some(other=>other!==p && other.name===name)) {
+      input.setCustomValidity(name?"Choose a unique pattern name.":"Enter a name.");
+      input.reportValidity();
+      return;
+    }
+    dialog.close();
+    if(p) {
+      p.name=name;
+      for(const source of oscillators()) if(editedPattern(source)===p) {
+        panelOf(source).querySelector(".pattern-picker").outerHTML=patternPicker(source);
+      }
+      renderDock();
+    } else onSave(createPattern(song.patterns,n.voice,Number(length.value),[],name));
+  };
+  dialog.showModal();
+  input.select();
+}
+function choosePattern(n,pattern,independent=false) {
+  const c=n.editClip;
+  if(!c) {
+    n.patternId=pattern.id;
+    selectSource(n,null);
+    return;
+  }
+  if(pattern.id!==c.patternId) {
+    if(independent) c.patternId=pattern.id;
+    else {
+      const end=Math.min(32,...n.clips.filter(o=>o!==c && o.start>c.start).map(o=>o.start));
+      c.patternId=pattern.id;
+      c.offset=0;
+      c.length=Math.min(pattern.bars/c.rate,end-c.start);
+      if(c.length*c.rate<pattern.bars) notice("Only the part that fits will play. The full pattern stays in the project.");
+    }
+  }
+  chosen={n,c};
+  selectSource(n,c);
+  renderDock();
+  revealLane(`[data-lane="${n.id}"]`);
+}
+function patternMenu(button,n,range=null) {
+  if(anchor===button) return closeMenu();
+  const current=editedPattern(n);
+  const apply=p=>{
+    if(!range) return choosePattern(n,p);
+    insertClip(n,placement(range.start,p,range.length));
+    if(p.bars>range.length) notice("Placed the part that fits. The full pattern stays in the project.");
+  };
+  const items=song.patterns.map(p=>[p.name,!range && p===current?"check":"osc",()=>apply(p)]);
+  items.push(["New pattern…","plus",()=>namePattern(n,null,apply,range?Math.ceil(range.length):current.bars)]);
+  if(!range) {
+    items.push(["Duplicate pattern","copy",()=>{
+      const copy=createPattern(song.patterns,current.voice,current.bars,structuredClone(current.notes));
+      choosePattern(n,copy,true);
+      notice(`${copy.name} is independent. Edits here leave the original unchanged.`);
+    }],["Rename pattern…","edit",()=>namePattern(n,current)]);
+  }
+  const uses=oscillators().reduce((count,source)=>count+source.clips.filter(c=>c.patternId===current.id).length,0);
+  const label=range?`Place at bar ${range.start+1} · ${barCount(range.length)} selected`:
+    `Project patterns · ${n.editClip?"bar "+(n.editClip.start+1):"no placement"} · ${uses} ${uses===1?"use":"uses"}`;
+  showMenu(button,label,items);
+  menu.classList.add("patterns");
+  const buttons=menu.querySelectorAll("button");
+  song.patterns.forEach((p,i)=>{
+    const b=buttons[i];
+    b.classList.toggle("used",!range && p===current);
+    b.title=p.name;
+    b.lastChild.remove();
+    b.insertAdjacentHTML("beforeend",`<span>${escapeName(p.name)}</span><output>${barCount(p.bars)}</output>`);
+  });
+  buttons[song.patterns.length].before(document.createElement("hr"));
+  const box=button.getBoundingClientRect();
+  menu.style.left=`${clamp(box.x,8,innerWidth-menu.offsetWidth-8)}px`;
+  menu.style.top=`${clamp(box.bottom+6,8,innerHeight-menu.offsetHeight-8)}px`;
+}
 function currentPlacement(n) {
   return n.clips.find(c=>song.time>=c.start && song.time<c.start+c.length);
 }
@@ -1337,30 +1519,41 @@ function fits(n,c,ignore=null) {
   return c.start>=0 && c.start+c.length<=32 && !n.clips.some(other=>
     other!==ignore && c.start<other.start+other.length && c.start+c.length>other.start);
 }
-function clipBody(n,c) {
-  return `<i data-trim="left" title="Trim start"></i>${notes(n,c)}<i data-trim="right" title="Trim end"></i>`;
+function clipBody(c) {
+  const p=patternFor(c);
+  return `<i data-trim="left" title="Trim start"></i>${notes(p,c)}<span>${escapeName(p.name)}</span><i data-trim="right" title="Trim end"></i>`;
 }
 function clipStyle(c) {
   return `left:calc(${100*c.start/32}% + 1px);width:max(3px, calc(${100*c.length/32}% - 2px))`;
 }
 function clipTools() {
-  if(!chosen) return '<span class="hint">Click a gap to place · Drag edges to trim · ⌥ drag to copy</span>';
+  if(!chosen) return '<span class="hint">Drag a gap to choose a pattern · Drag edges to trim · ⌥ drag to copy</span>';
   const {n,c}=chosen;
   return `<strong style="color:${branchColor(n)}">${n.name}</strong>
     <span class="metric">${c.start+1} – ${c.start+1+c.length}</span>
+    ${patternPicker(n)}
+    <button class="control" id="edit-pattern" title="Edit the selected pattern on its Oscillator">${icon("edit",14)} Edit</button>
     <i class="rule"></i><label class="row">Rate <select data-rate aria-label="Placement rate">${options(["0.5×","1×","2×"],c.rate+"×")}</select></label>
-    <button class="control" id="duplicate" title="Duplicate immediately after this placement (⌘D)">${icon("copy",14)}Duplicate</button>
+    <button class="control" id="duplicate" title="Repeat this placement with the same pattern (⌘D)">${icon("copy",14)}Repeat ⌘D</button>
     <button class="icon-btn" id="remove-clip" title="Delete placement">${icon("trash",15)}</button>`;
 }
+function markShared() {
+  for(const clip of dock.querySelectorAll(".clip")) {
+    clip.classList.toggle("shared",Number(clip.dataset.source)===chosen?.c.patternId);
+  }
+}
 function choose(n,c) {
+  if(c && c!==n.editClip) selectSource(n,c);
   chosen=c?{n,c}:null;
   $(".clip.chosen")?.classList.remove("chosen");
+  markShared();
   if(c) $(`[data-lane="${n.id}"] [data-clip="${n.clips.indexOf(c)}"]`)?.classList.add("chosen");
   $("#edit-clip").innerHTML=clipTools();
 }
 function insertClip(n,c) {
   if(!fits(n,c)) return notice("Choose enough empty space in this row.");
   n.clips.push(c);
+  selectSource(n,c);
   chosen={n,c};
   renderDock();
 }
@@ -1371,6 +1564,7 @@ function duplicateClip() {
 function deleteClip() {
   const {n,c}=chosen;
   n.clips.splice(n.clips.indexOf(c),1);
+  selectSource(n,currentPlacement(n)||n.clips[0]||null);
   chosen=null;
   renderDock();
 }
@@ -1391,9 +1585,9 @@ function timeline() {
       <button class="flag" data-flag="solo" title="Solo ${n.name}" aria-pressed="${n.solo}">S</button>
     </div>
     <div class="placements ${muted(n)?"silent":""}">
-      ${n.clips.map((c,i)=>`<button class="clip${c===chosen?.c?" chosen":""}" data-clip="${i}"
-        title="${n.name} · bar ${c.start+1} · drag to move, Option-drag to copy"
-        style="${clipStyle(c)}">${clipBody(n,c)}</button>`).join("")}
+      ${n.clips.map((c,i)=>`<button class="clip${c===chosen?.c?" chosen":""}" data-clip="${i}" data-source="${c.patternId}"
+        title="${escapeName(patternFor(c).name)} · bar ${c.start+1} · drag to move, Option-drag to copy"
+        style="${clipStyle(c)}">${clipBody(c)}</button>`).join("")}
     </div></div>`).join("");
   return `<button id="resize" title="Drag to resize timeline" aria-label="Resize timeline"></button>
     <div class="dock-head">
@@ -1426,6 +1620,7 @@ function renderDock() {
   dock.classList.toggle("collapsed",folded);
   const scroll=dock.querySelector(".content")?.scrollTop||0;
   dock.innerHTML=timeline();
+  markShared();
   dock.querySelector(".content").scrollTop=scroll;
   position();
 }
@@ -1462,25 +1657,29 @@ function range(n,key) {
     <span class="row">${label}<span class="grow"></span><output data-value="${key}">${readout(n,key)}</output></span>
     <input type="range" min="${min}" max="${max}" step="${step}" value="${n[key]}" aria-label="${label}" data-field="${key}"></label>`;
 }
-function pitchName(n,y) { return noteNames[y]+(n.voice===1?2:4) }
+function pitchName(n,y) { return noteNames[y]+(editedPattern(n).voice===1?2:4) }
 function velocity(n) {
-  return `<span>Velocity</span>`+seq(16,x=>`<div>${n.notes.filter(([step])=>step===x).map(([,pitch,v])=>
+  return `<span>Velocity</span>`+seq(16,x=>`<div>${editedPattern(n).notes.filter(([step])=>step===n.page*16+x).map(([,pitch,v])=>
     `<label class="stem" style="--level:${v/127}"><i></i><input aria-label="${pitchName(n,pitch)} velocity at step ${x+1}"
-      data-note="${x},${pitch}" type="range" min="1" max="127" value="${v}" title="Velocity ${v}"></label>`).join("")}</div>`);
+      data-note="${n.page*16+x},${pitch}" type="range" min="1" max="127" value="${v}" title="Velocity ${v}"></label>`).join("")}</div>`);
 }
 function roll(n) {
+  const p=editedPattern(n);
   return `<div class="note-tools row">
-    ${range(n,"strength")}<i class="rule"></i><span class="subtle note-count">${n.notes.length} notes</span>
+    ${range(n,"strength")}<i class="rule"></i><span class="subtle note-count">${p.notes.length} notes</span>
     <span class="grow"></span>
     <button class="toggle" data-velocity aria-pressed="${n.velocity}">${icon("signals",14)} Velocity</button>
-    <i class="rule"></i><span class="subtle metric">1 bar</span><span class="row metric">${icon("magnet",14)}1/16</span>
+    <i class="rule"></i>${p.bars>1?`<div class="pager row">
+      <button data-page="-1" title="Previous bar" ${n.page?"":"disabled"}>‹</button>
+      <span class="metric">${n.page+1}/${p.bars}</span>
+      <button data-page="1" title="Next bar" ${n.page+1<p.bars?"":"disabled"}>›</button></div>`:'<span class="subtle metric">1 bar</span>'}<span class="row metric">${icon("magnet",14)}1/16</span>
     </div><div class="piano">
-    <div class="beats"><span>4/4</span>${seq(16,i=>`<span>${i%4?"·":"1."+(i/4+1)}</span>`)}</div>
+    <div class="beats"><span>4/4</span>${seq(16,i=>`<span>${i%4?"·":(n.page+1)+"."+(i/4+1)}</span>`)}</div>
     <div class="roll">${noteNames.map((note,y)=>{
       const pitch=pitchName(n,y),sharp=note.includes("♯")?"sharp":"";
       return `<span class="key ${sharp}">${pitch}</span>`+seq(16,x=>
         `<button class="cell ${sharp} ${x%4?"":"downbeat"}" aria-label="${pitch} step ${x+1}"
-          data-step="${x}" data-pitch="${y}" data-label="${pitch}" aria-pressed="${n.notes.some(([i,j])=>i===x && j===y)}"></button>`);
+          data-step="${16*n.page+x}" data-pitch="${y}" data-label="${pitch}" aria-pressed="${p.notes.some(([i,j])=>i===16*n.page+x && j===y)}"></button>`);
     }).join("")}</div>
     <div class="velocity" ${n.velocity?"":"hidden"}>${velocity(n)}</div><i class="pattern-cursor"></i></div>`;
 }
@@ -1489,8 +1688,8 @@ function updateCursor() {
     const n=owner(cursor);
     const clip=currentPlacement(n);
     const time=clip?clip.offset+(song.time-clip.start)*clip.rate:0;
-    cursor.hidden=!clip || muted(n);
-    cursor.style.left=`calc(var(--keys) + (100% - var(--keys)) * ${time})`;
+    cursor.hidden=!clip || muted(n) || clip.patternId!==editedPattern(n).id || Math.floor(time)!==n.page;
+    cursor.style.left=`calc(var(--keys) + (100% - var(--keys)) * ${time-n.page})`;
   }
 }
 function swatches(color,label) {
@@ -1502,7 +1701,7 @@ function nodeEditor(n) {
   let editor, extra="", mark=icon(n.type,18);
   if(n.type==="osc") {
     editor=roll(n);
-    extra='<span class="grow"></span><small>Oscillator</small>';
+    extra=`<span class="grow"></span><small>Oscillator</small>${patternPicker(n)}`;
   } else if(n.type==="arp") {
     const input=node(incoming(n.id)[0]?.from);
     editor=`<div class="panel"><div class="row"><label>Direction<select data-direction>${options(["Up","Down"],n.direction)}</select></label>
@@ -1542,7 +1741,7 @@ function edgeEditor(e) {
   const a=node(e.from), b=node(e.to), isMidi=midi(a,true);
   const extra=`<button class="control danger" id="disconnect">Disconnect</button>`;
   const pattern=isMidi?noteData(a):null;
-  const content=isMidi?`<aside>Note activity<span class="subtle">${pattern.notes.length} notes · 1 bar</span>
+  const content=isMidi?`<aside>Note activity<span class="subtle">${pattern.notes.length} notes · ${barCount(pattern.bars)}</span>
     ${a.type==="osc" && b.type==="inst" ? '<button class="control outlined" id="insert-arp">Insert Arpeggiator</button>' : ""}
     <button class="control outlined" data-edit="${a.id}">Edit ${a.name}</button></aside><div class="plot">${notes(pattern)}</div>`:
     `<aside><span>Peak <output>${db(peak(e))}</output></span>
@@ -1554,7 +1753,7 @@ function edgeEditor(e) {
     `<div class="content"><div class="detail" style="--tint:${branchColor(a)}">${content}</div></div>`;
 }
 function owner(el) { return node(Number(el.closest(".node").dataset.id)) }
-function refreshPattern(n) {
+function refreshMidi() {
   for(const a of song.nodes.filter(a=>a.type==="arp")) {
     const input=node(incoming(a.id)[0]?.from);
     const plots=panelOf(a).querySelectorAll(".plot");
@@ -1562,11 +1761,20 @@ function refreshPattern(n) {
     plots[1].innerHTML=notes(noteData(a));
   }
   renderLinks();
-  if(n.type==="osc") {
-    const lane=$(`[data-lane="${n.id}"]`);
-    lane.querySelectorAll(".clip").forEach((el,i)=>el.innerHTML=clipBody(n,n.clips[i]));
-    updateCursor();
+}
+function refreshPattern(n) {
+  refreshMidi();
+  if(n.type!=="osc") return;
+  const pattern=editedPattern(n);
+  for(const other of oscillators()) {
+    if(other!==n && editedPattern(other)===pattern) redrawRoll(other);
+    const lane=$(`[data-lane="${other.id}"]`);
+    lane.querySelectorAll(".clip").forEach((el,i)=>{
+      const c=other.clips[i];
+      if(c.patternId===pattern.id) el.innerHTML=clipBody(c);
+    });
   }
+  updateCursor();
 }
 function setColor(n,c) {
   n.color=c;
@@ -1599,10 +1807,19 @@ nodes.addEventListener("input",event=>{
   if(t.type==="color") setColor(n,t.value);
   if(t.dataset.note) {
     const [x,y]=t.dataset.note.split(",").map(Number);
-    const hit=n.notes.find(([step,pitch])=>step===x && pitch===y);
+    const hit=editedPattern(n).notes.find(([step,pitch])=>step===x && pitch===y);
     hit[2]=Number(t.value);
     t.title="Velocity "+t.value;
     t.parentElement.style.setProperty("--level",hit[2]/127);
+    for(const other of oscillators()) {
+      if(other===n || editedPattern(other)!==editedPattern(n)) continue;
+      const stem=panelOf(other).querySelector(`[data-note="${t.dataset.note}"]`);
+      if(stem) {
+        stem.value=t.value;
+        stem.title=t.title;
+        stem.parentElement.style.setProperty("--level",hit[2]/127);
+      }
+    }
   }
   if(t.dataset.channel!==undefined) {
     const edge=incoming(n.id)[Number(t.dataset.channel)];
@@ -1632,6 +1849,11 @@ nodes.addEventListener("click",event=>{
   if(!t) return;
   const data=t.dataset, n=owner(t);
   if(t.matches("[data-zoom-node]")) focusNode(n);
+  if(data.pattern) patternMenu(t,n);
+  if(data.page) {
+    n.page+=Number(data.page);
+    redrawRoll(n);
+  }
 
   if(t.matches("[data-velocity]")) {
     n.velocity=!n.velocity;
@@ -1648,11 +1870,12 @@ nodes.addEventListener("click",event=>{
   if(data.color) setColor(n,data.color);
   if(data.step!==undefined) {
     const x=Number(data.step),y=Number(data.pitch);
-    const match=n.notes.findIndex(([i,j])=>x===i && y===j);
-    if(match<0) n.notes.push([x,y,100]);
-    else n.notes.splice(match,1);
+    const list=editedPattern(n).notes;
+    const match=list.findIndex(([i,j])=>x===i && y===j);
+    if(match<0) list.push([x,y,100]);
+    else list.splice(match,1);
     t.setAttribute("aria-pressed",match<0);
-    panelOf(n).querySelector(".note-count").textContent=`${n.notes.length} notes`;
+    panelOf(n).querySelector(".note-count").textContent=`${editedPattern(n).notes.length} notes`;
     panelOf(n).querySelector(".velocity").innerHTML=velocity(n);
     refreshPattern(n);
   }
@@ -1724,6 +1947,8 @@ dock.addEventListener("click",event=>{
   const data=t.dataset;
   if(t.id==="add-parameter") parameterMenu(t);
   if(t.dataset.detach) detachCurve(node(Number(t.dataset.target)),t.dataset.detach);
+  if(data.pattern) patternMenu(t,node(+data.pattern));
+  if(t.id==="edit-pattern") focusNode(chosen.n);
   if(t.id==="duplicate") duplicateClip();
   if(t.id==="remove-clip") deleteClip();
   if(t.id==="collapse") {
@@ -1755,7 +1980,8 @@ function notice(message,hold=false) {
 }
 function closeMenu(focus=false) {
   menu.hidden=true;
-  menu.classList.remove("parameters");
+  menu.classList.remove("parameters","patterns");
+  if(anchor?.matches(".place-range")) anchor.remove();
   if(anchor) {
     anchor.setAttribute("aria-expanded",false);
     if(focus) anchor.focus();
@@ -1782,7 +2008,7 @@ function showMenu(button,label,items) {
   menu.querySelector("button").focus();
 }
 document.addEventListener("pointerdown",e=>{
-  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip")) choose();
+  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#menu,#pattern-dialog,.osc .editor")) choose();
   if(anchor && !anchor.contains(e.target) && !menu.contains(e.target)) closeMenu();
 });
 menu.addEventListener("keydown",event=>{
@@ -1892,8 +2118,9 @@ function addNode(type) {
   const n=makeNode(type,song.nodes.filter(n=>n.type===type).length,song.nodes.length);
   if(type==="splitter" && n.index) n.name=types.splitter+" "+(n.index+1);
   if(type==="osc") {
-    n.clips=[placement(0)];
-    n.notes=[];
+    const pattern=createPattern(song.patterns,n.voice);
+    n.clips=[placement(0,pattern)];
+    editPlacement(n,n.clips[0]);
   }
   const obstacles=[...song.nodes,...song.groups.map(groupBounds)];
   while(obstacles.some(o=>o.x<n.x+n.width+25 && n.x<o.x+o.width+25 && o.y<n.y+n.height+22 && n.y<o.y+o.height+22)) n.y+=174;
@@ -2067,6 +2294,19 @@ dock.addEventListener("keydown",event=>{
 dock.addEventListener("focusout",event=>{
   if(event.target.matches(".point") && !drag) event.target.closest(".curve")?.querySelector(".bubble")?.remove();
 });
+function followSeek() {
+  for(const n of oscillators()) {
+    const c=currentPlacement(n);
+    if(!c) continue;
+    const page=Math.floor(c.offset+(song.time-c.start)*c.rate);
+    if(n.editClip!==c || n.page!==page) {
+      editPlacement(n,c);
+      n.page=page;
+      redrawRoll(n);
+    }
+  }
+  refreshMidi();
+}
 function seek(x) {
   const box=$(dock.classList.contains("collapsed")?"#mini":".ticks").getBoundingClientRect();
   song.time=clamp(Math.round((x-box.left)/box.width*512)/16,0,31.9375);
@@ -2110,9 +2350,15 @@ dock.addEventListener("pointerdown",event=>{
       const at=(event.clientX-box.left)*32/box.width;
       const left=Math.max(0,...n.clips.map(c=>c.start+c.length).filter(t=>t<=at));
       const right=Math.min(32,...n.clips.map(c=>c.start).filter(t=>t>=at));
-      if(right-left<1) return notice("A full pattern needs one empty bar. Option-drag a trimmed copy here.");
-      const start=clamp(Math.floor(at/snap)*snap,left,right-1);
-      return insertClip(n,placement(start));
+      if(right<=left || n.clips.some(c=>c.start<=at && at<c.start+c.length)) return;
+      const origin=clamp(Math.round(at/snap)*snap,left,Math.max(left,right-snap));
+      const range=document.createElement("button");
+      range.className="place-range";
+      row.append(range);
+      drag={kind:"range",n,range,at,origin,left,right,box,clientX:event.clientX,clientY:event.clientY,pointer:event.pointerId};
+      choose();
+      dock.setPointerCapture(event.pointerId);
+      return;
     }
     document.activeElement?.blur();
     const original=n.clips[Number(clip.dataset.clip)];
@@ -2137,7 +2383,14 @@ document.addEventListener("pointermove",event=>{
   const dx=event.clientX-drag.clientX, dy=event.clientY-drag.clientY;
   if(!drag.moved && Math.hypot(dx,dy)<4) return;
   drag.moved=true;
-  if(drag.kind==="clip") {
+  if(drag.kind==="range") {
+    const {box,origin,left,right,range}=drag;
+    const end=clamp(Math.round((event.clientX-box.left)*32/box.width/snap)*snap,left,right);
+    drag.start=Math.min(origin,end);
+    drag.length=Math.abs(end-origin);
+    range.style.cssText=clipStyle(drag);
+    range.textContent=barCount(drag.length);
+  } else if(drag.kind==="clip") {
     const c=drag.original, next={...c};
     const step=drag.trim ? Math.min(snap,c.length<=.25 ? .125 : .25) : snap;
     const delta=Math.round(dx/drag.width*32/step)*step;
@@ -2147,7 +2400,7 @@ document.addEventListener("pointermove",event=>{
       next.length-=shift;
       next.offset+=shift*c.rate;
     } else if(drag.trim==="right") {
-      next.length=clamp(c.length+delta,Math.min(c.length,step),Math.min(32-c.start,(1-c.offset)/c.rate));
+      next.length=clamp(c.length+delta,Math.min(c.length,step),Math.min(32-c.start,(patternFor(c).bars-c.offset)/c.rate));
     } else next.start=clamp(c.start+delta,0,32-c.length);
     if(drag.copy && !drag.next) {
       const clone=drag.clip.cloneNode(true);
@@ -2158,7 +2411,7 @@ document.addEventListener("pointermove",event=>{
     drag.conflict=!fits(drag.n,next,drag.copy?null:c);
     drag.clip.style.cssText=clipStyle(next);
     drag.clip.classList.toggle("invalid",drag.conflict);
-    if(drag.trim) drag.clip.innerHTML=clipBody(drag.n,next);
+    if(drag.trim) drag.clip.innerHTML=clipBody(next);
     $("#edit-clip .metric").textContent=`${next.start+1} – ${next.start+1+next.length}`;
   } else {
     view.auto=false;
@@ -2198,11 +2451,22 @@ function finishDrag(cancel=false) {
     followCurves();
   } else if(d.kind==="seek") {
     if(cancel) { song.time=d.time;position() }
+    else followSeek();
+  } else if(d.kind==="range") {
+    if(!cancel && d.moved && d.length) return patternMenu(d.range,d.n,{start:d.start,length:d.length});
+    d.range.remove();
+    if(cancel) return;
+    const p=editedPattern(d.n);
+    const length=Math.min(p.bars,d.right-d.left);
+    const start=clamp(Math.floor(d.at/snap)*snap,d.left,d.right-length);
+    insertClip(d.n,placement(start,p,length));
   } else if(d.kind==="clip") {
     if(!d.moved) return;
     if(!cancel && !d.conflict) {
       if(d.copy) return insertClip(d.n,d.next);
       Object.assign(d.original,d.next);
+      if(d.trim && d.n.page!==Math.floor(d.original.offset)) selectSource(d.n,d.original);
+      else panelOf(d.n).querySelector(".pattern-picker").outerHTML=patternPicker(d.n);
     } else if(!cancel) notice("Placements overlap. The original is unchanged.");
     renderDock();
   } else if(cancel) {
@@ -2249,7 +2513,7 @@ function activeNodes() {
   }
   for(const n of oscillators()) {
     const inPlacement=currentPlacement(n);
-    if(inPlacement && !muted(n) && n.notes.some(([step])=>
+    if(inPlacement && !muted(n) && patternFor(inPlacement).notes.some(([step])=>
       step/16>=inPlacement.offset && step/16<inPlacement.offset+inPlacement.length*inPlacement.rate)) follow(n.id);
   }
   return active;
@@ -2298,15 +2562,15 @@ function play() {
   request=requestAnimationFrame(frame);
 }
 $("#play").onclick=play;
-$("#start").onclick=()=>{song.time=0; position()};
-$("#stop").onclick=()=>{pause(); song.time=0; renderGraph(); position()};
+$("#start").onclick=()=>{song.time=0; position(); followSeek()};
+$("#stop").onclick=()=>{pause(); song.time=0; renderGraph(); position(); followSeek()};
 $("#loop").onclick=()=>{song.loop=!song.loop; $("#loop").setAttribute("aria-pressed",song.loop)};
 $("#bpm").onchange=event=>{
   song.tempo=clamp(Math.round(Number(event.target.value)||song.tempo),40,240);
   event.target.value=song.tempo;
 };
 document.addEventListener("keydown",event=>{
-  if($("#guide").open || (event.altKey && event.key!=="Escape")) return;
+  if($("#guide").open || $("#pattern-dialog").open || (event.altKey && event.key!=="Escape")) return;
   if(chosen && !drag && !anchor && !event.target.matches("input,select,.point")) {
     if((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="d") {
       event.preventDefault();
@@ -2359,6 +2623,7 @@ document.addEventListener("keydown",event=>{
   if(event.target.closest(".ticks") && ["ArrowRight","ArrowLeft"].includes(event.key)) {
     song.time=clamp(song.time+(event.key==="ArrowRight"?snap:-snap),0,31.9375);
     position();
+    followSeek();
     event.preventDefault();
     return;
   }
