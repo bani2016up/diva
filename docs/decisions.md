@@ -4,6 +4,8 @@
 
 **Decided** · Build the desktop application in Rust with [Rune](https://github.com/anomalyco/rune) for the UI. Target macOS only for the first version. HTML is the format for disposable interaction studies.
 
+**Audio architecture** · Build Diva's [audio engine](audio-engine.md) around a compiled render plan. Keep editing, graph compilation and spectrum analysis outside the audio callback. Use the same renderer for playback and offline tests.
+
 **Still open** · Rune revision, audio backend, graph rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 
 ## Proposed order of investigation

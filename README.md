@@ -46,7 +46,7 @@ flowchart LR
     M --> H["Headphones"]
 ```
 
-**Status** · Product definition and design exploration. The first native version will target macOS and use Rust with [Rune](https://github.com/anomalyco/rune) for the GUI. The audio backend is still open.
+**Status** · Product definition and design exploration. The first native version will target macOS and use Rust with [Rune](https://github.com/anomalyco/rune) for the GUI. Diva will compile the graph into a render plan for its own audio engine.
 
 ## Start here
 
@@ -54,6 +54,7 @@ flowchart LR
 | --- | --- |
 | What would make Diva worth switching to? | [Product brief](docs/product.md) |
 | What flows between nodes? | [Signal model and worked examples](docs/signal-model.md) |
+| How will the graph produce sound during editing? | [Audio engine architecture](docs/audio-engine.md) |
 | How can a musician edit a song and see the result? | [Workspace and interaction design](docs/workspace.md) |
 | Which decisions and experiments come first? | [Scope, risks and open decisions](docs/decisions.md) |
 | How could work be split, verified and integrated? | [Delivery and acceptance proposal](docs/delivery.md) |
