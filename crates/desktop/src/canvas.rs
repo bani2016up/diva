@@ -1,9 +1,13 @@
 //! Coordinate transforms and camera gestures shared by nodes, groups and connections.
 
+mod geometry;
+mod graph;
 use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
+use geometry::{Geometry, Rect};
 use rune::{Cursor, El, Key, Phase, Shape, Tx, canvas};
+use std::cell::Cell;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Camera {
@@ -37,8 +41,21 @@ impl Camera {
     }
 }
 
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            x: 0.,
+            y: 0.,
+            zoom: 1.,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Canvas {
+    size: Cell<[f32; 2]>,
+    fitted: Cell<Camera>,
+    focused: bool,
     pub pan_tool: bool,
     pub manual: Option<Camera>,
     previous: Option<Camera>,
@@ -47,11 +64,7 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn camera(&self) -> Camera {
-        self.manual.unwrap_or(Camera {
-            x: 0.,
-            y: 0.,
-            zoom: 1.,
-        })
+        self.manual.unwrap_or_else(|| self.fitted.get())
     }
 
     fn zoom(&mut self, anchor: [f32; 2], factor: f32) {
@@ -64,11 +77,13 @@ impl Canvas {
             self.previous = None;
         }
         self.manual = Some(next);
+        self.focused = false;
     }
 
     fn back(&mut self) -> bool {
         if let Some(camera) = self.previous.take() {
-            self.manual = Some(camera);
+            self.manual = (self.fitted.get() != camera).then_some(camera);
+            self.focused = false;
             return true;
         }
         false
@@ -76,6 +91,7 @@ impl Canvas {
 
     fn fit(&mut self) {
         self.manual = None;
+        self.focused = false;
         self.previous = None;
     }
 
@@ -154,13 +170,17 @@ impl Canvas {
         bar
     }
 
-    pub fn view(&self, layout: Layout) -> El {
+    pub fn view(&self, ws: &Workspace, layout: Layout) -> El {
+        let geometry = Geometry::new(ws.project());
+        let size = [layout.width, layout.canvas_height()];
+        self.size.set(size);
+        self.fitted.set(geometry.overview(size));
         let pointer = if self.pan_tool {
             Cursor::Grab
         } else {
             Cursor::Default
         };
-        layout
+        let stage = layout
             .canvas()
             .cursor(pointer)
             .child(grid(layout, self.camera()))
@@ -196,7 +216,8 @@ impl Canvas {
                 if d.phase == Phase::Up {
                     s.canvas.pan_start = None;
                 }
-            })
+            });
+        graph::render(stage, ws, &geometry, self.camera())
     }
 }
 

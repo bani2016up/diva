@@ -79,3 +79,16 @@ pub fn icon(path: &'static str, size: f32, color: Color) -> El {
             .origin(0., 0.),
     )
 }
+
+pub const LINE: u32 = 0x393a40;
+pub const RAISED: u32 = 0x303136;
+pub const NEUTRAL: u32 = 0xcbcbd3;
+pub const OSC: &str = "M3 16h4m-1-5h5m-1-5h6m-2 10h6m-3-5h4";
+pub const INST: &str = "M2 12h3l3-9 4 18 4-15 3 6h3";
+pub const COMBINER: &str = "M2 5h4c5 0 5 7 11 7h5M2 19h4c5 0 5-7 11-7";
+pub const ARP: &str = "M2 19h5v-5h5V9h5V4h5";
+pub const SPLITTER: &str = "M3 12h4c5 0 5-7 11-7h3M7 12c5 0 5 7 11 7h3";
+pub const BLENDER: &str = "M3 5h4c5 0 5 7 11 7h3M3 19h4c5 0 5-7 11-7";
+pub const MASTER: &str = "M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14";
+pub const GROUP: &str = "M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M8 8h8v8H8z";
+pub const POWER: &str = "M12 3v9M7 5.5a8.5 8.5 0 1 0 10 0";

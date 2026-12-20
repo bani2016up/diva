@@ -120,13 +120,14 @@ fn hotkeys_pan_and_restore_the_exact_anchor() {
     let mut rt = run_workspace();
     key(&mut rt, Key::Text("h".into()), Mods::NONE);
     assert!(rt.state.canvas.pan_tool);
+    let initial = rt.state.canvas.camera();
     let at = (220., 205.);
     rt.pointer_down(at.0, at.1);
     rt.pointer_move(245., 211.);
     rt.pointer_up(245., 211.);
     rt.frame(0.);
     let camera = rt.state.canvas.manual.unwrap();
-    assert_eq!((camera.x, camera.y), (25., 6.));
+    assert_eq!((camera.x - initial.x, camera.y - initial.y), (25., 6.));
     key(&mut rt, Key::Text("v".into()), Mods::NONE);
     assert!(!rt.state.canvas.pan_tool);
     let mut zoom = rune::WheelEvent::new(0., 48.);
@@ -144,4 +145,122 @@ fn hotkeys_pan_and_restore_the_exact_anchor() {
     assert_eq!(rt.state.canvas.manual, Some(camera));
     key(&mut rt, Key::Text("f".into()), Mods::NONE);
     assert!(rt.state.canvas.manual.is_none());
+}
+
+fn project_window(project: diva_domain::Project) -> Runtime<Workspace> {
+    let mut rt = application()
+        .with_state(Workspace::for_project(project))
+        .headless_runtime(
+            (1512., 982.),
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+    rt.frame(0.);
+    rt
+}
+
+#[test]
+fn empty_graph_has_one_master_and_leaves_space_for_writing() {
+    let rt = run_workspace();
+    let master = rt.state.project().master().id;
+    let [x, _, w, h] = rt.presented(&format!("node-{master}")).unwrap().0;
+    assert!(x > 755. && x + w < 1512.);
+    assert!((w - 247.).abs() < 1.);
+    assert!((h - 357.5).abs() < 1.);
+}
+
+#[test]
+fn fit_frames_negative_coordinates_and_group_bounds_including_padding() {
+    use diva_domain::*;
+    let mut p = Project::new("Geometry");
+    p.nodes
+        .push(Node::new(NodeKind::Oscillator, "Chords", -90., -150.));
+    p.nodes
+        .push(Node::new(NodeKind::Instrument, "Keys", 530., -100.));
+    let mut group = Group::new("Keys", 0, vec![p.nodes[1].id, p.nodes[2].id]);
+    group.bottom = 900.;
+    let gid = group.id;
+    p.groups.push(group);
+    let rt = project_window(p);
+    for id in rt
+        .state
+        .project()
+        .nodes
+        .iter()
+        .map(|n| format!("node-{}", n.id))
+        .chain([format!("group-{gid}")])
+    {
+        let [x, y, w, h] = rt.presented(&id).unwrap().0;
+        assert!(
+            x >= 20. && y >= 55. && x + w <= 1492. && y + h <= 678.,
+            "{id}: {x} {y} {w} {h}"
+        );
+    }
+}
+
+#[test]
+fn clicking_a_small_node_or_its_header_centers_it_and_esc_restores_fit() {
+    use diva_domain::*;
+    let mut p = Project::new("Camera");
+    let keys = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+    let key = format!("node-{}", keys.id);
+    let header = format!("header-{}", keys.id);
+    p.nodes.push(keys);
+    let mut rt = project_window(p);
+    let initial = rt.presented(&key).unwrap().0;
+    assert!(initial[2] < 260.);
+    click(&mut rt, &key);
+    let [x, _, w, _] = rt.presented(&key).unwrap().0;
+    assert!((x + w / 2. - 756.).abs() < 1. && w > 500.);
+    assert!(rt.find("back-to-graph").is_some());
+    key_event_escape(&mut rt);
+    assert_eq!(rt.presented(&key).unwrap().0, initial);
+    click(&mut rt, &header);
+    assert!(rt.presented(&key).unwrap().0[2] > 500.);
+}
+
+fn key_event_escape(rt: &mut Runtime<Workspace>) {
+    key(rt, rune::Key::Escape, rune::Mods::NONE);
+}
+
+#[test]
+fn splitter_focus_includes_a_direct_blender_pair() {
+    use diva_domain::*;
+    let mut p = Project::new("Pair");
+    let split = Node::new(NodeKind::Splitter, "Splitter", 0., 0.);
+    let blend = Node::new(NodeKind::Blender, "Blender", 468., 0.);
+    let key = format!("header-{}", split.id);
+    let target = format!("node-{}", blend.id);
+    p.connections
+        .extend([Port::A, Port::B].map(|port| Connection::new(&split, port, &blend, 0)));
+    p.nodes.extend([split, blend]);
+    let mut rt = project_window(p);
+    click(&mut rt, &key);
+    let [x, _, w, _] = rt.presented(&target).unwrap().0;
+    assert!(x + w < 1512. && w > 290.);
+}
+
+#[test]
+fn the_group_fit_action_sits_to_the_right_of_its_title() {
+    use diva_domain::*;
+    let mut p = Project::new("Group");
+    p.nodes
+        .push(Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.));
+    p.nodes.push(Node::new(
+        NodeKind::Effect(Effect::Reverb),
+        "Room",
+        240.,
+        0.,
+    ));
+    let g = Group::new("Air & Space", 0, vec![p.nodes[1].id, p.nodes[2].id]);
+    let group = format!("group-{}", g.id);
+    let fit = format!("fit-group-{}", g.id);
+    p.groups.push(g);
+    let mut rt = project_window(p);
+    let [x, _, w, _] = rt.presented(&group).unwrap().0;
+    assert!(rt.find(&fit).unwrap().0 > x + w * 0.7);
+    click(&mut rt, &fit);
+    assert!(rt.presented(&group).unwrap().0[2] > w * 2.);
 }

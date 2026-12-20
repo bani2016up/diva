@@ -6,13 +6,33 @@ mod layout;
 mod tests;
 mod ui;
 
+use diva_domain::Project;
 use layout::{Dock, Layout};
 use rune::{App, AppSpec, Color, Cx, El, KeyEvent, Tx, el};
 
-#[derive(Default)]
 struct Workspace {
+    project: Project,
     dock: Dock,
     canvas: canvas::Canvas,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self::for_project(Project::new("Untitled"))
+    }
+}
+
+impl Workspace {
+    fn for_project(project: Project) -> Self {
+        Self {
+            project,
+            dock: Dock::default(),
+            canvas: canvas::Canvas::default(),
+        }
+    }
+    fn project(&self) -> &Project {
+        &self.project
+    }
 }
 
 fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
@@ -20,7 +40,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     el().w_full()
         .h_full()
         .fill(Color::BLACK)
-        .child(s.canvas.view(layout))
+        .child(s.canvas.view(s, layout))
         .child(s.canvas.toolbar(layout))
         .child(layout.transport())
         .child(layout.timeline(s.dock))
