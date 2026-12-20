@@ -1,0 +1,85 @@
+//+ Name: EGuitar Jz. Br. Sm.
+//+ Date: 2026-08-07
+//+ URL: http://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+
+<global>
+ ampeg_release=1.1
+ width=100
+
+<group>
+ loop_mode=loop_continuous
+
+<region>
+ lokey=35 hikey=38
+ pitch_keycenter=36
+ loop_start=322894 loop_end=578430
+ sample=samples/bridge/small/C2_s1_01.flac
+
+<region>
+ lokey=39 hikey=42
+ pitch_keycenter=41
+ loop_start=404518 loop_end=594644
+ sample=samples/bridge/small/F2_s1_01.flac
+
+<region>
+ lokey=43 hikey=46
+ pitch_keycenter=45
+ loop_start=376518 loop_end=537764
+ sample=samples/bridge/small/A2_s2_01.flac
+
+<region>
+ lokey=47 hikey=49
+ pitch_keycenter=48
+ loop_start=244372 loop_end=352762
+ sample=samples/bridge/small/C3_s2_02.flac
+
+<region>
+ lokey=50 hikey=53
+ pitch_keycenter=52
+ loop_start=180709 loop_end=286430
+ sample=samples/bridge/small/E3_s3_01.flac
+
+<region>
+ lokey=54 hikey=56
+ pitch_keycenter=55
+ loop_start=158540 loop_end=265069
+ sample=samples/bridge/small/G3_s4_01.flac
+
+<region>
+ lokey=57 hikey=61
+ pitch_keycenter=59
+ loop_start=126273 loop_end=219909
+ sample=samples/bridge/small/B3_s5_01.flac
+
+<group>
+ loop_mode=no_loop
+
+<region>
+ lokey=62 hikey=65
+ pitch_keycenter=64
+ sample=samples/bridge/small/E4_s6_01.flac
+
+<region>
+ lokey=66 hikey=69
+ pitch_keycenter=67
+ sample=samples/bridge/small/G4_s6_01.flac
+
+<region>
+ lokey=70 hikey=72
+ pitch_keycenter=71
+ sample=samples/bridge/small/B4_s6_01.flac
+
+<region>
+ lokey=73 hikey=76
+ pitch_keycenter=74
+ sample=samples/bridge/small/D5_s6_01.flac
+
+<region>
+ lokey=77 hikey=82
+ pitch_keycenter=80
+ sample=samples/bridge/small/G#5_s6_03.flac
+
+<region>
+ lokey=83 hikey=86
+ pitch_keycenter=85
+ sample=samples/bridge/small/C#6_s6_01.flac
