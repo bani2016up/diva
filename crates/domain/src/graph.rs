@@ -1,0 +1,216 @@
+use crate::{Id, Param, Patch};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Project swatches in creation order, independent of UI theme colors.
+pub const PALETTE: [u32; 32] = [
+    0xAF52FF, 0x18F58A, 0xFF7700, 0x1A9FFF, 0xFF389E, 0xFFDA00, 0x00E4FF, 0xFF5144, 0xC781FF,
+    0x65FDAA, 0xFF9947, 0x65BBFF, 0xFF76B6, 0xFFE65E, 0x61EBFF, 0xFF7B71, 0xD8AAFF, 0xA2F6CC,
+    0xFFBF8B, 0x9DD4FF, 0xFFA4D2, 0xFFF096, 0x9FF3FF, 0xFFAAA2, 0x9853D4, 0x12BB74, 0xE46100,
+    0x3184DB, 0xE53E8D, 0xDCB024, 0x18BACA, 0xE34B40,
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Effect {
+    Eq,
+    Reverb,
+    Delay,
+    Compressor,
+    Saturator,
+}
+
+impl Effect {
+    pub const ALL: [Self; 5] = [
+        Self::Eq,
+        Self::Reverb,
+        Self::Delay,
+        Self::Compressor,
+        Self::Saturator,
+    ];
+
+    pub const fn params(self) -> [Param; 2] {
+        match self {
+            Self::Eq => [Param::LowCut, Param::HighShelf],
+            Self::Reverb => [Param::Decay, Param::ReverbMix],
+            Self::Delay => [Param::Time, Param::Feedback],
+            Self::Compressor => [Param::Threshold, Param::Ratio],
+            Self::Saturator => [Param::Drive, Param::SaturatorMix],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NodeKind {
+    Oscillator,
+    MidiCombiner,
+    Arpeggiator,
+    Instrument,
+    Effect(Effect),
+    Blender,
+    Splitter,
+    Master,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub enum Port {
+    Out,
+    A,
+    B,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Signal {
+    Midi,
+    Audio,
+}
+
+pub type Controls = BTreeMap<Param, f64>;
+
+impl NodeKind {
+    pub const fn input(self) -> Option<Signal> {
+        match self {
+            Self::Oscillator => None,
+            Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
+            _ => Some(Signal::Audio),
+        }
+    }
+
+    pub const fn output(self, port: Port) -> Option<Signal> {
+        match (self, port) {
+            (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
+            (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
+                Some(Signal::Midi)
+            }
+            (Self::Instrument | Self::Effect(_) | Self::Blender, Port::Out) => Some(Signal::Audio),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn controls(self) -> Controls {
+        let keys: &[Param] = match self {
+            Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
+            Self::Arpeggiator => &[Param::Direction, Param::Bypass],
+            Self::Instrument => &[
+                Param::Volume,
+                Param::Pan,
+                Param::Attack,
+                Param::Release,
+                Param::Mute,
+                Param::Solo,
+            ],
+            Self::Effect(_) => &[Param::Bypass],
+            Self::Splitter => &[Param::Effect, Param::Bypass],
+            Self::Master => &[Param::Volume],
+            Self::Blender | Self::MidiCombiner => &[],
+        };
+        let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
+        for effect in Effect::ALL {
+            if self == Self::Effect(effect) || self == Self::Splitter {
+                controls.extend(effect.params().map(|p| (p, p.spec().default)));
+            }
+        }
+        if self == Self::Splitter {
+            controls.insert(Param::LowCut, 90.);
+            controls.insert(Param::HighShelf, 0.);
+        }
+        controls
+    }
+
+    pub(crate) fn sends(self, port: Port) -> Controls {
+        let mut controls = Controls::new();
+        if self.output(port) == Some(Signal::Audio) {
+            controls.insert(Param::Send, Param::Send.spec().default);
+            if self == Self::Instrument {
+                controls.insert(Param::Tap, Param::Tap.spec().default);
+            }
+        }
+        controls
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: Id,
+    pub name: String,
+    pub kind: NodeKind,
+    pub patch: Option<Patch>,
+    pub controls: Controls,
+    pub x: f64,
+    pub y: f64,
+    pub color: u8,
+}
+
+impl Node {
+    pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
+        Self {
+            id: Id::new(),
+            name: name.into(),
+            kind,
+            patch: None,
+            controls: kind.controls(),
+            x,
+            y,
+            color: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SignalDisplay {
+    SpectrumPeak,
+    Spectrum,
+    Peak,
+    Wire,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Connection {
+    pub id: Id,
+    pub from: Id,
+    pub port: Port,
+    pub to: Id,
+    /// MIDI Combiner has inputs 0 and 1. Summing nodes share one input, numbered 0.
+    pub input: u8,
+    pub controls: Controls,
+    pub display: Option<SignalDisplay>,
+}
+
+impl Connection {
+    pub fn new(from: &Node, port: Port, to: &Node, input: u8) -> Self {
+        Self {
+            id: Id::new(),
+            from: from.id,
+            port,
+            to: to.id,
+            input,
+            controls: from.kind.sends(port),
+            display: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: Id,
+    pub name: String,
+    pub color: u8,
+    pub members: Vec<Id>,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl Group {
+    pub fn new(name: impl Into<String>, color: u8, members: Vec<Id>) -> Self {
+        Self {
+            id: Id::new(),
+            name: name.into(),
+            color,
+            members,
+            right: 0.,
+            bottom: 0.,
+        }
+    }
+}

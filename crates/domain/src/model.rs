@@ -1,0 +1,221 @@
+use crate::{
+    Connection, Curve, Group, LoopRange, Meter, Metronome, Mode, Node, NodeKind, Pattern,
+    Placement, Rhythm, Scale, Target, Time,
+};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Id(Uuid);
+
+impl Id {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl Default for Id {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Display for Id {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Two Instruments can reference one definition while retaining separate voices.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "implementation", rename = "sfizz")]
+pub struct Patch {
+    pub id: Id,
+    pub bank: String,
+    pub version: String,
+    pub definition: Id,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AssetKind {
+    Definition,
+    Include,
+    Sample,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Asset {
+    pub id: Id,
+    pub kind: AssetKind,
+    pub path: String,
+    pub bytes: u64,
+    pub checksum: String,
+    pub patches: Vec<Id>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Requirement {
+    pub kind: String,
+    pub product_id: String,
+    pub name: String,
+    pub vendor: String,
+    pub version: String,
+    pub nodes: Vec<Id>,
+    pub state: Option<String>,
+}
+
+/// The portable document. Only drafts are mutable outside the command dispatcher.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub format: String,
+    pub schema_version: u32,
+    pub id: Id,
+    pub name: String,
+    pub length: Time,
+    pub bpm: f64,
+    pub meter: Meter,
+    pub loop_range: LoopRange,
+    pub scale: Scale,
+    pub metronome: Metronome,
+    pub nodes: Vec<Node>,
+    pub connections: Vec<Connection>,
+    pub groups: Vec<Group>,
+    pub patterns: Vec<Pattern>,
+    pub placements: Vec<Placement>,
+    pub curves: Vec<Curve>,
+    pub assets: Vec<Asset>,
+    pub requirements: Vec<Requirement>,
+    pub instrument_ordinal: u64,
+}
+
+impl Project {
+    pub fn new(name: impl Into<String>) -> Self {
+        let length = Time::bars(32);
+        Self {
+            format: "Diva".into(),
+            schema_version: 1,
+            id: Id::new(),
+            name: name.into(),
+            length,
+            bpm: 124.,
+            meter: Meter {
+                beats: 4,
+                denominator: 4,
+            },
+            loop_range: LoopRange {
+                enabled: false,
+                start: Time::ZERO,
+                end: length,
+            },
+            scale: Scale {
+                enabled: false,
+                root: 9,
+                mode: Mode::Minor,
+            },
+            metronome: Metronome {
+                enabled: false,
+                rhythm: Rhythm::Auto,
+            },
+            nodes: vec![Node::new(NodeKind::Master, "Master", 1860., 396.5)],
+            connections: Vec::new(),
+            groups: Vec::new(),
+            patterns: Vec::new(),
+            placements: Vec::new(),
+            curves: Vec::new(),
+            assets: Vec::new(),
+            requirements: Vec::new(),
+            instrument_ordinal: 0,
+        }
+    }
+
+    /// Validated projects always have exactly one Master.
+    pub fn master(&self) -> &Node {
+        self.nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Master)
+            .expect("a validated project has a Master")
+    }
+
+    pub fn node(&self, id: Id) -> Option<&Node> {
+        self.nodes.iter().find(|node| node.id == id)
+    }
+
+    pub fn connection(&self, id: Id) -> Option<&Connection> {
+        self.connections
+            .iter()
+            .find(|connection| connection.id == id)
+    }
+
+    pub fn group(&self, id: Id) -> Option<&Group> {
+        self.groups.iter().find(|group| group.id == id)
+    }
+
+    pub fn placement(&self, id: Id) -> Option<&Placement> {
+        self.placements.iter().find(|placement| placement.id == id)
+    }
+
+    pub fn pattern(&self, id: Id) -> Option<&Pattern> {
+        self.patterns.iter().find(|pattern| pattern.id == id)
+    }
+
+    pub fn curve(&self, target: Target) -> Option<&Curve> {
+        self.curves.iter().find(|curve| curve.target == target)
+    }
+
+    pub fn base(&self, target: Target) -> Option<f64> {
+        let controls = match target {
+            Target::Node(id, _) => &self.node(id)?.controls,
+            Target::Connection(id, _) => &self.connection(id)?.controls,
+        };
+        controls.get(&target.param()).copied()
+    }
+
+    pub fn value(&self, target: Target, time: Time) -> Option<f64> {
+        self.curve(target)
+            .map(|curve| curve.value(time))
+            .or_else(|| self.base(target))
+    }
+
+    pub fn active_placement(&self, oscillator: Id, time: Time) -> Option<&Placement> {
+        self.placements.iter().find(|slice| {
+            slice.oscillator == oscillator && slice.start <= time && time < slice.end()
+        })
+    }
+
+    pub fn selection_span(&self, ids: &[Id]) -> Option<(Time, Time)> {
+        let first = self.placement(*ids.first()?)?;
+        ids[1..]
+            .iter()
+            .try_fold((first.start, first.end()), |(start, end), &id| {
+                let placement = self.placement(id)?;
+                Some((start.min(placement.start), end.max(placement.end())))
+            })
+    }
+
+    pub fn uses(&self, pattern: Id) -> usize {
+        self.placements
+            .iter()
+            .filter(|p| p.pattern == pattern)
+            .count()
+    }
+
+    pub fn next_pattern_name(&self) -> String {
+        let mut serial = self.patterns.len() + 1;
+        loop {
+            let candidate = format!("MIDI {serial}");
+            if self
+                .patterns
+                .iter()
+                .all(|pattern| pattern.name != candidate)
+            {
+                return candidate;
+            }
+            serial += 1;
+        }
+    }
+}
