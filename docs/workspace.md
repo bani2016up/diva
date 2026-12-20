@@ -1,6 +1,6 @@
 # Workspace and interaction design
 
-The canvas answers **how the sound is built**. The timeline answers **when it plays**. Each node is its own editor. Zoom changes the scale of that editor while its controls, ports and connections keep their positions.
+The canvas answers **how the sound is built**. The timeline answers **when it plays and what changes**. Each node is its own editor. Zoom changes the scale of that editor while its controls, ports and connections keep their positions.
 
 ```text
  Project                    Transport · position · tempo             Signal display
@@ -13,8 +13,9 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 
  ──────────────────────────────────────────────────────────────────────────────────
  Timeline           1               5               9               13
- Chords             [===============][==============]                [===========]
- Bassline                            [==============================]
+ Chords             [=] [=] [=] [=] [=] [=] [=]     [=] [=] [=] [=] [=] [=] [=]
+ Bassline                            [=] [=] [=] [=] [=] [=] [=] [=] [=] [=] [=]
+ Glass Keys · Volume                 ●───────────────●───────────────●
 ```
 
 ## From an empty canvas to a song
@@ -24,7 +25,8 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 | Start writing | Add an Oscillator and enter notes against a piano keyboard | An empty project imposes no track rows or beat grid on the canvas |
 | Make a sound | Connect the MIDI output to an Instrument, then route audio to Master | Both conversions and destinations are visible |
 | Trace a change | Connect an effect and inspect the signals on either side | The signal type stays visible while inspecting levels |
-| Arrange a section | Place or repeat the pattern on the timeline and adjust its rate | The canvas layout stays intact |
+| Arrange a section | Copy, move or trim a placement on the Oscillator's row | The canvas layout and source pattern stay intact |
+| Raise volume in a section | Add the Instrument's Volume parameter and draw a rise | The graph control follows the same curve as the timeline slider |
 | Edit a detail | Pinch over a control or click a node header to center the editor | The same controls stay attached to the node |
 | Organize effects | Select a set of nodes and create a named group | Connections can cross the frame in either direction |
 | Recover from a mistake | Cancel a pending connection or try a compatible port | An invalid connection never replaces a working route |
@@ -35,9 +37,9 @@ The time ruler belongs to the timeline and note editor. Quarter-note, eighth-not
 
 | Node | Controls on the canvas |
 | --- | --- |
-| Oscillator | Piano roll with pitch, beat subdivisions, rate, repetition and a collapsible velocity lane |
+| Oscillator | Piano roll with pitch, beat subdivisions, velocity scale and a collapsible velocity lane |
 | Arpeggiator | Input and output patterns, direction and bypass |
-| Instrument | Waveform, envelope controls and branch color |
+| Instrument | Waveform, envelope controls, volume and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
 | Splitter | One effect selector, bypass, two dials and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
@@ -48,6 +50,40 @@ Manual zoom stays anchored to the pointer. At a distance, clicking a small node 
 The mockup batches wheel input into one camera update per animation frame. It keeps editors mounted and varies label opacity, cable weight and port size continuously. Native performance remains unmeasured.
 
 The timeline keeps the height the musician chose. Drag its top edge or click **Timeline** to fold it into a compact overview. The transport and seeking remain available at every zoom level.
+
+## Timeline
+
+![One row per Oscillator and the Glass Keys Volume curve below the placements](../mockup/timeline.png)
+
+### Place a pattern
+
+Adding an Oscillator creates one row. The mockup gives it a one-bar placement at bar 1. Adding an Instrument or an effect leaves the arrangement unchanged.
+
+| Action | Result |
+| --- | --- |
+| Click an empty spot | Place one full pattern if there is space. |
+| Drag a placement | Move it along its own row. The snap menu sets the interval. |
+| Option-drag or select and press **⌘D** | Copy the placement to an empty spot or repeat it immediately after itself. **Duplicate** does the same as **⌘D**. |
+| Drag either edge | Trim the start or end. Drag back to restore material within the pattern. |
+| Select a placement and change **Rate** | Play that slice at 0.5×, 1× or 2×. A slower reading needs more space. |
+| Press **Delete** | Remove the selected placement. The row, Oscillator and shared pattern remain. |
+| Click a row name | Center its node. Edit the piano roll to update all copies of that pattern. |
+
+Try duplicating **Chords** from bar 7 into bar 8. Trim the copy from the left. Only the copy starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement.
+
+### Change a graph parameter over time
+
+1. Click **Glass Keys** in the Volume row. Seek from bar 9 to bar 13. The Instrument slider and the timeline slider follow the same rise.
+2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A linked control has a colored dot. Choosing it again reveals its existing row.
+3. Click the curve area to add a point. Drag it horizontally for time and vertically for value. Right-click a point to remove it. **Esc** cancels a drag.
+4. Adjust either linked control to set a point at the playhead. The study pauses playback and rounds this edit to the nearest sixteenth note.
+5. Click **×** on the row to remove the curve and restore the original value. The node stays connected.
+
+The study exposes Oscillator velocity scale, Instrument volume and envelope, effect dials, Splitter processor dials and Master volume. Velocity scale leaves individual note velocities intact. Blender's per-connection gains stay manual.
+
+Read the [song time examples](signal-model.md#song-time) for the placement boundaries and parameter behavior. A shared effect has one curve per parameter across all its inputs.
+
+## Routing examples
 
 ### Air & Space
 
@@ -107,7 +143,7 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 
 Pinch or use **⌘ + scroll** to zoom. Use **V** to select, **H** to pan, **F** to fit the graph and **Escape** to cancel or return. A selected connection has a floating inspector on the canvas.
 
-**Limits** · This study uses a fixed song length, a one-bar note grid and one level of visual grouping. Edits live in memory. There is no audio engine, plugin host, device access or file export. The visual transport follows placements and routes. The displayed spectra and levels are synthetic. Arrangement design, automation and navigation in large projects remain open.
+**Limits** · This study uses a fixed song length, a one-bar note grid and one level of visual grouping. Edits live in memory. There is no audio engine, plugin host, device access or file export. The visual transport follows placements, parameter curves and routes. Spectra and levels are synthetic. Recording live parameter gestures and navigating large projects remain open.
 
 ## Signals on connections
 

@@ -1,6 +1,6 @@
 # Diva
 
-Diva is a concept for a native digital audio workstation. Compose a whole song by connecting nodes on a free canvas. Use the timeline to decide when each pattern plays. Follow a connection to see what happened to the signal.
+Diva is a concept for a native digital audio workstation. Connect nodes on a free canvas to build a sound. Use the timeline to place patterns and change node parameters over the song. Follow a connection to see what happened to the signal.
 
 ![Diva desktop mockup showing three color-coded instrument branches feeding Master above a 32-bar timeline](mockup/workspace.png)
 
@@ -10,6 +10,8 @@ Download [the standalone HTML file](mockup/index.html) and open it locally in a 
 
 - Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
 - Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Drag the top of the timeline to resize it.
+- Select the **Chords** placement at bar 7 and press **⌘D** to fill bar 8. Drag either edge to trim only that copy. Click a row name to focus its node.
+- Click **Glass Keys** in the timeline and seek from bar 9 to 13. Watch Volume rise. Use **+ Parameter → Reverb → Decay** to draw another curve.
 - Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.
 - Click **Splitter** and switch EQ to Delay. Output A carries the effect. Output B carries the input minus A. Watch Blender recover the input at 0 dB on both channels.
 - Choose **Ungroup** in the **Air & Space** menu. All cables stay connected. Shift-click node headers, then press **⌘G** to create a visual group.
@@ -54,6 +56,7 @@ flowchart LR
 | --- | --- |
 | What would make Diva worth switching to? | [Product brief](docs/product.md) |
 | What flows between nodes? | [Signal model and worked examples](docs/signal-model.md) |
+| How do I arrange patterns and change a control over time? | [Timeline interactions](docs/workspace.md#timeline) |
 | Where do Instruments get their sounds? | [Shared node contract and local SFZ library](docs/instruments.md) |
 | How will the graph produce sound during editing? | [Audio engine architecture](docs/audio-engine.md) |
 | Which libraries and audio devices will Diva use? | [Technical stack and device trials](docs/technical-stack.md) |

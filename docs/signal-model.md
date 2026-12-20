@@ -6,7 +6,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
-| Oscillator | Pattern and timing settings | MIDI | Emit note events at the intended times |
+| Oscillator | Pattern and timeline placements | MIDI | Emit note events for each scheduled slice |
 | MIDI processor | MIDI | MIDI | Transform events, for example with an Arpeggiator |
 | Instrument | MIDI from one or more sources | Audio | Render the notes as sound |
 | Effect | Audio | Audio | Process the combined input with EQ, Reverb, Delay, Compressor or Saturator |
@@ -86,17 +86,49 @@ In Night Drive, **Air & Space** groups EQ, Delay, Reverb and Compressor. The cab
 
 ## Song time
 
-**Proposal** · A placement references an Oscillator and gives it an active interval in project time. A pattern has its own length. The rate changes how quickly the Oscillator reads it. Looping restarts that pattern inside the interval. Global transport looping repeats a selected span of the song independently.
+**Decision** · Each Oscillator is a source with one MIDI pattern and one timeline row. A placement schedules one reading of that pattern or a slice of it. Repetition means copying a placement. The Oscillator has no repeat switch.
 
-| Oscillator | Placement, end excluded | Pattern | Rate | Repeat | Expected starts |
-| --- | --- | --- | --- | --- | --- |
-| Chords | Bars 1–9 | 2 bars | 1× | On | 1, 3, 5, 7 |
-| Fill | Bars 8–9 | 1 bar | 1× | Off | 8 |
-| Bassline | Bars 5–9 | 2 bars | 2× | On | 5, 6, 7, 8 |
+The Oscillator emits MIDI into the connected graph. Instruments, effects, Blender, Splitter and Master follow their connections. They need no placements. A gap stops new note starts from that source. Shared paths can still receive input from other sources.
 
-At bar 8, Chords and Fill both feed Keys. Bassline feeds a different Instrument. At bar 9, all three stop scheduling new notes. Moving Keys on the canvas changes none of these times.
+### Placement examples
 
-Open timing questions include rate relative to tempo versus independent clocks, tempo changes, overlapping notes of the same pitch, and seeking into a sustained note. Note release, effect tails and transport stop also need explicit rules.
+The following example uses one-bar patterns. Bars start at 1 in the editor. Each interval includes its start and excludes its end.
+
+| Oscillator | Placements in song bars | Source slice | Rate | Result |
+| --- | --- | --- | --- | --- |
+| Chords | [5, 6), [6, 7), [7, 8) | Whole pattern | 1× | Three starts, followed by a gap at bar 8 |
+| Fill | [7.5, 8) | Second half | 1× | The source midpoint plays at bar 7.5 |
+| Bassline | [5, 5.5), [6, 6.5) | Whole pattern | 2× | Two short entries with silence between them |
+
+Chords and Fill can feed the same Instrument. At bar 7.5 both contribute notes. At bar 8 neither schedules a new note. Moving the Instrument changes neither interval.
+
+**Mockup rules** · Each placement stores a start, duration in song bars, offset in source bars and rate. Copies share the pattern and routing. Each copy owns its timing. The playhead maps to a position inside the source pattern.
+
+```text
+source position = offset + (song position − start) × rate
+```
+
+Trimming from the left advances the offset. Trimming from the right shortens the slice. The end cannot pass the pattern boundary. Changing rate preserves the source slice. Overlapping placements on one row are rejected. Transport looping independently repeats the whole preview.
+
+### Parameter curves
+
+**Decision** · A graph node owns its parameter and the optional curve describing that value in song time. The timeline displays the same control. Identify it by node instance ID and parameter ID, including when two effects share a name.
+
+```text
+Chords placements ──▶ Oscillator ── MIDI ──▶ Glass Keys ── Audio ──▶ EQ
+                                                ▲
+Glass Keys · Volume                             │
+Bar       9             11            13        │
+Value   −16 dB ────── −8 dB ─────── 0 dB ──────┘
+```
+
+In Night Drive, the Volume curve rises between bars 9 and 13. Seeking to bar 11 gives −8 dB. Changing that value leaves the chord pattern, placements and cables intact.
+
+Changing the shared Reverb's Decay affects both Glass Keys and Sub Pulse. To change only Glass Keys, bind its own control or a control upstream of the merge. A curve follows project time across every placement and gap.
+
+**Mockup rules** · Store the original value and ordered time/value points. Interpolate linearly in the parameter's unit. Display values at the control's precision. Hold the nearest value outside the points. Removing the curve restores the original value.
+
+The native [scheduler and renderer](audio-engine.md) must agree on note and parameter positions across block sizes. Open questions include sustained notes at cuts and seeks, release tails, tempo changes and parameter smoothing.
 
 ## Instrument identity
 

@@ -12,14 +12,15 @@ The IDs below are local planning references. The first milestone is one playable
 | D2 | Validate Rune on macOS and choose audio libraries and performance budgets | Owner discussion and [comparable trials](technical-stack.md#evidence-for-the-stack-decision) | Decision record with evidence, constraints, rejected options and remaining risks |
 | D3 | Specify time, event, port and routing contracts | D1, D2 | Worked examples including overlap, invalid connections, note release and seeking |
 | D4 | Schedule a finite pattern | D3 | Event log matches expected starts, durations and velocities across buffer boundaries |
-| D5 | Render one Instrument through Master | D3 | A known input produces sound at Master. Removing the route leaves silence after tails end. |
+| D5 | Render one local [SFZ Instrument](instruments.md) through Master | D3 | A known pattern produces sound. A missing sample preserves the working graph. Removing the route leaves silence after tails end. |
 | D6 | Edit one connected phrase in a native workspace | D3 | A musician enters notes, connects compatible ports and moves a node without changing event times |
-| D7 | Play the integrated phrase | D4, D5, D6 | The phrase starts, stops and repeats as specified. Capture audio and interaction measurements. |
-| D8 | Arrange multiple Oscillators and Instruments | D7 | Intro, fill and bass enter at the specified bars. Two sources share one Instrument. |
+| D7 | Play the integrated phrase | D4, D5, D6 | Each placement plays once. Copy it for another entrance. Capture audio and interaction measurements. |
+| D8 | Arrange multiple Oscillators and Instruments | D7 | One row per Oscillator. Copy and trim a placement. Verify the [expected starts and gaps](signal-model.md#placement-examples) with two sources sharing an Instrument. |
 | D9 | Connect standalone effects on the canvas | D7 | Compare dry and processed output. Verify effect order and shared inputs. Grouping and ungrouping preserve every route. |
 | D10 | Inspect a signal and color a branch | D7 | Compare two connections. An override survives a default change. Recoloring leaves audio unchanged. |
 | D11 | Split one input into effect and remainder, then recombine in Blender | D9 | Compare the unity sum with the input. Verify bypass, a two-stage chain, independent gains and rejection of a second input. |
 | D12 | Insert an Arpeggiator | D8, core review | A held chord becomes ordered notes. Bypass restores the chord without hanging notes. |
+| D13 | Edit a graph parameter over time | D8, D9 | Seek to bar 11 in the [Volume example](signal-model.md#parameter-curves). Verify −8 dB. Edit from both views and check that routing and note timing stay fixed. |
 
 ```mermaid
 flowchart LR
@@ -31,6 +32,8 @@ flowchart LR
     D7 --> D8 --> D12
     D7 --> D9 --> D11
     D7 --> D10
+    D8 --> D13
+    D9 --> D13
 ```
 
 D4, D5 and D6 can proceed in parallel once the shared contracts and test fixtures are stable. D7 integrates all three. No release date or overnight completion is assumed.
@@ -56,7 +59,7 @@ A failed check returns the issue to its owner with the exact failing operation, 
 
 **When** · I drag the Instrument to a new canvas position.
 
-**Then** · Both connections follow the Instrument. Its event times, routing and position on the timeline are unchanged.
+**Then** · Both connections follow the Instrument. The Oscillator keeps its placement. The routing and parameter curves stay unchanged.
 
 **Recovery** · Cancel a drag. The Instrument returns to its initial position and retains both connections.
 

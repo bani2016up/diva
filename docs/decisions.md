@@ -10,6 +10,8 @@
 
 **Instruments** · Use a [shared node contract](instruments.md) for all implementations. Start with local SFZ banks and sfizz. Defer plugin hosting and in-app downloads.
 
+**Arrangement** · Give every Oscillator one row. Repeat by copying placements. Edit time-varying graph parameters on the [timeline](workspace.md#timeline). Keep downstream processing connected across placement boundaries.
+
 **Still open** · Rune revision, remaining audio libraries, canvas rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 
 ## Proposed order of investigation
@@ -34,7 +36,7 @@ These cuts protect a first experiment. They do not remove capabilities from the 
 | --- | --- |
 | What does native mean for Diva? | Reference Mac, device support, expected keyboard and trackpad behavior, and acceptable deployment constraints |
 | What makes the first build usable? | A real song section to recreate, required Instruments and effects, and whether save, reopen, export or recording are essential |
-| How does time work? | Project tempo versus independent clocks, placement edits, loop boundaries, release behavior, seek and tempo changes |
+| Which timing rules should the native build adopt? | Review per-placement rate, overlap and trimming. Define transport loop boundaries, release behavior, seek, tempo changes and parameter interpolation. |
 | Who controls articulation? | Compare envelope controls on an Instrument with per-note information on an Oscillator |
 | What is the Instrument output? | Decide if it needs its own node. Resolve shared paths, splitting, recombination and coloring. |
 | Which graphs are valid? | Feedback, maximum practical depth, channel layouts, fan-in, fan-out and behavior during edits |
