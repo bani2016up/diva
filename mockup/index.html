@@ -175,15 +175,21 @@ svg { display: block; flex-shrink: 0 }
 .edge-value { font-size: 11px; text-anchor: middle; fill: currentColor }
 
 .port {
-  display: block; position: absolute; z-index: 1; width: 24px; height: 24px;
-  transform: translate(-50%,-50%) scale(var(--socket)); border-radius: 50%; cursor: crosshair;
+  display:grid;place-items:center;position:absolute;z-index:1;
+  width:max(calc(24px * var(--socket)),calc(22 * var(--screen)));aspect-ratio:1;
+  transform:translate(-50%,-50%);border-radius:50%;cursor:crosshair;
 }
 .port::before {
-  content: ""; display: block; margin: 6px; width: 8px; height: 8px;
+  content:"";width:8px;height:8px;transform:scale(var(--socket));
   border: 2px solid var(--tint); border-radius: 50%; background: #111;
   box-shadow: 0 0 0 3px black;
 }
 .port.midi::before { border-radius: 3px }
+/* Divide overlapping targets at the midpoint and leave a path to the wire. */
+.port {clip-path:inset(var(--before) 0 var(--after))}
+.distant .port {--edge:max(0px,50% - 34px)}
+.distant .port[data-side=in] {clip-path:inset(var(--before) var(--inside) var(--after) var(--edge))}
+.distant .port[data-side=out] {clip-path:inset(var(--before) var(--edge) var(--after) var(--inside))}
 .port.pending::before, .port:focus-visible::before { background: var(--tint) }
 .port.compatible::before { background:var(--tint);box-shadow:0 0 0 3px #111,0 0 0 5px white }
 
@@ -417,7 +423,8 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .inst .editor-head .icon-btn {margin-left:0}
 .shared-sources {color:#cbcbd3;cursor:help;display:inline-flex}
 .editor-head:has(.shared-sources) {gap:4px}
-.comp .editor-head:has(.shared-sources) {padding:0 6px;gap:3px}
+.comp .editor-head:has(.shared-sources) {padding:0 4px 0 6px;gap:2px}
+.comp .shared-sources svg {width:13px}
 .inst .panel input[type=range] {display:block;margin:4px 0 0}
 .arp .panel {gap:3px;padding:6px 9px}
 .arp .panel .plot {padding:2px 4px}
@@ -595,7 +602,11 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .pattern-cursor { position:absolute;pointer-events:none;top:0;bottom:0;width:1px;background:var(--accent) }
 .pattern-cursor::before {content:"";position:absolute;left:-4px;top:0;border:4.5px solid transparent;border-top:7px solid var(--accent)}
 /* Standalone audio processors */
-.switch {border-radius:50%;width:13px;height:13px;background:#37373d;border:1px solid #797980}
+.switch {position:relative;border-radius:50%;width:13px;height:13px;background:#37373d;border:1px solid #797980}
+.switch::after {
+  content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:max(13px,calc(22 * var(--screen)));aspect-ratio:1;border-radius:50%;
+}
 .switch[aria-pressed=true] {background:var(--tint);border:3px solid #28282d;box-shadow:0 0 0 1px color-mix(in srgb,var(--tint) 66%,transparent)}
 .bypass .scope {opacity:.55}
 .bypass .switch {border-color:#d0d0da;background:linear-gradient(-45deg,#27272d 44%,#d0d0da 45% 55%,#27272d 56%)}
@@ -636,6 +647,90 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .mix span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .mix [data-unity] {position:absolute;bottom:1px;right:0;color:var(--tint);font:11px var(--mono);padding:2px 3px;border:1px solid #484853;border-radius:4px}
 
+/* The overview uses the same mounted editors, connection points and node bounds. */
+.route-mark {display:none}
+.distant .editor {overflow:visible;border-width:var(--screen);border-radius:max(10px,calc(4 * var(--screen)))}
+.distant .node.active-signal .editor {border-color:color-mix(in srgb,var(--tint) 48%,#15151a)}
+.distant .node.muted-signal .editor {border-style:dashed}
+.distant .node:is(:hover,:focus-visible,.marked) .editor {border-color:var(--tint)}
+.distant .node .editor-head {
+  justify-content:center;gap:0;padding:0;min-width:0;height:min(45%,max(35px,calc(22 * var(--screen))));
+  border:0;background:none;
+}
+.distant .node .editor-head strong,.distant .group-head strong {
+  font-size:max(16px,calc(12 * var(--screen)));letter-spacing:-.02em;line-height:1.1;
+}
+.distant .node .editor-head strong {
+  position:relative;max-width:none;flex:none;overflow:visible;text-shadow:0 0 4px #000;
+  transform:translate(var(--dx,0px),var(--dy,0px));
+}
+.distant .crowded {visibility:hidden}
+.distant .node:is(:hover,:focus-visible) .editor-head strong,.distant .editor-head strong.floating {
+  background:#131316;border-radius:4px;z-index:2;
+}
+.distant .editor-head > :not(strong),.distant .editor :is(.note-tools,.velocity,.beats,.dials,.scope,.mix,.sum,.split-body),
+.distant .arp .panel,.distant .inst .panel .row,.distant .master :is(.plot,.parameter,.master-inputs,.master-level output),
+.distant .cell::after,.distant .roll::after {display:none}
+.distant .piano {--keys:0px;margin:0 10px 10px;overflow:hidden;border-radius:5px}
+.distant .piano .key {visibility:hidden;padding:0;border:0}
+.distant .piano .roll {grid-template-rows:repeat(12,minmax(0,1fr))}
+.distant .piano .cell {border:0;background:none}
+.distant .piano .cell.downbeat {border-left:1px solid #33333b}
+.distant .piano .cell::before {inset:2px 2px 2px 0}
+.distant .piano:not(:has(.cell[aria-pressed=true]))::after {
+  content:"No notes";position:absolute;inset:0;display:grid;place-items:center;
+  color:var(--muted);font-size:max(14px,calc(11 * var(--screen)));
+}
+.distant .piano .pattern-cursor {width:var(--screen)}
+.distant .inst .panel {padding-top:0;overflow:hidden}
+.distant .editor .route-mark {
+  display:flex;align-items:center;justify-content:center;flex:1;min-height:0;
+  color:var(--tint);gap:10px;padding-bottom:8px;
+}
+.distant .route-mark svg {width:clamp(36px,calc(25 * var(--screen)),72px);height:100%}
+.distant .route-mark svg + svg {width:clamp(22px,calc(14 * var(--screen)),44px);color:#e6e6ea}
+.distant:not(.tight) .blender .editor .sum {
+  display:grid;place-items:center;border:0;height:auto;padding:0 2px 10px;
+  font-size:max(14px,calc(10 * var(--screen)));letter-spacing:-.02em;
+}
+.distant .blender .sum :is(output,.trace) {display:none}
+.distant .splitter .editor::before,.distant .splitter .editor::after {
+  position:absolute;right:calc(10 * var(--screen));transform:translateY(-50%);
+  font:max(14px,calc(11 * var(--screen))) var(--mono);color:var(--tint);
+}
+.distant .splitter .editor::before {content:"A";top:39%}
+.distant .splitter .editor::after {content:"B";top:80%}
+.tight .splitter .editor::before,.tight .splitter .editor::after {display:none}
+.tight .route-mark {margin-top:calc(3 * var(--screen))}
+.distant .node:not(.active-signal) .editor > :not(.editor-head) {opacity:.4}
+.distant .editor:has([data-bypass][aria-pressed=false]) .route-mark svg {display:none}
+.distant .editor:has([data-bypass][aria-pressed=false]) .route-mark::after {
+  content:"Bypass";color:#dcdce1;font-size:max(14px,calc(10 * var(--screen)));
+}
+.distant .master-peak {display:block;text-align:center;padding:8px 0;font:max(14px,calc(10 * var(--screen))) var(--mono)}
+.tight .master-peak {display:none}
+.distant .master .panel {padding:0 16px;justify-content:center}
+.distant .master-level {font-size:0;gap:0;margin:8px 0}
+.distant .segments {height:max(8px,calc(4 * var(--screen)))}
+.distant .group {border-width:var(--screen)}
+.distant .group-head {position:absolute;inset:auto 0 calc(100% - 37px);height:max(37px,calc(18 * var(--screen)))}
+.distant .group-head .icon-btn {width:max(25px,calc(20 * var(--screen)));height:max(25px,calc(20 * var(--screen)))}
+.distant .group-head svg {width:max(16px,calc(12 * var(--screen)));height:auto}
+.distant .edge-value {
+  font:max(11px,calc(10 * var(--screen))) var(--font);font-variant-numeric:tabular-nums;
+  opacity:.9;paint-order:stroke;stroke:#000;stroke-width:calc(2 * var(--screen));
+}
+.distant .reading text {transform:translate(var(--offset,0px),max(0px,calc(12 * var(--screen) - 17px)))}
+.distant .reading.long {--offset:22px}
+.tight .edge-value {visibility:hidden}
+.tiny .node:not(.osc) .editor-head {position:absolute;inset:0;height:100%}
+.tiny .node:not(.osc) .editor-head:not(:has(.crowded,.floating)) ~ * {visibility:hidden}
+.tiny .editor-head strong {background:#131316;z-index:2}
+.tight .group-head > svg {display:none}
+.tight .group-head strong {position:absolute;right:calc(100% + 4 * var(--screen));max-width:none;overflow:visible}
+.tiny .osc .editor-head {height:calc(15 * var(--screen))}
+.tight .editor:has([data-bypass][aria-pressed=false]) .route-mark::after {content:"⊘"}
+.distant .cable:is(:hover,:focus-visible,.chosen) .edge-value {visibility:visible}
 .scale-labels { justify-content: space-between; font: 11px var(--mono); color: #aaaab5 }
 .danger { color: #ffa698 }
 @media (hover:hover) {
@@ -1346,9 +1441,13 @@ function socket(n,out,i) {
   const source=out?null:incoming(n.id)[i];
   const color=branchColor(source?node(source.from):n);
   const label=`${out?outputName(n,i):nodeLabel(n)} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}`;
+  const count=out?outputs(n):inputs(n);
+  const before=i?(y-port(n,out,i-1).y)/2:Infinity;
+  const after=i+1<count?(port(n,out,i+1).y-y)/2:Infinity;
+  const reach=distance=>isFinite(distance)?`max(0px,50% - ${distance}px)`:"0px";
   return `<button class="port ${midi(n,out)?"midi":""} ${pending?.id===n.id && pending.index===i && out?"pending":""}"
     title="${label}" data-node="${n.id}" data-side="${out?"out":"in"}" data-index="${i}"
-    style="left:${x}px;top:${y}px;--tint:${color}"></button>`;
+    style="left:${x}px;top:${y}px;--tint:${color};--before:${reach(before)};--after:${reach(after)};--inside:${reach(n.width*.34)}"></button>`;
 }
 const selection=new Set();
 function renderNodes() {
@@ -1424,6 +1523,7 @@ function renderLinks() {
   const focus=document.activeElement.closest(".cable")?.dataset.edge;
   $("#links").innerHTML=song.edges.map(renderEdge).join("");
   refreshActivity();
+  requestLabels();
   if(focus!==undefined) $(`.cable[data-edge="${focus}"]`)?.focus({preventScroll:true});
 }
 function renderGraph() {
@@ -1443,6 +1543,57 @@ function setEditorAccess(distant) {
   if(distant && active) active.parentElement.focus({preventScroll:true});
   for(const panel of document.querySelectorAll(".node .editor")) panel.inert=distant;
 }
+let labelFrame=0;
+function requestLabels() {
+  if(!labelFrame && canvas.classList.contains("distant")) labelFrame=requestAnimationFrame(layoutLabels);
+}
+function layoutLabels() {
+  labelFrame=0;
+  if(!canvas.classList.contains("distant")) return;
+  const route=new Set([chosen?.n.id,inspected?.from,inspected?.to,pending?.id,...selection]);
+  for(const target of canvas.querySelectorAll(":is(.cable,.port,.node):is(:hover,:focus-visible)")) {
+    if(target.matches(".cable")) {
+      const e=song.edges[Number(target.dataset.edge)];
+      route.add(e.from);
+      route.add(e.to);
+    } else route.add(Number(target.dataset.node||target.dataset.id));
+  }
+  // Keep the visible ports clear and reserve the current route's labels first.
+  const radius=7*view.scale*Number($("#scene").style.getPropertyValue("--socket"));
+  const occupied=[...canvas.querySelectorAll(".port")].map(port=>{
+    const box=port.getBoundingClientRect(),x=box.x+box.width/2,y=box.y+box.height/2;
+    return {left:x-radius,right:x+radius,top:y-radius,bottom:y+radius};
+  });
+  for(const icon of canvas.querySelectorAll(".group-head .icon-btn svg")) occupied.push(icon.getBoundingClientRect());
+  const labels=[...canvas.querySelectorAll(".editor-head strong,.group-head strong")].map(label=>{
+    const item=label.closest(".node,.group");
+    const group=item.matches(".group");
+    const priority=item.matches(":hover,:focus-visible")?3:route.has(Number(item.dataset.id))?2:group?1:0;
+    const box=item.getBoundingClientRect(),head=label.parentElement.getBoundingClientRect();
+    const rect=label.getBoundingClientRect(),{width,height}=rect;
+    const x=group?rect.left:head.x+(head.width-width)/2, y=group?rect.top:head.y+(head.height-height)/2;
+    return {label,priority,box,x,y,width,height,group};
+  });
+  for(const {label,priority,box,x,y,width,height,group} of labels.sort((a,b)=>b.priority-a.priority)) {
+    const choices=group?[[x,y]]:width<=box.width+12?[[x,y],[x,y-3],[x,y-6]]:[];
+    if(!group && (priority>=2 || label.closest(".master"))) {
+      const above=box.top-height-1,below=box.bottom+1;
+      for(const top of [above,below]) choices.push([box.left,top],[box.right-width,top]);
+      if(priority>=2) for(const top of [above,below,y]) choices.push([box.right+4,top],[box.left-width-4,top]);
+    }
+    const spot=choices.find(([l,t])=>!occupied.some(r=>
+      l<r.right+1 && l+width+1>r.left && t<r.bottom+1 && t+height+1>r.top));
+    label.classList.toggle("crowded",!spot);
+    if(!spot) continue;
+    const [left,top]=spot;
+    label.style.setProperty("--dx",(left-x)/view.scale+"px");
+    label.style.setProperty("--dy",(top-y)/view.scale+"px");
+    label.classList.toggle("floating",top<box.top-2 || top>box.bottom || left>box.right || left+width<box.left);
+    occupied.push({left,top,right:left+width,bottom:top+height});
+  }
+}
+for(const type of ["pointerover","pointerout","focusin","focusout","click"]) canvas.addEventListener(type,requestLabels);
+dock.addEventListener("click",requestLabels);
 function transform() {
   if(pendingFrame) cancelAnimationFrame(pendingFrame);
   pendingFrame=0;
@@ -1452,17 +1603,20 @@ function transform() {
   $("#return").hidden=!overview;
   const distant=view.scale<.98 && !view.focused;
   canvas.classList.toggle("tight",distant && view.scale<.34);
+  canvas.classList.toggle("tiny",distant && view.scale<.18);
   if(distant!==canvas.classList.contains("distant")) {
     canvas.classList.toggle("distant",distant);
     setEditorAccess(distant);
   }
   updateSignalsView();
   refreshTask();
+  requestLabels();
   if(view.scale===paintedScale) return;
   paintedScale=view.scale;
   const detail=clamp((view.scale-.4)/.94,0,1);
   scene.style.setProperty("--detail",.36+.64*detail*detail*(3-2*detail));
   scene.style.setProperty("--socket",clamp(1.05/Math.sqrt(view.scale),.42,1.35));
+  scene.style.setProperty("--screen",1/view.scale+"px");
   scene.style.setProperty("--stroke",clamp(1.9/Math.sqrt(view.scale),.68,3)+"px");
   $("#scale").textContent=`${Math.round(view.scale*100)}%`;
 }
@@ -2205,10 +2359,12 @@ function nodeEditor(n) {
     if(sources.size>1) extra+=`<span class="shared-sources" title="Shared by ${[...sources].map(nodeLabel).join(", ")}">${icon("blender",15)}</span>`;
     editor=effect(n);
   }
+  const symbol=["osc","inst","master"].includes(n.type)?"":`<div class="route-mark" aria-hidden="true">
+    ${icon(n.type,42)}${instruments(n).size>1?icon("blender",20):""}</div>`;
   return `<section class="editor ${fields[n.type]?"fx":""} ${n.bypass && n.type!=="splitter"?"bypass":""}" aria-label="${nodeLabel(n)} editor">
     <div class="editor-head row">${mark}<strong>${nodeLabel(n)}</strong>
       ${extra}
-      <button class="icon-btn" data-zoom-node title="Center ${nodeLabel(n)}">${icon("fit",14)}</button></div>${editor}</section>`;
+      <button class="icon-btn" data-zoom-node title="Center ${nodeLabel(n)}">${icon("fit",14)}</button></div>${symbol}${editor}</section>`;
 }
 
 function detailHeader(title,extra="") {
