@@ -264,7 +264,8 @@ svg { display: block; flex-shrink: 0 }
 #dock .content {scroll-padding-top:26px}
 #add-parameter {gap:4px}
 #add-parameter:hover {background:#292930}
-#dock .snap {margin-left:auto;flex-shrink:0}
+#dock .snap {flex-shrink:0}
+#dock #help {margin-left:auto;width:24px;height:26px;color:var(--muted)}
 #dock > .dock-head {white-space:nowrap}
 #solo-status {max-width:25%;overflow:hidden;text-overflow:ellipsis;color:var(--accent);font-size:12px}
 #dock:not(.collapsed) #solo-status {display:none}
@@ -292,6 +293,7 @@ svg { display: block; flex-shrink: 0 }
 .curve .point {position:absolute;color:var(--tint);width:22px;height:22px;margin:-11px;cursor:grab;touch-action:none}
 .curve .point::before {content:"";width:6px;height:6px;border:1.6px solid currentColor;background:#101014;border-radius:50%}
 .curve .point:hover,.curve .point:focus-visible {background:transparent}
+.curve .point.nearest {z-index:1}
 .curve .point.nearest::before,.curve .point:focus-visible::before {background:var(--tint);box-shadow:0 0 0 4px color-mix(in srgb,var(--tint) 24%,transparent)}
 .curve .point:active {cursor:grabbing}
 .curve .bubble {position:absolute;pointer-events:none;color:#fff;top:2px;padding:3px 6px;font:11px var(--mono);background:#26262e;border:1px solid #484853;border-radius:4px}
@@ -301,7 +303,6 @@ svg { display: block; flex-shrink: 0 }
 .curve-lane .lane-head>svg {margin-right:1px}
 #mini .mini-curve svg {position:absolute;width:100%;height:100%;color:var(--tint);overflow:visible}
 #menu.parameters {width:252px}
-#menu.parameters button {gap:7px}
 #menu.parameters button svg:first-child {color:var(--tint)}
 .silent { opacity: .38 }
 #playhead { position: absolute; width: 1px; top: 0; bottom: 0; pointer-events: none; background: var(--accent); z-index: 2 }
@@ -330,12 +331,17 @@ h2 { font-size: 18px; margin: 0 }
 dialog p { color: #c4c4cb; font-size: 14px; line-height: 1.55 }
 dialog .row { justify-content: space-between; margin-block: 9px }
 kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; padding: 3px 5px }
-.detail { display: flex; gap: 24px; padding: 14px var(--gutter); align-items: stretch; min-width: 750px; height: 100%; min-height: 140px }
-.detail .plot { flex: 1; color: var(--tint); position: relative }
+#guide {width:min(92vw,690px);max-height:92dvh;overflow:auto}
+#guide .row {margin:0}
+#guide .shortcuts {display:grid;grid-template-columns:1fr 1fr;gap:20px 34px;margin:17px 0 20px}
+#guide h3 {margin:0 0 8px;color:var(--accent);font-size:13px;font-weight:550}
+#guide dl {display:grid;grid-template-columns:1fr auto;align-items:center;gap:9px 5px;margin:0;font-size:13px}
+#guide dd {margin:0;text-align:right}
+#guide kbd {padding:2px 5px}
+#guide summary {cursor:pointer;font-size:13px}
+#guide p {font-size:13px;margin:12px 0 0}
+#guide .subtle {margin-bottom:10px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted)}
 .plot svg { width: 100%; height: 100%; overflow: visible }
-.detail aside { width: 208px; display: flex; flex-direction: column; justify-content: center; gap: 8px; font-size: 13px }
-.detail aside .row { justify-content: space-between }
-.detail output { font-size: 12px; color: var(--tint) }
 .swatches { display: flex; gap: 8px; align-items: center; height: 27px }
 .swatches button { width: 19px; height: 19px; background: var(--swatch); border-radius: 50% }
 .swatches button:hover { background: var(--swatch); outline: 1px solid white; outline-offset: 2px }
@@ -614,7 +620,6 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
       <i class="rule"></i>
       <button id="fit" class="icon-btn" data-icon="fit" title="Fit graph (F)"></button>
     </div>
-    <button id="help" class="icon-btn outlined" data-icon="help" title="Prototype guide and shortcuts"></button>
   </div>
   <div id="scene">
     <div id="groups"></div>
@@ -663,7 +668,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
       <button id="loop" class="icon-btn" title="Loop region (L)" aria-pressed="false">Loop</button>
       <label class="segment"><span class="unit">Start</span><input id="loop-start" type="number" min="1" max="32.96875" step="any" aria-label="Loop start in bars"></label>
       <label class="segment"><span class="unit">Length</span><input id="loop-length" type="number" min="0.03125" max="32" step="any" aria-label="Loop length in bars"></label>
-      <button id="selection-loop" title="Loop selected placement or entire song"><span>Full song</span><kbd>⌘L</kbd></button>
+      <button id="selection-loop" title="Loop selected placement or entire song (⌘L)"><span>Full song</span><kbd>⌘L</kbd></button>
     </div>
   </div>
   <div id="dock"></div>
@@ -679,27 +684,54 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
       <button class="control primary" id="save-pattern">Create</button></div>
   </form>
 </dialog>
-<dialog id="guide">
-  <div class="row"><h2>Diva prototype</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide"></button></div>
-  <p>This is a silent design study. Playback, spectra and meters are simulated. Reload to reset the session.</p>
-  <p>Pinch or use Command + scroll to zoom into a node. Click a small node or its header to center it. Drag the header to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
-  <p>Shift-click nodes and press ⌘G to group them. Drag the group title to move its members. Use the group menu to rename, recolor or ungroup.</p>
-  <p>Choose + Parameter or right-click a node slider or dial. Click the curve area to add a point. Drag to move it. Right-click a point to remove it. Use the row slider or the linked node control to set a point at the playhead.</p>
-  <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Use Blender for separate gains.</p>
-  <p>Splitter takes one audio input. A plays the selected effect's output. B carries the input minus A. Connect both to Blender at 0 dB to recover the input, or feed B into another Splitter.</p>
-  <p>Click a dashed MIDI connection to insert an Arpeggiator. Click an audio connection to choose its signal display.</p>
-  <p>Drag across empty time to choose a project pattern or create a new one. Use the pattern menu to rename it everywhere or duplicate it for independent edits. Repeat (⌘D) shares the source.</p>
-  <p>Drag the top edge of the timeline to resize it. Click the ruler to seek. Click an empty Oscillator slot to place the pattern once.</p>
-  <p>Drag a placement to move it or drag either edge to trim. Option-drag to copy. Select a placement to change its rate, repeat it with ⌘D or remove it with Delete. Use Edit to open the pattern. All placements using it share changes.</p>
-  <div class="row">Play or pause <kbd>Space</kbd></div>
-  <p>Tap quarter notes to set BPM. The metronome lights the beat during playback. Choose a root and scale to highlight piano rolls. Follow tracks the playing pattern and bar.</p>
-  <p>Type a bar or bar.beat.sixteenth to seek. Drag the orange loop bar or either end. Start and Length use bars.</p>
-  <div class="row">Toggle loop <kbd>L</kbd></div>
-  <div class="row">Loop selection or full song <kbd>⌘L</kbd></div>
-  <div class="row">Try blank canvas or return to demo <kbd>Shift B</kbd></div>
-  <div class="row">Select or pan <kbd>V / H</kbd></div>
-  <div class="row">Fit graph <kbd>F</kbd></div>
-  <div class="row">Cancel or return to the graph <kbd>Esc</kbd></div>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="row"><h2 id="guide-title">Keyboard shortcuts</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide (Esc)"></button></div>
+  <div class="shortcuts">
+    <section><h3>Canvas</h3><dl>
+      <dt>Select / Pan</dt><dd><kbd>V</kbd> / <kbd>H</kbd></dd>
+      <dt>Fit graph</dt><dd><kbd>F</kbd></dd>
+      <dt>Zoom in / out</dt><dd><kbd>+</kbd> / <kbd>−</kbd></dd>
+      <dt>Edit focused node</dt><dd><kbd>Enter</kbd></dd>
+      <dt>Select for group</dt><dd><kbd>Shift Enter</kbd></dd>
+      <dt>Group selected nodes</dt><dd><kbd>⌘G</kbd></dd>
+    </dl></section>
+    <section><h3>Transport</h3><dl>
+      <dt>Play / pause</dt><dd><kbd>Space</kbd></dd>
+      <dt>Go to start</dt><dd><kbd>Home</kbd></dd>
+      <dt>Toggle loop</dt><dd><kbd>L</kbd></dd>
+      <dt>Loop selection or full song</dt><dd><kbd>⌘L</kbd></dd>
+      <dt>Seek on ruler</dt><dd><kbd>← →</kbd></dd>
+      <dt>Resize at timeline edge</dt><dd><kbd>↑ ↓</kbd></dd>
+    </dl></section>
+    <section><h3>Patterns and curves</h3><dl>
+      <dt>Repeat placement</dt><dd><kbd>⌘D</kbd></dd>
+      <dt>Navigate notes or move a point</dt><dd><kbd>← ↑ ↓ →</kbd></dd>
+      <dt>Toggle focused note</dt><dd><kbd>Enter</kbd></dd>
+      <dt>Remove placement or point</dt><dd><kbd>Delete</kbd></dd>
+      <dt>Restore removed curve</dt><dd><kbd>⌘Z</kbd></dd>
+    </dl></section>
+    <section><h3>Navigation</h3><dl>
+      <dt>Move through a menu</dt><dd><kbd>↑ ↓</kbd></dd>
+      <dt>Enter submenu / return</dt><dd><kbd>→</kbd> / <kbd>←</kbd></dd>
+      <dt>Cancel or go back</dt><dd><kbd>Esc</kbd></dd>
+      <dt>Switch example projects</dt><dd><kbd>Shift B</kbd></dd>
+      <dt>Open this guide</dt><dd><kbd>?</kbd></dd>
+    </dl></section>
+  </div>
+  <p class="subtle">This mockup is silent. Playback, spectra and meters are simulated. Reload to reset both projects.</p>
+  <details>
+    <summary>Editing and routing tips</summary>
+    <p>Pinch or use ⌘ + scroll to zoom. Click a small node or its header to center it. Drag a header to move a node.</p>
+    <p>Shift-click nodes and press ⌘G to group them. Drag the group title to move its members. Use the group menu to rename, recolor or ungroup.</p>
+    <p>Click an output, then a highlighted input. Inspect a cable to disconnect it, insert an Arpeggiator on MIDI or change the display for audio.</p>
+    <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Splitter sends the effect to A and the remainder to B. Set both Blender gains to 0 dB to recover the input.</p>
+    <p>Use + Parameter or right-click a dial or slider to reveal its curve. Click to add a point, drag to move it or right-click to remove it.</p>
+    <p>Adjusting a linked control pauses playback and writes a point at the playhead. Hide row keeps the curve active. Remove curve restores the original value.</p>
+    <p>Click an empty slot to place a pattern once. Drag across a gap to choose a project pattern or create one. Drag either edge to trim. Option-drag to copy.</p>
+    <p>Repeat placement shares notes. Choose Make independent before editing a variation. Follow tracks playback while the selected placement remains the edit target.</p>
+    <p>Tap quarter notes to set tempo. Use the metronome for a visual beat. Choose a root and scale to highlight matching pitches.</p>
+    <p>Click the ruler or enter bar.beat.sixteenth in Position. Drag the orange loop bar or either end. Start and Length use bars.</p>
+  </details>
 </dialog>
 <script>
 "use strict";
@@ -1266,6 +1298,7 @@ function renderNodes() {
     style="left:${n.x}px;top:${n.y}px;width:${n.width}px;height:${n.height}px">
     ${nodeEditor(n)}</div>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
   for(const n of song.nodes) paintBranch(n);
+  setEditorAccess(canvas.classList.contains("distant"));
   updateCursor();
   for(const n of song.nodes) if(n.type==="inst" || n.type==="osc") syncControl(n,n.type==="inst"?"gain":"strength");
 }
@@ -1328,6 +1361,11 @@ function renderGraph() {
 // Camera changes never replace a node editor or resize the song timeline.
 let overview=null, pendingFrame=0, paintedScale=0;
 const panelOf=n=>$(`.node[data-id="${n.id}"] .editor`);
+function setEditorAccess(distant) {
+  const active=document.activeElement.closest(".editor");
+  if(distant && active) active.parentElement.focus({preventScroll:true});
+  for(const panel of document.querySelectorAll(".node .editor")) panel.inert=distant;
+}
 function transform() {
   if(pendingFrame) cancelAnimationFrame(pendingFrame);
   pendingFrame=0;
@@ -1335,7 +1373,11 @@ function transform() {
   scene.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
   $("#dots").style.transform=`translate3d(${view.x%22}px,${view.y%22}px,0)`;
   $("#return").hidden=!overview;
-  canvas.classList.toggle("distant",view.scale<.98 && !view.focused);
+  const distant=view.scale<.98 && !view.focused;
+  if(distant!==canvas.classList.contains("distant")) {
+    canvas.classList.toggle("distant",distant);
+    setEditorAccess(distant);
+  }
   if(view.scale===paintedScale) return;
   paintedScale=view.scale;
   const detail=clamp((view.scale-.4)/.94,0,1);
@@ -1380,6 +1422,7 @@ function focusNode(n) {
   selected=n;
   cancelConnection();
   centerNode(n);
+  if(n.type) panelOf(n).parentElement.focus({preventScroll:true});
 }
 function centerNode(n) {
   view=frameBounds(n,2.4);
@@ -1461,6 +1504,7 @@ function parameterMenu(button) {
   showMenu(button,"Choose a node",items,"parameters");
 }
 function showCurve(n,key) {
+  const fromMenu=document.activeElement.id==="add-parameter";
   choose();
   if(!n.curves[key]) {
     song.removedCurves=song.removedCurves.filter(item=>item.n!==n || item.key!==key);
@@ -1472,6 +1516,7 @@ function showCurve(n,key) {
   renderDock();
   const selector=`[data-curve="${n.id}-${key}"]`;
   revealLane(selector);
+  if(fromMenu) $("#add-parameter").focus({preventScroll:true});
   const lane=$(selector);
   lane.classList.add("flash");
   setTimeout(()=>lane.classList.remove("flash"),1200);
@@ -1863,7 +1908,7 @@ function timeline() {
         title="${escapeName(patternFor(c).name)} · ${musicalPosition(c.start)} · drag to move, Option-drag to copy"
         style="${clipStyle(c)}">${clipBody(c)}</button>`).join("")}
     </div></div>`).join("");
-  return `<button id="resize" title="Drag to resize timeline" aria-label="Resize timeline"></button>
+  return `<button id="resize" title="Drag or press ↑ / ↓ to resize the timeline" aria-label="Resize timeline"></button>
     <div class="dock-head">
       <button class="control" id="collapse" aria-expanded="${!compact}">${icon(compact?"up":"down",16)} Timeline</button>
       <i class="rule"></i>
@@ -1873,6 +1918,7 @@ function timeline() {
       <span id="solo-status" hidden></span>
       <div id="mini" title="Seek within song">${mini}${rows.map(({n,key})=>
         `<div class="mini-curve" data-mini="${n.id}-${key}" style="--tint:${branchColor(n)}">${curveShape(n,key,true)}</div>`).join("")}<b class="mini-loop" hidden></b><i></i></div>
+      <button id="help" class="icon-btn" title="Keyboard shortcuts (?)">${icon("help",16)}</button>
       <label class="row subtle snap">${icon("magnet",15)}
         <select id="snap" aria-label="Timeline snap">${options(["1 bar","1/2","1/4","1/8"],snap===1?"1 bar":"1/"+1/snap)}</select>
       </label>
@@ -2324,6 +2370,7 @@ dock.addEventListener("click",event=>{
   if(!t) return;
   const data=t.dataset;
   if(t.id==="add-parameter") parameterMenu(t);
+  if(t.id==="help") openGuide();
   if(t.hasAttribute("data-curve-menu")) curveMenu(t);
   if(data.pattern) patternMenu(t,node(+data.pattern));
   if(t.id==="edit-pattern") focusNode(chosen.n);
@@ -2425,14 +2472,14 @@ function showMenu(button,label,items,kind="") {
   return true;
 }
 document.addEventListener("pointerdown",e=>{
-  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#transport,.ticks,#mini,#collapse,#menu,#pattern-dialog,.osc .editor")) choose();
+  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#transport,.ticks,#mini,#collapse,#menu,#pattern-dialog,.osc .editor,#help,#guide")) choose();
   if(anchor && !anchor.contains(e.target) && !menu.contains(e.target)) closeMenu();
 });
 menu.addEventListener("keydown",event=>{
-  if(event.key==="Escape") {
+  if(event.key==="Enter" && event.target.matches("#group-name,[data-color]")) {
     event.preventDefault();
     event.stopPropagation();
-    cancelMenu?.();
+    if(event.target.matches("[data-color]")) event.target.click();
     closeMenu(true);
     return;
   }
@@ -2532,7 +2579,6 @@ function groupOptions(g,button) {
   cancelMenu=()=>{rename(original);cancelTint()};
   name.value=original;
   name.oninput=()=>rename(name.value.trim()||"Group");
-  name.onkeydown=e=>{if(e.key==="Enter") { e.preventDefault();closeMenu(true) }};
   menu.querySelector(".danger").onclick=()=>{
     closeMenu();
     song.groups.splice(song.groups.indexOf(g),1);
@@ -2592,7 +2638,12 @@ $("#signals").onclick=()=>showMenu($("#signals"),"Default audio display",views.m
   signalView=v;
   renderLinks();
 }]));
-$("#help").onclick=()=>$("#guide").showModal();
+function openGuide() {
+  const guide=$("#guide");
+  guide.querySelector("details").open=false;
+  guide.showModal();
+  guide.scrollTop=0;
+}
 $("#close").onclick=()=>$("#guide").close();
 function reaches(from,target,visited=new Set()) {
   if(from===target) return true;
@@ -3284,12 +3335,15 @@ document.addEventListener("keydown",event=>{
       paintLoop();
       if(event.target.id==="position") event.target.value="";
       event.target.blur();
-    } else if(anchor) closeMenu(true);
-    else if(drag) finishDrag(true);
+    } else if(anchor) {
+      event.preventDefault();
+      cancelMenu?.();
+      closeMenu(true);
+    } else if(drag) finishDrag(true);
     else if(pending) cancelConnection();
+    else if(inspected || overview) restoreView();
     else if(selection.size) clearSelection();
     else if(chosen) choose();
-    else restoreView();
     return;
   }
   if(drag || anchor) return;
@@ -3330,7 +3384,7 @@ document.addEventListener("keydown",event=>{
   const action={" ":play,"l":()=>$("#loop").click(),"home":()=>$("#start").click(),
     "f":()=>fit(false),"h":()=>setMode("hand"),"v":()=>setMode("pointer"),
     "+":()=>zoom(view.scale*1.2),"=":()=>zoom(view.scale*1.2),"-":()=>zoom(view.scale/1.2),
-    "?":()=>$("#guide").showModal()}[event.key.toLowerCase()];
+    "?":openGuide}[event.key.toLowerCase()];
   if(action) {event.preventDefault(); if(!event.repeat) action()}
 });
 
