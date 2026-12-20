@@ -755,6 +755,9 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
 <main id="canvas" aria-label="Signal graph">
   <div id="dots"></div>
   <div class="tools">
+    <button class="icon-btn" id="undo" aria-label="Undo" title="Undo (⌘Z)" data-icon="undo" disabled></button>
+    <button class="icon-btn" id="redo" aria-label="Redo" title="Redo (⇧⌘Z)" data-icon="redo" disabled></button>
+    <i class="rule"></i>
     <button id="add" class="control" aria-haspopup="true">Add node</button>
     <div class="cluster" aria-label="Canvas mode" role="group">
       <button id="pointer" class="icon-btn" data-icon="pointer" title="Select and move nodes (V)" aria-pressed="true"></button>
@@ -863,7 +866,7 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
       <dt>Navigate notes or move a point</dt><dd><kbd>← ↑ ↓ →</kbd></dd>
       <dt>Toggle focused note</dt><dd><kbd>Enter</kbd></dd>
       <dt>Remove placement or point</dt><dd><kbd>Delete</kbd></dd>
-      <dt>Restore removed curve</dt><dd><kbd>⌘Z</kbd></dd>
+      <dt>Undo / Redo</dt><dd><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dd>
     </dl></section>
     <section><h3>Navigation</h3><dl>
       <dt>UI scale (browser)</dt><dd><kbd>⌘ +</kbd> / <kbd>⌘ −</kbd> / <kbd>⌘ 0</kbd></dd>
@@ -895,6 +898,7 @@ const $ = selector => document.querySelector(selector);
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const seq = (count, draw) => Array.from({length: count}, (_, i) => draw(i)).join("");
 const shapes = {
+  undo:"M10 5 4 11l6 6M4 11h10q6 0 6 6v2", redo:"M14 5l6 6-6 6m6-6H10q-6 0-6 6v2",
   down: "M6 9l6 6 6-6", up: "M6 15l6-6 6 6", back: "M14 5l-7 7 7 7", next: "M9 5l7 7-7 7",
   power: "M12 3v9M7 5.5a8.5 8.5 0 1 0 10 0",
   start: "M5 5v14M19 5L8.5 12 19 19Z", stop: "M5.5 5.5H18.5V18.5H5.5Z",
@@ -1055,7 +1059,7 @@ function makeProject(demo) {
     Object.assign(nodes[drums],{cut:44,high:5});
     link(kit,drums); link(drums,0);
   }
-  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,removedCurves:[],time:demo?8.5:0,
+  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,
     tempo:124,beats:4,unit:4,metronome:false,rhythm:"Auto",follow:true,
     scaleOn:false,root:"A",mode:"Minor",loop:false,loopStart:demo?8:0,loopLength:demo?4:32};
 }
@@ -1778,14 +1782,11 @@ function parameterMenu(button) {
     children:parameterKeys(n).map(key=>[params[key][0],n.curves[key]?"check":"curve",()=>showCurve(n,key),
       {suffix:n.curves[key]?.hidden?"Hidden":""}])
   }]);
-  const removed=song.removedCurves.at(-1);
-  if(removed) items.push(null,["Undo remove "+parameterLabel(removed.n,removed.key),"back",undoCurveRemoval,{suffix:"⌘Z"}]);
   showMenu(button,"Choose a node",items,"parameters");
 }
 function showCurve(n,key) {
   choose();
   if(!n.curves[key]) {
-    song.removedCurves=song.removedCurves.filter(item=>item.n!==n || item.key!==key);
     n.curves[key]={base:n[key],points:[[0,n[key]],[32,n[key]]]};
   }
   n.curves[key].hidden=false;
@@ -1809,19 +1810,12 @@ function curveMenu(button) {
 }
 function detachCurve(n,key) {
   const curve=n.curves[key];
-  song.removedCurves.push({n,key,curve});
   n[key]=curve.base;
   delete n.curves[key];
   syncControl(n,key);
   if(splitPreviews.has(n.id)) refreshPreviews();
   renderDock();
   notice(`Removed ${parameterLabel(n,key)} curve · restored ${readout(n,key)} · Undo ⌘Z`);
-}
-function undoCurveRemoval() {
-  const {n,key,curve}=song.removedCurves.pop();
-  n.curves[key]=curve;
-  showCurve(n,key);
-  notice(`Restored ${nodeLabel(n)} · ${parameterLabel(n,key)} curve`);
 }
 function bounded(key,value) {
   const [,min,max,step]=params[key];
@@ -3162,6 +3156,89 @@ $("#groups").onclick=event=>{
   else focusNode(groupBounds(g));
 };
 
+// The study stores one reversible command per gesture. Normalize the project
+// before comparing so following playback, scrolling and selection stay out of history.
+const journals=new WeakMap();
+function snapshot(project) {
+  const {time,follow,folded,laneScroll,...data}=project;
+  data.nodes=project.nodes.map(n=>{
+    const {editClip,page,division,audition,velocity,...copy}=n;
+    if(n.type==="osc" && n.clips.length) copy.patternId=n.clips[0].patternId;
+    for(const [key,curve] of Object.entries(n.curves)) {
+      if(!curve.inactive) copy[key]=curve.base;
+    }
+    return copy;
+  });
+  data.patterns=project.patterns.map(({octave,...pattern})=>pattern);
+  return JSON.stringify(data);
+}
+function journal() {
+  if(!journals.has(song)) {
+    const current=snapshot(song);
+    journals.set(song,{undo:[],redo:[],current,saved:current});
+  }
+  return journals.get(song);
+}
+function updateHistory() {
+  const history=journal();
+  $("#undo").disabled=!history.undo.length;
+  $("#redo").disabled=!history.redo.length;
+  document.title=`Diva — ${song.name}${history.current===history.saved?"":" •"}`;
+}
+let gesture=false, historyTimer;
+function commitGesture() {
+  clearTimeout(historyTimer);
+  if(!song || drag || gesture || (anchor && menu.classList.contains("colors"))) return;
+  const h=journal(), after=snapshot(song);
+  if(h.current===after) return;
+  h.undo.push({before:h.current,after});
+  if(h.undo.length>100) h.undo.shift();
+  h.current=after;
+  h.redo=[];
+  updateHistory();
+}
+function materialize(data,previous={}) {
+  for(const p of data.patterns) p.octave=previous.patterns?.find(other=>other.id===p.id)?.octave??p.octave??(p.voice===1?2:4);
+  for(const n of data.nodes) if(n.type==="osc") {
+    const old=previous.nodes?.find(other=>other.id===n.id);
+    n.division=old?.division??n.division??16;
+    n.audition=old?.audition??n.audition??true;
+    n.velocity=old?.velocity??n.velocity??true;
+    const c=n.clips.find(c=>c.start===old?.editClip?.start)||n.clips.find(c=>c.start<=previous.time && previous.time<c.start+c.length)||n.clips[0];
+    editPlacement(n,c||null);
+    if(c && old?.editClip?.patternId===c.patternId) n.page=old.page;
+  }
+  return data;
+}
+function travel(redo) {
+  commitGesture();
+  const h=journal(), from=redo?h.redo:h.undo, to=redo?h.undo:h.redo;
+  if(!from.length) return;
+  const command=from.pop();
+  to.push(command);
+  const state=redo?command.after:command.before;
+  const id=selected?.id;
+  clearSelection(); chosen=null; pending=null; dismissCable();
+  Object.assign(song,materialize(JSON.parse(state),song));
+  selected=node(id)||null;
+  if(!selected) view.focused=false;
+  overview=null;
+  render();
+  if(view.auto) fit(); else transform();
+  h.current=snapshot(song);
+  updateHistory();
+  notice(redo?"Redone":"Undone");
+}
+$("#undo").onclick=()=>travel(false);
+$("#redo").onclick=()=>travel(true);
+window.addEventListener("pointerdown",()=>{ commitGesture();gesture=true },true);
+for(const type of ["pointerup","pointercancel","click","keydown","input","change","submit","contextmenu","focusout"]) {
+  window.addEventListener(type,event=>{
+    if(type==="pointerup" || type==="pointercancel" || event.key==="Escape") gesture=false;
+    clearTimeout(historyTimer);
+    historyTimer=setTimeout(commitGesture,0);
+  },true);
+}
 function switchProject(project) {
   clearSelection();
   pause();
@@ -3170,11 +3247,13 @@ function switchProject(project) {
   dismissCable();
   song.folded=folded;
   song=project;
+  journal();
   folded=song.folded??!oscillators().length;
   taps=[];
   setMode("pointer");
   render();
   fit();
+  updateHistory();
 }
 function roomFor(n,x,y,obstacles) {
   return !obstacles.some(o=>o.x<x+n.width+25 && x<o.x+o.width+25 && o.y<y+n.height+22 && y<o.y+o.height+22);
@@ -4014,10 +4093,9 @@ document.addEventListener("keydown",event=>{
     }
   }
   if(event.ctrlKey || event.metaKey) {
-    if(event.key.toLowerCase()==="z" && !event.shiftKey && !anchor && !drag && song.removedCurves.length &&
-        !event.target.matches("input:not([type=range]),select")) {
+    if(event.key.toLowerCase()==="z" && !anchor && !drag && !event.target.matches("input:not([type=range]),textarea")) {
       event.preventDefault();
-      if(!event.repeat) undoCurveRemoval();
+      if(!event.repeat) travel(event.shiftKey);
       return;
     }
     if(event.key.toLowerCase()==="g" && selection.size>1 && !anchor && !drag) {
@@ -4091,6 +4169,7 @@ blank=makeProject(false);
 song=demo;
 render();
 fit();
+updateHistory();
 </script>
 </body>
 </html>
