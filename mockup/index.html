@@ -626,15 +626,25 @@ kbd { font: 11px var(--mono) }
   border-bottom: 1px solid var(--line);
 }
 .note-tools label { display: flex; align-items: center; gap: 8px; color: #c9cbd1 }
-.note-tools .fader { width: clamp(72px,16cqi,160px) }
+.note-tools .fader { width: clamp(72px,16cqi,160px); min-width: 48px }
 .note-tools .parameter .row { gap: 0 }
 .note-tools .parameter output { min-width: 32px; text-align: right }
 .note-tools .rule { margin: 0 }
 .note-tools .toggle { padding: 0 4px; height: 24px; color: var(--muted) }
 .note-tools .toggle[aria-pressed=true] { color: var(--tint); background: color-mix(in srgb,var(--tint) 10%,var(--surface)) }
-@container (max-width: 560px) {
-  .note-tools:has(.pager), .note-tools label { gap: 4px }
-  .note-tools:has(.pager) .fader { width: 48px }
+@container (max-width: 584px) {
+  /* Stack the counts to leave room for the fader and the bar controls. */
+  .note-tools:has(.pager) {
+    display: grid; grid-template-columns: 1fr 1px auto auto 1px auto;
+    grid-template-rows: 1fr 1fr; gap: 0 4px;
+  }
+  .note-tools:has(.pager) > * { grid-row: 1 / -1 }
+  .note-tools:has(.pager) > .grow { display: none }
+  .note-tools:has(.pager) .note-count { grid-area: 1 / 3; align-self: end }
+  .note-tools:has(.pager) > .metric { grid-area: 2 / 3; align-self: start }
+  .note-tools label { gap: 4px }
+  .note-tools:has(.pager) .fader { flex: 1 }
+  .beats:has(:nth-child(12)) .beat { padding: 0 1px; font-size: 11px }
 }
 .piano {
   --keys: 52px; flex: 1; min-height: 0; position: relative; background: var(--well);
@@ -713,11 +723,14 @@ kbd { font: 11px var(--mono) }
 .dial > svg { width: clamp(28px,16cqi,36px); aspect-ratio: 1 }
 .dial span { color: #c9cbd1 }
 .dial output { color: var(--text) }
+@container (max-width: 144px) {
+  .dial .parameter-name { gap: 1px }
+}
 .dial:is(:hover,:active) { background: var(--bar) }
 .dial:focus-visible { outline-color: var(--tint) }
 .splitter .equation { margin-left: auto; color: var(--muted); font: 11px var(--mono) }
 .splitter .editor-head .icon-btn { margin-left: 4px }
-.split-body { display: grid; grid-template-columns: 44% 1fr; min-height: 0; flex: 1 }
+.split-body { display: grid; grid-template-columns: max(160px,44%) 1fr; min-height: 0; flex: 1 }
 .split-processor { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0 }
 .split-processor .row { gap: 4px; padding: 4px 8px 0 4px }
 .split-processor select { flex: 1 }
@@ -2445,7 +2458,7 @@ function roll(n) {
       <span class="metric">Local ${n.page+1}/${p.bars}</span>
       <button data-page="1" title="Next bar" ${n.page+1<p.bars?"":"disabled"}>›</button></div>`:'<span class="subtle metric">Local 1/1</span>'}<span class="metric">16 steps</span>
     </div><div class="piano">
-    <div class="beats" style="grid-template-columns:var(--keys) repeat(${song.beats},1fr)">
+    <div class="beats" style="grid-template-columns:var(--keys) repeat(${song.beats},minmax(0,1fr))">
       <span>${song.beats}/${song.unit}</span>${seq(song.beats,i=>`<span class="beat">${n.page+1}.${i+1}</span>`)}</div>
     <div class="roll" role="group" aria-label="Piano roll · use arrows to move and Enter to toggle a note" style="--beats:${song.beats}">${noteNames.map((note,y)=>{
       const pitch=pitchName(n,y),sharp=note.includes("♯")?"sharp":"";
