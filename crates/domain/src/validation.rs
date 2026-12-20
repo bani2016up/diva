@@ -1,0 +1,343 @@
+use crate::{AssetKind, Controls, Id, NodeKind, PALETTE, Project, Signal, Time, TimeError};
+use std::collections::{HashMap, HashSet};
+use thiserror::Error;
+
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum Error {
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("Unknown {0} {1}")]
+    Missing(&'static str, Id),
+    #[error("Duplicate project identity {0}")]
+    Duplicate(Id),
+    #[error("{0}")]
+    Routing(String),
+    #[error(transparent)]
+    Time(#[from] TimeError),
+}
+
+type Check = Result<(), Error>;
+
+fn require(valid: bool, message: &'static str) -> Check {
+    valid.then_some(()).ok_or(Error::Invalid(message))
+}
+
+fn unique<T: Eq + std::hash::Hash>(entries: &[T]) -> bool {
+    entries.iter().collect::<HashSet<_>>().len() == entries.len()
+}
+
+fn controls(actual: &Controls, expected: Controls) -> Check {
+    require(
+        actual.keys().eq(expected.keys()),
+        "Unexpected or missing parameter binding",
+    )?;
+    require(
+        actual
+            .iter()
+            .all(|(param, &value)| param.spec().accepts(value)),
+        "A musical control is outside its registered range",
+    )
+}
+
+fn disjoint<K: Ord>(slices: &mut [(K, Time, Time)], message: &'static str) -> Check {
+    slices.sort_unstable();
+    require(
+        slices
+            .windows(2)
+            .all(|pair| pair[0].0 != pair[1].0 || pair[0].2 <= pair[1].1),
+        message,
+    )
+}
+
+impl Project {
+    pub fn validate(&self) -> Check {
+        self.validated_ids().map(|_| ())
+    }
+
+    pub(crate) fn validated_ids(&self) -> Result<HashSet<Id>, Error> {
+        require(
+            self.format == "Diva" && self.schema_version == 1,
+            "Unsupported Diva project format or schema version",
+        )?;
+        require(!self.name.trim().is_empty(), "Enter a project name")?;
+        require(
+            self.length > Time::ZERO && self.length.den() == 1,
+            "A song needs a positive whole-bar length",
+        )?;
+        require(
+            (40.0..=240.0).contains(&self.bpm),
+            "Set tempo between 40 and 240 BPM",
+        )?;
+        require(
+            self.meter.beats > 0 && matches!(self.meter.denominator, 4 | 8),
+            "Use a positive meter in quarters or eighths",
+        )?;
+        require(self.scale.root < 12, "Invalid scale root")?;
+        let range = self.loop_range;
+        require(
+            range.start >= Time::ZERO && range.start < range.end && range.end <= self.length,
+            "Loop bounds must form a positive range in the song",
+        )?;
+        range.end.checked_sub(range.start)?;
+
+        let mut ids = HashSet::new();
+        let mut add = |id| {
+            if ids.insert(id) {
+                Ok(())
+            } else {
+                Err(Error::Duplicate(id))
+            }
+        };
+        add(self.id)?;
+        for node in &self.nodes {
+            add(node.id)?;
+        }
+        for cable in &self.connections {
+            add(cable.id)?;
+        }
+        for group in &self.groups {
+            add(group.id)?;
+        }
+        for pattern in &self.patterns {
+            add(pattern.id)?;
+            for note in &pattern.notes {
+                add(note.id)?;
+            }
+        }
+        for placement in &self.placements {
+            add(placement.id)?;
+        }
+        for curve in &self.curves {
+            add(curve.id)?;
+            for point in &curve.points {
+                add(point.id)?;
+            }
+        }
+        for asset in &self.assets {
+            add(asset.id)?;
+        }
+
+        self.validate_graph()?;
+        self.validate_arrangement()?;
+        self.validate_curves()?;
+        self.validate_dependencies(&mut ids)?;
+        Ok(ids)
+    }
+
+    fn validate_graph(&self) -> Check {
+        let masters = self
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Master)
+            .count();
+        require(masters == 1, "A project must contain exactly one Master")?;
+        for node in &self.nodes {
+            require(!node.name.trim().is_empty(), "Enter a node name")?;
+            require(
+                node.x.is_finite() && node.y.is_finite(),
+                "Invalid canvas position",
+            )?;
+            require((node.color as usize) < PALETTE.len(), "Unknown node color")?;
+            require(
+                node.kind == NodeKind::Instrument || node.patch.is_none(),
+                "Only Instruments can load patches",
+            )?;
+            controls(&node.controls, node.kind.controls())?;
+        }
+        self.topological_order()?;
+        for cable in &self.connections {
+            let source = self
+                .node(cable.from)
+                .ok_or(Error::Missing("source", cable.from))?;
+            controls(&cable.controls, source.kind.sends(cable.port))?;
+            require(
+                cable.display.is_none() || source.kind.output(cable.port) == Some(Signal::Audio),
+                "Only audio connections can override their display",
+            )?;
+        }
+        let mut members = HashSet::new();
+        for group in &self.groups {
+            require(
+                !group.name.trim().is_empty() && (group.color as usize) < PALETTE.len(),
+                "Invalid group name or color",
+            )?;
+            require(
+                group.right.is_finite()
+                    && group.bottom.is_finite()
+                    && group.right >= 0.
+                    && group.bottom >= 0.,
+                "Group padding must be finite and nonnegative",
+            )?;
+            require(
+                group.members.len() >= 2,
+                "Select at least two nodes to create a group",
+            )?;
+            for &id in &group.members {
+                require(members.insert(id), "A node can belong to only one group")?;
+                self.node(id).ok_or(Error::Missing("group member", id))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_arrangement(&self) -> Check {
+        for pattern in &self.patterns {
+            require(
+                !pattern.name.trim().is_empty() && pattern.length > Time::ZERO,
+                "A pattern needs a name and a positive length",
+            )?;
+            let mut gates = Vec::with_capacity(pattern.notes.len());
+            for note in &pattern.notes {
+                require(
+                    note.pitch <= 127 && (1..=127).contains(&note.velocity),
+                    "Invalid MIDI pitch or velocity",
+                )?;
+                let end = note.start.checked_add(note.duration)?;
+                require(
+                    note.start >= Time::ZERO && note.duration > Time::ZERO && end <= pattern.length,
+                    "Keep the note inside its pattern",
+                )?;
+                gates.push((note.pitch, note.start, end));
+            }
+            disjoint(&mut gates, "Notes at the same pitch cannot overlap")?;
+        }
+        let mut slices = Vec::with_capacity(self.placements.len());
+        for placement in &self.placements {
+            let pattern = self
+                .pattern(placement.pattern)
+                .ok_or(Error::Missing("pattern", placement.pattern))?;
+            require(
+                self.node(placement.oscillator)
+                    .is_some_and(|node| node.kind == NodeKind::Oscillator),
+                "Place patterns on an Oscillator row",
+            )?;
+            require(
+                [Time::new(1, 2), Time::ONE, Time::bars(2)].contains(&placement.rate),
+                "Use a playback rate of 0.5×, 1× or 2×",
+            )?;
+            let end = placement.start.checked_add(placement.duration)?;
+            let source_end = placement
+                .offset
+                .checked_add(placement.duration.checked_mul(placement.rate)?)?;
+            require(
+                placement.start >= Time::ZERO
+                    && end <= self.length
+                    && placement.duration > Time::ZERO,
+                "Keep the placement inside the song",
+            )?;
+            require(
+                placement.offset >= Time::ZERO && source_end <= pattern.length,
+                "The source slice must fit its pattern",
+            )?;
+            slices.push((placement.oscillator, placement.start, end));
+        }
+        disjoint(
+            &mut slices,
+            "Placements cannot overlap on one Oscillator row",
+        )
+    }
+
+    fn validate_curves(&self) -> Check {
+        let mut targets = HashSet::new();
+        for curve in &self.curves {
+            require(
+                targets.insert(curve.target),
+                "The parameter already has a curve",
+            )?;
+            require(
+                self.base(curve.target) == Some(curve.base),
+                "The parameter binding or curve base is invalid",
+            )?;
+            let spec = curve.target.param().spec();
+            require(
+                curve.override_value.is_none_or(|value| spec.accepts(value)),
+                "The override is outside the parameter range",
+            )?;
+            require(
+                !curve.points.is_empty(),
+                "Hide the row or remove the curve instead of deleting its last point",
+            )?;
+            let mut last = None;
+            for point in &curve.points {
+                require(
+                    point.time >= Time::ZERO
+                        && point.time <= self.length
+                        && last.is_none_or(|time| time < point.time),
+                    "Curve points must have unique, increasing times inside the song",
+                )?;
+                require(
+                    spec.accepts(point.value),
+                    "The point is outside the parameter range",
+                )?;
+                last = Some(point.time);
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_dependencies(&self, ids: &mut HashSet<Id>) -> Check {
+        let mut patches = HashMap::new();
+        for patch in self.nodes.iter().filter_map(|node| node.patch.as_ref()) {
+            if let Some(other) = patches.insert(patch.id, patch) {
+                require(
+                    other == patch,
+                    "A shared patch must identify the same bank and definition",
+                )?;
+                continue;
+            }
+            if !ids.insert(patch.id) {
+                return Err(Error::Duplicate(patch.id));
+            }
+            require(
+                !patch.bank.trim().is_empty() && !patch.version.trim().is_empty(),
+                "The patch needs a bank name and version",
+            )?;
+            require(
+                self.assets.iter().any(|a| {
+                    a.id == patch.definition
+                        && a.kind == AssetKind::Definition
+                        && a.patches.contains(&patch.id)
+                }),
+                "The patch definition is missing from the asset manifest",
+            )?;
+        }
+        let mut paths = HashSet::new();
+        for asset in &self.assets {
+            require(
+                !asset.path.is_empty() && paths.insert(&asset.path),
+                "Asset paths must be unique",
+            )?;
+            require(
+                asset.checksum.len() == 64 && asset.checksum.bytes().all(|b| b.is_ascii_hexdigit()),
+                "Invalid SHA-256 asset checksum",
+            )?;
+            require(
+                !asset.patches.is_empty()
+                    && unique(&asset.patches)
+                    && asset.patches.iter().all(|id| patches.contains_key(id)),
+                "The asset must reference existing patches",
+            )?;
+        }
+        for dependency in &self.requirements {
+            require(
+                [
+                    &dependency.kind,
+                    &dependency.product_id,
+                    &dependency.name,
+                    &dependency.vendor,
+                    &dependency.version,
+                ]
+                .iter()
+                .all(|value| !value.trim().is_empty()),
+                "Incomplete external requirement",
+            )?;
+            require(
+                !dependency.nodes.is_empty()
+                    && unique(&dependency.nodes)
+                    && dependency.nodes.iter().all(|&id| self.node(id).is_some()),
+                "The external requirement must reference existing nodes",
+            )?;
+        }
+        Ok(())
+    }
+}
