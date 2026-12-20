@@ -16,7 +16,7 @@ The ranking below is an engineering hypothesis. No native performance measuremen
 | Highest · Song time and multiple rates | Loops, seeks and overlapping sources can disagree at boundaries | Compare an event log against the [worked example](signal-model.md#song-time) across repeated runs and buffer sizes | One project tempo with relative rates |
 | High · Native editing under load | A large graph can make dragging and note entry lag | Measure input-to-display latency and frame times during playback and continuous edits | Limit detail at distant zoom levels |
 | High · Analysis on every connection | Spectrum work scales with the number of visible signals | Compare identical playback with analysis off, selected only and all visible. Record CPU, memory, frame times and audio dropouts. | Analyze the selected connection first |
-| High · Nested routing | Shared inputs, feedback and deep nesting complicate execution and validation | Compare a nested graph with its flattened equivalent. Try a cycle and verify recovery. | Start with acyclic routing and a simple Audio Pack |
+| High · Shared routing | A shared effect must process its combined inputs once | Feed one Reverb from two Instruments. Remove one connection and verify the other path. Try a cycle and verify recovery. | Start with an acyclic graph |
 | High · Frequency splitting | Two filtered paths may change level or phase when recombined | Measure isolated tones around the crossover and the recombined signal against a stated target | Start with one pass-through output |
 | Deferred · VST hosting | Third-party processing adds compatibility, state and failure cases | Revisit with a separate proposal and a list of required plugins | Exclude from the first release |
 
@@ -33,7 +33,7 @@ These cuts protect a first experiment. They do not remove capabilities from the 
 | What is the Instrument output? | Decide if it needs its own node. Resolve shared paths, splitting, recombination and coloring. |
 | Which graphs are valid? | Feedback, maximum practical depth, channel layouts, fan-in, fan-out and behavior during edits |
 | Which information belongs on a connection? | Spectrum, level, clipping, note activity, refresh behavior and per-connection overrides |
-| How should Rune render the graph? | Measure pan, pinch zoom and transitions from previews to controls on the target Mac. Repeat with playback and visible analyzers. |
+| How should Rune render the graph? | Measure pan and pinch zoom with fixed node geometry on the target Mac. Repeat with playback and visible analyzers. |
 | How will the project be distributed? | Economics, licensing, availability and whether the working name will remain |
 
 ## Performance review proposal

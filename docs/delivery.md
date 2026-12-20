@@ -16,9 +16,9 @@ The IDs below are local planning references. The first milestone is one playable
 | D6 | Edit one connected phrase in a native workspace | D3 | A musician enters notes, connects compatible ports and moves a node without changing event times |
 | D7 | Play the integrated phrase | D4, D5, D6 | The phrase starts, stops and repeats as specified. Capture audio and interaction measurements. |
 | D8 | Arrange multiple Oscillators and Instruments | D7 | Intro, fill and bass enter at the specified bars. Two sources share one Instrument. |
-| D9 | Process audio through an Audio Pack | D7 | Compare dry and processed output. Verify independent input gains and effect order. |
+| D9 | Connect standalone effects on the canvas | D7 | Compare dry and processed output. Verify effect order and shared inputs. Grouping and ungrouping preserve every route. |
 | D10 | Inspect a signal and color a branch | D7 | Compare two connections. An override survives a default change. Recoloring leaves audio unchanged. |
-| D11 | Nest Audio Packs and split outputs | D9 | Validate both bands, recombination and an invalid graph against agreed contracts |
+| D11 | Split frequency bands and recombine them in Blender | D9 | Verify both bands, independent gains, recombination and recovery from an invalid connection |
 | D12 | Insert an Arpeggiator | D8, core review | A held chord becomes ordered notes. Bypass restores the chord without hanging notes. |
 
 ```mermaid

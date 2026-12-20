@@ -8,28 +8,36 @@ Diva is a concept for a native digital audio workstation. Compose a whole song b
 
 Download [the standalone HTML file](mockup/index.html) and open it locally in a desktop browser. It works offline without a build or server. The mockup is silent. Playback, meters and spectra are simulated. Reloading resets both projects.
 
-- Pinch over a node or use **⌘ + scroll** to reveal its controls on the canvas. Click a preview to center it. **Esc** returns to the previous view.
-- Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Click the condensed timeline to seek.
-- Zoom into **Air & Space** and change **Routing** from **Parallel** to **Serial**. Follow the cables between EQ, Reverb, Delay and Compressor. Drag a dial vertically to adjust it.
+- Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
+- Zoom into **Chords** to edit notes and velocity. Press **Space** to follow the pattern and the song together. Drag the top of the timeline to resize it.
+- Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.
+- Choose **Ungroup** in the **Air & Space** menu. All cables stay connected. Shift-click node headers, then press **⌘G** to create a visual group.
 - Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator**. Click a solid connection to inspect its level and spectrum.
 - Open **Night Drive → Blank canvas** to build a path from scratch. Click an output, then an input. Use **?** for shortcuts.
 
 The [mockup review guide](docs/workspace.md#desktop-mockup) covers the design choices and limits of this example.
 
-| [Oscillator at editing scale](mockup/piano-roll.png) | [Audio Pack at editing scale](mockup/audio-pack.png) |
+| [Oscillator at editing scale](mockup/piano-roll.png) | [Shared effects at editing scale](mockup/effects.png) |
 | --- | --- |
-| ![Chords with notes and velocity inside its node](mockup/piano-roll.png) | ![Air and Space with parallel Reverb and Delay branches](mockup/audio-pack.png) |
+| ![Chords with notes and velocity inside its node](mockup/piano-roll.png) | ![Sub Pulse feeds Reverb across the Air and Space group boundary](mockup/effects.png) |
 
 ## Signal flow
 
 ```mermaid
 flowchart LR
     A["Oscillator · Chords"] -->|MIDI| K["Instrument · Glass Keys"]
-    B["Oscillator · Fill"] -->|MIDI| K
-    K -->|Audio| P["Audio Pack · Air & Space"]
-    P -->|Audio| M["Master"]
     C["Oscillator · Bassline"] -->|MIDI| S["Instrument · Sub Pulse"]
-    S -->|Audio| M
+    K --> E
+    subgraph G["Air & Space · visual group"]
+        E[EQ] --> D[Delay] --> P[Compressor]
+        E --> R[Reverb] --> P
+    end
+    S --> R
+    S --> X[Splitter]
+    X -->|High| T[Saturator] --> B[Blender]
+    X -->|Low| B
+    P --> M[Master]
+    B --> M
     M --> D["Headphones"]
 ```
 

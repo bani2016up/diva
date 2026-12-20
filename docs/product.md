@@ -13,7 +13,7 @@ A programmer can reason about inputs, outputs, rates and composition. A musician
 | What plays, how fast, and how often? | A MIDI pattern in an Oscillator, its rate and repetition settings |
 | When does it enter the song? | Its placement on the project timeline |
 | What makes the sound? | The Instrument receiving those notes |
-| What gets mixed, processed or split? | An Audio Pack and its exposed ports |
+| What gets mixed, processed or split? | Connections between effects, Blender and Splitter on the canvas |
 | Where did that peak appear? | Signal displays on individual connections |
 | What reaches my headphones? | Audio routed to Master |
 
@@ -24,8 +24,8 @@ There is no required track object. One Instrument can play several patterns. A s
 1. Place an Oscillator on the canvas. Enter a chord pattern, give it a rate and repeat it for the intro.
 2. Connect it to a keyboard Instrument. Send the Instrument to Master and start playback.
 3. Add a second Oscillator for a short fill. Send it to the same Instrument later in the song.
-4. Insert an Audio Pack. Blend inputs, apply EQ and compression, then send different frequency ranges through separate paths.
-5. Compare the signal before and after the Audio Pack. Find the loudest stage without opening every processor.
+4. Connect EQ and Compressor on the canvas. Use Splitter to process two frequency bands separately. Set their levels in Blender.
+5. Compare signals before and after each effect. Find the loudest stage by following its connections.
 6. Bring in a bass Instrument for the next section. Give its branch a distinct color. Edit the timing without rebuilding the graph.
 7. Play through the full arrangement. The intro, fill and bass entrance happen in sequence even when individual patterns repeat.
 
@@ -36,7 +36,7 @@ The [signal model](signal-model.md) describes the ports. The [workspace proposal
 | Horizon | Capability |
 | --- | --- |
 | Core | Free canvas, full-song timeline, MIDI note entry, Oscillator rate and repetition, Instruments, audio routing and Master output |
-| Core | Audio Packs with multiple inputs and outputs, a Blender, effects, nested Audio Packs and a Splitter |
+| Core | Standalone effects, shared inputs, parallel paths, optional Blender and Splitter nodes, and visual groups on one canvas |
 | Core design | Native responsiveness, true black theme, editable Instrument colors and signal displays with defaults and individual overrides |
 | Next layer | MIDI processors between Oscillator and Instrument. Start with an Arpeggiator that turns a held chord into a sequence. |
 | Deferred | VST hosting. A future plugin node would expose the ports its plugin supports. No plugin host is required for the first version. |
