@@ -838,7 +838,7 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
     <div class="row" role="group" aria-label="Playback">
       <button id="start" class="icon-btn" data-icon="start" title="Go to start (Home)"></button>
       <button id="stop" class="icon-btn" data-icon="stop" title="Stop and rewind"></button>
-      <button id="play" class="icon-btn" data-icon="play" aria-pressed="false" title="Play visual preview (Space)"></button>
+      <button id="play" class="icon-btn" data-icon="play" aria-pressed="false" title="Play demo mix (Space)"></button>
       <i class="rule"></i>
       <input id="position" class="metric" aria-label="Bar, beat, sixteenth" title="Go to bar.beat.sixteenth" spellcheck="false">
       <button id="follow" class="icon-btn" data-icon="follow" aria-pressed="true" title="Follow playback in piano rolls"></button>
@@ -864,6 +864,22 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
   </form>
 </dialog>
 <input id="open-file" type="file" accept=".json" hidden>
+<dialog id="export" aria-labelledby="export-heading">
+  <form id="export-form" class="sheet">
+    <h2 id="export-heading">Export WAV · Stereo Master</h2>
+    <p>Demo synth and simplified effects. End is exclusive. No notes start during the tail.</p>
+    <label>Range<select id="wave-range"><option>Full song</option><option>Loop</option><option>Selection</option><option>Custom</option></select></label>
+    <label>Start bar<input id="wave-start" type="number" step="any" min="1" max="33" required></label>
+    <label>End bar<input id="wave-end" type="number" step="any" min="1" max="33" required></label>
+    <label>Tail in seconds<input id="wave-tail" type="number" step="0.1" min="0" max="30" value="0" required></label>
+    <label>Sample rate<select id="wave-rate"><option value="44100">44.1 kHz</option><option value="48000" selected>48 kHz</option></select></label>
+    <label>Format<select id="wave-depth"><option value="16">16-bit PCM</option><option value="24" selected>24-bit PCM</option><option value="32">32-bit float</option></select></label>
+    <label>Normalize peak to −1 dBFS<input type="checkbox" id="wave-normalize"></label>
+    <output id="wave-info" aria-live="polite"></output>
+    <div class="row"><button class="control" id="cancel-render" type="button">Cancel</button>
+      <button class="control primary" id="render" type="submit">Export WAV</button></div>
+  </form>
+</dialog>
 <dialog id="resources"><h2>Project dependencies</h2><p id="requirements" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
   <form method="dialog"><button class="control">Close</button></form></dialog>
 <dialog id="new-project">
@@ -910,7 +926,7 @@ button:where(:not(:disabled,.port,.clip,.cell,.switch,#resize)):active { backgro
       <dt>Open this guide</dt><dd><kbd>?</kbd></dd>
     </dl></section>
   </div>
-  <p class="subtle">This mockup is silent. Playback, spectra and meters are simulated. Reload to reset both projects.</p>
+  <p class="subtle">Playback and WAV export use a demo synth and simplified effects. Meters, spectra and the metronome are visual simulations. Save your changes before reloading.</p>
   <details>
     <summary>Editing and routing tips</summary>
     <p>Use Project to create, open or save. Save writes to a linked project folder or downloads a self-contained .diva.json file. Open reads that file. Missing dependencies block playback and export.</p>
@@ -1204,11 +1220,15 @@ function valueAt(n,key,time) {
   const point=curve.points.findLast(([t])=>t<=time)||curve.points[0];
   return decode(key,point[1]);
 }
+function sourceEnabled(n,t) {
+  return !valueAt(n,"muted",t) && (valueAt(n,"solo",t) ||
+    !song.nodes.some(other=>other.type===n.type && valueAt(other,"solo",t)));
+}
 function scheduled(n,cache=new Map()) {
   if(cache.has(n)) return cache.get(n);
   let result;
   if(n.type==="osc") {
-    result=n.clips.flatMap(c=>sliceNotes(patternFor(c),c)).map(([t,k,v,d])=>
+    result=n.clips.flatMap(c=>sliceNotes(patternFor(c),c)).filter(([t])=>sourceEnabled(n,t)).map(([t,k,v,d])=>
       [t,k,clamp(Math.round(v*valueAt(n,"strength",t)/100),1,127),d]);
   } else {
     const events=incoming(n.id).flatMap(e=>scheduled(node(e.from),cache));
@@ -2445,8 +2465,44 @@ function range(n,key) {
     ${parameterFader(n,key,`aria-label="${spec(key)[0]}" data-field="${key}"`)}</label>`;
 }
 let audioContext;
+// Stream the same demo mix in short buffers. A seek or a committed edit
+// discards queued audio. The visual transport still works without Web Audio.
+const voices=new Set();
+let preview=null;
+function silence() {
+  preview=null;
+  for(const source of voices) source.stop();
+  voices.clear();
+}
+function queuePreview() {
+  if(!playing || !audioContext || audioContext.state!=="running") return;
+  const ctx=audioContext,rate=ctx.sampleRate,end=song.loop?song.loopStart+song.loopLength:32;
+  const framesPerBar=rate*60/song.tempo*song.beats*4/song.unit;
+  if(!preview || preview.until<ctx.currentTime-.05) {
+    preview={frame:0,until:ctx.currentTime,render:demoRenderer(song.time,end,rate),
+      count:Math.round((end-song.time)*framesPerBar)};
+  }
+  while(preview.until<ctx.currentTime+.12 && preview.frame<preview.count) {
+    const count=Math.min(2048,preview.count-preview.frame);
+    const data=new Float32Array(2*count),buffer=ctx.createBuffer(2,count,rate);
+    preview.render(data,preview.frame,count);
+    for(let i=0;i<2;i++) {
+      const samples=buffer.getChannelData(i);
+      for(let j=0;j<count;j++) samples[j]=data[2*j+i];
+    }
+    const source=ctx.createBufferSource();
+    source.buffer=buffer;
+    source.connect(ctx.destination);
+    voices.add(source);
+    source.onended=()=>voices.delete(source);
+    source.start(preview.until);
+    preview.frame+=count;
+    preview.until+=count/rate;
+  }
+}
+
 function audition(n,key,velocity) {
-  if(missing().length || muted(n)) return;
+  if(missing().length || muted(n) || !window.AudioContext) return;
   const ctx=audioContext??=new AudioContext();
   ctx.resume();
   const tone=ctx.createOscillator(), gain=ctx.createGain(), now=ctx.currentTime;
@@ -2455,6 +2511,8 @@ function audition(n,key,velocity) {
   gain.gain.linearRampToValueAtTime(.12*velocity/127,now+.008);
   gain.gain.exponentialRampToValueAtTime(.0001,now+.37);
   tone.connect(gain).connect(ctx.destination);
+  voices.add(tone);
+  tone.onended=()=>voices.delete(tone);
   tone.start(now);
   tone.stop(now+.38);
 }
@@ -3313,6 +3371,7 @@ function commitGesture() {
   if(!song || drag || gesture || (anchor && menu.classList.contains("colors"))) return;
   const h=journal(), after=snapshot(song);
   if(h.current===after) return;
+  if(playing) silence();
   h.undo.push({before:h.current,after});
   if(h.undo.length>100) h.undo.shift();
   h.current=after;
@@ -3336,6 +3395,7 @@ function travel(redo) {
   commitGesture();
   const h=journal(), from=redo?h.redo:h.undo, to=redo?h.undo:h.redo;
   if(!from.length) return;
+  if(playing) silence();
   const command=from.pop();
   to.push(command);
   const state=redo?command.after:command.before;
@@ -3361,6 +3421,195 @@ for(const type of ["pointerup","pointercancel","click","keydown","input","change
     historyTimer=setTimeout(commitGesture,0);
   },true);
 }
+// Browser sound study. Render in small stereo blocks, sharing the MIDI scheduler
+// with the canvas. The native engine has a separate sample-accurate contract.
+function demoRenderer(start,end,rate) {
+  const block=256, framesPerBar=rate*60/song.tempo*song.beats*4/song.unit;
+  const order=[], cache=new Map(), rendered=new Map();
+  const buffer=()=>new Float32Array(2*block);
+  const amplitude=db=>10**(db/20);
+  function prepare(n) {
+    if(rendered.has(n)) return rendered.get(n);
+    const unit={n,out:buffer(),routes:[],states:[{},{}]};
+    if(n.type==="inst") {
+      unit.pre=buffer();
+      unit.notes=scheduled(n,cache).filter(([t])=>t>=start-EPS && t<end-EPS).map(([t,k,v,d])=>{
+        const on=Math.round((t-start)*framesPerBar);
+        const off=Math.round((Math.min(t+d,end)-start)*framesPerBar);
+        return {on,off,velocity:v/127,frequency:440*2**((k-69)/12),attack:rate*valueAt(n,"attack",t)/1000,
+          release:rate*valueAt(n,"release",Math.min(t+d,end))/1000};
+      });
+    } else {
+      unit.routes=incoming(n.id).map(e=>({e,source:prepare(node(e.from))}));
+      if(n.type==="splitter") unit.other=buffer();
+    }
+    rendered.set(n,unit);
+    order.push(unit);
+    return unit;
+  }
+  const master=prepare(node(0));
+  function voice(unit,frame,t) {
+    const {n,pre,out}=unit;
+    pre.fill(0);
+    if(!sourceEnabled(n,t)) return;
+    const theta=(valueAt(n,"pan",t)+100)*Math.PI/400;
+    const l=Math.cos(theta),r=Math.sin(theta),volume=amplitude(valueAt(n,"gain",t));
+    for(const {on,off,velocity,frequency,attack,release} of unit.notes) {
+      if(on>=frame+block || off+release<=frame) continue;
+      for(let j=Math.max(frame,on);j<Math.min(frame+block,off+release);j++) {
+        const age=(j-on)/rate, phase=2*Math.PI*age*frequency;
+        const envelope=Math.min(1,(Math.min(j,off)-on)/Math.max(1,attack))*(j<off?1:1-(j-off)/release);
+        const wave=n.voice===2?Math.sin(phase*.4+9*(1-Math.exp(-80*age)))*Math.exp(-18*age):
+          Math.sin(phase)+(n.voice===0?.3*Math.sin(2*phase):.18*Math.sin(3*phase));
+        const v=wave*velocity*.22*envelope,i=(j-frame)*2;
+        pre[i]+=v*l;pre[i+1]+=v*r;
+      }
+    }
+    for(let i=0;i<out.length;i++) out[i]=pre[i]*volume;
+  }
+  function process(unit,t) {
+    const {n,out,other,states}=unit;
+    const val=k=>valueAt(n,k,t);
+    for(const {e,source} of unit.routes) {
+      const feed=e.out?source.other:source.pre && val(tapKey(e))==="Pre"?source.pre:source.out;
+      const gain=amplitude(val(sendKey(e)));
+      for(let i=0;i<out.length;i++) out[i]+=gain*feed[i];
+    }
+    if(other) other.set(out);
+    const type=other?val("processor"):n.type;
+    if(type==="master") {
+      const gain=amplitude(val("gain"));
+      for(let i=0;i<out.length;i++) out[i]*=gain;
+    } else if(!val("bypass") && fields[type]) {
+      if(type==="verb" || type==="delay") {
+        for(let c=0;c<2;c++) {
+          const s=states[c],ring=s.buffer??=new Float32Array(rate);
+          const length=Math.round(rate*(type==="verb"?.063+c*.011:val("time")/1000));
+          const feedback=type==="verb"?10**(-3*length/(rate*val("decay"))):val("feedback")/100;
+          const wet=type==="verb"?val("wet")/100:.4;
+          let pos=s.pos||0;
+          for(let i=c;i<out.length;i+=2) {
+            const echo=ring[(pos+rate-length)%rate];
+            ring[pos]=out[i]+echo*feedback;
+            out[i]=out[i]*(1-wet)+echo*wet;
+            pos=(pos+1)%rate;
+          }
+          s.pos=pos;
+        }
+      } else if(type==="sat") {
+        const gain=amplitude(val("drive")),mix=val("mix")/100;
+        for(let i=0;i<out.length;i++) out[i]+=mix*(Math.tanh(out[i]*gain)-out[i]);
+      } else if(type==="comp") {
+        const threshold=amplitude(val("threshold")),exponent=1/val("ratio")-1;
+        for(let i=0;i<out.length;i++) if(Math.abs(out[i])>threshold) out[i]*=(Math.abs(out[i])/threshold)**exponent;
+      } else if(type==="eq") {
+        const alpha=1-Math.exp(-2*Math.PI*val("cut")/rate),shelf=amplitude(val("high"))-1;
+        for(let i=0;i<out.length;i++) {
+          const s=states[i%2];
+          s.low=(s.low||0)+alpha*(out[i]-(s.low||0));
+          s.mid=(s.mid||0)+.4*(out[i]-(s.mid||0));
+          out[i]=out[i]-s.low+shelf*(out[i]-s.mid);
+        }
+      }
+    }
+    if(other) for(let i=0;i<out.length;i++) other[i]-=out[i];
+  }
+  return (data,offset,count)=>{
+    for(let frame=offset;frame<offset+count;frame+=block) {
+      const t=Math.min(end,start+frame/framesPerBar);
+      for(const unit of order) {
+        unit.out.fill(0);
+        if(unit.notes) voice(unit,frame,t);
+        else process(unit,t);
+      }
+      data.set(master.out.subarray(0,2*Math.min(block,offset+count-frame)),2*(frame-offset));
+    }
+  };
+}
+function wav(samples,rate,bits,gain) {
+  const width=bits/8,header=bits===32?56:44;
+  const bytes=new ArrayBuffer(samples.length*width+header),view=new DataView(bytes);
+  const label=(at,s)=>[...s].forEach((letter,i)=>view.setUint8(at+i,letter.charCodeAt(0)));
+  const u32=(at,v)=>view.setUint32(at,v,true),u16=(at,v)=>view.setUint16(at,v,true);
+  label(0,"RIFF");u32(4,bytes.byteLength-8);label(8,"WAVEfmt ");u32(16,16);
+  u16(20,bits===32?3:1);u16(22,2);u32(24,rate);u32(28,rate*2*width);u16(32,2*width);u16(34,bits);
+  if(bits===32) {label(36,"fact");u32(40,4);u32(44,samples.length/2)}
+  label(header-8,"data");u32(header-4,bytes.byteLength-header);
+  for(let i=0,pos=header;i<samples.length;i++,pos+=width) {
+    const v=samples[i]*gain;
+    if(bits===32) view.setFloat32(pos,v,true);
+    else {
+      const limit=2**(bits-1),value=clamp(Math.round(v*limit),-limit,limit-1);
+      view.setInt16(pos,value,true);
+      if(bits===24) view.setInt8(pos+2,value>>16);
+    }
+  }
+  return new Blob([bytes],{type:"audio/wav"});
+}
+function waveOptions() {
+  const start=$("#wave-start").valueAsNumber-1,end=$("#wave-end").valueAsNumber-1;
+  const tail=$("#wave-tail").valueAsNumber,rate=+$("#wave-rate").value,bits=+$("#wave-depth").value;
+  const frames=Math.round(((end-start)*60/song.tempo*song.beats*4/song.unit+tail)*rate);
+  const error=!(end>start && start>=0 && end<=32 && frames>0 && tail>=0 && tail<=30)?"Check range and tail.":
+    frames>16000000?"Shorten the range. The mock supports up to 16 million frames.":"";
+  $("#render").disabled=!!error;
+  $("#wave-info").textContent=error||`${(frames/rate).toFixed(3)} s · ${frames.toLocaleString("en-US")} frames · ${(frames*bits/4e6).toFixed(1)} MB`;
+  return {start,end,rate,bits,frames,error};
+}
+function waveRange() {
+  const kind=$("#wave-range").value,items=clipSelection();
+  if(kind!=="Custom") {
+    const loop=kind==="Loop",selection=kind==="Selection";
+    $("#wave-start").value=1+(loop?song.loopStart:selection?Math.min(...items.map(({c})=>c.start)):0);
+    $("#wave-end").value=1+(loop?song.loopStart+song.loopLength:selection?Math.max(...items.map(({c})=>c.start+c.length)):32);
+  }
+  waveOptions();
+}
+function exportDialog() {
+  if(missing().length) return showRequirements();
+  pause();
+  const range=$("#wave-range");
+  range.options[2].disabled=!chosen;
+  range.value=chosen?"Selection":song.loop?"Loop":"Full song";
+  waveRange();
+  $("#export").showModal();
+}
+$("#wave-range").onchange=waveRange;
+$("#export-form").oninput=event=>{
+  if(["wave-start","wave-end"].includes(event.target.id)) $("#wave-range").value="Custom";
+  waveOptions();
+};
+$("#cancel-render").onclick=()=>$("#export").close();
+$("#export-form").onsubmit=async event=>{
+  event.preventDefault();
+  const {start,end,rate,bits,frames,error}=waveOptions();
+  if(error || missing().length) return;
+  const normalize=$("#wave-normalize").checked;
+  const controls=[...event.target.querySelectorAll("input,select,[type=submit]")];
+  const job={},dialog=$("#export"),info=$("#wave-info");
+  dialog.job=job;
+  controls.forEach(el=>el.disabled=true);
+  try {
+    const render=demoRenderer(start,end,rate), samples=new Float32Array(2*frames);
+    for(let f=0;f<frames;f+=131072) {
+      info.textContent="Rendering "+Math.round(f*100/frames)+"%";
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(!dialog.open || dialog.job!==job) return;
+      render(samples.subarray(2*f),f,Math.min(131072,frames-f));
+    }
+    const peak=maxAmplitude(samples);
+    if(!Number.isFinite(peak)) throw Error("Invalid output. Check levels.");
+    if(!peak && !confirm("Master is silent in this range. Export silence?")) return;
+    if(peak>1 && !normalize && bits!==32 && !confirm("Peak "+db(20*Math.log10(peak))+". PCM will clip. Continue?")) return;
+    download(wav(samples,rate,bits,normalize && peak?10**(-1/20)/peak:1),song.name+".wav");
+    dialog.close();
+    notice("WAV download requested · source peak "+db(20*Math.log10(peak)));
+  } catch(e) { alert("Export failed. "+e.message) }
+  finally {
+    if(dialog.job===job) {controls.forEach(el=>el.disabled=false);waveOptions()}
+  }
+};
+
 // The portable mock format contains built-in demo voices only. External
 // requirements stay visible and unresolved until opened by a compatible host.
 const fileHandles=new WeakMap();
@@ -3837,6 +4086,7 @@ function followSeek() {
 function seek(x) {
   const box=$(dock.classList.contains("collapsed")?"#mini":".ticks").getBoundingClientRect();
   const size=ticksPerBar();
+  silence();
   song.time=clamp(Math.round((x-box.left)/box.width*32*size)/size,0,32-1/size);
   position();
 }
@@ -4202,6 +4452,7 @@ $("#position").onchange=event=>{
     notice("Enter a bar from 1 to 32, optionally followed by beat and sixteenth.");
     return;
   }
+  silence();
   song.time=bar-1+(beat-1)/song.beats+(step-1)/ticksPerBar();
   followSeek();
 };
@@ -4348,6 +4599,7 @@ function refreshActivity() {
   updateOutput();
 }
 function pause() {
+  silence();
   playing=false;
   cancelAnimationFrame(request);
   paintPulse();
@@ -4355,7 +4607,7 @@ function pause() {
   refreshActivity();
   $("#play").setAttribute("aria-pressed",false);
   $("#play").innerHTML=icon("play");
-  $("#play").title="Play visual preview (Space)";
+  $("#play").title="Play demo mix (Space)";
 }
 function frame(now) {
   if(!playing) return;
@@ -4363,6 +4615,7 @@ function frame(now) {
   song.time+=elapsed*song.tempo/(60000*song.beats*4/song.unit);
   previousTime=now;
   if(song.loop && song.time>=song.loopStart+song.loopLength) {
+    silence();
     song.time=song.loopStart+(song.time-song.loopStart)%song.loopLength;
   } else if(song.time>=32) {
     song.time=32;
@@ -4370,6 +4623,7 @@ function frame(now) {
     pause();
     return;
   }
+  queuePreview();
   if(now-lastPaint>33) {
     lastPaint=now;
     position();
@@ -4382,17 +4636,23 @@ function play() {
   if(playing) return pause();
   if(song.loop && (song.time<song.loopStart || song.time>=song.loopStart+song.loopLength)) song.time=song.loopStart;
   else if(song.time>=32) song.time=0;
+  silence();
   playing=true;
+  if(window.AudioContext) {
+    audioContext??=new AudioContext();
+    audioContext.resume().then(queuePreview).catch(()=>notice("Audio unavailable · visual preview only"));
+    queuePreview();
+  }
   position();
   refreshActivity();
   previousTime=performance.now();
   $("#play").setAttribute("aria-pressed",true);
   $("#play").innerHTML=icon("pause");
-  $("#play").title="Pause visual preview (Space)";
+  $("#play").title="Pause demo mix (Space)";
   request=requestAnimationFrame(frame);
 }
 $("#play").onclick=play;
-$("#start").onclick=()=>{song.time=0; position(); followSeek()};
+$("#start").onclick=()=>{silence();song.time=0; position(); followSeek()};
 $("#stop").onclick=()=>{pause(); song.time=0; renderGraph(); position(); followSeek()};
 document.addEventListener("keydown",event=>{
   if($("dialog[open]") || (event.altKey && event.key!=="Escape")) return;
@@ -4476,6 +4736,7 @@ document.addEventListener("keydown",event=>{
     return;
   }
   if(event.target.closest(".ticks") && ["ArrowRight","ArrowLeft"].includes(event.key)) {
+    silence();
     song.time=clamp(song.time+(event.key==="ArrowRight"?snap:-snap),0,32-1/ticksPerBar());
     position();
     followSeek();
