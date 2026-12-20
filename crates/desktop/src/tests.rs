@@ -2,9 +2,7 @@ use super::*;
 use rune::{Env, Runtime};
 
 pub fn run_workspace() -> Runtime<Workspace> {
-    let mut rt = Runtime::new(
-        Workspace::default(),
-        view,
+    let mut rt = application().headless_runtime(
         (1512., 982.),
         Env {
             system_dark: true,
@@ -64,4 +62,86 @@ fn canceling_a_resize_from_compact_mode_keeps_the_expanded_height() {
     assert_eq!(rt.presented("timeline").unwrap().0[3], 37.);
     click(&mut rt, "toggle-timeline");
     assert_eq!(rt.presented("timeline").unwrap().0[3], 255.);
+}
+
+#[test]
+fn canvas_tools_return_from_zoom_without_resizing_the_timeline() {
+    let mut rt = run_workspace();
+    for tool in ["pan-tool", "select-tool", "zoom-in", "zoom-in"] {
+        click(&mut rt, tool);
+    }
+    assert!(rt.find("back-to-graph").is_some());
+    click(&mut rt, "back-to-graph");
+    assert!(rt.find("back-to-graph").is_none());
+    click(&mut rt, "zoom-out");
+    click(&mut rt, "fit-canvas");
+    assert_eq!(rt.presented("timeline").unwrap().0[3], 255.);
+}
+
+#[test]
+fn wheel_zoom_and_trackpad_pinch_work_inside_the_canvas_only() {
+    let mut rt = run_workspace();
+    let mut zoom = rune::WheelEvent::new(0., 48.);
+    zoom.mods.cmd = true;
+    zoom.x = 322.;
+    zoom.y = 760.;
+    zoom.phase = rune::GesturePhase::Ended;
+    rt.wheel_event(zoom);
+    rt.frame(0.);
+    assert!(rt.find("back-to-graph").is_none());
+    rt.frame(0.35);
+    zoom.y = 200.;
+    zoom.phase = rune::GesturePhase::Moved;
+    rt.pointer_move(zoom.x, zoom.y);
+    rt.wheel_event(zoom);
+    rt.frame(0.);
+    assert!(
+        rt.find("back-to-graph").is_some(),
+        "manual camera {:?}",
+        rt.state.canvas.manual
+    );
+    click(&mut rt, "fit-canvas");
+    let mut pinch = rune::MagnifyEvent::new(0.5);
+    pinch.x = 500.;
+    pinch.y = 450.;
+    rt.magnify_event(pinch);
+    rt.frame(0.);
+    assert!(rt.find("back-to-graph").is_some());
+}
+
+pub fn key(rt: &mut Runtime<Workspace>, key: rune::Key, mods: rune::Mods) {
+    rt.key(rune::KeyEvent { key, mods });
+    rt.frame(0.);
+}
+
+#[test]
+fn hotkeys_pan_and_restore_the_exact_anchor() {
+    use rune::{Key, Mods};
+    let mut rt = run_workspace();
+    key(&mut rt, Key::Text("h".into()), Mods::NONE);
+    assert!(rt.state.canvas.pan_tool);
+    let at = (220., 205.);
+    rt.pointer_down(at.0, at.1);
+    rt.pointer_move(245., 211.);
+    rt.pointer_up(245., 211.);
+    rt.frame(0.);
+    let camera = rt.state.canvas.manual.unwrap();
+    assert_eq!((camera.x, camera.y), (25., 6.));
+    key(&mut rt, Key::Text("v".into()), Mods::NONE);
+    assert!(!rt.state.canvas.pan_tool);
+    let mut zoom = rune::WheelEvent::new(0., 48.);
+    zoom.mods.cmd = true;
+    zoom.x = at.0;
+    zoom.y = at.1;
+    rt.wheel_event(zoom);
+    rt.frame(0.);
+    let after = rt.state.canvas.manual.unwrap();
+    assert!(after.zoom > camera.zoom);
+    let pointer = [at.0, at.1 - 40.];
+    let point = after.screen(camera.world(pointer));
+    assert!((point[0] - pointer[0]).abs() < 0.001 && (point[1] - pointer[1]).abs() < 0.001);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(rt.state.canvas.manual, Some(camera));
+    key(&mut rt, Key::Text("f".into()), Mods::NONE);
+    assert!(rt.state.canvas.manual.is_none());
 }

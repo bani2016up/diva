@@ -1,0 +1,225 @@
+//! Coordinate transforms and camera gestures shared by nodes, groups and connections.
+
+use crate::Workspace;
+use crate::layout::Layout;
+use crate::ui::*;
+use rune::{Cursor, El, Key, Phase, Shape, Tx, canvas};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Camera {
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
+}
+
+impl Camera {
+    pub fn screen(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        [self.x + x * self.zoom, self.y + y * self.zoom]
+    }
+
+    pub fn world(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        [(x - self.x) / self.zoom, (y - self.y) / self.zoom]
+    }
+
+    fn translated(self, dx: f32, dy: f32) -> Self {
+        Self {
+            x: self.x + dx,
+            y: self.y + dy,
+            ..self
+        }
+    }
+
+    fn zoomed(self, anchor: [f32; 2], ratio: f32) -> Self {
+        let zoom = (self.zoom * ratio).clamp(0.08, 12.);
+        let camera = Self { zoom, ..self };
+        let [x, y] = camera.screen(self.world(anchor));
+        camera.translated(anchor[0] - x, anchor[1] - y)
+    }
+}
+
+#[derive(Default)]
+pub struct Canvas {
+    pub pan_tool: bool,
+    pub manual: Option<Camera>,
+    previous: Option<Camera>,
+    pan_start: Option<Camera>,
+}
+
+impl Canvas {
+    pub fn camera(&self) -> Camera {
+        self.manual.unwrap_or(Camera {
+            x: 0.,
+            y: 0.,
+            zoom: 1.,
+        })
+    }
+
+    fn zoom(&mut self, anchor: [f32; 2], factor: f32) {
+        let current = self.camera();
+        let next = current.zoomed(anchor, factor);
+        if next.zoom > current.zoom {
+            self.previous.get_or_insert(current);
+        }
+        if self.previous.is_some_and(|p| p.zoom >= next.zoom) {
+            self.previous = None;
+        }
+        self.manual = Some(next);
+    }
+
+    fn back(&mut self) -> bool {
+        if let Some(camera) = self.previous.take() {
+            self.manual = Some(camera);
+            return true;
+        }
+        false
+    }
+
+    fn fit(&mut self) {
+        self.manual = None;
+        self.previous = None;
+    }
+
+    pub fn shortcut(&mut self, key: &Key) -> bool {
+        match key {
+            Key::Text(s) if s.eq_ignore_ascii_case("v") => self.pan_tool = false,
+            Key::Text(s) if s.eq_ignore_ascii_case("h") => self.pan_tool = true,
+            Key::Text(s) if s.eq_ignore_ascii_case("f") => self.fit(),
+            Key::Escape => return self.back(),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn toolbar(&self, layout: Layout) -> El {
+        let x = layout.width - 156.;
+        let center = [layout.width / 2., layout.canvas_height() / 2.];
+        let mut bar = layout
+            .toolbar()
+            .child(
+                tool("select-tool", "Select (V)", POINTER, !self.pan_tool)
+                    .absolute(278., 6.)
+                    .on_press(|s: &mut Workspace| s.canvas.pan_tool = false),
+            )
+            .child(
+                tool("pan-tool", "Pan (H)", HAND, self.pan_tool)
+                    .absolute(310., 6.)
+                    .on_press(|s: &mut Workspace| s.canvas.pan_tool = true),
+            )
+            .child(
+                tool("zoom-out", "Zoom out", MINUS, false)
+                    .absolute(x, 6.)
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.canvas.zoom(center, 1. / 1.2);
+                    }),
+            )
+            .child(
+                button("zoom-percent", "Reset zoom to 100%")
+                    .size(48., 28.)
+                    .absolute(x + 32., 6.)
+                    .child(mono(format!("{:.0}%", self.camera().zoom * 100.)))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.canvas.zoom(center, 1. / s.canvas.camera().zoom);
+                    }),
+            )
+            .child(
+                tool("zoom-in", "Zoom in", PLUS, false)
+                    .absolute(x + 80., 6.)
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.canvas.zoom(center, 1.2);
+                    }),
+            )
+            .child(
+                tool("fit-canvas", "Fit graph (F)", FIT, false)
+                    .absolute(x + 116., 6.)
+                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.canvas.fit();
+                    }),
+            );
+        if self.previous.is_some() {
+            bar = bar.child(
+                button("back-to-graph", "Back to graph (Esc)")
+                    .size(132., 28.)
+                    .absolute(352., 6.)
+                    .child(label("Back to graph   Esc"))
+                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.canvas.back();
+                    }),
+            );
+        }
+        bar
+    }
+
+    pub fn view(&self, layout: Layout) -> El {
+        let pointer = if self.pan_tool {
+            Cursor::Grab
+        } else {
+            Cursor::Default
+        };
+        layout
+            .canvas()
+            .cursor(pointer)
+            .child(grid(layout, self.camera()))
+            .on_wheel(|s: &mut Workspace, e, tx| {
+                tx.instant();
+                if e.mods.cmd {
+                    s.canvas.zoom([e.x, e.y], (e.dy / 250.).exp());
+                } else {
+                    s.canvas.manual = Some(s.canvas.camera().translated(e.dx, e.dy));
+                }
+                true
+            })
+            .on_magnify(|s: &mut Workspace, e, tx| {
+                tx.instant();
+                s.canvas.zoom([e.x, e.y], 1. + e.delta);
+                true
+            })
+            .on_drag(|s: &mut Workspace, d, tx| {
+                if !s.canvas.pan_tool {
+                    return;
+                }
+                tx.instant();
+                if d.phase == Phase::Down {
+                    s.canvas.pan_start = Some(s.canvas.camera());
+                }
+                if let Some(start) = s.canvas.pan_start {
+                    s.canvas.manual = Some(if d.cancelled() {
+                        start
+                    } else {
+                        start.translated(d.dx, d.dy)
+                    });
+                }
+                if d.phase == Phase::Up {
+                    s.canvas.pan_start = None;
+                }
+            })
+    }
+}
+
+fn grid(layout: Layout, camera: Camera) -> El {
+    let mut shape = Shape::new();
+    let w = layout.width;
+    let h = layout.canvas_height();
+    let mut step = 24. * camera.zoom;
+    while step < 15. {
+        step *= 2.;
+    }
+    while step > 42. {
+        step /= 2.;
+    }
+    let mut x = camera.x.rem_euclid(step);
+    let dot = rgb(0x212226);
+    while x < w {
+        let mut y = camera.y.rem_euclid(step);
+        while y < h {
+            shape = shape.rounded_rect([x, y, 1.8, 1.8], 0.9, dot);
+            y += step;
+        }
+        x += step;
+    }
+    canvas(shape).size(w, h).absolute(0., 0.)
+}

@@ -1,9 +1,8 @@
 //! All workspace dimensions are logical points. Only canvas content scales with the camera.
 
-use crate::Workspace;
-use rune::{Color, Cursor, El, Key, KeyEvent, Phase, Tx, el, text, tok::type_};
+use crate::{Workspace, ui::*};
+use rune::{Cursor, El, Key, KeyEvent, Phase, Tx, el, row};
 
-const BAR: u32 = 0x232428;
 const TOOLBAR: f32 = 40.;
 const TRANSPORT: f32 = 44.;
 
@@ -50,6 +49,10 @@ impl Layout {
         }
     }
 
+    pub fn canvas_height(self) -> f32 {
+        self.transport_y - TOOLBAR
+    }
+
     pub fn canvas(self) -> El {
         el().key("canvas")
             .absolute(0., TOOLBAR)
@@ -61,39 +64,31 @@ impl Layout {
         el().key("toolbar")
             .absolute(0., 0.)
             .size(self.width, TOOLBAR)
-            .fill(Color::srgb(BAR))
+            .fill(rgb(BAR))
     }
 
     pub fn transport(self) -> El {
         el().key("transport")
             .absolute(0., self.transport_y)
             .size(self.width, TRANSPORT)
-            .fill(Color::srgb(BAR))
+            .fill(rgb(BAR))
     }
 
     pub fn timeline(self, dock: Dock) -> El {
         el().key("timeline")
             .absolute(0., self.height - self.dock)
             .size(self.width, self.dock)
-            .fill(Color::srgb(0x1a1b1e))
+            .fill(rgb(SURFACE))
             .child(
-                el().key("toggle-timeline")
-                    .role("button")
-                    .label("Toggle timeline")
-                    .focusable(true)
-                    .cursor(Cursor::Pointer)
+                button("toggle-timeline", "Toggle timeline")
                     .absolute(8., 4.)
-                    .size(84., 28.)
-                    .hover(Color::srgb(0x3a3b41))
-                    .center()
+                    .size(88., 28.)
                     .child(
-                        text(if dock.folded {
-                            "›   Timeline"
-                        } else {
-                            "⌄   Timeline"
-                        })
-                        .font(type_::LABEL)
-                        .color(Color::srgb(0xe5e6e9)),
+                        row()
+                            .items_center()
+                            .gap(4.)
+                            .child(icon(if dock.folded { NEXT } else { DOWN }, 16., rgb(MUTED)))
+                            .child(label("Timeline")),
                     )
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
@@ -111,7 +106,7 @@ impl Layout {
             .center()
             .focusable(true)
             .cursor(Cursor::ResizeNs)
-            .child(el().size(44., 2.).radius(1.).fill(Color::srgb(0x686970)))
+            .child(el().size(44., 2.).radius(1.).fill(rgb(0x686970)))
             .on_drag(move |s: &mut Workspace, d, tx| {
                 tx.instant();
                 match d.phase {

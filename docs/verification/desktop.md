@@ -24,3 +24,4 @@ cargo run -p diva-desktop -- --snap /tmp/diva.png --size 1512x982 --scale 2
 | --- | --- | --- |
 | Native split layout, dock drag and fold | Missing canvas and resize handle | The first two Rune runtime tests passed, including 255 → 319 → 37 → 319 pt |
 | Canceled resize from folded state | Reopening produced 137 pt | Reopening restores the prior 255 pt |
+| Camera, pointer and hand tools | Missing hand control and zoom history | Rune clicks, V/H/F, Escape, separate ⌘-wheel gestures and pinch pass. The pointer remains over the same world location. |
