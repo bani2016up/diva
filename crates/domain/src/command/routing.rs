@@ -1,0 +1,127 @@
+use crate::{Asset, Connection, Error, Group, Id, Node, NodeKind, PALETTE, Patch, Project};
+use std::collections::HashSet;
+
+impl Project {
+    pub(super) fn node_mut(&mut self, id: Id) -> Result<&mut Node, Error> {
+        self.nodes
+            .iter_mut()
+            .find(|n| n.id == id)
+            .ok_or(Error::Missing("node", id))
+    }
+
+    pub(super) fn connection_mut(&mut self, id: Id) -> Result<&mut Connection, Error> {
+        self.connections
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or(Error::Missing("connection", id))
+    }
+
+    pub(super) fn group_mut(&mut self, id: Id) -> Result<&mut Group, Error> {
+        self.groups
+            .iter_mut()
+            .find(|group| group.id == id)
+            .ok_or(Error::Missing("group", id))
+    }
+
+    pub(super) fn add_node(&mut self, mut node: Node) -> Result<(), Error> {
+        if node.kind == NodeKind::Instrument {
+            let existing = self
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Instrument)
+                .count() as u64;
+            let ordinal = self.instrument_ordinal.max(existing);
+            node.color = (ordinal % PALETTE.len() as u64) as u8;
+            self.instrument_ordinal = ordinal
+                .checked_add(1)
+                .ok_or(Error::Invalid("Invalid Instrument creation ordinal"))?;
+        }
+        self.nodes.push(node);
+        Ok(())
+    }
+
+    pub(super) fn disconnect(&mut self, id: Id) -> Result<(), Error> {
+        self.connection_mut(id)?;
+        self.connections.retain(|c| c.id != id);
+        self.curves.retain(|curve| curve.target.owner() != id);
+        Ok(())
+    }
+
+    pub(super) fn delete_node(&mut self, id: Id) -> Result<(), Error> {
+        if self.node_mut(id)?.kind == NodeKind::Master {
+            return Err(Error::Invalid("Master cannot be deleted"));
+        }
+        self.nodes.retain(|node| node.id != id);
+        let mut removed = HashSet::from([id]);
+        self.connections.retain(|c| {
+            if c.from == id || c.to == id {
+                removed.insert(c.id);
+                return false;
+            }
+            true
+        });
+        self.curves
+            .retain(|curve| !removed.contains(&curve.target.owner()));
+        self.placements.retain(|slice| slice.oscillator != id);
+        self.groups.retain_mut(|group| {
+            group.members.retain(|&member| member != id);
+            group.members.len() >= 2
+        });
+        self.requirements.retain_mut(|requirement| {
+            requirement.nodes.retain(|&node| node != id);
+            !requirement.nodes.is_empty()
+        });
+        Ok(())
+    }
+
+    pub(super) fn move_group(&mut self, id: Id, x: f64, y: f64) -> Result<(), Error> {
+        let members = self.group_mut(id)?.members.clone();
+        for member in members {
+            let node = self.node_mut(member)?;
+            node.x += x;
+            node.y += y;
+        }
+        Ok(())
+    }
+
+    pub(super) fn set_patch(
+        &mut self,
+        id: Id,
+        patch: Patch,
+        files: Vec<Asset>,
+    ) -> Result<(), Error> {
+        let node = self.node_mut(id)?;
+        if node.kind != NodeKind::Instrument {
+            return Err(Error::Invalid("Choose an Instrument to change its patch"));
+        }
+        node.patch = Some(patch);
+        for asset in files {
+            if let Some(original) = self.assets.iter().find(|a| a.id == asset.id) {
+                if *original != asset {
+                    return Err(Error::Invalid(
+                        "A collected asset cannot be replaced in place",
+                    ));
+                }
+            } else {
+                self.assets.push(asset);
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep only current bindings in the manifest. The inverse command retains retired asset records.
+    pub(super) fn prune_dependencies(&mut self) {
+        if self.assets.is_empty() {
+            return;
+        }
+        let used: HashSet<_> = self
+            .nodes
+            .iter()
+            .filter_map(|node| node.patch.as_ref().map(|patch| patch.id))
+            .collect();
+        self.assets.retain_mut(|asset| {
+            asset.patches.retain(|id| used.contains(id));
+            !asset.patches.is_empty()
+        });
+    }
+}

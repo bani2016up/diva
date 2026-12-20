@@ -1,7 +1,9 @@
 //! Project model, musical rules and the command dispatcher shared by Diva's adapters.
 
 mod arrangement;
+mod command;
 mod graph;
+mod history;
 mod model;
 mod parameter;
 mod time;
@@ -9,7 +11,9 @@ mod topology;
 mod validation;
 
 pub use arrangement::*;
+pub use command::Command;
 pub use graph::*;
+pub use history::{Prepared, Session};
 pub use model::*;
 pub use parameter::*;
 pub use time::{Time, TimeError};
