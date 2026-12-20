@@ -1,0 +1,1184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diva — Night Drive</title>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: #000;
+  --surface: #111113;
+  --raised: #1c1c1f;
+  --line: #2b2b2f;
+  --text: #f5f5f6;
+  --muted: #a1a1ab;
+  --accent: #ff854e;
+  --font: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --mono: "SFMono-Regular", Menlo, Consolas, monospace;
+  --gutter: clamp(14px, 1.8vw, 36px);
+  --sidebar: clamp(172px, 15vw, 246px);
+  --dock: clamp(188px, 24vh, 256px);
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; height: 100dvh; background: var(--canvas); color: var(--text);
+  font: 14px/1.3 var(--font); user-select: none; -webkit-user-select: none;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62px minmax(0, 1fr) auto; overflow: hidden;
+}
+button, input, select {
+  font: inherit; color: inherit; background: transparent; padding: 0;
+  border: none; border-radius: 6px; min-width: 0; font-variant-numeric: tabular-nums;
+}
+button, select { cursor: pointer }
+button {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 8px; white-space: nowrap; flex-shrink: 0;
+}
+button:disabled, input:disabled { opacity: .4; cursor: default }
+button:active:not(:disabled, .clip, .node, .port, .cell) { transform: scale(.97) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+input { accent-color: var(--accent) }
+input[type=range] { width: 100%; cursor: pointer; margin: 6px 0; height: 15px }
+select { padding: 6px 9px; font-size: 13px; background: var(--raised); border: 1px solid #37373b }
+svg { display: block; flex-shrink: 0 }
+[hidden] { display: none !important }
+.row, .cluster, .tools, .dock-head, .route, .master-level { display: flex; align-items: center }
+.row { gap: 10px }
+.grow { flex: 1 }
+.rule { display: block; width: 1px; height: 22px; background: var(--line); margin: 0 8px }
+.subtle { color: var(--muted) }
+.metric, output, .edge-value { font-family: var(--mono); font-variant-numeric: tabular-nums }
+.icon-btn { width: 34px; height: 34px; color: #c4c4ca }
+.icon-btn[aria-pressed=true], button.active { color: white; background: #303034 }
+.control { font-weight: 500; font-size: 13px; height: 34px; padding: 0 10px }
+.outlined, .cluster, .menu {
+  background: #131315; border: 1px solid #313135; border-radius: 8px;
+}
+.cluster { gap: 2px; padding: 3px }
+.cluster .icon-btn { width: 30px; height: 28px; border-radius: 5px }
+.cluster .rule { margin: 0 2px; height: 16px }
+.primary { background: var(--accent); color: black; font-weight: 600 }
+header {
+  background: #0c0c0e; border-bottom: 1px solid var(--line); padding: 0 var(--gutter);
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+}
+.brand { font-size: 21px; font-weight: 700; letter-spacing: -.95px; gap: 7px }
+#project { padding: 0 4px; max-width: 180px; font-size: 14px; letter-spacing: -.15px }
+#project svg, #signals svg:last-child { color: var(--muted) }
+.transport { gap: 4px }
+#play { color: black; background: var(--accent); width: 36px; margin: 0 3px }
+#loop[aria-pressed=true] { color: var(--accent); background: #ff854e1a }
+#position { font-size: 16px; width: 99px; letter-spacing: .3px; text-align: center }
+#position span { color: #77777e }
+.tempo { display: flex; gap: 5px; align-items: baseline; cursor: text; margin-right: 12px }
+#bpm { text-align: right; width: 36px; font: 16px var(--mono); appearance: textfield }
+#bpm::-webkit-inner-spin-button { appearance: none }
+.tempo span { color: var(--muted); font-size: 11px; font-weight: 500 }
+.signature { font-size: 14px; color: #d3d3d8 }
+.end { justify-content: flex-end }
+#help { margin-right: -6px }
+#canvas {
+  position: relative; overflow: hidden; isolation: isolate; touch-action: none;
+  background: radial-gradient(circle, #202023 .8px, transparent 1px) var(--canvas);
+  background-size: 22px 22px;
+}
+.tools {
+  position: absolute; z-index: 4; left: var(--gutter); right: var(--gutter);
+  top: 17px; gap: 10px; pointer-events: none;
+}
+.tools > * { pointer-events: auto }
+#add { padding: 0 13px; height: 36px }
+#scale { width: 51px; height: 26px; font-size: 12px; color: #dedee4 }
+#scene { position: absolute; transform-origin: 0 0; width: 0; height: 0 }
+#links { position: absolute; width: 1px; height: 1px; overflow: visible }
+.cable { cursor: pointer; color: var(--tint) }
+.cable .hit { stroke: transparent; stroke-width: 24px; fill: none; pointer-events: stroke }
+.cable .wire { fill: none; stroke: currentColor; stroke-width: 1.8 }
+.cable.midi .wire { stroke-dasharray: 6 6; stroke-width: 1.7 }
+.cable:focus-visible, .cable.chosen { outline: none }
+.cable:is(:focus-visible, .chosen) .wire { stroke-width: 3.2; stroke: white }
+.edge-value { font-size: 11px; text-anchor: middle; fill: currentColor }
+.node {
+  position: absolute; display: block; text-align: left; width: 208px; height: 130px;
+  padding: 13px 15px 14px; background: var(--surface); border-radius: 11px;
+  box-shadow: inset 0 0 0 1px #343438, 0 4px 12px #0006; color: var(--text);
+  cursor: grab; touch-action: none;
+}
+.node.selected { box-shadow: inset 0 0 0 1.6px var(--tint), 0 0 0 3px #000 }
+.node:active { cursor: grabbing }
+.node .type { font-size: 12px; color: #bebec7; gap: 8px; font-weight: 500; height: 18px }
+.type svg:first-child { color: var(--tint) }
+.type svg:last-child { color: #91919c }
+.node h3 { font-weight: 550; font-size: 17px; margin: 7px 0 10px; letter-spacing: -.4px }
+.node-preview { height: 50px; color: var(--tint); overflow: hidden }
+.node-preview svg { width: 100%; height: 100% }
+.port {
+  display: block; position: absolute; z-index: 1; width: 24px; height: 24px;
+  transform: translate(-50%,-50%); border-radius: 50%; cursor: crosshair;
+}
+.port::before {
+  content: ""; display: block; margin: 6px; width: 8px; height: 8px;
+  border: 2px solid var(--tint); border-radius: 50%; background: #111;
+  box-shadow: 0 0 0 3px black;
+}
+.port.midi::before { border-radius: 3px }
+.port.pending::before, .port:focus-visible::before { background: var(--tint) }
+.master { width: 190px; height: 270px; padding: 17px }
+.master h3 { font-size: 18px; margin: 0 }
+.master .type { height: 23px }
+.master .type svg:first-child { color: #ebebef }
+.master .node-preview { height: 77px; margin: 16px 0 12px }
+.master-level { font: 10px var(--mono); gap: 8px; color: #b6b6be; margin: 4px 0 }
+.segments { flex: 1; height: 8px; background: #303035; mask: repeating-linear-gradient(90deg, black 0 3px, transparent 3px 5px) }
+.segments span { display: block; height: 100%; background: linear-gradient(90deg,#a5a5ad, white 79%,#ffb481 90%,var(--accent)) }
+.master-scale { justify-content: space-between; font: 10px var(--mono); color: #aaaab2; margin: 8px 0 14px 14px }
+.master-value { font-size: 12px; margin-top: 12px; border-top: 1px solid #303036; padding-top: 11px }
+.master-slider { height: 4px; background: #3c3c40; margin: 11px 0 0; border-radius: 4px }
+.master-slider span { display: block; height: 100%; position: relative; background: #d6d6dc; border-radius: 4px }
+.master-slider span::after { content: ""; position: absolute; width: 5px; height: 14px; background: white; right: 0; top: -5px; border-radius: 2px }
+#empty {
+  position: absolute; left: 40%; top: 48%; transform: translate(-50%, -50%);
+  text-align: center; color: var(--muted); padding: 10px; width: min(94%, 320px);
+}
+#empty h2 { font-size: 21px; letter-spacing: -.6px; margin: 0 0 8px; color: white }
+#empty p { margin: 0 0 20px; font-size: 13px }
+#notice {
+  position: absolute; bottom: 14px; left: 50%; z-index: 5; transform: translateX(-50%);
+  padding: 9px 14px; background: #27272c; color: white; border: 1px solid #44444a;
+  border-radius: 7px; font-size: 13px; max-width: 92%; width: max-content;
+}
+#dock { background: #0c0c0e; height: var(--dock); border-top: 1px solid #333337; min-height: 0 }
+#dock.collapsed { height: 45px }
+#dock.collapsed .content { display: none }
+.dock-head {
+  height: 44px; padding: 0 var(--gutter); border-bottom: 1px solid var(--line); gap: 12px;
+}
+.dock-head .control:first-child { padding-left: 0; font-size: 14px; font-weight: 550 }
+.dock-head .subtle { font-size: 12px; gap: 7px }
+.dock-head strong { font-size: 14px; font-weight: 550; color: var(--text) }
+.dock-head select { padding: 4px 6px; font-size: 12px }
+.content { height: calc(100% - 45px); overflow: auto }
+.timeline { position: relative; min-width: 670px; padding-bottom: 6px }
+.lane, .ruler {
+  display: grid; grid-template-columns: var(--sidebar) minmax(0,1fr);
+  border-bottom: 1px solid #202023;
+}
+.lane { height: max(37px, calc((var(--dock) - 78px) / 3)) }
+.lane:last-child { border-bottom-color: transparent }
+.lane-head {
+  font-size: 13px; gap: 6px; padding: 0 13px 0 var(--gutter);
+  border-right: 1px solid #323238; color: var(--tint);
+}
+.lane-head .name { color: var(--text); justify-content: flex-start; gap: 9px; height: 28px }
+.lane-head .name::before { content: ""; width: 4px; height: 16px; background: var(--tint); border-radius: 2px }
+.lane-head .flag { font-size: 10px; color: #b6b6bd; height: 21px; width: 21px; border-radius: 4px; background: #202023; font-weight: 500 }
+.lane-head .flag[aria-pressed=true] { color: #0c0c0e; background: var(--tint) }
+.ruler { height: 26px; color: #a5a5b0; font-size: 11px; background: #101013; position: sticky; top: 0; z-index: 1 }
+.ruler .lane-head { font-size: 11px; color: #a6a6b0 }
+.ticks { display: grid; grid-template-columns: repeat(32, 1fr); cursor: crosshair; font: 10px var(--mono); touch-action: none }
+.ticks span { display: flex; align-items: center; padding-left: 6px; border-left: 1px solid #2c2c32 }
+.ticks span:nth-child(even) { height: 6px; align-self: end; border-color: #3b3b40 }
+.placements { position: relative; background-image: linear-gradient(to right,#ffffff09 1px,transparent 1px),linear-gradient(to right,#ffffff0c 1px,transparent 1px); background-size: 3.125% 100%, 12.5% 100% }
+.clip {
+  position: absolute; top: 3px; bottom: 3px; overflow: hidden; cursor: grab;
+  color: var(--tint); background: color-mix(in srgb, currentColor 17%, #0c0c0e);
+  border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  border-radius: 4px; touch-action: none;
+}
+.clip:active { cursor: grabbing }
+.clip svg { width: 100%; height: 100% }
+.silent { opacity: .38 }
+#playhead { position: absolute; width: 1px; top: 0; bottom: 0; pointer-events: none; background: var(--accent); z-index: 2 }
+#playhead::before {
+  content: ""; width: 10px; height: 12px; position: absolute; top: 0; left: -4.5px;
+  background: var(--accent); clip-path: polygon(0 0,100% 0,100% 60%,50% 100%,0 60%);
+}
+.menu {
+  position: fixed; z-index: 8; width: 225px; padding: 5px; background: #1b1b1e;
+  box-shadow: 0 12px 50px #000b; max-height: 84dvh; overflow-y: auto;
+}
+.menu button { justify-content: flex-start; gap: 10px; padding: 9px; width: 100%; font-size: 13px }
+.menu small { font-size: 11px; color: var(--muted); display: block; padding: 8px 10px }
+.menu hr { height: 1px; background: #38383c; border: none; margin: 5px }
+dialog { background: #17171b; color: white; padding: 24px; width: min(92vw,460px); border: 1px solid #46464d; border-radius: 13px }
+dialog::backdrop { background: #000a }
+h2 { font-size: 18px; margin: 0 }
+dialog p { color: #c4c4cb; font-size: 14px; line-height: 1.55 }
+dialog .row { justify-content: space-between; margin-block: 9px }
+kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; padding: 3px 5px }
+.detail { display: flex; gap: 24px; padding: 14px var(--gutter); align-items: stretch; min-width: 750px; height: 100%; min-height: 140px }
+.detail .plot { flex: 1; color: var(--tint); position: relative }
+.plot svg { width: 100%; height: 100%; overflow: visible }
+.detail aside { width: 208px; display: flex; flex-direction: column; justify-content: center; gap: 8px; font-size: 13px }
+.detail aside .row { justify-content: space-between }
+.detail output { font-size: 12px; color: var(--tint) }
+.swatches { display: flex; gap: 8px; align-items: center; height: 27px }
+.swatches button { width: 19px; height: 19px; background: var(--swatch); border-radius: 50% }
+.swatches button:hover { background: var(--swatch); outline: 1px solid white; outline-offset: 2px }
+.swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px #111, 0 0 0 3px white }
+.swatches input { width: 24px; height: 25px; padding: 0; cursor: pointer }
+.roll { display: grid; grid-template-columns: 46px repeat(16, 1fr); flex: 1; min-height: 120px }
+.cell { margin: 0; background: #19191c; border-radius: 0; border-left: 1px solid #26262a; border-bottom: 1px solid #0d0d0e }
+.cell:nth-child(17n+2), .cell:nth-child(17n+6), .cell:nth-child(17n+10), .cell:nth-child(17n+14) { border-left-color: #48484c }
+.cell[aria-pressed=true] { background: var(--tint); border-color: #101013; border-radius: 2px }
+.key { text-align: right; padding-right: 8px; color: #111; background: #dcdce1; font: 9px/1 var(--mono); border-bottom: 1px solid #222 }
+.key.sharp { background: #29292d; color: white }
+.route { gap: 10px; flex: 1; color: var(--tint); min-width: max-content }
+.stage { display: flex; flex-direction: column; justify-content: center; gap: 7px; height: 94px; padding: 12px; min-width: 118px; flex: 1; background: #17171a; border: 1px solid #33333a; color: white; border-radius: 7px; font-size: 13px }
+.stage .row { justify-content: space-between }
+.stage label:not(.row) { display: flex; flex-direction: column; gap: 6px }
+.stage button { height: 30px }
+.scale-labels { justify-content: space-between; font: 11px var(--mono); color: #aaaab5 }
+.plot.spectrum { padding-bottom: 18px }
+.danger { color: #ffa698 }
+@media (hover:hover) {
+  button:where(:not(:disabled,.node,.port,.clip,.cell)):hover { background-color: #303035; color: white }
+  #play:hover, .primary:hover { background-color: #ffa375; color: black }
+  .port:hover::before { background: var(--tint) }
+  .node:not(.selected):hover { box-shadow: inset 0 0 0 1px #696972 }
+  .cable:hover .wire { stroke-width: 3px }
+  .clip:hover { border-color: currentColor }
+  .cell:hover { box-shadow: inset 0 0 0 1px white }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="row brand">
+      <svg width="30" height="28" viewBox="0 0 32 28" fill="currentColor" aria-hidden="true">
+        <path d="M7 2H19C37 2 32 26 15 26H1L5.5 8H11L7.8 21H15C25 21 29 7 18 7H5.7Z"/>
+        <path d="M13 9H18C24 9 21 19 15 19H10.5Z"/>
+      </svg><span>Diva</span>
+    </div>
+    <i class="rule"></i>
+    <button id="project" class="control" aria-haspopup="true" title="Switch project"></button>
+  </div>
+  <div class="row transport" role="group" aria-label="Transport">
+    <button id="start" class="icon-btn" data-icon="start" title="Go to start (Home)"></button>
+    <button id="stop" class="icon-btn" data-icon="stop" title="Stop and rewind"></button>
+    <button id="play" class="icon-btn" data-icon="play" title="Play visual preview (Space)"></button>
+    <button id="loop" class="icon-btn" data-icon="loop" title="Loop song (L)" aria-pressed="false"></button>
+    <i class="rule"></i>
+    <output id="position" aria-label="Bar, beat, sixteenth" aria-live="off"></output>
+    <i class="rule"></i>
+    <label class="tempo"><input id="bpm" type="number" aria-label="Tempo" min="40" max="240" value="124"><span>BPM</span></label>
+    <span class="signature metric">4/4</span>
+  </div>
+  <div class="row end">
+    <button id="signals" class="control" aria-haspopup="true"></button>
+    <i class="rule"></i>
+    <button id="help" class="icon-btn" data-icon="help" title="Prototype guide and shortcuts"></button>
+  </div>
+</header>
+<main id="canvas" aria-label="Signal graph">
+  <div class="tools">
+    <button id="add" class="control outlined" aria-haspopup="true">Add node</button>
+    <div class="cluster" aria-label="Canvas mode" role="group">
+      <button id="pointer" class="icon-btn" data-icon="pointer" title="Select and move nodes (V)" aria-pressed="true"></button>
+      <button id="hand" class="icon-btn" data-icon="hand" title="Pan canvas (H)" aria-pressed="false"></button>
+    </div>
+    <div class="grow" style="pointer-events:none"></div>
+    <div class="cluster">
+      <button id="minus" class="icon-btn" data-icon="minus" title="Zoom out (−)"></button>
+      <button id="scale" title="Reset zoom to 100%"></button>
+      <button id="plus" class="icon-btn" data-icon="plus" title="Zoom in (+)"></button>
+      <i class="rule"></i>
+      <button id="fit" class="icon-btn" data-icon="fit" title="Fit graph (F)"></button>
+    </div>
+  </div>
+  <div id="scene">
+    <svg id="links" aria-label="Connections"></svg>
+    <div id="nodes"></div>
+  </div>
+  <div id="empty" hidden>
+    <h2>Start with a pattern</h2>
+    <p>Connect an Oscillator to an Instrument, then send its audio to Master.</p>
+    <button id="first" class="control primary">Add Oscillator</button>
+  </div>
+  <div id="notice" role="status" hidden></div>
+</main>
+<section id="dock" aria-label="Timeline and editors"></section>
+<div id="menu" class="menu" hidden></div>
+<dialog id="guide">
+  <div class="row"><h2>Diva prototype</h2><button class="icon-btn" id="close" data-icon="close" title="Close guide"></button></div>
+  <p>This is a silent design study. Playback, spectra and meters are simulated. Reload to reset the session.</p>
+  <p>Click a node to edit it. Drag a node to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
+  <p>Click a dashed MIDI connection to insert an Arpeggiator. Click an audio connection to choose its signal display.</p>
+  <p>Drag a colored block to move it in time. Click the ruler to seek. Switch between the demo and a blank canvas from the project menu.</p>
+  <div class="row">Play or pause <kbd>Space</kbd></div>
+  <div class="row">Loop song <kbd>L</kbd></div>
+  <div class="row">Select or pan <kbd>V / H</kbd></div>
+  <div class="row">Fit graph <kbd>F</kbd></div>
+  <div class="row">Cancel or return to timeline <kbd>Esc</kbd></div>
+</dialog>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const seq = (count, draw) => Array.from({length: count}, (_, i) => draw(i)).join("");
+const shapes = {
+  down: "M6 9l6 6 6-6", up: "M6 15l6-6 6 6", back: "M14 5l-7 7 7 7", next: "M9 5l7 7-7 7",
+  start: "M5 5v14M19 5L8.5 12 19 19Z", stop: "M5.5 5.5H18.5V18.5H5.5Z",
+  play: "M6.5 4.5v15L19 12Z", pause: "M6 5h4v14H6ZM14 5h4v14h-4Z",
+  loop: "M16 2l3 3-3 3M19 5H7a4 4 0 0 0-4 4v3M8 22l-3-3 3-3M5 19h12a4 4 0 0 0 4-4v-3",
+  help: "M21.5 12A9.5 9.5 0 1 1 2.5 12a9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 4.7 2.5Q12 12.5 12 14M12 17v.2",
+  pointer: "M4 3l16.5 10-7.5 1-3 7Z",
+  hand: "M6 13V6a1.7 1.7 0 0 1 3.4 0v5-7.2a1.7 1.7 0 1 1 3.4 0V11 5a1.7 1.7 0 1 1 3.4 0v7-4a1.7 1.7 0 0 1 3.4 0v6.2C19.6 24 9 23 6 18l-3.5-6a1.8 1.8 0 0 1 3-2Z",
+  plus: "M12 5v14M5 12h14", minus: "M5 12h14", close: "M6 6l12 12M6 18L18 6",
+  fit: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
+  signals: "M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-10v6",
+  osc: "M3 16h4m-1-5h5m-1-5h6m-2 10h6m-3-5h4",
+  arp: "M2 19h5v-5h5V9h5V4h5",
+  inst: "M2 12h3l3-9 4 18 4-15 3 6h3",
+  pack: "M2 7l10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5",
+  master: "M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14",
+  silent: "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6",
+  more: "M4 12h.2M12 12h.2M20 12h.2", check: "M4 12l5 5L20 6",
+  bars: "M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M11 17v4",
+  magnet: "M4 4h5v9a3 3 0 0 0 6 0V4h5v9a8 8 0 0 1-16 0ZM4 8h5m6 0h5"
+};
+function icon(name, size = 18) {
+  const fill = ["start","play","stop","pause","pointer"].includes(name) ? "currentColor" : "none";
+  const weight = name === "more" ? 3.2 : name === "osc" ? 2.6 : 1.8;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" aria-hidden="true"
+    stroke="currentColor" stroke-width="${weight}" stroke-linejoin="round" stroke-linecap="round">
+    <path d="${shapes[name]}"/></svg>`;
+}
+document.querySelectorAll("[data-icon]").forEach(b => b.innerHTML = icon(b.dataset.icon));
+$("#signals").innerHTML = icon("signals",17) + "<span>Signals</span>" + icon("down",14);
+$("#add").insertAdjacentHTML("afterbegin", icon("plus",16));
+
+// Each fixture is a separate in-memory project. Time is measured in bars from zero.
+const palette = ["#b49aff","#5adcc5","#ffab72","#7ab7ff","#f58db5","#e2d674"];
+const types = {osc:"Oscillator", arp:"MIDI processor", inst:"Instrument", pack:"Audio Pack", master:"Master"};
+const titles = {
+  osc: ["Chords","Bassline","Drums"],
+  inst: ["Glass Keys","Sub Pulse","Studio Kit"],
+  pack: ["Air & Space","Low End","Drum Bus"]
+};
+const columns = {osc:0, inst:340, pack:680, master:1070};
+const noteNames = ["B","A♯","A","G♯","G","F♯","F","E","D♯","D","C♯","C"];
+const patterns = [
+  [[0,2,4,7],[3,4,7,11],[6,0,4,7],[8,2,6,9],[11,2,6,9],[14,0,4,7]],
+  [[0,9],[2,9],[3,2],[5,7],[6,7],[8,5],[10,5],[11,0],[12,7],[14,9],[15,7]],
+  [[0,10,5],[1,1],[2,5],[3,1],[4,7,10],[5,1],[6,5],[7,10],[8,10,5],[9,1],[10,5],[11,1],[12,7,10],[13,1],[14,5],[15,1,7]]
+];
+const arrangement = [
+  [[0,4],[4,4],[8,4],[12,4],[16,8],[26,6]],
+  [[4,4],[8,4],[12,4],[16,4],[20,4],[24,4],[28,4]],
+  [[2,2],[4,4],[8,8],[16,4],[20,4],[26,2],[28,4]]
+];
+function makeNode(type, index, id) {
+  const voice = index % 3;
+  const n = {type, id, index, voice, x:columns[type], y:index*181,
+    name:(titles[type]?.[voice] || "Master") + (index < 3 ? "" : " " + (index+1)),
+    color:palette[index % palette.length]};
+  if (type === "master") Object.assign(n, {y:111, color:"#e4e4ea", gain:-3});
+  if (type === "inst") Object.assign(n, {attack: [40,5,0][voice], release: [640,200,90][voice]});
+  if (type === "pack") Object.assign(n, {gain:0, split:"Through", eq:true, comp:true, nested:false});
+  if (type === "osc") Object.assign(n, {
+    notes:patterns[voice].flatMap(([x,...pitches]) => pitches.map(y => [x,y])),
+    clips:structuredClone(arrangement[voice]), muted:false, solo:false, rate:1, repeat:true
+  });
+  return n;
+}
+function makeProject(demo) {
+  const nodes=[makeNode("master",0,0)], edges=[];
+  if (demo) {
+    for(let i=0;i<3;i++) {
+      const id=nodes.length;
+      nodes.push(makeNode("osc",i,id),makeNode("inst",i,id+1),makeNode("pack",i,id+2));
+      edges.push({from:id,to:id+1},{from:id+1,to:id+2},{from:id+2,to:0});
+    }
+  }
+  return {name:demo?"Night Drive":"Untitled", nodes, edges, time:demo?8.5:0, tempo:124, loop:false};
+}
+const demo = makeProject(true), blank = makeProject(false);
+let song = demo, selected = null, inspected = null, pending = null, drag = null;
+let playing = false, previousTime = 0, mode = "pointer", signalView = "Spectrum + peak";
+let snap = 1, folded = false, view = {scale:1,x:0,y:0,auto:true};
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const canvas = $("#canvas"), dock = $("#dock"), menu = $("#menu");
+const node = id => song.nodes.find(n=>n.id===id);
+const incoming = id => song.edges.filter(e=>e.to===id);
+const outgoing = id => song.edges.filter(e=>e.from===id);
+const oscillators = () => song.nodes.filter(n=>n.type==="osc");
+const muted = n => n.muted || (!n.solo && oscillators().some(o=>o.solo));
+const db = number => `${number>0?"+":""}${number.toFixed(1)} dB`.replace("-","−");
+function branchColor(n) {
+  if(n.type==="inst" || n.type==="master") return n.color;
+  const neighbors = midi(n,true) ? outgoing(n.id).map(e=>node(e.to)) : incoming(n.id).map(e=>node(e.from));
+  const colors = new Set(neighbors.map(branchColor));
+  return colors.size>1 ? "#cbcbd3" : [...colors][0] || n.color;
+}
+
+// Vector previews share the project's note data, colors and display preferences.
+function svg(w,h,body) {
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`;
+}
+function grid(w,h,cols=8,rows=4) {
+  return `<path stroke="currentColor" stroke-opacity=".12" stroke-width=".7" d="${
+    seq(cols+1,i=>`M${i*w/cols} 0v${h}`)+seq(rows+1,i=>`M0 ${i*h/rows}h${w}`)}"/>`;
+}
+function noteData(n) {
+  if(n.type==="osc") return n;
+  const input=node(incoming(n.id)[0]?.from);
+  const source=input ? noteData(input) : {notes:[], voice:0, rate:1, repeat:true};
+  if(n.bypass) return source;
+  // Spread each simultaneous chord over the interval before the next onset.
+  const steps=[...new Set(source.notes.map(([x])=>x))].sort((a,b)=>a-b);
+  const result=steps.flatMap((step,i)=>{
+    const chord=source.notes.filter(([x])=>x===step).sort((a,b)=>b[1]-a[1]);
+    if(n.direction==="Down") chord.reverse();
+    const length=(steps[i+1]??16)-step;
+    return chord.map(([,y],j)=>[step+j*length/chord.length,y]);
+  });
+  return {...source,notes:result,voice:2};
+}
+function notes(n, bars=1, small=false) {
+  const h=small?30:50, unit=small?72:178, w=unit*bars, step=unit/(16*n.rate);
+  const hits=seq(Math.ceil(n.repeat?bars*n.rate:1),r=>n.notes.map(([x,y])=>{
+    const len=n.voice===0 ? 1.88 : n.voice===1 ? .9 : .65;
+    return `<rect x="${(16*r+x)*step}" y="${2+y*(h-7)/11}" width="${Math.max(1,step*len-.6)}"
+      height="${small?1.8:3.4}" rx=".85" fill="currentColor"/>`;
+  }).join(""));
+  return svg(w,h,(small?"":grid(w,h,16,5))+hits);
+}
+function wave(n, w=178, h=50) {
+  const decay=n.release/1200, rise=n.attack/300;
+  if(n.voice===2) {
+    return svg(w,h, seq(w,i=>{
+      const t=i/w*8, local=t%1;
+      const v=.04+Math.exp(-local*(8-5*decay))*[1,.26,.7,.26,.95,.4,.7,.32][Math.floor(t)]*(.6+.4*Math.abs(Math.cos(i*13)));
+      return `<path d="M${i} ${h*(1-v)/2}v${h*v}" stroke="currentColor" stroke-width=".85"/>`;
+    }));
+  }
+  return svg(w,h,seq(12,j=>{
+    const path = seq(w+1,i=>{
+      const t=i/w, a=t*Math.PI*(n.voice?5:6), phase=j*.12;
+      const env=Math.min(1,(t+.08)/(.12+rise*.6))*(1-(1-decay)*t*.55);
+      const y=n.voice ? Math.tanh(Math.sin(a+phase)*1.95)*.71+.1*Math.sin(a*3+phase)
+        : Math.sin(a+phase)*.61 + Math.sin(a*2.7-phase)*.23 + Math.sin(a*4.4+phase)*.09;
+      return `${i?"L":"M"}${i} ${(h/2+y*env*h*.49).toFixed(2)}`;
+    });
+    return `<path fill="none" stroke="currentColor" stroke-width="${j===0?1.5:.85}" opacity="${j===0?1:.42-j*.024}" d="${path}"/>`;
+  }));
+}
+function energy(t, voice, seed) {
+  const noise = Math.abs(Math.sin(t*891+seed)*Math.sin(t*527-seed));
+  const hump = (p,b) => Math.exp(-Math.pow((t-p)*b,2));
+  const shape = [
+    .72*hump(.32,8)+.53*hump(.61,10)+.24*hump(.8,17),
+    .86*hump(.16,12)+.62*hump(.35,11)+.24*hump(.67,9),
+    .75*hump(.14,13)+.29*hump(.4,6)+.52*hump(.73,9)+.25*hump(.9,18),
+    .79*hump(.2,9)+.59*hump(.36,8)+.55*hump(.56,11)+.37*hump(.77,9)
+  ][voice];
+  return Math.min(.99,(.06+shape)*(.54+noise*.54+Math.sin(77*t+seed)*.1));
+}
+function spectrum(w,h,voice,seed,bars=false) {
+  const path = seq(w+1,i=>`L${i} ${(h*(1-energy(i/w,voice,seed))).toFixed(1)}`);
+  if (bars) return seq(Math.floor(w/2),i=>{
+    const v=h*energy(i*2/w,voice,seed);
+    return `<path stroke="currentColor" stroke-width="1.25" opacity=".8" d="M${i*2} ${h}v-${v.toFixed(1)}"/>`;
+  });
+  return `<path d="M0 ${h}${path}L${w} ${h}Z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="1.05" stroke-linejoin="round"/>`;
+}
+function eq(n) {
+  const curves=[
+    ["M0 49C18 49 17 21 41 21S72 32 91 27S115 10 142 10H178",[[24,28],[81,29],[135,10]]],
+    ["M0 28C16 26 19 8 42 8S64 24 89 24H114C148 24 132 48 178 48",[[35,9],[90,24],[139,33]]],
+    ["M0 33C30 33 32 16 53 16S77 35 100 35S124 15 150 15H178",[[46,17],[99,35],[144,15]]]
+  ];
+  const [curve, points]=n.eq?curves[n.voice]:["M0 25H178",[]];
+  return svg(178,50,grid(178,50)+`<g opacity=".36">${spectrum(178,50,n.voice,n.id,true)}</g>
+    <path d="${curve}" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    ${points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3" fill="#141417" stroke="currentColor" stroke-width="1.6"/>`).join("")}`);
+}
+function master(n) {
+  const hasInput = incoming(n.id).length>0;
+  return `<div class="type row">${icon("master",19)}<h3>Master</h3><span class="grow"></span>${icon("more",16)}</div>
+    <div class="node-preview">${svg(156,77,grid(156,77)+(hasInput?spectrum(156,77,3,4):""))}</div>
+    ${["L","R"].map((side,i)=>`<div class="master-level">${side}<div class="segments"><span style="width:${hasInput?87-i*6:0}%"></span></div></div>`).join("")}
+    <div class="master-scale row"><span>−48</span><span>−24</span><span>−12</span><span>−6</span><span>0</span></div>
+    <div class="master-value row"><span class="subtle">Volume</span><span class="grow"></span><output>${db(n.gain)}</output></div>
+    <div class="master-slider"><span style="width:${(n.gain+30)/36*100}%"></span></div>`;
+}
+function nodeBody(n) {
+  if(n.type==="master") return master(n);
+  const preview = midi(n,true)?notes(noteData(n)):n.type==="inst"?wave(n):eq(n);
+  return `<div class="type row">${icon(n.type,17)}${types[n.type]}<span class="grow"></span>${icon("more",16)}</div>
+    <h3>${n.name}</h3><div class="node-preview">${preview}</div>`;
+}
+function inputs(n) { return n.type==="osc"?0:Math.max(1,incoming(n.id).length) }
+function outputs(n) { return n.type==="master"?0:n.type==="pack" && n.split!=="Through"?2:1 }
+function midi(n,out) { return n.type==="arp" || (out?n.type==="osc":n.type==="inst") }
+function port(n,out,i) {
+  const count=out?outputs(n):inputs(n);
+  const big=n.type==="master", gap=count===1?0:Math.min(big?70:40,(big?204:90)/(count-1));
+  return {x:n.x+(out?208:0), y:n.y+(big?135:65)+(i-(count-1)/2)*gap};
+}
+function socket(n,out,i) {
+  const {x,y}=port(n,out,i);
+  const source=out?null:incoming(n.id)[i];
+  const color=branchColor(source?node(source.from):n);
+  const label=`${n.name} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}`;
+  return `<button class="port ${midi(n,out)?"midi":""} ${pending?.id===n.id && pending.index===i && out?"pending":""}"
+    title="${label}" data-node="${n.id}" data-side="${out?"out":"in"}" data-index="${i}"
+    style="left:${x}px;top:${y}px;--tint:${color}"></button>`;
+}
+function renderNodes() {
+  $("#nodes").innerHTML=song.nodes.map(n=>`<button data-id="${n.id}" aria-label="Edit ${n.name} ${n.type==="master"?"":types[n.type]}"
+    class="node ${n.type} ${selected===n?"selected":""}" style="left:${n.x}px;top:${n.y}px;--tint:${branchColor(n)}">
+    ${nodeBody(n)}</button>${seq(inputs(n),i=>socket(n,false,i))}${seq(outputs(n),i=>socket(n,true,i))}`).join("");
+}
+function peak(e) {
+  const n=node(e.from);
+  return [-11.4,-8.6,-6.2][n.voice]+(n.type==="pack"?n.gain-1.2:0)-(e.out?3:0);
+}
+function renderEdge(e,i) {
+  const a=node(e.from), b=node(e.to), p=port(a,true,e.out||0), q=port(b,false,incoming(e.to).indexOf(e));
+  const isMidi=midi(a,true), color=branchColor(a), label=`${a.name} to ${b.name}`;
+  const dx=q.x-p.x, pad=dx>120 && p.y!==q.y?82:0, bend=Math.max(46,(dx-pad)*.55);
+  const path=`M${p.x} ${p.y}h${pad}C${p.x+pad+bend} ${p.y} ${q.x-bend-18} ${q.y} ${q.x-22} ${q.y}h22`;
+  const x=p.x+(pad?48:dx/2), y=p.y;
+  let display="";
+  const mode=e.view||signalView;
+  if (dx>=92 && (pad || p.y===q.y) && (isMidi || mode!=="Wire only")) {
+    if(isMidi) {
+      display=`<g transform="translate(${x-19} ${y-10})" fill="currentColor">
+        <rect x="-4" y="-2" width="46" height="24" rx="4" fill="black"/>
+        ${noteData(a).notes.slice(0,12).map(([step,pitch])=>`<rect x="${step*2.2}" y="${pitch*1.5}" width="5.6" height="2.7" rx=".8"/>`).join("")}
+        </g>`;
+    } else {
+      display=`<g class="reading" transform="translate(${x} ${y})">
+        ${mode==="Peak only"?"":`<g transform="translate(-33 -30)">${spectrum(66,30,a.voice,i,true)}</g>`}
+        ${mode==="Spectrum only"?"":`<text y="17" class="edge-value">${peak(e)>0?"CLIP ": ""}${db(peak(e))}</text>`}
+      </g>`;
+    }
+  }
+  return `<g data-edge="${i}" class="cable ${isMidi?"midi":""} ${e===inspected?"chosen":""}" tabindex="0" role="button"
+    aria-label="Inspect ${label}" style="--tint:${color}">
+    <path class="hit" d="${path}"/><path class="wire" d="${path}"/>
+    <path d="M${q.x-22} ${q.y-4}l7 4-7 4Z" fill="currentColor"/>${display}</g>`;
+}
+function renderLinks() { $("#links").innerHTML=song.edges.map(renderEdge).join("") }
+function renderGraph() {
+  $("#empty").hidden=song.nodes.length>1;
+  renderNodes();
+  renderLinks();
+}
+function transform() {
+  $("#scene").style.transform=`translate(${view.x}px,${view.y}px) scale(${view.scale})`;
+  $("#scale").textContent=`${Math.round(view.scale*100)}%`;
+  canvas.style.backgroundPosition=`${view.x}px ${view.y}px`;
+}
+function fit(auto=true) {
+  const w=canvas.clientWidth, h=canvas.clientHeight, ns=song.nodes;
+  const x=Math.min(...ns.map(n=>n.x)), y=Math.min(...ns.map(n=>n.y));
+  const width=Math.max(...ns.map(n=>n.x+(n.type==="master"?190:208)))-x;
+  const height=Math.max(...ns.map(n=>n.y+(n.type==="master"?270:130)))-y;
+  const top=h>360?62:46;
+  const scale=clamp(Math.min((w-2*clamp(w*.05,24,96))/width,(h-top-22)/height),.15,1.3);
+  view={scale,x:(w-width*scale)/2-x*scale,y:top+(h-top-height*scale)/2-y*scale-5,auto};
+  if(ns.length===1) view.x+=w*.22;
+  transform();
+}
+function zoom(scale, x=canvas.clientWidth/2, y=canvas.clientHeight/2) {
+  scale=clamp(scale,.15,2.4);
+  const ratio=scale/view.scale;
+  view={scale,x:x-(x-view.x)*ratio,y:y-(y-view.y)*ratio,auto:false};
+  transform();
+}
+
+// Timeline and selection. Choosing an editor does not move the canvas.
+function options(values,value) {
+  return values.map(v=>`<option${value===v?" selected":""}>${v}</option>`).join("");
+}
+function timeline() {
+  const lanes=oscillators().map(n=>`<div class="lane" data-lane="${n.id}" style="--tint:${branchColor(n)}">
+    <div class="lane-head row">
+      <button class="name" data-edit="${n.id}">${n.name}</button><span class="grow"></span>
+      <button class="flag" data-flag="muted" title="Mute ${n.name}" aria-pressed="${n.muted}">M</button>
+      <button class="flag" data-flag="solo" title="Solo ${n.name}" aria-pressed="${n.solo}">S</button>
+    </div>
+    <div class="placements ${muted(n)?"silent":""}">
+      ${n.clips.map(([start,bars],i)=>`<button class="clip" data-clip="${i}"
+        title="${n.name} · bar ${start+1} · drag to move, click to edit"
+        style="left:calc(${100*start/32}% + 1px);width:calc(${100*bars/32}% - 2px)">${notes(n,bars,true)}</button>`).join("")}
+    </div></div>`).join("");
+  return `<div class="dock-head">
+      <button class="control" id="collapse" aria-expanded="${!folded}">${icon(folded?"up":"down",16)} Timeline</button>
+      <i class="rule"></i>
+      <span class="subtle">32 bars</span>
+      <span class="grow"></span>
+      <span class="row subtle" title="This mockup does not produce sound">${icon("silent",15)}<span>Visual preview</span></span>
+      <i class="rule"></i><label class="row subtle">${icon("magnet",15)}
+        <select id="snap" aria-label="Timeline snap">${options(["1 bar","1/2","1/4","1/8"],snap===1?"1 bar":"1/"+1/snap)}</select>
+      </label>
+    </div>
+    <div class="content">
+      <div class="timeline">
+        <div class="ruler">
+          <div class="lane-head row">Oscillators</div>
+          <div class="ticks" aria-label="Seek by bar" role="slider" aria-valuemin="1" aria-valuemax="32" tabindex="0">
+            ${seq(32,i=>`<span>${i%2===0?i+1:""}</span>`)}
+          </div>
+        </div>
+        ${lanes}<div id="playhead"></div>
+      </div>
+    </div>`;
+}
+function renderDock() {
+  dock.classList.toggle("collapsed",folded);
+  dock.innerHTML=selected?nodeEditor(selected):inspected?edgeEditor(inspected):timeline();
+  position();
+}
+function render() {
+  document.title=`Diva — ${song.name}`;
+  $("#project").innerHTML=song.name+icon("down",14);
+  $("#bpm").value=song.tempo;
+  $("#loop").setAttribute("aria-pressed",song.loop);
+  renderGraph();
+  renderDock();
+}
+function position() {
+  const ticks=Math.min(511,Math.floor(song.time*16));
+  const parts=[Math.floor(ticks/16)+1,Math.floor(ticks/4)%4+1,ticks%4+1];
+  $("#position").innerHTML=parts.map((n,i)=>String(n).padStart(i?2:3,"0")).join("<span>.</span>");
+  const head=$("#playhead");
+  if(head) {
+    const fraction=song.time/32;
+    head.style.left=`calc(${100*fraction}% + var(--sidebar) * ${1-fraction})`;
+    $(".ticks").setAttribute("aria-valuenow",parts[0]);
+  }
+}
+function select(n=null,e=null) {
+  selected=n;
+  inspected=e;
+  pending=null;
+  folded=false;
+  notice("");
+  renderGraph();
+  renderDock();
+}
+new ResizeObserver(()=>{if(view.auto) fit()}).observe(canvas);
+render();
+fit();
+
+function range(label,field,n,min,max,unit="ms") {
+  return `<label><span class="row">${label}<span class="grow"></span>
+    <output data-value="${field}">${unit==="dB"?db(n[field]):n[field]+" "+unit}</output></span>
+    <input type="range" min="${min}" max="${max}" value="${n[field]}" aria-label="${label}" data-field="${field}"></label>`;
+}
+function roll(n) {
+  return `<div class="roll">${noteNames.map((note,y)=>{
+    const pitch=note+(n.voice===1?2:4);
+    return `<span class="key ${note.includes("♯")?"sharp":""}">${pitch}</span>`+seq(16,x=>
+      `<button class="cell" aria-label="${pitch} step ${x+1}" data-step="${x}" data-pitch="${y}"
+        aria-pressed="${n.notes.some(([i,j])=>i===x && j===y)}"></button>`);
+  }).join("")}</div>`;
+}
+function detailHeader(title,extra="") {
+  return `<div class="dock-head"><button class="control" id="back">${icon("back",15)}Timeline</button>
+    <i class="rule"></i><strong>${title}</strong><span class="grow"></span>${extra}
+    <button id="leave" class="icon-btn" title="Close editor (Esc)">${icon("close",16)}</button></div>`;
+}
+function packEditor(n) {
+  const sources=incoming(n.id);
+  const next=icon("next",19);
+  const toggles = `<div class="stage">
+    <label class="row">EQ<input type="checkbox" data-toggle="eq" ${n.eq?"checked":""}></label>
+    <label class="row">Compressor<input type="checkbox" data-toggle="comp" ${n.comp?"checked":""}></label>
+  </div>`;
+  const nested = `<div class="stage">
+    <button class="row" id="nested">${icon("pack",16)} Room ${icon("next",14)}</button>
+    <div class="subtle">Nested Audio Pack</div>
+  </div>`;
+  const pack = n.nested ? `<button id="nested" class="control outlined">${icon("back",14)} ${n.name}</button>
+    ${next}<div class="stage">Blender</div>${next}<div class="stage">Small room reverb</div>
+    ${next}<div class="stage">Splitter · Through</div>` :
+    `<div class="stage">${sources.length?sources.map(e=>node(e.from).name).join("<br>"):"No inputs"}</div>
+    ${next}<div class="stage">${range("Blender gain","gain",n,-24,12,"dB")}</div>
+    ${next}${toggles}${n.index===0?next+nested:""}${next}
+    <div class="stage"><label>Splitter
+      <select id="split">${options(["Through","Parallel","90 Hz split"],n.split)}</select></label></div>
+    ${next}<div class="stage">${n.split==="Through"?"Audio out":n.split==="Parallel"?"Copy A<br>Copy B":"Low · &lt; 90 Hz<br>High · &gt; 90 Hz"}</div>`;
+  return `<div class="route">${pack}</div>`;
+}
+function nodeEditor(n) {
+  let editor="", extra=`<span class="subtle">${types[n.type]}</span>`;
+  if(n.type==="osc") {
+    extra=`<span class="subtle">Piano roll · 1 bar · 1/16</span>`;
+    editor=`<aside>
+      <label class="row">Rate<select id="rate" aria-label="Rate">${options(["0.5×","1×","2×"],n.rate+"×")}</select></label>
+      <label class="row">Repeat pattern<input type="checkbox" data-toggle="repeat" ${n.repeat?"checked":""}></label>
+      <span class="subtle">${n.notes.length} notes · click cells to edit</span>
+      </aside>${roll(n)}`;
+  } else if(n.type==="arp") {
+    const input=node(incoming(n.id)[0]?.from);
+    editor=`<aside>
+      <label class="row">Direction<select id="direction">${options(["Up","Down"],n.direction)}</select></label>
+      <label class="row">Bypass<input type="checkbox" data-toggle="bypass" ${n.bypass?"checked":""}></label>
+      <span class="subtle">MIDI in → MIDI out</span></aside>
+      <div class="plot">${input?notes(noteData(input)):"No MIDI input"}</div>
+      <div class="row">${icon("next")}</div><div class="plot">${notes(noteData(n))}</div>`;
+  } else if(n.type==="inst") {
+    editor=`<aside><span class="subtle">Instrument color</span><div class="swatches">
+      ${palette.map(c=>`<button data-color="${c}" style="--swatch:${c}" aria-label="Set color ${c}" aria-pressed="${c===n.color}"></button>`).join("")}
+      <input type="color" aria-label="Custom instrument color" value="${n.color}"></div>
+      <div class="subtle">${incoming(n.id).length} MIDI in · ${outgoing(n.id).length} audio out</div>
+      </aside><div class="plot">${wave(n,540,100)}</div>
+      <aside>${range("Attack","attack",n,0,300)}${range("Release","release",n,0,1200)}</aside>`;
+  } else if(n.type==="pack") {
+    editor=packEditor(n);
+  } else {
+    editor=`<aside><span>Master output</span><span class="subtle">Stereo · simulated</span>
+      ${range("Volume","gain",n,-30,6,"dB")}</aside>
+      <div class="plot">${svg(660,95,grid(660,95,16)+(incoming(0).length?spectrum(660,95,3,7):""))}</div>
+      <aside>${incoming(0).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${node(e.from).name}${icon("next",14)}</button>`).join("")}</aside>`;
+  }
+  return detailHeader(n.name+(n.nested?" / Room":""),extra)+
+    `<div class="content"><div class="detail" style="--tint:${branchColor(n)}">${editor}</div></div>`;
+}
+const views=["Spectrum + peak","Spectrum only","Peak only","Wire only"];
+function edgeEditor(e) {
+  const a=node(e.from), b=node(e.to), isMidi=midi(a,true);
+  const extra=`<button class="control danger" id="disconnect">Disconnect</button>`;
+  const pattern=isMidi?noteData(a):null;
+  const content=isMidi?`<aside>Note activity<span class="subtle">${pattern.notes.length} notes · ${pattern.rate}×</span>
+    ${a.type==="osc" && b.type==="inst" ? '<button class="control outlined" id="insert-arp">Insert Arpeggiator</button>' : ""}
+    <button class="control outlined" data-edit="${a.id}">Edit ${a.name}</button></aside><div class="plot">${notes(pattern)}</div>`:
+    `<aside><span>Peak <output>${db(peak(e))}</output></span>
+      <span class="${peak(e)>0?"danger":"subtle"}">${peak(e)>0?"Clipping":"No clipping"} · simulated</span>
+      <select aria-label="Signal display override" id="override">${options(["Use default",...views],e.view||"Use default")}</select></aside>
+      <div class="plot spectrum">${svg(760,96,grid(760,96,12)+spectrum(760,96,a.voice,song.edges.indexOf(e)))}
+        <div class="row scale-labels"><span>20 Hz</span><span>100</span><span>500</span><span>2k</span><span>10k</span><span>20 kHz</span></div></div>`;
+  return detailHeader(`${a.name} → ${b.name}`,extra)+
+    `<div class="content"><div class="detail" style="--tint:${branchColor(a)}">${content}</div></div>`;
+}
+function refreshNode(n) {
+  $(`.node[data-id="${n.id}"]`).innerHTML=nodeBody(n);
+}
+dock.addEventListener("input",event=>{
+  const t=event.target;
+  if(t.type==="color") {
+    selected.color=t.value;
+    renderGraph();
+    $(".detail").style.setProperty("--tint",t.value);
+    dock.querySelectorAll("[data-color]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.color===t.value));
+  }
+  if(t.dataset.field) {
+    const field=t.dataset.field;
+    selected[field]=Number(t.value);
+    $(`[data-value="${field}"]`).textContent=field==="gain"?db(selected[field]):t.value+" ms";
+    refreshNode(selected);
+    if(selected.type==="inst") $(".plot").innerHTML=wave(selected,540,100);
+    if(selected.type==="pack") renderLinks();
+  }
+});
+dock.addEventListener("change",event=>{
+  const t=event.target;
+  if(t.id==="snap") snap=t.value==="1 bar"?1:1/Number(t.value.slice(2));
+  if(t.id==="rate") selected.rate=parseFloat(t.value);
+  if(t.id==="direction") selected.direction=t.value;
+  if(t.id==="override") {
+    inspected.view=t.value==="Use default"?null:t.value;
+    renderLinks();
+  }
+  if(t.dataset.toggle) selected[t.dataset.toggle]=t.checked;
+  if(t.id==="split") {
+    if(t.value==="Through" && outgoing(selected.id).some(e=>e.out===1)) {
+      notice("Disconnect the second output before switching to Through.");
+      t.value=selected.split;
+      return;
+    }
+    selected.split=t.value;
+    renderGraph();
+    renderDock();
+  }
+  if(selected && (t.dataset.toggle || t.id==="rate" || t.id==="direction")) {
+    refreshNode(selected);
+    if(midi(selected,true)) {
+      refreshProcessors();
+      if(selected.type==="arp") $(".detail .plot:last-child").innerHTML=notes(noteData(selected));
+    }
+  }
+});
+function refreshProcessors() {
+  song.nodes.filter(n=>n.type==="arp").forEach(refreshNode);
+  renderLinks();
+}
+dock.addEventListener("click",event=>{
+  const t=event.target.closest("button");
+  if(!t) return;
+  const data=t.dataset;
+  if(t.id==="collapse") { folded=!folded; renderDock(); $("#collapse").focus() }
+  if(t.id==="back" || t.id==="leave") select();
+  if(t.id==="insert-arp") {
+    const a=node(inspected.from), b=node(inspected.to);
+    const n={type:"arp",id:song.nodes.length,name:"Arpeggiator",x:b.x-340,y:a.y,
+      direction:"Up",bypass:false,color:branchColor(a)};
+    a.x=Math.min(a.x,n.x-340);
+    song.nodes.push(n);
+    inspected.to=n.id;
+    song.edges.push({from:n.id,to:b.id});
+    select(n);
+    fit();
+  }
+  if(t.id==="disconnect") {
+    song.edges.splice(song.edges.indexOf(inspected),1);
+    select();
+  }
+  if(t.id==="nested") { selected.nested=!selected.nested; renderDock() }
+  if(data.inspect!==undefined) select(null,song.edges[Number(data.inspect)]);
+  if(data.edit!==undefined) select(node(Number(data.edit)));
+  if(data.flag) {
+    const n=node(Number(t.closest(".lane").dataset.lane));
+    n[data.flag]=!n[data.flag];
+    t.setAttribute("aria-pressed",n[data.flag]);
+    oscillators().forEach(o=>$(`[data-lane="${o.id}"] .placements`).classList.toggle("silent",muted(o)));
+  }
+  if(data.color) {
+    selected.color=data.color;
+    renderGraph();
+    renderDock();
+    $(`[data-color="${data.color}"]`).focus();
+  }
+  if(data.step!==undefined) {
+    const x=Number(data.step), y=Number(data.pitch);
+    const match=selected.notes.findIndex(([i,j])=>x===i && y===j);
+    if(match<0) selected.notes.push([x,y]);
+    else selected.notes.splice(match,1);
+    refreshNode(selected);
+    refreshProcessors();
+    t.setAttribute("aria-pressed",match<0);
+    $(".detail aside .subtle").textContent=`${selected.notes.length} notes · click cells to edit`;
+  }
+  if(data.clip!==undefined && event.detail===0) select(node(Number(t.closest(".lane").dataset.lane)));
+});
+
+// Menus and graph editing.
+let hideTimer, anchor;
+function notice(message,hold=false) {
+  clearTimeout(hideTimer);
+  $("#notice").textContent=message;
+  $("#notice").hidden=!message;
+  if(message && !hold) hideTimer=setTimeout(()=>notice(""),3200);
+}
+function closeMenu(focus=false) {
+  menu.hidden=true;
+  if(anchor) {
+    anchor.setAttribute("aria-expanded",false);
+    if(focus) anchor.focus();
+  }
+  anchor=null;
+}
+function showMenu(button,label,items) {
+  if(anchor===button) return closeMenu();
+  closeMenu();
+  anchor=button;
+  anchor.setAttribute("aria-expanded",true);
+  menu.hidden=false;
+  menu.innerHTML=`<small>${label}</small>`;
+  for(const [text,shape,action] of items) {
+    const item=document.createElement("button");
+    item.innerHTML=shape?icon(shape,16):'<span style="width:16px"></span>';
+    item.append(text);
+    item.onclick=()=>{closeMenu(true);action()};
+    menu.append(item);
+  }
+  const box=button.getBoundingClientRect();
+  menu.style.left=`${clamp(box.x,8,innerWidth-menu.offsetWidth-8)}px`;
+  menu.style.top=`${Math.min(box.bottom+6,innerHeight-menu.offsetHeight-8)}px`;
+  menu.querySelector("button").focus();
+}
+document.addEventListener("pointerdown",e=>{
+  if(anchor && !anchor.contains(e.target) && !menu.contains(e.target)) closeMenu();
+});
+menu.addEventListener("keydown",event=>{
+  if(!["ArrowDown","ArrowUp"].includes(event.key)) return;
+  const next=event.key==="ArrowDown";
+  const list=Array.from(menu.querySelectorAll("button"));
+  list[(list.indexOf(document.activeElement)+(next?1:-1)+list.length)%list.length].focus();
+  event.preventDefault();
+});
+menu.addEventListener("focusout",event=>{
+  if(event.relatedTarget && !menu.contains(event.relatedTarget) && event.relatedTarget!==anchor) closeMenu();
+});
+function switchProject(project) {
+  pause();
+  song=project;
+  setMode("pointer");
+  select();
+  render();
+  fit();
+}
+function addNode(type) {
+  const n=makeNode(type,song.nodes.filter(n=>n.type===type).length,song.nodes.length);
+  if(type==="osc") {
+    n.clips=[[0,4]];
+    n.notes=[];
+  }
+  while(song.nodes.some(o=>Math.abs(o.x-n.x)<225 && Math.abs(o.y-n.y)<(o.type==="master"?275:144))) n.y+=170;
+  song.nodes.push(n);
+  select(n);
+  fit();
+}
+$("#first").onclick=()=>addNode("osc");
+$("#add").onclick=()=>showMenu($("#add"),"Add node",["osc","inst","pack"].map(type=>[types[type],type,()=>addNode(type)]));
+$("#project").onclick=()=>showMenu($("#project"),"Projects in this session",[demo,blank].map(p=>[
+  p===blank?"Blank canvas":p.name,p===song?"check":"",()=>switchProject(p)
+]));
+$("#signals").onclick=()=>showMenu($("#signals"),"Default audio display",views.map(v=>[v,signalView===v?"check":"",()=>{
+  signalView=v;
+  renderLinks();
+}]));
+$("#help").onclick=()=>$("#guide").showModal();
+$("#close").onclick=()=>$("#guide").close();
+function reaches(from,target,visited=new Set()) {
+  if(from===target) return true;
+  if(visited.has(from)) return false;
+  visited.add(from);
+  return outgoing(from).some(e=>reaches(e.to,target,visited));
+}
+function connect(button) {
+  const n=node(Number(button.dataset.node)), index=Number(button.dataset.index);
+  if(button.dataset.side==="out") {
+    const cancel=pending?.id===n.id && pending.index===index;
+    pending=cancel?null:{id:n.id,index};
+    notice(cancel?"":`${n.name} → choose a ${midi(n,true)?"MIDI":"compatible audio"} input · Esc to cancel`,true);
+    renderNodes();
+    return;
+  }
+  if(!pending) return notice("Choose an output on the right of a node first.");
+  const a=node(pending.id);
+  if(midi(a,true)!==midi(n,false)) {
+    return notice(midi(a,true)?"MIDI needs an Instrument before audio processing. Choose a MIDI input.":"This input needs MIDI. Choose an audio input.",true);
+  }
+  if(reaches(n.id,a.id)) return notice("This connection would create a cycle. Choose another input.",true);
+  if(n.type==="arp" && incoming(n.id).length) return notice("Disconnect the existing Arpeggiator input first.",true);
+  if(outgoing(a.id).some(e=>e.to===n.id && (e.out||0)===pending.index)) return notice("These ports are already connected.",true);
+  song.edges.push({from:a.id,to:n.id,out:pending.index});
+  select();
+  notice(`Connected ${a.name} → ${n.name}`);
+}
+function setMode(m) {
+  mode=m;
+  $("#pointer").setAttribute("aria-pressed",m==="pointer");
+  $("#hand").setAttribute("aria-pressed",m==="hand");
+  canvas.style.cursor=m==="hand"?"grab":"default";
+}
+$("#hand").onclick=()=>setMode("hand");
+$("#pointer").onclick=()=>setMode("pointer");
+$("#minus").onclick=()=>zoom(view.scale/1.2);
+$("#plus").onclick=()=>zoom(view.scale*1.2);
+$("#scale").onclick=()=>zoom(1);
+$("#fit").onclick=()=>fit(false);
+
+// Separate drag operations keep graph coordinates independent of time.
+canvas.addEventListener("pointerdown",event=>{
+  if(event.button!==0 || drag || event.target.closest(".tools,#empty,.port,.cable")) return;
+  const target=event.target.closest(".node");
+  const n=target && mode==="pointer" ? node(Number(target.dataset.id)) : null;
+  drag={kind:n?"node":"pan",n,clientX:event.clientX,clientY:event.clientY,
+    x:n?n.x:view.x,y:n?n.y:view.y,auto:view.auto,moved:false,pointer:event.pointerId};
+  canvas.setPointerCapture(event.pointerId);
+});
+function moveNode(n,x,y) {
+  n.x=x; n.y=y;
+  const button=$(`.node[data-id="${n.id}"]`);
+  button.style.left=x+"px";
+  button.style.top=y+"px";
+  document.querySelectorAll(`.port[data-node="${n.id}"]`).forEach(b=>{
+    const point=port(n,b.dataset.side==="out",Number(b.dataset.index));
+    b.style.left=point.x+"px";
+    b.style.top=point.y+"px";
+  });
+  renderLinks();
+}
+function seek(x) {
+  const box=$(".ticks").getBoundingClientRect();
+  song.time=clamp(Math.round((x-box.left)/box.width*512)/16,0,31.9375);
+  position();
+}
+dock.addEventListener("pointerdown",event=>{
+  if(event.button!==0 || drag) return;
+  if(event.target.closest(".ticks")) {
+    drag={kind:"seek",pointer:event.pointerId,time:song.time};
+    seek(event.clientX);
+  } else {
+    const clip=event.target.closest(".clip");
+    if(!clip) return;
+    const n=node(Number(clip.closest(".lane").dataset.lane));
+    const interval=n.clips[Number(clip.dataset.clip)];
+    drag={kind:"clip",n,interval,clip,x:interval[0],clientX:event.clientX,clientY:event.clientY,
+      width:clip.parentElement.offsetWidth,pointer:event.pointerId};
+  }
+  dock.setPointerCapture(event.pointerId);
+});
+document.addEventListener("pointermove",event=>{
+  if(!drag || event.pointerId!==drag.pointer) return;
+  if(drag.kind==="seek") return seek(event.clientX);
+  const dx=event.clientX-drag.clientX, dy=event.clientY-drag.clientY;
+  if(!drag.moved && Math.hypot(dx,dy)<4) return;
+  drag.moved=true;
+  if(drag.kind==="clip") {
+    const [,length]=drag.interval;
+    const start=clamp(drag.x+Math.round(dx/drag.width*32/snap)*snap,0,32-length);
+    drag.conflict=drag.n.clips.some(other=>other!==drag.interval && start<other[0]+other[1] && start+length>other[0]);
+    drag.clip.style.left=`calc(${100*start/32}% + 1px)`;
+    drag.clip.style.opacity=drag.conflict?".45":"1";
+    drag.interval[0]=start;
+  } else {
+    view.auto=false;
+    if(drag.kind==="node") moveNode(drag.n,drag.x+dx/view.scale,drag.y+dy/view.scale);
+    else { view.x=drag.x+dx; view.y=drag.y+dy; transform() }
+  }
+});
+function finishDrag(cancel=false) {
+  if(!drag) return;
+  const d=drag;
+  drag=null;
+  for(const area of [dock,canvas]) if(area.hasPointerCapture(d.pointer)) area.releasePointerCapture(d.pointer);
+  if(d.kind==="seek") {
+    if(cancel) { song.time=d.time;position() }
+  } else if(d.kind==="clip") {
+    if(cancel || d.conflict) d.interval[0]=d.x;
+    if(d.conflict && !cancel) notice("Placements overlap. Moved back to the original bar.");
+    if(!d.moved && !cancel) select(d.n);
+    else renderDock();
+  } else if(cancel) {
+    view.auto=d.auto;
+    if(d.n) moveNode(d.n,d.x,d.y);
+    else { view.x=d.x;view.y=d.y;transform() }
+  } else if(!d.moved) {
+    if(d.n) select(d.n);
+    else if(selected || inspected || pending) select();
+  }
+}
+document.addEventListener("pointerup",e=>{if(e.pointerId===drag?.pointer) finishDrag()});
+document.addEventListener("pointercancel",()=>finishDrag(true));
+canvas.addEventListener("click",event=>{
+  const b=event.target.closest(".port");
+  const cable=event.target.closest(".cable");
+  const n=event.target.closest(".node");
+  if(b) connect(b);
+  if(cable) select(null,song.edges[Number(cable.dataset.edge)]);
+  if(n && event.detail===0) select(node(Number(n.dataset.id)));
+});
+canvas.addEventListener("wheel",e=>{
+  if(drag || e.target.closest(".tools")) return;
+  e.preventDefault();
+  if(e.metaKey || e.ctrlKey) zoom(view.scale*Math.exp(-e.deltaY*.01),e.clientX,e.clientY-canvas.getBoundingClientRect().top);
+  else {view.auto=false;view.x-=e.deltaX;view.y-=e.deltaY;transform()}
+},{passive:false});
+
+// The visual transport reads no devices and creates no audio context.
+let request, lastPaint=0;
+function activeNodes() {
+  const active=new Set();
+  function follow(id) {
+    if(active.has(id)) return;
+    active.add(id);
+    for(const edge of outgoing(id)) follow(edge.to);
+  }
+  for(const n of oscillators()) {
+    const inPlacement=n.clips.some(([start,bars])=>{
+      const duration=n.repeat ? bars : Math.min(bars,1/n.rate);
+      return song.time>=start && song.time<start+duration;
+    });
+    if(inPlacement && n.notes.length && !muted(n)) follow(n.id);
+  }
+  return active;
+}
+function pause() {
+  playing=false;
+  cancelAnimationFrame(request);
+  $("#play").innerHTML=icon("play");
+  $("#play").title="Play visual preview (Space)";
+}
+function frame(now) {
+  if(!playing) return;
+  song.time+=(now-previousTime)*song.tempo/240000;
+  previousTime=now;
+  if(song.time>=32) {
+    if(song.loop) song.time%=32;
+    else { song.time=32; position(); pause(); return }
+  }
+  if(now-lastPaint>33) {
+    lastPaint=now;
+    position();
+    if(!reduced.matches) {
+      const t=song.time*8*Math.PI;
+      const active=activeNodes();
+      document.querySelectorAll(".segments span").forEach((el,i)=>{
+        const level=active.has(0)?clamp(77+10*Math.sin(t+i*.5)+5*Math.sin(3*t)+node(0).gain,0,100):0;
+        el.style.width=level+"%";
+      });
+      document.querySelectorAll(".cable").forEach((el,i)=>{
+        const on=active.has(song.edges[i].from);
+        el.style.opacity=on?"1":".32";
+        const height=on ? .76+.24*Math.cos(t+i) : .08;
+        el.querySelector(".reading > g")?.setAttribute("transform",`translate(-33 ${(-30*height).toFixed(2)}) scale(1 ${height.toFixed(2)})`);
+      });
+    }
+  }
+  request=requestAnimationFrame(frame);
+}
+function play() {
+  if(playing) return pause();
+  if(song.time>=32) song.time=0;
+  playing=true;
+  previousTime=performance.now();
+  $("#play").innerHTML=icon("pause");
+  $("#play").title="Pause visual preview (Space)";
+  request=requestAnimationFrame(frame);
+}
+$("#play").onclick=play;
+$("#start").onclick=()=>{song.time=0; position()};
+$("#stop").onclick=()=>{pause(); song.time=0; position(); renderGraph()};
+$("#loop").onclick=()=>{song.loop=!song.loop; $("#loop").setAttribute("aria-pressed",song.loop)};
+$("#bpm").onchange=event=>{
+  song.tempo=clamp(Math.round(Number(event.target.value)||song.tempo),40,240);
+  event.target.value=song.tempo;
+};
+document.addEventListener("keydown",event=>{
+  if($("#guide").open || event.ctrlKey || event.metaKey || event.altKey) return;
+  if(event.key==="Escape") {
+    if(anchor) closeMenu(true);
+    else if(drag) finishDrag(true);
+    else if(pending) {pending=null;notice("");renderNodes()}
+    else select();
+    return;
+  }
+  if(drag || anchor) return;
+  if(event.target.matches("input,select")) {
+    if(event.key==="Enter") event.target.blur();
+    return;
+  }
+  if(event.target.closest(".ticks") && ["ArrowRight","ArrowLeft"].includes(event.key)) {
+    song.time=clamp(song.time+(event.key==="ArrowRight"?snap:-snap),0,31.9375);
+    position();
+    event.preventDefault();
+    return;
+  }
+  if(event.target.closest(".cable") && ["Enter"," "].includes(event.key)) {
+    select(null,song.edges[Number(event.target.closest(".cable").dataset.edge)]);
+    event.preventDefault();
+    return;
+  }
+  if(event.key===" " && event.target.closest("button:focus-visible")) return;
+  const action={" ":play,"l":()=>$("#loop").click(),"home":()=>$("#start").click(),
+    "f":()=>fit(false),"h":()=>setMode("hand"),"v":()=>setMode("pointer"),
+    "+":()=>zoom(view.scale*1.2),"=":()=>zoom(view.scale*1.2),"-":()=>zoom(view.scale/1.2),
+    "?":()=>$("#guide").showModal()}[event.key.toLowerCase()];
+  if(action) {event.preventDefault(); if(!event.repeat) action()}
+});
+</script>
+</body>
+</html>

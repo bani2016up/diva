@@ -2,6 +2,21 @@
 
 Diva is a concept for a native digital audio workstation. Compose a whole song by connecting nodes on a free canvas. Use the timeline to decide when each pattern plays. Follow a connection to see what happened to the signal.
 
+![Diva desktop mockup showing three color-coded instrument branches feeding Master above a 32-bar timeline](mockup/workspace.png)
+
+## Try the desktop mockup
+
+Download [the standalone HTML file](mockup/index.html) and open it locally in a desktop browser. It works offline without a build or server. The mockup is silent. Playback, meters and spectra are simulated. Reloading resets both projects.
+
+- Press **Space** to start the visual transport. Drag a node, then drag a timeline block to compare layout and timing.
+- Click **Chords** to edit notes. Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator** to compare the input and output.
+- Click **Air & Space** to explore the nested Audio Pack or split the output at 90 Hz. Click a solid connection to inspect its level and spectrum.
+- Open **Night Drive → Blank canvas** to build a path from scratch. Click an output, then an input. Use **?** for shortcuts.
+
+The [mockup review guide](docs/workspace.md#desktop-mockup) covers the design choices and limits of this example.
+
+## Signal flow
+
 ```mermaid
 flowchart LR
     A["Oscillator · Chords"] -->|MIDI| K["Instrument · Glass Keys"]
