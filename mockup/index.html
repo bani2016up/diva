@@ -338,10 +338,24 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .dial span { color:#bdbdc6 }
 .dial output { color:#f4f4fa }
 .dial:focus-visible {outline:1px solid var(--tint);border-radius:4px}
-.splitter .io { padding:8px 10px;display:grid;gap:4px;text-align:center;flex:1}
-.splitter .io svg {width:100%;height:36px;color:var(--tint)}
-.splitter .io select {width:100%}
-.splitter .io small {font-size:inherit;color:#c5c5cc}
+.splitter .equation {margin-left:auto;color:var(--muted);font:11px var(--mono);letter-spacing:0}
+.splitter .editor-head .icon-btn {margin-left:4px}
+.split-body {display:grid;grid-template-columns:145px 1fr;min-height:0;flex:1}
+.split-processor {display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
+.split-processor .row {gap:7px;padding:8px 10px 0}
+.split-processor select {flex:1;min-width:0}
+.split-processor .scope {margin-top:7px}
+.split-outputs {display:grid;grid-template-rows:1fr 1fr;min-height:0}
+.split-output {padding:8px 12px 8px 10px;min-height:0;display:flex;flex-direction:column;gap:6px}
+.split-output + .split-output {border-top:1px solid var(--line)}
+.split-output .row,.sum .row {gap:6px}
+.split-output b {color:var(--tint);font:600 12px var(--mono)}
+.split-output output,.sum output {margin-left:auto}
+.split-output .trace,.sum .trace {flex:1;min-height:0;background:#0a0a0d;color:var(--tint);border-radius:4px}
+.trace svg {width:100%;height:100%}
+.trace {display:grid;place-items:center}
+.sum {display:flex;flex-direction:column;gap:5px;height:68px;padding:6px 13px 10px;border-top:1px solid var(--line)}
+.sum .row {color:#bdbdc6}
 .mix {display:flex;flex:1;flex-direction:column;justify-content:space-evenly;gap:4px;padding:6px 14px;overflow:auto}
 .mix,.master-inputs {overscroll-behavior:contain}
 .mix label {display:block;flex-shrink:0}
@@ -433,7 +447,8 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
   <p>This is a silent design study. Playback, spectra and meters are simulated. Reload to reset the session.</p>
   <p>Pinch or use Command + scroll to zoom into a node. Click a small node or its header to center it. Drag the header to move it. Click an output and then an input to connect them. Click a cable to inspect or disconnect it.</p>
   <p>Shift-click nodes and press ⌘G to group them. Drag the group title to move its members. Use the group menu to rename, recolor or ungroup.</p>
-  <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Connect several audio sources to sum them. Use Blender for separate gains.</p>
+  <p>Drag a dial vertically. Hold Shift for fine adjustment or double-click to reset. Use Blender for separate gains.</p>
+  <p>Splitter takes one audio input. A plays the selected effect's output. B carries the input minus A. Connect both to Blender at 0 dB to recover the input, or feed B into another Splitter.</p>
   <p>Click a dashed MIDI connection to insert an Arpeggiator. Click an audio connection to choose its signal display.</p>
   <p>Drag the top edge of the timeline to resize it. Drag a colored block to move it in time. Click the ruler to seek. Switch between the demo and a blank canvas from the project menu.</p>
   <div class="row">Play or pause <kbd>Space</kbd></div>
@@ -490,7 +505,7 @@ const types = {
   eq:"EQ", splitter:"Splitter", verb:"Reverb", delay:"Delay", comp:"Compressor", sat:"Saturator", master:"Master"
 };
 const titles = {osc:["Chords","Bassline","Drums"],inst:["Glass Keys","Sub Pulse","Studio Kit"]};
-const sizes = {osc:[496,310],inst:[260,180],arp:[198,162],master:[190,275],comp:[170,146],splitter:[138,146]};
+const sizes = {osc:[496,310],inst:[260,180],arp:[198,162],master:[190,275],comp:[170,146],splitter:[324,196],blender:[202,196]};
 const columns = {osc:0,arp:596,inst:894,master:1860};
 const rowHeight = sizes.osc[1]+30;
 
@@ -513,7 +528,10 @@ function makeNode(type,index,id) {
   if(type==="master") Object.assign(n,{y:n.y+rowHeight,color:"#e4e4ea",gain:-3});
   if(type==="inst") Object.assign(n,{attack:[40,5,0][voice],release:[640,200,90][voice]});
   if(type==="arp") Object.assign(n,{direction:"Up",bypass:false});
-  if(type==="splitter") n.split="90 Hz split";
+  if(type==="splitter") {
+    n.processor="eq";
+    for(const key of Object.values(fields).flat()) n[key]=parameterDefault(n,key);
+  }
   if(fields[type]) for(const key of fields[type]) n[key]=params[key][5];
   if(type==="osc") Object.assign(n,{
     notes:patterns[voice].flatMap(([x,...pitches])=>pitches.map(y=>[x,y,72+(x*19+y*13)%47])),
@@ -544,9 +562,9 @@ function makeProject(demo) {
     link(delay,comp); link(verb,comp); link(comp,0);
     groups.push({name:"Air & Space",color:palette[0],members:[eq,delay,verb,comp],right:0,bottom:0});
     link(bass,verb);
-    const split=place("splitter",1,1028,middle), sat=place("sat",1,1262,middle-20), blend=place("blender",1,1512,middle);
+    const split=place("splitter",1,1022,middle), blend=place("blender",1,1490,middle);
     link(bass,split);
-    link(split,sat); link(sat,blend,0,-4); link(split,blend,1,-1.5);
+    link(split,blend,0); link(split,blend,1);
     link(blend,0);
     const drums=place("eq",2,1262,bottom);
     Object.assign(nodes[drums],{cut:44,high:5});
@@ -565,7 +583,7 @@ const incoming = id => song.edges.filter(e=>e.to===id);
 const outgoing = id => song.edges.filter(e=>e.from===id);
 const oscillators = () => song.nodes.filter(n=>n.type==="osc");
 const muted = n => n.muted || (!n.solo && oscillators().some(o=>o.solo));
-const db = number => `${number>0?"+":""}${number.toFixed(1)} dB`.replace("-","−");
+const db = number => number===-Infinity?"−∞ dB":`${number>0?"+":""}${number.toFixed(1)} dB`.replace("-","−");
 function branchColor(n) {
   if(n.type==="inst" || n.type==="master") return n.color;
   const neighbors = midi(n,true) ? outgoing(n.id).map(e=>node(e.to)) : incoming(n.id).map(e=>node(e.from));
@@ -653,6 +671,160 @@ const params={
   mix:["Mix",0,100,1,"%",67], drive:["Drive",0,24,1,"dB",6]
 };
 const fields={eq:["cut","high"],verb:["decay","wet"],delay:["time","feedback"],comp:["threshold","ratio"],sat:["drive","mix"]};
+function parameterDefault(n,key) {
+  if(n.type==="splitter" && key==="cut") return 90;
+  if(n.type==="splitter" && key==="high") return 0;
+  return params[key][5];
+}
+
+// A short mono test note drives the silent Splitter study, independently of transport.
+const previewRate=8000, previewLength=previewRate*1.5;
+const splitPreviews=new Map();
+function previewNote(n) {
+  const samples=new Float64Array(previewLength);
+  const hz=[261.63,65.41,110][n.voice];
+  const attack=Math.max(.001,n.attack/1000);
+  for(let i=0;i<samples.length;i++) {
+    const t=i/previewRate, phase=t*hz*2*Math.PI;
+    const envelope=Math.min(1,t/attack)*Math.exp(-t/(.08+n.release/1200));
+    samples[i]=envelope*(Math.sin(phase)+.42*Math.sin(phase*3)+.21*Math.sin(phase*7)+.09*Math.sin(phase*15));
+  }
+  const scale=10**([-11.4,-8.6,-6.2][n.voice]/20)/maxAmplitude(samples);
+  for(let i=0;i<samples.length;i++) samples[i]*=scale;
+  return samples;
+}
+function maxAmplitude(samples) {
+  let peak=0;
+  for(let i=0;i<samples.length;i++) peak=Math.max(peak,Math.abs(samples[i]));
+  return peak;
+}
+
+// Lightweight illustrations of the built-in controls. No device or audio context is used.
+function processPreview(input,n,type) {
+  if(n.bypass) return input;
+  const output=new Float64Array(input.length);
+  if(type==="eq") {
+    const cut=1-Math.exp(-2*Math.PI*n.cut/previewRate);
+    const shelf=1-Math.exp(-2*Math.PI*800/previewRate), boost=10**(n.high/20)-1;
+    let low=0, mid=0;
+    for(let i=0;i<input.length;i++) {
+      low+=cut*(input[i]-low);
+      const highPassed=input[i]-low;
+      mid+=shelf*(highPassed-mid);
+      output[i]=highPassed+boost*(highPassed-mid);
+    }
+  } else if(type==="comp") {
+    const threshold=10**(n.threshold/20);
+    for(let i=0;i<input.length;i++) {
+      const amplitude=Math.abs(input[i]);
+      output[i]=amplitude<=threshold?input[i]:Math.sign(input[i])*threshold*(amplitude/threshold)**(1/n.ratio);
+    }
+  } else if(type==="sat") {
+    const drive=10**(n.drive/20), mix=n.mix/100;
+    for(let i=0;i<input.length;i++) output[i]=input[i]*(1-mix)+mix*Math.tanh(input[i]*drive);
+  } else if(type==="delay") {
+    const lag=Math.round(previewRate*n.time/1000);
+    for(let i=lag;i<input.length;i++) output[i]=input[i-lag]+output[i-lag]*n.feedback/100;
+  } else if(type==="verb") {
+    const mix=n.wet/100;
+    for(const lag of [173,239,317,397]) {
+      const feedback=.001**(lag/(n.decay*previewRate));
+      const line=new Float64Array(lag);
+      for(let i=0;i<input.length;i++) {
+        const last=line[i%lag];
+        output[i]+=last*mix/4;
+        line[i%lag]=input[i]+last*feedback;
+      }
+    }
+    for(let i=0;i<input.length;i++) output[i]+=input[i]*(1-mix);
+  }
+  return output;
+}
+function splitSamples(input,n) {
+  const effect=processPreview(input,n,n.processor);
+  const remainder=new Float64Array(input.length);
+  for(let i=0;i<input.length;i++) remainder[i]=input[i]-effect[i];
+  return [effect,remainder];
+}
+
+// Cache each result once per edit so both cables share exactly the same effect output.
+function previewFor(n) {
+  if(splitPreviews.has(n.id)) return splitPreviews.get(n.id);
+  const edges=n.type==="inst"?[]:incoming(n.id);
+  const input=new Float64Array(previewLength);
+  let longView=false, connected=n.type==="inst";
+  for(const edge of edges) {
+    const source=previewFor(node(edge.from)), samples=source.outputs[edge.out];
+    const gain=n.type==="blender"?10**(edge.gain/20):1;
+    for(let i=0;i<input.length;i++) input[i]+=gain*samples[i];
+    longView||=source.longView;
+    connected||=source.connected;
+  }
+  const processor=n.type==="splitter"?n.processor:n.type;
+  longView||=!n.bypass && (processor==="verb" || processor==="delay");
+  let outputs;
+  if(n.type==="inst") outputs=[previewNote(n)];
+  else if(n.type==="splitter") outputs=splitSamples(input,n);
+  else if(n.type==="blender") outputs=[input];
+  else outputs=[processPreview(input,n,processor)];
+  const result={input,outputs,connected,longView,peaks:outputs.map(s=>20*Math.log10(maxAmplitude(s)))};
+  splitPreviews.set(n.id,result);
+  return result;
+}
+function rebuildPreviews() {
+  splitPreviews.clear();
+  for(const n of song.nodes) if(n.type==="splitter" || n.type==="blender") previewFor(n);
+}
+function trace(samples,longView,scale) {
+  const w=156,h=42;
+  let d="";
+  if(longView) {
+    for(let x=0;x<w;x++) {
+      const slice=samples.subarray(Math.floor(x*samples.length/w),Math.floor((x+1)*samples.length/w));
+      const amplitude=maxAmplitude(slice)*scale;
+      d+=`M${x} ${(21-amplitude).toFixed(2)}v${(amplitude*2).toFixed(2)}`;
+    }
+  } else {
+    for(let i=0;i<=w*2;i++) {
+      const value=samples[160+i*2];
+      d+=`${i?"L":"M"}${i/2} ${(21-value*scale).toFixed(2)}`;
+    }
+  }
+  return svg(w,h,grid(w,h,8,4)+`<path d="M0 21H156" stroke="currentColor" opacity=".24"/>
+    <path d="${d}" stroke="currentColor" stroke-width="1.25" fill="none" stroke-linejoin="round"/>`);
+}
+function splitOutputs(n) {
+  const {input,outputs,peaks,connected,longView}=previewFor(n);
+  const scale=19/Math.max(.001,maxAmplitude(input),...outputs.map(maxAmplitude));
+  return outputs.map((samples,i)=>`<div class="split-output" title="${i?"Remainder = input − effect output":"Output of the selected effect"}">
+    <div class="row"><b>${i?"B":"A"}</b>${i?"Input − A":"Effect"}<output>${db(peaks[i])}</output></div>
+    <div class="trace">${connected?trace(samples,longView,scale):'<span class="subtle">No input</span>'}</div>
+    </div>`).join("");
+}
+function pairedSplitter(n) {
+  if(n.type!=="blender") return null;
+  const edges=incoming(n.id);
+  if(edges.length!==2 || edges[0].from!==edges[1].from || edges[0].out===edges[1].out) return null;
+  return node(edges[0].from);
+}
+function mixPreview(n) {
+  const {outputs:[sum],longView,connected,peaks}=previewFor(n);
+  const source=pairedSplitter(n);
+  const original=source && previewFor(source).input;
+  const match=original && sum.every((v,i)=>Math.abs(v-original[i])<1e-10);
+  const scale=19/Math.max(.001,maxAmplitude(sum),original?maxAmplitude(original):0);
+  return `<div class="row">${!connected?"No input":match?"Matches input":source?"Modified sum":"Output"}<output>${db(peaks[0])}</output></div>
+    <div class="trace">${trace(sum,longView,scale)}</div>`;
+}
+function refreshPreviews() {
+  rebuildPreviews();
+  for(const n of song.nodes) {
+    if(n.type==="splitter") panelOf(n).querySelector(".split-outputs").innerHTML=splitOutputs(n);
+    if(n.type==="blender") panelOf(n).querySelector(".sum").innerHTML=mixPreview(n);
+  }
+  renderLinks();
+}
+
 function fxChart(n,id) {
   const w=130,h=50;
   if(id==="eq") {
@@ -698,31 +870,44 @@ function dial(n,key) {
   return `<div class="dial" tabindex="0" role="slider" aria-label="${name}" aria-valuemin="${min}" aria-valuemax="${max}"
     aria-valuenow="${n[key]}" aria-valuetext="${dialValue(n,key)}" data-param="${key}" title="Drag vertically · double-click to reset">${dialFace(n,key)}</div>`;
 }
+function outputName(n,index) {
+  if(n.type!=="splitter") return n.name;
+  return n.name+(index?" B · Remainder":" A · Effect");
+}
+function effectControls(n,type) {
+  return `<div class="scope">${fxChart(n,type)}</div><div class="dials">${fields[type].map(key=>dial(n,key)).join("")}</div>`;
+}
 function effect(n) {
   if(n.type==="blender") {
     const channels=incoming(n.id).map((edge,i)=>{
-      const source=node(edge.from);
-      return `<label><span class="row"><span class="grow">${source.name}${band(source,edge.out)}</span>
+      const source=outputName(node(edge.from),edge.out);
+      return `<label><span class="row"><span class="grow" title="${source}">${source}</span>
         <output>${db(edge.gain)}</output></span>
-        <input type="range" min="-48" max="12" step=".5" value="${edge.gain}" data-channel="${i}" aria-label="${source.name} input gain"></label>`;
+        <input type="range" min="-48" max="12" step=".5" value="${edge.gain}" data-channel="${i}" aria-label="${source} input gain"></label>`;
     });
-    return `<div class="mix">${channels.join("")||'<span class="subtle">Connect audio inputs</span>'}</div>`;
+    return `<div class="mix">${channels.join("")||'<span class="subtle">Connect audio inputs</span>'}</div>
+      <div class="sum">${mixPreview(n)}</div>`;
   }
   if(n.type==="splitter") {
-    return `<div class="io"><select aria-label="Splitter" data-split>${options(["Through","Parallel","90 Hz split"],n.split)}</select>
-      ${svg(75,34,`<path d="M1 17H24${n.split==="Through"?"H74":"Q38 17 42 5H74M24 17Q38 17 42 29H74"}" stroke="currentColor" stroke-width="2" fill="none"/>`)}
-      <small>${n.split==="Through"?"1 output":n.split==="Parallel"?"A / B":"High / Low"}</small></div>`;
+    return `<div class="split-body">
+      <div class="split-processor fx ${n.bypass?"bypass":""}">
+        <div class="row">
+          <button class="switch" aria-label="Enable splitting effect" title="Bypass sends the input to A and silence to B" aria-pressed="${!n.bypass}" data-bypass></button>
+          <select aria-label="Splitter effect" data-processor>${Object.keys(fields).map(type=>
+            `<option value="${type}"${type===n.processor?" selected":""}>${types[type]}</option>`).join("")}</select>
+        </div>
+        ${effectControls(n,n.processor)}
+      </div>
+      <div class="split-outputs">${splitOutputs(n)}</div>
+    </div>`;
   }
-  return `<div class="scope">${fxChart(n,n.type)}</div><div class="dials">${fields[n.type].map(key=>dial(n,key)).join("")}</div>`;
+  return effectControls(n,n.type);
 }
-function band(n,index) {
-  if(n.type!=="splitter" || n.split==="Through") return "";
-  return n.split==="Parallel"?(index?" B":" A"):(index?" Low":" High");
-}
-function inputs(n) { return n.type==="osc"?0:Math.max(1,incoming(n.id).length) }
-function outputs(n) { return n.type==="master"?0:n.type==="splitter" && n.split!=="Through"?2:1 }
+function inputs(n) { return n.type==="osc"?0:n.type==="splitter"?1:Math.max(1,incoming(n.id).length) }
+function outputs(n) { return n.type==="master"?0:n.type==="splitter"?2:1 }
 function midi(n,out) { return n.type==="arp" || (out?n.type==="osc":n.type==="inst") }
 function port(n,out,i) {
+  if(out && n.type==="splitter") return {x:n.x+n.width,y:n.y+36+(n.height-37)*(i+.5)/2};
   const count=out?outputs(n):inputs(n);
   const gap=count===1?0:Math.min(n.type==="master"?92:40,(n.height-46)/(count-1));
   return {x:n.x+(out?n.width:0),y:n.y+n.height/2+(i-(count-1)/2)*gap};
@@ -732,7 +917,7 @@ function socket(n,out,i) {
   const {x,y}=port(n,out,i);
   const source=out?null:incoming(n.id)[i];
   const color=branchColor(source?node(source.from):n);
-  const label=`${n.name} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}${out?band(n,i):""}`;
+  const label=`${out?outputName(n,i):n.name} ${midi(n,out)?"MIDI":"audio"} ${out?"output":"input"} ${i+1}`;
   return `<button class="port ${midi(n,out)?"midi":""} ${pending?.id===n.id && pending.index===i && out?"pending":""}"
     title="${label}" data-node="${n.id}" data-side="${out?"out":"in"}" data-index="${i}"
     style="left:${x}px;top:${y}px;--tint:${color}"></button>`;
@@ -747,14 +932,15 @@ function renderNodes() {
 }
 function peak(e) {
   const n=node(e.from);
-  const channels=n.type==="blender"?incoming(n.id):[];
-  const gain=channels.length?10*Math.log10(channels.reduce((sum,c)=>sum+10**(c.gain/10),0)/channels.length):0;
-  return [-11.4,-8.6,-6.2][n.voice]+gain-(e.out?3:0);
+  return splitPreviews.get(n.id)?.peaks[e.out]??[-11.4,-8.6,-6.2][n.voice];
+}
+function silentEdge(e) {
+  return splitPreviews.get(e.from)?.peaks[e.out]===-Infinity;
 }
 
 function renderEdge(e,i) {
   const a=node(e.from), b=node(e.to), p=port(a,true,e.out||0), q=port(b,false,incoming(e.to).indexOf(e));
-  const isMidi=midi(a,true), color=branchColor(a), label=`${a.name} to ${b.name}`;
+  const isMidi=midi(a,true), color=branchColor(a), label=`${outputName(a,e.out)} to ${b.name}`;
   const dx=q.x-p.x, dy=q.y-p.y;
   // Leave room for a signal reading on long runs. Route a parallel path around intervening nodes.
   const along=song.nodes.filter(n=>n.x>p.x+15 && n.x+n.width<q.x-15);
@@ -782,7 +968,7 @@ function renderEdge(e,i) {
         </g>`;
     } else {
       display=`<g class="reading" transform="translate(${x} ${y})">
-        ${mode==="Peak only"?"":`<g transform="translate(-33 -30)">${spectrum(66,30,a.voice,i,true)}</g>`}
+        ${mode==="Peak only"||silentEdge(e)?"":`<g transform="translate(-33 -30)">${spectrum(66,30,a.voice,i,true)}</g>`}
         ${mode==="Spectrum only"?"":`<text y="17" class="edge-value">${peak(e)>0?"CLIP ": ""}${db(peak(e))}</text>`}
       </g>`;
     }
@@ -795,6 +981,7 @@ function renderEdge(e,i) {
 function renderLinks() { $("#links").innerHTML=song.edges.map(renderEdge).join("") }
 function renderGraph() {
   $("#empty").hidden=song.nodes.length>1;
+  rebuildPreviews();
   renderGroups();
   renderNodes();
   renderLinks();
@@ -857,6 +1044,14 @@ function focusNode(n) {
 }
 function centerNode(n) {
   view=frameBounds(n,2.4);
+  // Keep the sum visible when both outputs feed a nearby Blender.
+  if(n.type==="splitter") {
+    const blender=song.nodes.find(b=>pairedSplitter(b)===n);
+    if(blender) {
+      const pair=frameBounds(bounds([n,blender]),1.85);
+      if(pair.scale>=1) view=pair;
+    }
+  }
   view.focused=true;
   transform();
 }
@@ -1031,12 +1226,13 @@ function nodeEditor(n) {
       <div class="plot">${svg(156,77,grid(156,77)+(connected?spectrum(156,77,3,7):""))}</div>
       <div>${["L","R"].map((side,i)=>`<div class="master-level">${side}<div class="segments"><span style="width:${connected?87-i*6:0}%"></span></div></div>`).join("")}</div>
       ${range("Volume","gain",n,-30,6,"dB")}
-      <div class="master-inputs">${incoming(n.id).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${node(e.from).name}${icon("next",12)}</button>`).join("")}</div></div>`;
+      <div class="master-inputs">${incoming(n.id).map(e=>`<button class="control outlined" data-inspect="${song.edges.indexOf(e)}">${outputName(node(e.from),e.out)}${icon("next",12)}</button>`).join("")}</div></div>`;
   } else {
+    if(n.type==="splitter") extra='<span class="equation">A + B = Input</span>';
     if(fields[n.type]) mark=`<button class="switch" aria-label="Enable ${n.name}" aria-pressed="${!n.bypass}" data-bypass></button>`;
     editor=effect(n);
   }
-  return `<section class="editor ${fields[n.type]?"fx":""} ${n.bypass?"bypass":""}" aria-label="${n.name} editor">
+  return `<section class="editor ${fields[n.type]?"fx":""} ${n.bypass && fields[n.type]?"bypass":""}" aria-label="${n.name} editor">
     <div class="editor-head row">${mark}<strong>${n.name}</strong>
       ${extra}
       <button class="icon-btn" data-zoom-node title="Center ${n.name}">${icon("fit",14)}</button></div>${editor}</section>`;
@@ -1057,9 +1253,9 @@ function edgeEditor(e) {
     `<aside><span>Peak <output>${db(peak(e))}</output></span>
       <span class="${peak(e)>0?"danger":"subtle"}">${peak(e)>0?"Clipping":"No clipping"} · simulated</span>
       <select aria-label="Signal display override" id="override">${options(["Use default",...views],e.view||"Use default")}</select></aside>
-      <div class="plot spectrum">${svg(760,96,grid(760,96,12)+spectrum(760,96,a.voice,song.edges.indexOf(e)))}
+      <div class="plot spectrum">${svg(760,96,grid(760,96,12)+(silentEdge(e)?"":spectrum(760,96,a.voice,song.edges.indexOf(e))))}
         <div class="row scale-labels"><span>20 Hz</span><span>100</span><span>500</span><span>2k</span><span>10k</span><span>20 kHz</span></div></div>`;
-  return detailHeader(`${a.name} → ${b.name}`,extra)+
+  return detailHeader(`${outputName(a,e.out)} → ${b.name}`,extra)+
     `<div class="content"><div class="detail" style="--tint:${branchColor(a)}">${content}</div></div>`;
 }
 function owner(el) { return node(Number(el.closest(".node").dataset.id)) }
@@ -1102,7 +1298,8 @@ function setParameter(el,value) {
   el.setAttribute("aria-valuetext",dialValue(n,key));
   const box=el.closest(".fx");
   const scope=box.querySelector(".scope");
-  if(scope) scope.innerHTML=fxChart(n,n.type);
+  if(scope) scope.innerHTML=fxChart(n,n.processor||n.type);
+  if(splitPreviews.has(n.id)) refreshPreviews();
 }
 const nodes=$("#nodes");
 nodes.addEventListener("input",event=>{
@@ -1119,13 +1316,16 @@ nodes.addEventListener("input",event=>{
     const edge=incoming(n.id)[Number(t.dataset.channel)];
     edge.gain=Number(t.value);
     t.closest("label").querySelector("output").textContent=db(edge.gain);
-    renderLinks();
+    refreshPreviews();
   }
   if(t.dataset.field) {
     const field=t.dataset.field;
     n[field]=Number(t.value);
     panelOf(n).querySelector(`[data-value="${field}"]`).textContent=field==="gain"?db(n[field]):t.value+" ms";
-    if(n.type==="inst") panelOf(n).querySelector(".plot").innerHTML=wave(n,340,100);
+    if(n.type==="inst") {
+      panelOf(n).querySelector(".plot").innerHTML=wave(n,340,100);
+      if(splitPreviews.has(n.id)) refreshPreviews();
+    }
   }
 });
 nodes.addEventListener("change",event=>{
@@ -1134,15 +1334,13 @@ nodes.addEventListener("change",event=>{
   if(t.matches("[data-direction]")) n.direction=t.value;
   if(t.dataset.toggle) n[t.dataset.toggle]=t.checked;
 
-  if(t.matches("[data-split]")) {
-    if(t.value==="Through" && outgoing(n.id).some(e=>e.out===1)) {
-      notice("Disconnect the second output before switching to Through.");
-      t.value=n.split;
-      return;
-    }
-    if(t.value==="Through" && pending?.id===n.id && pending.index===1) cancelConnection();
-    n.split=t.value;
-    renderGraph();
+  if(t.matches("[data-processor]")) {
+    n.processor=t.value;
+    const box=t.closest(".split-processor");
+    box.querySelector(".scope").remove();
+    box.querySelector(".dials").remove();
+    box.insertAdjacentHTML("beforeend",effectControls(n,n.processor));
+    refreshPreviews();
   }
   if(midi(n,true)) refreshPattern(n);
 });
@@ -1161,6 +1359,7 @@ nodes.addEventListener("click",event=>{
     n.bypass=!n.bypass;
     t.setAttribute("aria-pressed",!n.bypass);
     t.closest(".fx").classList.toggle("bypass",n.bypass);
+    if(splitPreviews.has(n.id)) refreshPreviews();
   }
   if(data.inspect!==undefined) inspectCable(song.edges[Number(data.inspect)]);
   if(data.color) setColor(n,data.color);
@@ -1177,7 +1376,7 @@ nodes.addEventListener("click",event=>{
 });
 nodes.addEventListener("dblclick",event=>{
   const el=event.target.closest(".dial");
-  if(el) setParameter(el,params[el.dataset.param][5]);
+  if(el) setParameter(el,parameterDefault(owner(el),el.dataset.param));
 });
 nodes.addEventListener("keydown",event=>{
   const el=event.target.closest(".dial");
@@ -1386,6 +1585,7 @@ function switchProject(project) {
 function addNode(type) {
   clearSelection();
   const n=makeNode(type,song.nodes.filter(n=>n.type===type).length,song.nodes.length);
+  if(type==="splitter" && n.index) n.name=types.splitter+" "+(n.index+1);
   if(type==="osc") {
     n.clips=[[0,4]];
     n.notes=[];
@@ -1421,7 +1621,7 @@ function connect(button) {
   if(button.dataset.side==="out") {
     const cancel=pending?.id===n.id && pending.index===index;
     pending=cancel?null:{id:n.id,index};
-    notice(cancel?"":`${n.name} → choose a ${midi(n,true)?"MIDI":"compatible audio"} input · Esc to cancel`,true);
+    notice(cancel?"":`${outputName(n,index)} → choose a ${midi(n,true)?"MIDI":"compatible audio"} input · Esc to cancel`,true);
     $(".port.pending")?.classList.remove("pending");
     button.classList.toggle("pending",!cancel);
     return;
@@ -1432,14 +1632,16 @@ function connect(button) {
     return notice(midi(a,true)?"MIDI needs an Instrument before audio processing. Choose a MIDI input.":"This input needs MIDI. Choose an audio input.",true);
   }
   if(reaches(n.id,a.id)) return notice("This connection would create a cycle. Choose another input.",true);
+  if(n.type==="splitter" && incoming(n.id).length) return notice("Splitter takes one audio input. Disconnect it first or combine sources in Blender.",true);
   if(n.type==="arp" && incoming(n.id).length) return notice("Disconnect the existing Arpeggiator input first.",true);
   if(outgoing(a.id).some(e=>e.to===n.id && (e.out||0)===pending.index)) return notice("These ports are already connected.",true);
-  song.edges.push({from:a.id,to:n.id,out:pending.index,gain:0});
+  const out=pending.index;
+  song.edges.push({from:a.id,to:n.id,out,gain:0});
   pending=null;
   dismissCable();
   renderGraph();
   renderDock();
-  notice(`Connected ${a.name} → ${n.name}`);
+  notice(`Connected ${outputName(a,out)} → ${n.name}`);
 }
 function setMode(m) {
   mode=m;
@@ -1641,7 +1843,7 @@ function activeNodes() {
   function follow(id) {
     if(active.has(id)) return;
     active.add(id);
-    for(const edge of outgoing(id)) follow(edge.to);
+    for(const edge of outgoing(id)) if(!silentEdge(edge)) follow(edge.to);
   }
   for(const n of oscillators()) {
     const inPlacement=n.clips.some(([start,bars])=>{
@@ -1677,7 +1879,7 @@ function frame(now) {
         el.style.width=level+"%";
       });
       document.querySelectorAll(".cable").forEach((el,i)=>{
-        const on=active.has(song.edges[i].from);
+        const on=active.has(song.edges[i].from) && !silentEdge(song.edges[i]);
         el.style.opacity=on?"1":".32";
         const height=on ? .76+.24*Math.cos(t+i) : .08;
         el.querySelector(".reading > g")?.setAttribute("transform",`translate(-33 ${(-30*height).toFixed(2)}) scale(1 ${height.toFixed(2)})`);
