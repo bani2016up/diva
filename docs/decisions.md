@@ -2,7 +2,9 @@
 
 **Product direction** · Native interaction, uninterrupted audio, a free canvas and full-song composition are central. The graph and timeline must describe the same project. VST hosting stays outside the initial scope.
 
-**Still open** · Language, frameworks, audio backend, rendering strategy, supported systems, reference hardware, file format, build tools and distribution. The HTML mockup carries no technology decision into the product.
+**Decided** · Build the desktop application in Rust. Target macOS only for the first version. HTML is the format for disposable interaction studies.
+
+**Still open** · UI library, audio backend, rendering strategy, minimum macOS version, reference hardware, file format, build tools and distribution.
 
 ## Proposed order of investigation
 
@@ -24,14 +26,14 @@ These cuts protect a first experiment. They do not remove capabilities from the 
 
 | Decision | Evidence or owner input needed |
 | --- | --- |
-| What does native mean for Diva? | Target operating systems, hardware, device support, expected keyboard and pointer behavior, and acceptable deployment constraints |
+| What does native mean for Diva? | Reference Mac, device support, expected keyboard and trackpad behavior, and acceptable deployment constraints |
 | What makes the first build usable? | A real song section to recreate, required Instruments and effects, and whether save, reopen, export or recording are essential |
 | How does time work? | Project tempo versus independent clocks, placement edits, loop boundaries, release behavior, seek and tempo changes |
 | Who controls articulation? | Compare envelope controls on an Instrument with per-note information on an Oscillator |
 | What is the Instrument output? | Decide if it needs its own node. Resolve shared paths, splitting, recombination and coloring. |
 | Which graphs are valid? | Feedback, maximum practical depth, channel layouts, fan-in, fan-out and behavior during edits |
 | Which information belongs on a connection? | Spectrum, level, clipping, note activity, refresh behavior and per-connection overrides |
-| Which implementation stack should we use? | Compare candidates with the same project, workload, target machine and acceptance criteria |
+| Which libraries should the Rust application use? | Compare candidates with the same project, workload, target Mac and acceptance criteria |
 | How will the project be distributed? | Economics, licensing, availability and whether the working name will remain |
 
 ## Performance review proposal

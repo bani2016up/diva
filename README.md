@@ -28,7 +28,7 @@ flowchart LR
     M --> D["Headphones"]
 ```
 
-**Status** · Product definition and design exploration. The native application, audio engine and implementation stack are still open.
+**Status** · Product definition and design exploration. The first native version will target macOS and use Rust. The UI library and audio backend are still open.
 
 ## Start here
 
