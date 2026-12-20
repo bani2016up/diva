@@ -47,7 +47,11 @@ The time ruler belongs to the timeline and note editor. Quarter-note, eighth-not
 
 Manual zoom stays anchored to the pointer. At a distance, clicking a small node centers it to avoid accidental edits. At working scale, edit any visible control directly. Click a node header to frame it. **Esc** restores the previous camera position.
 
-The mockup batches wheel input into one camera update per animation frame. It keeps editors mounted and varies label opacity, cable weight and port size continuously. Native performance remains unmeasured.
+Each node has a fixed layout in canvas coordinates. At 200% zoom, every label, control, gap and chart is twice its size at 100%. The overview shows the same layout. Small ports have extra invisible space around them for easier connections.
+
+![Glass Keys at 100% and 200% zoom. The node grows from 260 × 180 to 520 × 360 with the same waveform and fader positions.](../mockup/node-zoom.png)
+
+The mockup keeps editors mounted and batches wheel input into one camera update per animation frame. Canvas zoom leaves the toolbar, transport, timeline and menus at their current size. Use the browser's page zoom preference to change the overall UI scale. Native performance remains unmeasured.
 
 The timeline keeps the height the musician chose. Drag its top edge or click **Timeline** to fold it into a compact overview. The transport and seeking remain available at every zoom level.
 
@@ -179,6 +183,7 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 | Bypass the effect in Splitter | A carries the entire input. B shows a flat line and a silent peak. |
 | Add a second Splitter and connect B to its input | The new stage splits the remainder. The original A remains independent. |
 | Drag the timeline edge, zoom into Chords and press Escape | The height of the timeline stays fixed during zoom and return. |
+| Zoom from 100% to 200% over the Attack fader in Glass Keys | The fader stays under the pointer. The waveform, labels and faders double in both dimensions and keep their arrangement. |
 | Change Signals globally and override one audio connection | The chosen connection keeps its own display when the default changes again. |
 | Connect an Oscillator directly to Master | The message identifies the missing Instrument. The original graph remains intact. |
 
