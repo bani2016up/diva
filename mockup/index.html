@@ -1760,7 +1760,6 @@ function parameterMenu(button) {
   showMenu(button,"Choose a node",items,"parameters");
 }
 function showCurve(n,key) {
-  const fromMenu=document.activeElement.id==="add-parameter";
   choose();
   if(!n.curves[key]) {
     song.removedCurves=song.removedCurves.filter(item=>item.n!==n || item.key!==key);
@@ -1772,7 +1771,6 @@ function showCurve(n,key) {
   renderDock();
   const selector=`[data-curve="${n.id}-${key}"]`;
   revealLane(selector);
-  if(fromMenu) $("#add-parameter").focus({preventScroll:true});
   const lane=$(selector);
   lane.classList.add("flash");
   setTimeout(()=>lane.classList.remove("flash"),1200);
@@ -1977,18 +1975,27 @@ function patternScope(p,strip) {
   if(strip) return uses>1?`${uses-1} other ${uses===2?"use":"uses"}`:"Only here";
   return `${uses>1?"Shared · ":""}${uses} ${uses===1?"use":"uses"} · ${barCount(p.bars)}`;
 }
-function patternPicker(n,placement=null) {
+function pickerDetails(n,placement) {
   const target=placement||n.editClip, p=patternFor(target||n);
   const where=target?musicalPosition(target.start):"no placement";
   const name=escapeName(p.name);
+  const title=`${p.name} · ${barCount(p.bars)} · ${where}`;
+  const innerHTML=`<span class="identity">${placement?`<span>${name}</span>`:`<span class="edit-target">Editing <span>${name}</span> · ${where}</span>`}
+    <span class="scope">${patternScope(p,!!placement)}</span></span>${icon("down",12)}`;
+  return {title,innerHTML};
+}
+function patternPicker(n,placement=null) {
+  const {title,innerHTML}=pickerDetails(n,placement);
   return `<button class="pattern-picker" data-pattern="${n.id}" aria-haspopup="true"
-    title="${name} · ${barCount(p.bars)} · ${where}">
-    <span class="identity">${placement?`<span>${name}</span>`:`<span class="edit-target">Editing <span>${name}</span> · ${where}</span>`}
-      <span class="scope">${patternScope(p,!!placement)}</span></span>${icon("down",12)}</button>`;
+    title="${escapeName(title)}">${innerHTML}</button>`;
+}
+function updatePicker(n) {
+  // Follow can change the displayed placement while this button has keyboard focus.
+  Object.assign(panelOf(n).querySelector(".pattern-picker"),pickerDetails(n));
 }
 function redrawRoll(n) {
   const panel=panelOf(n);
-  panel.querySelector(".pattern-picker").outerHTML=patternPicker(n);
+  updatePicker(n);
   panel.querySelector(".note-tools").remove();
   panel.querySelector(".piano").remove();
   panel.insertAdjacentHTML("beforeend",roll(n));
@@ -2021,7 +2028,7 @@ function namePattern(n,p,onSave,bars=1) {
     if(p) {
       p.name=name;
       for(const source of oscillators()) if(editedPattern(source)===p) {
-        panelOf(source).querySelector(".pattern-picker").outerHTML=patternPicker(source);
+        updatePicker(source);
       }
       renderDock();
     } else onSave(createPattern(song.patterns,n.voice,Number(length.value),[],name));
@@ -2220,6 +2227,9 @@ function setFolded(compact) {
   if(!compact) $("#dock .content").scrollTop=song.laneScroll||0;
 }
 function renderDock() {
+  const trigger=document.activeElement;
+  const restorePattern=trigger.matches("#edit-clip .pattern-picker");
+  const restoreParameter=trigger.matches("#add-parameter,[data-curve-menu]");
   rememberLaneScroll();
   dockProject=song;
   dock.classList.toggle("collapsed",folded);
@@ -2229,6 +2239,8 @@ function renderDock() {
   laneActivity();
   if(!folded) $("#dock .content").scrollTop=song.laneScroll||0;
   position();
+  if(restorePattern) $("#edit-clip .pattern-picker")?.focus({preventScroll:true});
+  if(restoreParameter) $("#add-parameter").focus({preventScroll:true});
 }
 function render() {
   document.title=`Diva — ${song.name}`;
@@ -3243,7 +3255,7 @@ function followSeek() {
       editPlacement(n,c);
       n.page=page;
       if(samePage) {
-        panelOf(n).querySelector(".pattern-picker").outerHTML=patternPicker(n);
+        updatePicker(n);
       } else {
         redrawRoll(n);
         changed=true;
@@ -3433,7 +3445,7 @@ function finishDrag(cancel=false) {
       if(d.copy) return insertClip(d.n,d.next);
       Object.assign(d.original,d.next);
       if(d.trim && d.n.page!==Math.floor(d.original.offset)) selectSource(d.n,d.original);
-      else panelOf(d.n).querySelector(".pattern-picker").outerHTML=patternPicker(d.n);
+      else updatePicker(d.n);
     } else if(!cancel) notice("Placements overlap. The original is unchanged.");
     renderDock();
   } else if(cancel) {
