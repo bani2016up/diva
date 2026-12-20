@@ -255,7 +255,7 @@ svg { display: block; flex-shrink: 0 }
 #mini .mini-curve svg {position:absolute;width:100%;height:100%;color:var(--tint);overflow:visible}
 #menu.parameters {width:252px}
 #menu.parameters button {gap:7px}
-#menu.parameters button svg {color:var(--tint)}
+#menu.parameters button svg:first-child {color:var(--tint)}
 .silent { opacity: .38 }
 #playhead { position: absolute; width: 1px; top: 0; bottom: 0; pointer-events: none; background: var(--accent); z-index: 2 }
 #playhead::before {
@@ -263,12 +263,20 @@ svg { display: block; flex-shrink: 0 }
   background: var(--accent); clip-path: polygon(0 0,100% 0,100% 60%,50% 100%,0 60%);
 }
 .menu {
-  position: fixed; z-index: 8; width: 225px; padding: 5px; background: #1b1b1e;
-  box-shadow: 0 12px 50px #000b; max-height: 84dvh; overflow-y: auto;
+  position:fixed; z-index:8; width:225px; padding:4px; background:#1b1b1e;
+  box-shadow:0 12px 50px #000b; overflow-y:auto; overscroll-behavior:contain;
 }
-.menu button { justify-content: flex-start; gap: 10px; padding: 9px; width: 100%; font-size: 13px }
-.menu small { font-size: 11px; color: var(--muted); display: block; padding: 8px 10px }
-.menu hr { height: 1px; background: #38383c; border: none; margin: 5px }
+.menu > button {
+  display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; width:100%;
+  padding:0 7px; height:27px; border-radius:4px; text-align:left; font-size:13px;
+}
+.menu > button > span { overflow:hidden; text-overflow:ellipsis }
+.menu > button > output { color:var(--muted); font:11px var(--mono) }
+.menu > button:focus-visible { background:#35353d; outline:none }
+.menu small { font-size:11px; color:var(--muted); display:block; padding:5px 7px }
+.menu hr { height:1px; background:#38383c; border:none; margin:4px }
+.menu.colors { width:235px }
+.menu.curve-actions { width:262px }
 dialog { background: #17171b; color: white; padding: 24px; width: min(92vw,460px); border: 1px solid #46464d; border-radius: 13px }
 dialog::backdrop { background: #000a }
 h2 { font-size: 18px; margin: 0 }
@@ -359,7 +367,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .group-head .icon-btn {width:25px;height:25px;color:inherit}
 .group-resize {position:absolute;bottom:2px;right:2px;cursor:nwse-resize;width:18px;height:18px;pointer-events:auto}
 .group-resize::after {content:"";position:absolute;inset:2px;border-right:2px solid var(--tint);border-bottom:2px solid var(--tint);border-radius:0 0 10px 0;opacity:.7}
-#menu .swatches {padding:0 10px;margin:9px 0}
+#menu .swatches {padding:0 8px;margin:6px 0;justify-content:space-between}
 #menu .swatches button {padding:0;width:18px;height:18px}
 #group-name {margin:3px 6px 6px;padding:7px;background:#101012;width:calc(100% - 12px);user-select:text}
 #group-selection {color:#e0e0e5}
@@ -790,6 +798,20 @@ const outgoing = id => song.edges.filter(e=>e.from===id);
 const oscillators = () => song.nodes.filter(n=>n.type==="osc");
 const muted = n => n.muted || (!n.solo && oscillators().some(o=>o.solo));
 const db = number => number===-Infinity?"−∞ dB":`${number>0?"+":""}${number.toFixed(1)} dB`.replace("-","−");
+function linearRGB(color) {
+  return color.slice(1).match(/../g).map(pair=>{
+    const c=parseInt(pair,16)/255;
+    return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+  });
+}
+const luminance=([r,g,b])=>.2126*r+.7152*g+.0722*b;
+function readableColor(color) {
+  const rgb=linearRGB(color), light=luminance(rgb);
+  if(light>=.34) return color;
+  // Lift only the foreground. Swatches and note fills retain the assigned color.
+  const white=(.34-light)/(1-light);
+  return "#"+rgb.map(c=>Math.round(255*(1.055*(c+(1-c)*white)**(1/2.4)-.055)).toString(16).padStart(2,"0")).join("");
+}
 function branchColor(n) {
   if(n.type==="inst" || n.type==="master") return n.color;
   const neighbors = midi(n,true) ? outgoing(n.id).map(e=>node(e.to)) : incoming(n.id).map(e=>node(e.from));
@@ -1322,15 +1344,12 @@ function parameterLabel(n,key) {
 }
 function parameterMenu(button) {
   const available=song.nodes.filter(n=>parameterKeys(n).length);
-  showMenu(button,"Choose a node",available.map(n=>[nodeLabel(n),n.type,()=>{
-    showMenu(button,nodeLabel(n),parameterKeys(n).map(key=>[
-      params[key][0],n.curves[key]?"check":"curve",()=>showCurve(n,key)
-    ]));
-  }]));
-  if(!menu.hidden) {
-    menu.classList.add("parameters");
-    menu.querySelectorAll("button").forEach((item,i)=>item.style.setProperty("--tint",branchColor(available[i])));
-  }
+  const items=available.map(n=>[nodeLabel(n),n.type,null,{
+    tint:branchColor(n),
+    children:parameterKeys(n).map(key=>[params[key][0],n.curves[key]?"check":"curve",()=>showCurve(n,key),
+      {suffix:n.curves[key]?.hidden?"Hidden":""}])
+  }]);
+  showMenu(button,"Choose a node",items,"parameters");
 }
 function showCurve(n,key) {
   choose();
@@ -2050,7 +2069,7 @@ dock.addEventListener("click",event=>{
 });
 
 // Menus and graph editing.
-let hideTimer, anchor;
+let hideTimer, anchor, backMenu, cancelMenu;
 function notice(message,hold=false) {
   clearTimeout(hideTimer);
   $("#notice").textContent=message;
@@ -2058,8 +2077,9 @@ function notice(message,hold=false) {
   if(message && !hold) hideTimer=setTimeout(()=>notice(""),3200);
 }
 function closeMenu(focus=false) {
+  cancelMenu=backMenu=null;
   menu.hidden=true;
-  menu.classList.remove("parameters","patterns");
+  menu.className="menu";
   if(anchor?.matches(".place-range")) anchor.remove();
   if(anchor) {
     anchor.setAttribute("aria-expanded",false);
@@ -2067,32 +2087,87 @@ function closeMenu(focus=false) {
   }
   anchor=null;
 }
-function showMenu(button,label,items) {
-  if(anchor===button) return closeMenu();
+function positionMenu() {
+  if(!anchor) return;
+  const box=anchor.getBoundingClientRect();
+  const above=box.top-14, below=innerHeight-box.bottom-14;
+  const up=anchor.closest("#arrangement") ? above>=Math.min(96,below) : below<menu.scrollHeight+2 && above>below;
+  menu.style.maxHeight=Math.max(0,up?above:below)+"px";
+  menu.style.left=clamp(box.x,8,innerWidth-menu.offsetWidth-8)+"px";
+  menu.style.top=up?"auto":box.bottom+6+"px";
+  menu.style.bottom=up?innerHeight-box.top+6+"px":"auto";
+}
+window.addEventListener("resize",positionMenu);
+function menuPage(label,items,parent=null,focusIndex=0) {
+  backMenu=parent;
+  menu.replaceChildren();
+  if(parent) {
+    const back=document.createElement("button");
+    back.innerHTML=icon("back",15)+"<span>"+escapeName(label)+"</span>";
+    back.title="Back (←)";
+    back.onclick=parent;
+    menu.append(back,document.createElement("hr"));
+  } else {
+    const heading=document.createElement("small");
+    heading.textContent=label;
+    menu.append(heading);
+  }
+  const rows=[];
+  for(const entry of items) {
+    if(!entry) { menu.append(document.createElement("hr"));continue }
+    const [text,shape,action,{suffix,children,tint}={}]=entry;
+    const item=document.createElement("button");
+    item.innerHTML=(shape?icon(shape,16):"<i></i>")+"<span>"+escapeName(text)+"</span>";
+    if(tint) item.style.setProperty("--tint",tint);
+    if(children) {
+      const index=rows.length;
+      item.setAttribute("aria-haspopup","true");
+      item.insertAdjacentHTML("beforeend",icon("next",14));
+      item.onclick=()=>menuPage(text,children,()=>menuPage(label,items,parent,index));
+    } else {
+      if(suffix) item.insertAdjacentHTML("beforeend","<output>"+escapeName(suffix)+"</output>");
+      item.onclick=()=>{closeMenu(true);action()};
+    }
+    menu.append(item);
+    rows.push(item);
+  }
+  menu.scrollTop=0;
+  positionMenu();
+  rows[focusIndex]?.focus();
+}
+function showMenu(button,label,items,kind="") {
+  if(anchor===button) return closeMenu(true);
   closeMenu();
   anchor=button;
   anchor.setAttribute("aria-expanded",true);
+  if(kind) menu.classList.add(kind);
   menu.hidden=false;
-  menu.innerHTML=`<small>${label}</small>`;
-  for(const [text,shape,action] of items) {
-    const item=document.createElement("button");
-    item.innerHTML=shape?icon(shape,16):'<span style="width:16px"></span>';
-    item.append(text);
-    item.onclick=()=>{closeMenu(true);action()};
-    menu.append(item);
-  }
-  const box=button.getBoundingClientRect();
-  menu.style.left=`${clamp(box.x,8,innerWidth-menu.offsetWidth-8)}px`;
-  const above=box.top-menu.offsetHeight-6;
-  const below=Math.min(box.bottom+6,innerHeight-menu.offsetHeight-8);
-  menu.style.top=`${button.id==="rhythm" && above>=8 ? above : below}px`;
-  menu.querySelector("button").focus();
+  menuPage(label,items);
+  return true;
 }
 document.addEventListener("pointerdown",e=>{
   if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#transport,#brace,#menu,#pattern-dialog,.osc .editor")) choose();
   if(anchor && !anchor.contains(e.target) && !menu.contains(e.target)) closeMenu();
 });
 menu.addEventListener("keydown",event=>{
+  if(event.key==="Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    cancelMenu?.();
+    closeMenu(true);
+    return;
+  }
+  if(event.target.matches("input")) return;
+  if(event.key==="ArrowRight" && event.target.matches("[aria-haspopup=true]")) {
+    event.preventDefault();
+    event.target.click();
+    return;
+  }
+  if(event.key==="ArrowLeft" && backMenu) {
+    event.preventDefault();
+    backMenu();
+    return;
+  }
   if(!["ArrowDown","ArrowUp"].includes(event.key)) return;
   const next=event.key==="ArrowDown";
   const list=Array.from(menu.querySelectorAll("button"));
@@ -2117,7 +2192,7 @@ function renderGroups() {
     const box=document.createElement("section");
     box.className="group";
     box.dataset.group=i;
-    box.style.setProperty("--tint",g.color);
+    box.style.setProperty("--tint",readableColor(g.color));
     box.innerHTML=`<div class="group-head row" title="Drag to move group">
       ${icon("group",17)}<strong></strong><span class="grow"></span>
       <button class="icon-btn" title="Fit group" data-fit>${icon("fit",16)}</button>
@@ -2150,27 +2225,41 @@ function createGroup() {
   renderGroups();
   groupOptions(g,$("#groups .group:last-child [data-options]"));
 }
-function groupOptions(g,button) {
-  if(anchor===button) return closeMenu();
-  showMenu(button,"Visual group",[["Ungroup","group",()=>{
-    song.groups.splice(song.groups.indexOf(g),1);
-    renderGroups();
-  }]]);
-  const box=button.closest(".group");
-  menu.querySelector("button").insertAdjacentHTML("beforebegin",`<input id="group-name" aria-label="Group name" maxlength="48">${swatches(g.color,"group")}<hr>`);
-  const name=$("#group-name");
-  name.value=g.name;
-  name.oninput=()=>{g.name=name.value.trim()||"Group";box.querySelector("strong").textContent=g.name};
-  name.onkeydown=e=>{if(e.key==="Enter") closeMenu(true)};
+function colorOptions(button,label,color,preview) {
+  if(!showMenu(button,label==="group"?"Visual group":"Instrument color",[],"colors")) return false;
+  menu.insertAdjacentHTML("beforeend",swatches(color,label));
+  cancelMenu=()=>preview(color);
   const tint=c=>{
-    g.color=c;
-    box.style.setProperty("--tint",c);
+    preview(c);
     menu.querySelectorAll("[data-color]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.color===c));
     menu.querySelector('[type="color"]').value=c;
   };
   menu.querySelectorAll("[data-color]").forEach(b=>b.onclick=()=>tint(b.dataset.color));
   menu.querySelector('[type="color"]').oninput=e=>tint(e.target.value);
-  menu.style.top=Math.min(button.getBoundingClientRect().bottom+6,innerHeight-menu.offsetHeight-8)+"px";
+  positionMenu();
+  menu.querySelector('[aria-pressed=true],input[type="color"]').focus();
+  return true;
+}
+function groupOptions(g,button) {
+  const box=button.closest(".group"), original=g.name;
+  if(!colorOptions(button,"group",g.color,color=>{
+    g.color=color;
+    box.style.setProperty("--tint",readableColor(color));
+  })) return;
+  menu.querySelector(".swatches").insertAdjacentHTML("beforebegin",'<input id="group-name" aria-label="Group name" maxlength="48">');
+  menu.insertAdjacentHTML("beforeend",`<hr><button class="danger">${icon("group",16)}<span>Ungroup</span></button>`);
+  const name=$("#group-name"), cancelTint=cancelMenu;
+  const rename=value=>{g.name=value;box.querySelector("strong").textContent=value};
+  cancelMenu=()=>{rename(original);cancelTint()};
+  name.value=original;
+  name.oninput=()=>rename(name.value.trim()||"Group");
+  name.onkeydown=e=>{if(e.key==="Enter") { e.preventDefault();closeMenu(true) }};
+  menu.querySelector(".danger").onclick=()=>{
+    closeMenu();
+    song.groups.splice(song.groups.indexOf(g),1);
+    renderGroups();
+  };
+  positionMenu();
   name.select();
 }
 $("#group-selection").onclick=createGroup;
@@ -2217,7 +2306,9 @@ function addNode(type) {
   }
 }
 $("#first").onclick=()=>addNode("osc");
-$("#add").onclick=()=>showMenu($("#add"),"Add node",Object.keys(types).filter(type=>type!=="master").map(type=>[types[type],type,()=>addNode(type)]));
+$("#add").onclick=()=>showMenu($("#add"),"Add node",[
+  "osc","arp","inst",null,"eq","verb","delay","comp","sat",null,"splitter","blender"
+].map(type=>type && [types[type],type,()=>addNode(type)]));
 $("#signals").onclick=()=>showMenu($("#signals"),"Default audio display",views.map(v=>[v,signalView===v?"check":"",()=>{
   signalView=v;
   renderLinks();
