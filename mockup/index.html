@@ -18,13 +18,14 @@
   --mono: "SFMono-Regular", Menlo, Consolas, monospace;
   --gutter: clamp(14px, 1.8vw, 36px);
   --sidebar: clamp(205px, 16vw, 264px);
+  --transport: 52px;
   --dock: clamp(268px, 30vh, 340px);
 }
 * { box-sizing: border-box }
 body {
   margin: 0; height: 100dvh; background: var(--canvas); color: var(--text);
   font: 14px/1.3 var(--font); user-select: none; -webkit-user-select: none;
-  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62px minmax(0, 1fr) auto; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; overflow: hidden;
 }
 button, input, select {
   font: inherit; color: inherit; background: transparent; padding: 0;
@@ -59,25 +60,56 @@ svg { display: block; flex-shrink: 0 }
 .cluster .icon-btn { width: 30px; height: 28px; border-radius: 5px }
 .cluster .rule { margin: 0 2px; height: 16px }
 .primary { background: var(--accent); color: black; font-weight: 600 }
-header {
-  background: #0c0c0e; border-bottom: 1px solid var(--line); padding: 0 var(--gutter);
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+#signals { height:36px }
+#signals svg:last-child { color:var(--muted) }
+
+/* Keep transport controls mounted across timeline edits and folding. */
+#transport {
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center;
+  height:var(--transport); background:#111114; border-top:1px solid #343438;
+  padding:0 var(--gutter); gap:12px; font-size:13px;
 }
-.brand { font-size: 21px; font-weight: 700; letter-spacing: -.95px; gap: 7px }
-#project { padding: 0 4px; max-width: 180px; font-size: 14px; letter-spacing: -.15px }
-#project svg, #signals svg:last-child { color: var(--muted) }
-.transport { gap: 4px }
-#play { color: black; background: var(--accent); width: 36px; margin: 0 3px }
-#loop[aria-pressed=true] { color: var(--accent); background: #ff854e1a }
-#position { font-size: 16px; width: 99px; letter-spacing: .3px; text-align: center }
-#position span { color: #77777e }
-.tempo { display: flex; gap: 5px; align-items: baseline; cursor: text; margin-right: 12px }
-#bpm { text-align: right; width: 36px; font: 16px var(--mono); appearance: textfield }
-#bpm::-webkit-inner-spin-button { appearance: none }
-.tempo span { color: var(--muted); font-size: 11px; font-weight: 500 }
-.signature { font-size: 14px; color: #d3d3d8 }
-.end { justify-content: flex-end }
-#help { margin-right: -6px }
+#transport .row { gap:5px }
+#transport .row:first-child { min-width:max-content }
+#transport .rule { margin:0 6px; height:19px; background:#39393f }
+#transport button { height:30px; border-radius:5px }
+#transport .icon-btn { width:31px }
+#transport [aria-pressed=true] { color:var(--accent); background:#ff854e1c }
+#transport .segment {
+  display:flex; align-items:center; background:#1b1b20; border:1px solid #34343b;
+  height:30px; border-radius:6px; color:#ececf1;
+}
+#transport .segment:focus-within { border-color:var(--accent) }
+#transport .segment button { height:28px }
+#transport select { background:transparent; border:0; padding:0 4px; height:28px; font-size:13px }
+#transport select:hover { background:#2b2b32 }
+#transport select option { background:#1b1b20 }
+#transport input { text-align:center; font:14px var(--mono); height:28px; appearance:textfield }
+#transport input::-webkit-inner-spin-button { appearance:none }
+#transport input:focus { background:#28282f; outline:1px solid var(--accent); outline-offset:0 }
+#transport .unit { font-size:11px; font-weight:500; color:#aaaab5 }
+#tap { padding:0 10px; font-weight:550; background:#26262d }
+#tap:active { background:var(--accent); color:#080808 }
+#bpm { width:53px; margin:0 2px }
+.tempo { padding-right:8px }
+#meter { font-family:var(--mono) }
+#transport #rhythm { width:21px; color:#b6b6bf }
+#pulse { display:flex; gap:1px; width:38px; margin:0 2px }
+#pulse i { flex:1; height:9px; border-radius:1px; background:#414149 }
+#pulse:has(i:nth-child(16)) { gap:.5px }
+#pulse .lit { background:#f6f6fa }
+#pulse .lit:first-child { background:var(--accent) }
+#transport #root-note { width:51px; border-right:1px solid #34343b; border-radius:5px 0 0 5px }
+#transport #mode { width:93px }
+#transport #play { color:#080808; background:var(--accent); width:36px; height:32px }
+#transport #play:hover { background:#ff9a6d }
+#transport #position { width:110px; height:32px; font-size:16px; letter-spacing:.4px; background:#09090b; border:1px solid #33333a }
+#transport .region { justify-content:flex-end }
+.region label { padding-left:9px; gap:4px; cursor:text }
+.region input { width:72px }
+#transport #selection-loop { width:92px; font-size:12px; padding:0 8px; gap:6px; color:#d5d5dc }
+#transport #selection-loop kbd { font:12px var(--font); color:#aaaab6; padding:0; border:0; background:none }
+#transport #loop { width:auto; padding:0 9px; gap:6px; font-weight:500 }
 #canvas {
   position: relative; overflow: clip; isolation: isolate; touch-action: none; background:var(--canvas);
 }
@@ -153,9 +185,20 @@ header {
 .lane-head .flag[aria-pressed=true] { color: #0c0c0e; background: var(--tint) }
 .ruler { height: 26px; color: #a5a5b0; font-size: 11px; background: #101013; position: sticky; top: 0; z-index: 1 }
 .ruler .lane-head { font-size: 11px; color: #a6a6b0 }
-.ticks { display: grid; grid-template-columns: repeat(32, 1fr); cursor: crosshair; font: 10px var(--mono); touch-action: none }
+.ticks { position:relative;display: grid; grid-template-columns: repeat(32, 1fr); cursor: crosshair; font: 10px var(--mono); touch-action: none }
 .ticks span { display: flex; align-items: center; padding-left: 6px; border-left: 1px solid #2c2c32 }
 .ticks span:nth-child(even) { height: 6px; align-self: end; border-color: #3b3b40 }
+#brace { position:absolute; top:0; height:9px; border-top:3px solid var(--accent);
+  cursor:grab; color:var(--accent); touch-action:none }
+#brace:active { cursor:grabbing }
+#brace i { position:absolute; top:-3px; width:9px; height:12px; cursor:ew-resize }
+#brace i:first-child { left:0; background:linear-gradient(to bottom right,currentColor 50%,transparent 51%) }
+#brace i:last-child { right:0; background:linear-gradient(to top right,transparent 49%,currentColor 50%) }
+#brace::after { content:""; position:absolute; inset:0 0 auto; height:22px; background:#ff854e16; pointer-events:none }
+#brace.narrow i { width:5px }
+#brace.narrow i:first-child { left:-5px }
+#brace.narrow i:last-child { right:-5px }
+#mini .mini-loop { position:absolute; top:0; bottom:0; border-inline:1px solid var(--accent); background:#ff854e15; pointer-events:none }
 .placements { position: relative; background-image: linear-gradient(to right,#ffffff09 1px,transparent 1px),linear-gradient(to right,#ffffff0c 1px,transparent 1px); background-size: 3.125% 100%, 12.5% 100% }
 .clip {
   position: absolute; top: 3px; bottom: 3px; overflow: hidden; cursor: grab;
@@ -321,7 +364,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 #group-name {margin:3px 6px 6px;padding:7px;background:#101012;width:calc(100% - 12px);user-select:text}
 #group-selection {color:#e0e0e5}
 #dock {position:relative;max-height:calc(100dvh - 230px)}
-#resize {position:absolute;top:-5px;height:11px;width:100%;z-index:3;cursor:ns-resize;touch-action:none}
+#resize {position:absolute;top:calc(-6px - var(--transport));height:11px;width:100%;z-index:3;cursor:ns-resize;touch-action:none}
 #resize::before {content:"";border-radius:3px;background:#58585e;width:44px;height:3px}
 #resize:is(:hover,:active)::before {background:#d6d6dc}
 #resize:hover {background:transparent}
@@ -342,7 +385,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 #mini b { position:absolute;top:0;bottom:0;background:var(--tint);opacity:.68;border-radius:1px }
 #mini i { position:absolute;top:0;bottom:0;left:0;width:2px;background:var(--accent) }
 #dock:not(.collapsed) #mini, #dock.collapsed .dock-head > .grow { display:none }
-#dock.collapsed .snap { display:none }
+#dock.collapsed :is(.snap,.dock-head > .rule:last-of-type) { display:none }
 
 /* Shared MIDI patterns */
 .pattern-picker {font-size:12px;gap:6px;max-width:176px;padding:4px 7px;border-radius:5px;border:1px solid #3b3b42;background:#24242b;color:#f2f2f5}
@@ -387,7 +430,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .beats { height:20px;font-family:var(--mono);color:#909099;background:#121216;align-items:center }
 .beats span { padding:2px 0 2px 3px;border-left:1px solid #37373f }
 .beats span:first-child { text-align:center;border:none }
-.beats span:nth-child(4n+2) {color:white}
+.beats .beat {color:white}
 .roll {flex:1;min-height:0;grid-template-rows:repeat(12,1fr);border-top:1px solid #34343b}
 .cell { position:relative;display:block;background:#1a1a1f;border-radius:0;border-left:1px solid #303036;border-bottom:1px solid #101013;cursor:crosshair }
 .cell.sharp { background:#131317 }
@@ -402,6 +445,9 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 .key { padding:0 5px;display:flex;align-items:center;justify-content:flex-end;color:#1b1b1f;
   background:#d6d6dd; font-family:var(--mono);line-height:1;border-bottom:1px solid #64646c }
 .key.sharp { background:linear-gradient(to right,#29292e 61%,#d6d6dd 61%);border-color:#303036;color:white;justify-content:flex-start }
+.cell.in-scale { background:color-mix(in srgb,var(--tint) 11%,#141419) }
+.cell.tonic { background:color-mix(in srgb,var(--tint) 23%,#141419) }
+.key.tonic { background:var(--tint); color:#101014; font-weight:bold }
 .velocity { height:52px;border-top:1px solid #46464d;background:#131317 }
 .velocity > span { display:grid;place-items:center;color:#bbbcc5 }
 .velocity > div { position:relative;border-left:1px solid #2a2a31;display:flex;justify-content:center }
@@ -468,34 +514,6 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
 </style>
 </head>
 <body>
-<header>
-  <div class="row">
-    <div class="row brand">
-      <svg width="30" height="28" viewBox="0 0 32 28" fill="currentColor" aria-hidden="true">
-        <path d="M7 2H19C37 2 32 26 15 26H1L5.5 8H11L7.8 21H15C25 21 29 7 18 7H5.7Z"/>
-        <path d="M13 9H18C24 9 21 19 15 19H10.5Z"/>
-      </svg><span>Diva</span>
-    </div>
-    <i class="rule"></i>
-    <button id="project" class="control" aria-haspopup="true" title="Switch project"></button>
-  </div>
-  <div class="row transport" role="group" aria-label="Transport">
-    <button id="start" class="icon-btn" data-icon="start" title="Go to start (Home)"></button>
-    <button id="stop" class="icon-btn" data-icon="stop" title="Stop and rewind"></button>
-    <button id="play" class="icon-btn" data-icon="play" title="Play visual preview (Space)"></button>
-    <button id="loop" class="icon-btn" data-icon="loop" title="Loop song (L)" aria-pressed="false"></button>
-    <i class="rule"></i>
-    <output id="position" aria-label="Bar, beat, sixteenth" aria-live="off"></output>
-    <i class="rule"></i>
-    <label class="tempo"><input id="bpm" type="number" aria-label="Tempo" min="40" max="240" value="124"><span>BPM</span></label>
-    <span class="signature metric">4/4</span>
-  </div>
-  <div class="row end">
-    <button id="signals" class="control" aria-haspopup="true"></button>
-    <i class="rule"></i>
-    <button id="help" class="icon-btn" data-icon="help" title="Prototype guide and shortcuts"></button>
-  </div>
-</header>
 <main id="canvas" aria-label="Signal graph">
   <div id="dots"></div>
   <div class="tools">
@@ -507,6 +525,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
     <button id="group-selection" class="control outlined" hidden></button>
     <button id="return" class="control" hidden>Back to graph <kbd>Esc</kbd></button>
     <div class="grow" style="pointer-events:none"></div>
+    <button id="signals" class="control outlined" aria-haspopup="true"></button>
     <div class="cluster">
       <button id="minus" class="icon-btn" data-icon="minus" title="Zoom out (−)"></button>
       <button id="scale" title="Reset zoom to 100%"></button>
@@ -514,6 +533,7 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
       <i class="rule"></i>
       <button id="fit" class="icon-btn" data-icon="fit" title="Fit graph (F)"></button>
     </div>
+    <button id="help" class="icon-btn outlined" data-icon="help" title="Prototype guide and shortcuts"></button>
   </div>
   <div id="scene">
     <div id="groups"></div>
@@ -528,7 +548,44 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
   <section id="signal-panel" aria-label="Connection inspector" hidden></section>
   <div id="notice" role="status" hidden></div>
 </main>
-<section id="dock" aria-label="Song timeline"></section>
+<section id="arrangement" aria-label="Song timeline">
+  <div id="transport" role="group" aria-label="Transport">
+    <div class="row" role="group" aria-label="Tempo, meter and scale">
+      <div class="segment tempo">
+        <button id="tap" title="Tap quarter notes to set tempo">Tap</button>
+        <input id="bpm" type="number" aria-label="Tempo" min="40" max="240" step="0.1" value="124">
+        <span class="unit">BPM</span>
+      </div>
+      <div class="segment"><select id="meter" aria-label="Time signature"></select></div>
+      <div class="segment">
+        <button id="metronome" class="icon-btn" data-icon="metronome" aria-pressed="false" title="Visual metronome"></button>
+        <button id="rhythm" aria-haspopup="true" title="Metronome rhythm"></button>
+      </div>
+      <div id="pulse" aria-hidden="true"></div>
+      <i class="rule"></i>
+      <div class="segment">
+        <button id="scale-mode" class="icon-btn" data-icon="scale" aria-pressed="false" title="Highlight scale in piano rolls"></button>
+        <select id="root-note" aria-label="Root note"></select>
+        <select id="mode" aria-label="Scale"></select>
+      </div>
+    </div>
+    <div class="row" role="group" aria-label="Playback">
+      <button id="start" class="icon-btn" data-icon="start" title="Go to start (Home)"></button>
+      <button id="stop" class="icon-btn" data-icon="stop" title="Stop and rewind"></button>
+      <button id="play" class="icon-btn" data-icon="play" title="Play visual preview (Space)"></button>
+      <i class="rule"></i>
+      <input id="position" class="metric" aria-label="Bar, beat, sixteenth" title="Go to bar.beat.sixteenth" spellcheck="false">
+      <button id="follow" class="icon-btn" data-icon="follow" aria-pressed="false" title="Follow playback in piano rolls"></button>
+    </div>
+    <div class="row region" role="group" aria-label="Loop region">
+      <button id="loop" class="icon-btn" title="Loop region (L)" aria-pressed="false">Loop</button>
+      <label class="segment"><span class="unit">Start</span><input id="loop-start" type="number" min="1" max="32.96875" step="any" aria-label="Loop start in bars"></label>
+      <label class="segment"><span class="unit">Length</span><input id="loop-length" type="number" min="0.03125" max="32" step="any" aria-label="Loop length in bars"></label>
+      <button id="selection-loop" title="Loop selected placement or entire song"><span>Full song</span><kbd>⌘L</kbd></button>
+    </div>
+  </div>
+  <div id="dock"></div>
+</section>
 <div id="menu" class="menu" hidden></div>
 <dialog id="pattern-dialog" aria-labelledby="pattern-title">
   <form id="pattern-form">
@@ -552,7 +609,11 @@ kbd { font: 12px var(--mono); border: 1px solid #4d4d55; border-radius: 4px; pad
   <p>Drag the top edge of the timeline to resize it. Click the ruler to seek. Click an empty Oscillator slot to place the pattern once.</p>
   <p>Drag a placement to move it or drag either edge to trim. Option-drag to copy. Select a placement to change its rate, repeat it with ⌘D or remove it with Delete. Use Edit to open the pattern. All placements using it share changes.</p>
   <div class="row">Play or pause <kbd>Space</kbd></div>
-  <div class="row">Loop song <kbd>L</kbd></div>
+  <p>Tap quarter notes to set BPM. The metronome lights the beat during playback. Choose a root and scale to highlight piano rolls. Follow tracks the playing pattern and bar.</p>
+  <p>Type a bar or bar.beat.sixteenth to seek. Drag the orange loop bar or either end. Start and Length use bars.</p>
+  <div class="row">Toggle loop <kbd>L</kbd></div>
+  <div class="row">Loop selection or full song <kbd>⌘L</kbd></div>
+  <div class="row">Try blank canvas or return to demo <kbd>Shift B</kbd></div>
   <div class="row">Select or pan <kbd>V / H</kbd></div>
   <div class="row">Fit graph <kbd>F</kbd></div>
   <div class="row">Cancel or return to the graph <kbd>Esc</kbd></div>
@@ -567,6 +628,9 @@ const shapes = {
   start: "M5 5v14M19 5L8.5 12 19 19Z", stop: "M5.5 5.5H18.5V18.5H5.5Z",
   play: "M6.5 4.5v15L19 12Z", pause: "M6 5h4v14H6ZM14 5h4v14h-4Z",
   loop: "M16 2l3 3-3 3M19 5H7a4 4 0 0 0-4 4v3M8 22l-3-3 3-3M5 19h12a4 4 0 0 0 4-4v-3",
+  metronome:"M4 20h16L15 4H9L4 20Zm8-4 8-12m-5 4 3 2M8 16h8",
+  scale:"M9 17V6l11-3v11M9 10l11-3M9 17a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0M20 14a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0",
+  follow:"M13 3v18M3 12h7m-3-3 3 3-3 3m10-6 4 3-4 3",
   help: "M21.5 12A9.5 9.5 0 1 1 2.5 12a9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 4.7 2.5Q12 12.5 12 14M12 17v.2",
   pointer: "M4 3l16.5 10-7.5 1-3 7Z",
   hand: "M6 13V6a1.7 1.7 0 0 1 3.4 0v5-7.2a1.7 1.7 0 1 1 3.4 0V11 5a1.7 1.7 0 1 1 3.4 0v7-4a1.7 1.7 0 0 1 3.4 0v6.2C19.6 24 9 23 6 18l-3.5-6a1.8 1.8 0 0 1 3-2Z",
@@ -599,6 +663,8 @@ function icon(name, size = 18) {
     <path d="${shapes[name]}"/></svg>`;
 }
 document.querySelectorAll("[data-icon]").forEach(b => b.innerHTML = icon(b.dataset.icon));
+$("#rhythm").innerHTML=icon("down",13);
+$("#loop").insertAdjacentHTML("afterbegin",icon("loop",17));
 $("#signals").innerHTML = icon("signals",17) + "<span>Signals</span>" + icon("down",14);
 $("#add").insertAdjacentHTML("afterbegin", icon("plus",16));
 
@@ -708,7 +774,9 @@ function makeProject(demo) {
     Object.assign(nodes[drums],{cut:44,high:5});
     link(kit,drums); link(drums,0);
   }
-  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,tempo:124,loop:false};
+  return {name:demo?"Night Drive":"Untitled",nodes,edges,groups,patterns,time:demo?8.5:0,
+    tempo:124,beats:4,unit:4,metronome:false,rhythm:"Auto",follow:false,
+    scaleOn:false,root:"A",mode:"Minor",loop:false,loopStart:demo?8:0,loopLength:demo?4:32};
 }
 
 let demo,blank,song,selected=null,inspected=null,pending=null,drag=null;
@@ -1385,7 +1453,7 @@ function editControl(n,key,value) {
   n[key]=bounded(key,value);
   if(n.curves[key]) {
     if(playing) pause();
-    song.time=Math.round(song.time*16)/16;
+    song.time=Math.round(song.time*ticksPerBar())/ticksPerBar();
     putPoint(n.curves[key].points,song.time,n[key]);
     paintCurve(n,key);
     position();
@@ -1538,6 +1606,7 @@ function clipTools() {
     <button class="icon-btn" id="remove-clip" title="Delete placement">${icon("trash",15)}</button>`;
 }
 function markShared() {
+  $("#selection-loop span").textContent=chosen?"Selection":"Full song";
   for(const clip of dock.querySelectorAll(".clip")) {
     clip.classList.toggle("shared",Number(clip.dataset.source)===chosen?.c.patternId);
   }
@@ -1597,7 +1666,7 @@ function timeline() {
       <div class="editing row"><button id="add-parameter" class="control outlined">${icon("plus",14)} Parameter</button>
         <i class="rule"></i><div class="editing row" id="edit-clip">${clipTools()}</div></div>
       <div id="mini" title="Seek within song">${mini}${curves().map(({n,key})=>
-        `<div class="mini-curve" data-mini="${n.id}-${key}" style="--tint:${branchColor(n)}">${curveShape(n,key,true)}</div>`).join("")}<i></i></div>
+        `<div class="mini-curve" data-mini="${n.id}-${key}" style="--tint:${branchColor(n)}">${curveShape(n,key,true)}</div>`).join("")}<b class="mini-loop" hidden></b><i></i></div>
       <span class="grow"></span>
       <span class="row subtle" title="This mockup does not produce sound">${icon("silent",15)}<span>Visual preview</span></span>
       <i class="rule"></i><label class="row subtle snap">${icon("magnet",15)}
@@ -1610,6 +1679,9 @@ function timeline() {
           <div class="lane-head row">${icon("osc",14)} Oscillators</div>
           <div class="ticks" aria-label="Seek by bar" role="slider" aria-valuemin="1" aria-valuemax="32" tabindex="0">
             ${seq(32,i=>`<span>${i%2===0?i+1:""}</span>`)}
+            <div id="brace" hidden title="Drag the top to move the loop or an edge to resize it">
+              <i data-edge="start" title="Drag loop start"></i><i data-edge="end" title="Drag loop end"></i>
+            </div>
           </div>
         </div>
         ${lanes}${curves().map(({n,key})=>curveLane(n,key)).join("")}<div id="playhead"></div>
@@ -1620,22 +1692,26 @@ function renderDock() {
   dock.classList.toggle("collapsed",folded);
   const scroll=dock.querySelector(".content")?.scrollTop||0;
   dock.innerHTML=timeline();
+  paintLoop();
   markShared();
   dock.querySelector(".content").scrollTop=scroll;
   position();
 }
 function render() {
   document.title=`Diva — ${song.name}`;
-  $("#project").innerHTML=song.name+icon("down",14);
-  $("#bpm").value=song.tempo;
-  $("#loop").setAttribute("aria-pressed",song.loop);
+  renderTransport();
   renderGraph();
   renderDock();
 }
+function ticksPerBeat() { return 16/song.unit }
+function ticksPerBar() { return song.beats*ticksPerBeat() }
 function position() {
-  const ticks=Math.min(511,Math.floor(song.time*16));
-  const parts=[Math.floor(ticks/16)+1,Math.floor(ticks/4)%4+1,ticks%4+1];
-  $("#position").innerHTML=parts.map((n,i)=>String(n).padStart(i?2:3,"0")).join("<span>.</span>");
+  const size=ticksPerBar(), beat=ticksPerBeat();
+  const ticks=Math.min(32*size-1,Math.floor(song.time*size+1e-8));
+  const parts=[Math.floor(ticks/size)+1,Math.floor(ticks%size/beat)+1,ticks%beat+1];
+  if(document.activeElement!==$("#position"))
+    $("#position").value=parts.map((n,i)=>String(n).padStart(i?2:3,"0")).join(".");
+  paintPulse();
   updateCursor();
   followCurves();
   $("#mini i").style.left=song.time/32*100+"%";
@@ -1672,13 +1748,16 @@ function roll(n) {
     <i class="rule"></i>${p.bars>1?`<div class="pager row">
       <button data-page="-1" title="Previous bar" ${n.page?"":"disabled"}>‹</button>
       <span class="metric">${n.page+1}/${p.bars}</span>
-      <button data-page="1" title="Next bar" ${n.page+1<p.bars?"":"disabled"}>›</button></div>`:'<span class="subtle metric">1 bar</span>'}<span class="row metric">${icon("magnet",14)}1/16</span>
+      <button data-page="1" title="Next bar" ${n.page+1<p.bars?"":"disabled"}>›</button></div>`:'<span class="subtle metric">1 bar</span>'}<span class="row metric">${icon("magnet",14)}${ticksPerBar()===16?"1/16":"16 steps"}</span>
     </div><div class="piano">
-    <div class="beats"><span>4/4</span>${seq(16,i=>`<span>${i%4?"·":(n.page+1)+"."+(i/4+1)}</span>`)}</div>
+    <div class="beats" style="grid-template-columns:var(--keys) repeat(${song.beats},1fr)">
+      <span>${song.beats}/${song.unit}</span>${seq(song.beats,i=>`<span class="beat">${n.page+1}.${i+1}</span>`)}</div>
     <div class="roll">${noteNames.map((note,y)=>{
       const pitch=pitchName(n,y),sharp=note.includes("♯")?"sharp":"";
-      return `<span class="key ${sharp}">${pitch}</span>`+seq(16,x=>
-        `<button class="cell ${sharp} ${x%4?"":"downbeat"}" aria-label="${pitch} step ${x+1}"
+      const degree=(noteNames.indexOf(song.root)-y+12)%12;
+      const tint=song.scaleOn && scales[song.mode].includes(degree)?(degree?"in-scale":"tonic"):"";
+      return `<span class="key ${sharp} ${tint}">${pitch}</span>`+seq(16,x=>
+        `<button class="cell ${sharp} ${tint} ${x*song.beats%16?"":"downbeat"}" aria-label="${pitch} step ${x+1}"
           data-step="${16*n.page+x}" data-pitch="${y}" data-label="${pitch}" aria-pressed="${p.notes.some(([i,j])=>i===16*n.page+x && j===y)}"></button>`);
     }).join("")}</div>
     <div class="velocity" ${n.velocity?"":"hidden"}>${velocity(n)}</div><i class="pattern-cursor"></i></div>`;
@@ -2004,11 +2083,13 @@ function showMenu(button,label,items) {
   }
   const box=button.getBoundingClientRect();
   menu.style.left=`${clamp(box.x,8,innerWidth-menu.offsetWidth-8)}px`;
-  menu.style.top=`${Math.min(box.bottom+6,innerHeight-menu.offsetHeight-8)}px`;
+  const above=box.top-menu.offsetHeight-6;
+  const below=Math.min(box.bottom+6,innerHeight-menu.offsetHeight-8);
+  menu.style.top=`${button.id==="rhythm" && above>=8 ? above : below}px`;
   menu.querySelector("button").focus();
 }
 document.addEventListener("pointerdown",e=>{
-  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#menu,#pattern-dialog,.osc .editor")) choose();
+  if(chosen && !e.target.closest("[data-lane] .placements,#edit-clip,#transport,#brace,#menu,#pattern-dialog,.osc .editor")) choose();
   if(anchor && !anchor.contains(e.target) && !menu.contains(e.target)) closeMenu();
 });
 menu.addEventListener("keydown",event=>{
@@ -2106,6 +2187,7 @@ function switchProject(project) {
   pause();
   chosen=null;
   song=project;
+  taps=[];
   setMode("pointer");
   dismissCable();
   pending=null;
@@ -2136,9 +2218,6 @@ function addNode(type) {
 }
 $("#first").onclick=()=>addNode("osc");
 $("#add").onclick=()=>showMenu($("#add"),"Add node",Object.keys(types).filter(type=>type!=="master").map(type=>[types[type],type,()=>addNode(type)]));
-$("#project").onclick=()=>showMenu($("#project"),"Projects in this session",[demo,blank].map(p=>[
-  p===blank?"Blank canvas":p.name,p===song?"check":"",()=>switchProject(p)
-]));
 $("#signals").onclick=()=>showMenu($("#signals"),"Default audio display",views.map(v=>[v,signalView===v?"check":"",()=>{
   signalView=v;
   renderLinks();
@@ -2295,6 +2374,7 @@ dock.addEventListener("focusout",event=>{
   if(event.target.matches(".point") && !drag) event.target.closest(".curve")?.querySelector(".bubble")?.remove();
 });
 function followSeek() {
+  let changed=false;
   for(const n of oscillators()) {
     const c=currentPlacement(n);
     if(!c) continue;
@@ -2303,13 +2383,15 @@ function followSeek() {
       editPlacement(n,c);
       n.page=page;
       redrawRoll(n);
+      changed=true;
     }
   }
-  refreshMidi();
+  if(changed) refreshMidi();
 }
 function seek(x) {
   const box=$(dock.classList.contains("collapsed")?"#mini":".ticks").getBoundingClientRect();
-  song.time=clamp(Math.round((x-box.left)/box.width*512)/16,0,31.9375);
+  const size=ticksPerBar();
+  song.time=clamp(Math.round((x-box.left)/box.width*32*size)/size,0,32-1/size);
   position();
 }
 function setDockHeight(height) {
@@ -2327,6 +2409,9 @@ dock.addEventListener("pointerdown",event=>{
   if(event.target.closest("#resize")) {
     drag={kind:"resize",pointer:event.pointerId,clientY:event.clientY,height:dock.offsetHeight,
       folded,custom:dock.style.getPropertyValue("--dock")};
+  } else if(event.target.closest("#brace")) {
+    drag={kind:"loop",pointer:event.pointerId,edge:event.target.dataset.edge,
+      start:song.loopStart,length:song.loopLength,x:event.clientX,width:$(".ticks").clientWidth};
   } else if(event.target.closest(".ticks,#mini")) {
     drag={kind:"seek",pointer:event.pointerId,time:song.time};
     seek(event.clientX);
@@ -2372,6 +2457,7 @@ dock.addEventListener("pointerdown",event=>{
 document.addEventListener("pointermove",event=>{
   if(!drag || event.pointerId!==drag.pointer) return;
   if(drag.kind==="resize") return setDockHeight(drag.height+drag.clientY-event.clientY);
+  if(drag.kind==="loop") return dragLoop(drag,event.clientX);
   if(drag.kind==="seek") return seek(event.clientX);
   if(drag.kind==="curve") return movePoint(drag,...pointAt(event,drag.box,drag.key));
   if(drag.kind==="dial") {
@@ -2449,6 +2535,8 @@ function finishDrag(cancel=false) {
     if(cancel) d.n.curves[d.key].points=d.original;
     paintCurve(d.n,d.key);
     followCurves();
+  } else if(d.kind==="loop") {
+    if(cancel) setLoop(d.start,d.length);
   } else if(d.kind==="seek") {
     if(cancel) { song.time=d.time;position() }
     else followSeek();
@@ -2503,6 +2591,157 @@ canvas.addEventListener("gesturechange",event=>{
 });
 
 // The visual transport reads no devices and creates no audio context.
+const scales={
+  Major:[0,2,4,5,7,9,11], Minor:[0,2,3,5,7,8,10], Dorian:[0,2,3,5,7,9,10],
+  Phrygian:[0,1,3,5,7,8,10], Lydian:[0,2,4,6,7,9,11], Mixolydian:[0,2,4,5,7,9,10],
+  Locrian:[0,1,3,5,6,8,10]
+};
+let taps=[];
+function renderTransport() {
+  $("#bpm").value=song.tempo;
+  $("#meter").innerHTML=options(["2/4","3/4","4/4","5/4","6/8","7/8","9/8","12/8"],song.beats+"/"+song.unit);
+  $("#root-note").innerHTML=options([...noteNames].reverse(),song.root);
+  $("#mode").innerHTML=options(Object.keys(scales),song.mode);
+  $("#scale-mode").setAttribute("aria-pressed",song.scaleOn);
+  $("#follow").setAttribute("aria-pressed",song.follow);
+  renderRhythm();
+}
+function renderRhythm() {
+  $("#metronome").setAttribute("aria-pressed",song.metronome);
+  $("#rhythm").title="Metronome rhythm · "+song.rhythm;
+  const count=song.rhythm==="Auto"?song.beats:ticksPerBar()/(song.rhythm==="1/8"?2:1);
+  $("#pulse").innerHTML=seq(count,()=>"<i></i>");
+  paintPulse();
+}
+function paintPulse() {
+  const pulse=$("#pulse");
+  const phase=song.time%1*pulse.childElementCount;
+  const on=playing && song.metronome && (reduced.matches || phase%1<.55);
+  const lit=on?pulse.children[Math.floor(phase)]:null;
+  const last=pulse.querySelector(".lit");
+  if(lit===last) return;
+  last?.classList.remove("lit");
+  lit?.classList.add("lit");
+}
+function setTempo(bpm) {
+  song.tempo=clamp(Math.round(bpm*10)/10,40,240);
+  $("#bpm").value=song.tempo;
+}
+$("#tap").onclick=()=>{
+  const now=performance.now();
+  if(now-taps.at(-1)>2000) taps=[];
+  taps.push(now);
+  if(taps.length>8) taps.shift();
+  if(taps.length>1) setTempo(60000*(taps.length-1)/(now-taps[0]));
+};
+$("#bpm").onchange=event=>{
+  taps=[];
+  setTempo(event.target.valueAsNumber || song.tempo);
+};
+$("#meter").onchange=event=>{
+  [song.beats,song.unit]=event.target.value.split("/").map(Number);
+  renderRhythm();
+  oscillators().forEach(redrawRoll);
+  position();
+};
+$("#metronome").onclick=()=>{
+  song.metronome=!song.metronome;
+  renderRhythm();
+};
+$("#rhythm").onclick=()=>showMenu($("#rhythm"),"Metronome rhythm",["Auto","1/8","1/16"].map(r=>[
+  r==="Auto"?"Auto · beat from meter":r,song.rhythm===r?"check":"",()=>{
+    song.rhythm=r;
+    renderRhythm();
+  }
+]));
+function highlightScale(enabled) {
+  song.scaleOn=enabled;
+  song.root=$("#root-note").value;
+  song.mode=$("#mode").value;
+  $("#scale-mode").setAttribute("aria-pressed",enabled);
+  oscillators().forEach(redrawRoll);
+}
+$("#scale-mode").onclick=()=>highlightScale(!song.scaleOn);
+$("#root-note").onchange=$("#mode").onchange=()=>highlightScale(true);
+$("#follow").onclick=()=>{
+  song.follow=!song.follow;
+  $("#follow").setAttribute("aria-pressed",song.follow);
+  if(song.follow) followSeek();
+};
+$("#transport").addEventListener("change",event=>{
+  if(event.target.matches("select")) event.target.blur();
+});
+$("#position").onfocus=event=>event.target.select();
+$("#position").onchange=event=>{
+  const value=event.target.value.trim();
+  if(!value) return;
+  const [bar,beat=1,step=1]=value.split(".").map(Number);
+  if(!/^\d+(\.\d+){0,2}$/.test(value) || bar<1 || bar>32 ||
+      beat<1 || beat>song.beats || step<1 || step>ticksPerBeat()) {
+    notice("Enter a bar from 1 to 32, optionally followed by beat and sixteenth.");
+    return;
+  }
+  song.time=bar-1+(beat-1)/song.beats+(step-1)/ticksPerBar();
+  followSeek();
+};
+$("#position").onblur=position;
+
+// Loop boundaries use bar coordinates, independently of pattern repetitions.
+function paintLoop() {
+  $("#loop").setAttribute("aria-pressed",song.loop);
+  $("#loop-start").value=song.loopStart+1;
+  $("#loop-length").value=song.loopLength;
+  for(const bar of [$("#brace"),$(".mini-loop")]) {
+    bar.hidden=!song.loop;
+    bar.style.left=song.loopStart/32*100+"%";
+    bar.style.width=song.loopLength/32*100+"%";
+    bar.classList.toggle("narrow",song.loopLength<.75);
+  }
+}
+function setLoop(start,length) {
+  song.loopStart=clamp(start,0,32-1/32);
+  song.loopLength=clamp(length,1/32,32-song.loopStart);
+  paintLoop();
+}
+function dragLoop(d,x) {
+  const delta=Math.round((x-d.x)/d.width*32/snap)*snap;
+  const end=d.start+d.length, min=Math.min(snap,d.length);
+  if(d.edge==="start") {
+    const start=clamp(d.start+delta,0,end-min);
+    setLoop(start,end-start);
+  } else if(d.edge==="end") setLoop(d.start,Math.max(min,d.length+delta));
+  else setLoop(clamp(d.start+delta,0,32-d.length),d.length);
+}
+function enableLoop(enabled) {
+  song.loop=enabled;
+  if(enabled && (song.time<song.loopStart || song.time>=song.loopStart+song.loopLength)) {
+    song.time=song.loopStart;
+    position();
+    followSeek();
+  }
+  paintLoop();
+}
+$("#loop").onclick=()=>enableLoop(!song.loop);
+$("#selection-loop").onclick=()=>{
+  setLoop(chosen?.c.start??0,chosen?.c.length??32);
+  enableLoop(true);
+};
+for(const id of ["loop-start","loop-length"]) {
+  const input=$("#"+id);
+  input.onchange=()=>{
+    if(!Number.isFinite(input.valueAsNumber)) return paintLoop();
+    const value=Math.round(input.valueAsNumber*32)/32;
+    if(id==="loop-start") setLoop(value-1,song.loopLength);
+    else setLoop(song.loopStart,value);
+  };
+  input.onkeydown=event=>{
+    if(!["ArrowUp","ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    input.value=Number(input.value)+(event.key==="ArrowUp"?snap:-snap);
+    input.onchange();
+  };
+}
+
 let request, lastPaint=0;
 function activeNodes() {
   const active=new Set();
@@ -2521,20 +2760,27 @@ function activeNodes() {
 function pause() {
   playing=false;
   cancelAnimationFrame(request);
+  paintPulse();
   $("#play").innerHTML=icon("play");
   $("#play").title="Play visual preview (Space)";
 }
 function frame(now) {
   if(!playing) return;
-  song.time+=(now-previousTime)*song.tempo/240000;
+  const elapsed=Math.max(0,now-previousTime);
+  song.time+=elapsed*song.tempo/(60000*song.beats*4/song.unit);
   previousTime=now;
-  if(song.time>=32) {
-    if(song.loop) song.time%=32;
-    else { song.time=32; position(); pause(); return }
+  if(song.loop && song.time>=song.loopStart+song.loopLength) {
+    song.time=song.loopStart+(song.time-song.loopStart)%song.loopLength;
+  } else if(song.time>=32) {
+    song.time=32;
+    position();
+    pause();
+    return;
   }
   if(now-lastPaint>33) {
     lastPaint=now;
     position();
+    if(song.follow && !drag && !anchor && !$("#pattern-dialog").open) followSeek();
     if(!reduced.matches) {
       const t=song.time*8*Math.PI;
       const active=activeNodes();
@@ -2554,7 +2800,8 @@ function frame(now) {
 }
 function play() {
   if(playing) return pause();
-  if(song.time>=32) song.time=0;
+  if(song.loop && (song.time<song.loopStart || song.time>=song.loopStart+song.loopLength)) song.time=song.loopStart;
+  else if(song.time>=32) song.time=0;
   playing=true;
   previousTime=performance.now();
   $("#play").innerHTML=icon("pause");
@@ -2564,20 +2811,25 @@ function play() {
 $("#play").onclick=play;
 $("#start").onclick=()=>{song.time=0; position(); followSeek()};
 $("#stop").onclick=()=>{pause(); song.time=0; renderGraph(); position(); followSeek()};
-$("#loop").onclick=()=>{song.loop=!song.loop; $("#loop").setAttribute("aria-pressed",song.loop)};
-$("#bpm").onchange=event=>{
-  song.tempo=clamp(Math.round(Number(event.target.value)||song.tempo),40,240);
-  event.target.value=song.tempo;
-};
 document.addEventListener("keydown",event=>{
   if($("#guide").open || $("#pattern-dialog").open || (event.altKey && event.key!=="Escape")) return;
-  if(chosen && !drag && !anchor && !event.target.matches("input,select,.point")) {
-    if((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="d") {
+  if(!drag && !anchor && !event.target.matches("input,select,.point")) {
+    if((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="l") {
+      event.preventDefault();
+      if(!event.repeat) $("#selection-loop").click();
+      return;
+    }
+    if(event.shiftKey && !event.metaKey && !event.ctrlKey && event.key.toLowerCase()==="b") {
+      event.preventDefault();
+      if(!event.repeat) switchProject(song===demo?blank:demo);
+      return;
+    }
+    if(chosen && (event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="d") {
       event.preventDefault();
       if(!event.repeat) duplicateClip();
       return;
     }
-    if(["Delete","Backspace"].includes(event.key)) {
+    if(chosen && ["Delete","Backspace"].includes(event.key)) {
       event.preventDefault();
       deleteClip();
       return;
@@ -2591,7 +2843,13 @@ document.addEventListener("keydown",event=>{
     return;
   }
   if(event.key==="Escape") {
-    if(anchor) closeMenu(true);
+    if(event.target.matches("#transport input")) {
+      event.preventDefault();
+      renderTransport();
+      paintLoop();
+      if(event.target.id==="position") event.target.value="";
+      event.target.blur();
+    } else if(anchor) closeMenu(true);
     else if(drag) finishDrag(true);
     else if(pending) cancelConnection();
     else if(selection.size) clearSelection();
@@ -2611,7 +2869,8 @@ document.addEventListener("keydown",event=>{
     if(event.shiftKey) selectMember(n); else focusNode(n);
     return;
   }
-  if(event.key===" " && event.target.closest(".editor,[data-fader]") && !event.target.matches("select,input[type=checkbox]")) {
+  if(event.key===" " && (event.target.closest("#transport button") ||
+      (event.target.closest(".editor,[data-fader]") && !event.target.matches("select,input[type=checkbox]")))) {
     event.preventDefault();
     if(!event.repeat) play();
     return;
@@ -2621,7 +2880,7 @@ document.addEventListener("keydown",event=>{
     return;
   }
   if(event.target.closest(".ticks") && ["ArrowRight","ArrowLeft"].includes(event.key)) {
-    song.time=clamp(song.time+(event.key==="ArrowRight"?snap:-snap),0,31.9375);
+    song.time=clamp(song.time+(event.key==="ArrowRight"?snap:-snap),0,32-1/ticksPerBar());
     position();
     followSeek();
     event.preventDefault();
