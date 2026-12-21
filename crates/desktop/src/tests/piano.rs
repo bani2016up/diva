@@ -555,3 +555,36 @@ fn shortening_a_clipped_note_after_another_extension_never_lengthens_it() {
         );
     }
 }
+
+#[test]
+fn seeking_to_a_page_boundary_after_extension_keeps_the_exact_whole_bar() {
+    let d = 5_000_000_000_000_000_025;
+    let mut p = Project::new("Exact edge");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let id = osc.id;
+    let pattern = Pattern::new("Verse", Time::ONE);
+    let mut placement = Placement::new(id, &pattern, Time::new(8, d));
+    placement.offset = Time::new(4, d);
+    placement.duration = Time::new(d / 3 - 1, d / 3);
+    placement.rate = Time::new(1, 2);
+    let expand = diva_domain::Command::Trim(
+        placement.id,
+        placement.start,
+        placement.end() + Time::bars(2),
+    );
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    p.placements.push(placement);
+    let mut rt = project_window(p);
+    rt.update(|s, _| assert!(s.apply(expand)));
+    let narrow = Time::new(1, 2_000_000_000_000_000_001);
+    for (delta, page) in [(Time::ZERO - narrow, 0), (Time::ZERO, 1), (narrow, 1)] {
+        rt.update(|s, _| s.seek(Time::bars(2) + delta));
+        rt.frame(0.);
+        assert_eq!(
+            rt.state.roll(id).page,
+            page,
+            "time relative to edge {delta:?}"
+        );
+    }
+}

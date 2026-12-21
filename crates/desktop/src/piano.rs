@@ -60,15 +60,27 @@ fn source_cursor(p: &diva_domain::Placement, time: Time) -> Time {
     {
         return exact;
     }
-    // Compute the display fraction with wide intermediates. Reduce its
-    // resolution for long sources so the whole bar index always fits.
-    const SCALE: i128 = 1_000_000_000_000_000_000;
-    let ticks = |t: Time| i128::from(t.num()) * SCALE / i128::from(t.den());
-    let pos = ticks(p.offset)
-        + (ticks(time) - ticks(p.start)) * i128::from(p.rate.num()) / i128::from(p.rate.den());
-    let bars = pos.div_euclid(SCALE).clamp(0, i128::from(i64::MAX) - 1);
+    // For an active placement, elapsed time is nonnegative. The products
+    // of two i64 values and a validated rate of 1/2, 1 or 2 fit in i128.
+    let elapsed = (i128::from(time.num()) * i128::from(p.start.den())
+        - i128::from(p.start.num()) * i128::from(time.den()))
+        * i128::from(p.rate.num());
+    let scale = i128::from(time.den()) * i128::from(p.start.den()) * i128::from(p.rate.den());
+    let remainder = elapsed.rem_euclid(scale);
+    let divisor = i128::from(p.offset.den());
+    let offset = i128::from(p.offset.num()).rem_euclid(divisor);
+    // Compare the elapsed fraction to the remaining offset fraction.
+    // Split the product before multiplication to avoid needing 192 bits.
+    let missing = divisor - offset;
+    let boundary =
+        (scale / divisor) * missing + ((scale % divisor) * missing + divisor - 1) / divisor;
+    let carry = i128::from(remainder >= boundary);
+    let bars = (i128::from(p.offset.floor()) + elapsed.div_euclid(scale) + carry)
+        .clamp(0, i128::from(i64::MAX) - 1);
+    // Round only the on-screen position inside that exact page.
     let precision = (i128::from(i64::MAX) / (bars + 1)).min(1_000_000_000);
-    let fraction = pos.rem_euclid(SCALE) * precision / SCALE;
+    let partial = remainder as f64 / scale as f64 + offset as f64 / divisor as f64 - carry as f64;
+    let fraction = ((partial * precision as f64) as i128).clamp(0, precision - 1);
     Time::new((bars * precision + fraction) as i64, precision as i64)
 }
 
