@@ -11,6 +11,9 @@ impl Project {
     /// Earliest recoverable left edge. Snap controls the drag delta, never
     /// the source boundary. Use the same rounded endpoints as `trim_audio`.
     pub fn audio_start_limit(&self, clip: &AudioPlacement) -> Time {
+        if clip.offset_nanos == 0 {
+            return clip.start;
+        }
         let seconds = self.seconds_per_bar();
         let Ok(start) = nanos_at(clip.start, seconds) else {
             return clip.start;

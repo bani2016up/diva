@@ -254,3 +254,13 @@ fn the_left_audio_limit_uses_source_zero_independently_of_the_current_grid() {
         assert!(session.undo());
     }
 }
+
+#[test]
+fn an_untrimmed_fractional_start_is_already_the_source_limit() {
+    for num in [1, 2] {
+        let (mut session, id, a, _) = player();
+        let clip = AudioPlacement::new(id, a, Time::new(num, 3), Time::ONE);
+        session.execute(AddAudioPlacement(clip.clone())).unwrap();
+        assert_eq!(session.project().audio_start_limit(&clip), clip.start);
+    }
+}
