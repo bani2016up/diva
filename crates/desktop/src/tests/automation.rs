@@ -331,3 +331,16 @@ fn night_drive_exact_readings_and_live_volume_override_preserve_the_score_and_ca
     assert_eq!(now.placements, p.placements);
     assert_eq!(now.connections, p.connections);
 }
+
+#[test]
+fn effect_controls_and_parameter_menu_describe_the_same_registered_law() {
+    let (mut rt, id) = processor(NodeKind::Splitter);
+    let law = "20 Hz to 500 Hz · Default 90 Hz · Step 1 Hz · Linear";
+    assert!(rt.a11y_json().contains(law));
+    click(&mut rt, "add-parameter");
+    click(&mut rt, &format!("parameter-owner-{id}"));
+    let menu = rt.a11y_json();
+    assert!(menu.contains(law));
+    assert!(menu.contains("20 Hz to 10000 Hz · Default 5000 Hz · Step 1 Hz · Linear"));
+    assert!(menu.contains("Default EQ · Stepped"));
+}

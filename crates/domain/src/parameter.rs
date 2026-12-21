@@ -18,6 +18,7 @@ pub enum Param {
     Tap,
     LowCut,
     HighShelf,
+    ShelfFrequency,
     Decay,
     ReverbMix,
     Time,
@@ -27,6 +28,8 @@ pub enum Param {
     Drive,
     SaturatorMix,
     Effect,
+    Frequency,
+    Gain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,6 +91,9 @@ impl Param {
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
             Self::HighShelf => Spec::range("High shelf", "dB", -9., 9., 3., 1),
+            Self::ShelfFrequency => Spec::range("Shelf freq", "Hz", 20., 10000., 5000., 0),
+            Self::Frequency => Spec::range("Frequency", "Hz", 20., 10000., 1000., 0),
+            Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.2, 8., 2.4, 1),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
             Self::Time => Spec::range("Time", "ms", 40., 900., 324., 0),
@@ -113,18 +119,20 @@ impl Param {
 pub enum Target {
     Node(Id, Param),
     Connection(Id, Param),
+    /// The node owns the band. Its position and frequency are never part of the key.
+    Band(Id, Id, Param),
 }
 
 impl Target {
     pub fn owner(self) -> Id {
         match self {
-            Self::Node(id, _) | Self::Connection(id, _) => id,
+            Self::Node(id, _) | Self::Connection(id, _) | Self::Band(id, _, _) => id,
         }
     }
 
     pub fn param(self) -> Param {
         match self {
-            Self::Node(_, key) | Self::Connection(_, key) => key,
+            Self::Node(_, key) | Self::Connection(_, key) | Self::Band(_, _, key) => key,
         }
     }
 }

@@ -7,7 +7,7 @@ mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
-pub use dsp::{SplitPreview, splitter_preview};
+pub use dsp::{SplitPreview, SplitPreviewSettings, splitter_preview};
 mod render;
 mod sampler;
 mod schedule;
@@ -30,6 +30,8 @@ pub enum EngineError {
     Dependency(String),
     #[error(transparent)]
     Render(#[from] Fault),
+    #[error("The Splitter preview contains nonfinite samples")]
+    NonFinitePreview,
     #[error("Invalid project: {0}")]
     Project(#[from] diva_domain::Error),
     #[error(transparent)]

@@ -11,6 +11,7 @@ type Action = Rc<dyn Fn(&mut Workspace, &mut Tx)>;
 struct Item {
     id: String,
     title: String,
+    description: Option<String>,
     checked: bool,
     run: Action,
 }
@@ -47,9 +48,17 @@ impl Menu {
         self.items.push(Item {
             id: id.into(),
             title: title.into(),
+            description: None,
             checked,
             run: Rc::new(run),
         });
+        self
+    }
+
+    pub fn describe_last(mut self, details: String) -> Self {
+        if let Some(item) = self.items.last_mut() {
+            item.description = Some(format!("{} · {details}", item.title));
+        }
         self
     }
 
@@ -151,7 +160,7 @@ impl Menu {
         }
         for item in entries {
             let action = item.run.clone();
-            let button = button(&item.id, &item.title)
+            let button = button(&item.id, item.description.as_deref().unwrap_or(&item.title))
                 .role("menuitem")
                 .w_full()
                 .h(28.)
