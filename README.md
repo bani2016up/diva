@@ -21,6 +21,8 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
+Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
+
 Right-click empty canvas space or press **Shift+A** to [open the node library](docs/workspace.md#adding-and-moving-nodes).
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
@@ -102,7 +104,6 @@ It uses a demo synth, illustrative meters and a separate file format. Save befor
 - Select the **Chords** placement at bar 7 and press **⌘D** to fill bar 8. Drag either edge to trim only that copy. Click a row name to focus its node.
 - Drag across empty time to choose a [project MIDI pattern](docs/workspace.md#project-patterns). **Repeat** shares notes. **Make independent** creates a project pattern for that placement. Shift-click several placements to move them together.
 - Click **Glass Keys** in the timeline and seek from bar 9 to 13. Watch Volume rise. Move its slider and press **Re-enable automation** to return to the curve. Use **+ Parameter → Reverb → Decay** to draw another curve.
-- Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
 - Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.
 - Click **Splitter** and switch EQ to Delay. Output A carries the effect. Output B carries the input minus A. Watch Blender recover the input at 0 dB on both channels.
 - Choose **Ungroup** in the **Air & Space** menu. All cables stay connected. Shift-click node headers, then press **⌘G** to create a visual group.
