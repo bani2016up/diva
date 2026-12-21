@@ -47,3 +47,7 @@ Both checks now pass after protecting staged resources and resolving output path
 The nine tests compare interleaved samples with `Offline` and cover 44.1/48 kHz, 16/24-bit PCM and 32-bit float.
 The reference at 120 BPM yields 192,000 frames for two bars and 216,000 with a 0.5-second tail.
 Tests check pan, excluded onsets, preserved echoes, saturation, float overs, normalization, silence, consent, cancellation, unresolved resources and excess RIFF size.
+
+A parallel storage run exposed an allocator abort during cold sfizz initialization.
+The engine now serializes native setup and teardown outside playback.
+Twenty fresh runs of all four storage test executables passed with eight test threads each, for 500 successful checks.
