@@ -9,6 +9,7 @@ The Diva versions of two SFZ definitions extend the source mappings for Night Dr
 Glass Keys uses the lowest round-robin group down to MIDI 60.
 Studio Kit keeps all original hits and maps kick, snare, closed hat and shaker to 61, 64, 66 and 70.
 The first high tom and claves move to 67 and 68. Keys 69 and 71 offer two quieter hat variations.
+The [local patches](../../docs/playing-sounds.md#how-the-example-patches-differ-from-their-sources) trim Glass Keys by +6 dB and Lately Bass by −5 dB to balance Night Drive.
 
 | Instrument | Source release | Original archive |
 | --- | --- | --- |

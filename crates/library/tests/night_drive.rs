@@ -113,3 +113,47 @@ fn chords_id(project: &Project) -> Id {
         .unwrap()
         .id
 }
+
+#[test]
+fn the_three_parts_share_the_main_phrase_without_masking_each_other() {
+    let mut files = ProjectFiles::scratch();
+    let p = Library::bundled().unwrap().night_drive(&mut files).unwrap();
+    let ready = files.check(&p);
+    assert!(ready.is_ready(), "{:?}", ready.issues);
+    // Chords, bass and drums all play together at the crest of the Volume rise.
+    let [keys, bass, drums] = ["Glass Keys", "Sub Pulse", "Studio Kit"].map(|name| {
+        let mut stem = p.clone();
+        let voice = stem.nodes.iter_mut().find(|n| n.name == name).unwrap();
+        voice.controls.insert(Param::Solo, 1.);
+        let mut render = diva_engine::Offline::new(
+            &stem,
+            &ready.paths,
+            48_000,
+            Time::bars(12),
+            Time::bars(15),
+            0.,
+        )
+        .unwrap();
+        let mut buffer = [[0f32; 2]; 4096];
+        let mut energy = 0.;
+        loop {
+            let count = render.read(&mut buffer).unwrap();
+            if count == 0 {
+                break;
+            }
+            energy += buffer[..count]
+                .iter()
+                .flatten()
+                .map(|&v| f64::from(v).powi(2))
+                .sum::<f64>();
+        }
+        let rms = 10. * (energy / (2. * render.frames() as f64)).log10();
+        println!(
+            "{name}: {rms:.2} dBFS RMS, peak {:.2} dBFS",
+            20. * render.peak().log10()
+        );
+        rms
+    });
+    assert!((keys - bass).abs() < 5., "keys {keys}, bass {bass}");
+    assert!((drums - bass).abs() < 8., "drums {drums}, bass {bass}");
+}

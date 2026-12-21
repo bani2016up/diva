@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Library::showcase as fn(&Library, &mut ProjectFiles) -> _,
             1.5,
         ),
-        ("Night Drive", Library::night_drive, 1.0),
+        ("Night Drive", Library::night_drive, 2.0),
     ] {
         let mut files = ProjectFiles::scratch();
         let project: Project = compose(&library, &mut files)?;

@@ -3,6 +3,7 @@
 //+ URL: http://freepats.zenvoid.org/ChromaticPercussion/glass.html
 
 <global>
+ volume=6
  ampeg_release=2.0
 
 <group>

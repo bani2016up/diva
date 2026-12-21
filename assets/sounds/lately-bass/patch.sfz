@@ -2,6 +2,7 @@
 //+ Date: 2024-04-09
 
 <global>
+ volume=-5
  ampeg_release=0.2
  loop_mode=no_loop
 
