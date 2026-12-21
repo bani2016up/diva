@@ -302,10 +302,9 @@ impl Workspace {
                         .on_press(Self::cancel_output),
                 )
                 .child(
-                    button("audio-apply", "Apply")
+                    primary_button("audio-apply", "Apply")
                         .absolute(382., 318.)
                         .size(96., 30.)
-                        .fill(rgb(ACCENT))
                         .disabled(self.output.applying)
                         .child(label("Apply").color(rgb(WELL)))
                         .on_press(Self::apply_output),

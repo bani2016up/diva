@@ -80,10 +80,9 @@ impl Workspace {
                         .on_press(Self::cancel_prompt),
                 )
                 .child(
-                    button("prompt-ok", "OK")
+                    primary_button("prompt-ok", "OK")
                         .absolute(232., 84.)
                         .size(80., 28.)
-                        .fill(rgb(ACCENT))
                         .child(label("OK").color(rgb(WELL)))
                         .on_press(Self::submit_prompt),
                 ),

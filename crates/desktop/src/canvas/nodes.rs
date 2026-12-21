@@ -213,10 +213,9 @@ impl Workspace {
                         .color(rgb(MUTED)),
                 )
                 .child(
-                    button("first", "Add Oscillator")
+                    primary_button("first", "Add Oscillator")
                         .absolute(0., 62.)
                         .size(130., 30.)
-                        .fill(rgb(ACCENT))
                         .child(label("Add Oscillator").color(rgb(WELL)))
                         .on_press(|s: &mut Workspace, tx: &mut Tx| {
                             tx.instant();

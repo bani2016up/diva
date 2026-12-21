@@ -36,9 +36,15 @@ impl Workspace {
         let letter = if parameter == Param::Mute { "M" } else { "S" };
         let on = self.value(target) > 0.;
         let tint = tint(self.project().branch_color(id));
-        button(format!("{scope}-{parameter:?}-{id}"), parameter.spec().name)
+        let key = format!("{scope}-{parameter:?}-{id}");
+        let title = parameter.spec().name;
+        let switch = if on {
+            bright_button(key, title, tint)
+        } else {
+            button(key, title).fill(rgb(RAISED))
+        };
+        switch
             .size(24., 24.)
-            .fill(if on { tint } else { rgb(RAISED) })
             .child(label(letter).color(rgb(if on { WELL } else { TEXT })))
             .child(self.curve_mark(target).absolute(14., 14.))
             .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))

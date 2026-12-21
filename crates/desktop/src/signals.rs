@@ -164,9 +164,14 @@ impl Workspace {
 
     fn clip_latch(&self, key: &str, reading: Option<&MeterReading>) -> El {
         let clipped = reading.is_some_and(|r| r.clip.iter().any(|v| *v));
-        button(key, "Reset clip latch")
+        let title = "Reset clip latch";
+        let reset = if clipped {
+            bright_button(key, title, rgb(0xff604f))
+        } else {
+            button(key, title).fill(rgb(RAISED))
+        };
+        reset
             .size(40., 18.)
-            .fill(rgb(if clipped { 0xff604f } else { RAISED }))
             .child(
                 label("CLIP")
                     .font(TextStyle::new(10., 600.))

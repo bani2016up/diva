@@ -75,10 +75,9 @@ impl Workspace {
                 },
             ))
             .child(
-                button(key, title)
+                primary_button(key, title)
                     .absolute(36., 0.)
                     .size(44., 28.)
-                    .fill(rgb(ACCENT))
                     .child(icon(glyph, 18., rgb(WELL)))
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();

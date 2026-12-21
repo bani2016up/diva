@@ -42,6 +42,18 @@ pub fn button(key: impl Into<String>, title: impl Into<String>) -> El {
         .press(rgb(0x484950))
 }
 
+pub fn primary_button(key: impl Into<String>, title: impl Into<String>) -> El {
+    bright_button(key, title, rgb(ACCENT))
+}
+
+/// Dark glyphs on a vivid fill need a translucent pointer overlay.
+pub fn bright_button(key: impl Into<String>, title: impl Into<String>, fill: Color) -> El {
+    button(key, title)
+        .fill(fill)
+        .hover(Color::WHITE.alpha(0.16))
+        .press(Color::BLACK.alpha(0.12))
+}
+
 pub fn tool(key: &str, title: &str, glyph: &'static str, active: bool) -> El {
     let control = button(key, title).size(32., 28.);
     let control = if active {

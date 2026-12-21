@@ -128,3 +128,67 @@ fn drag_preview_and_escape_leave_the_committed_node_and_camera_intact() {
     assert_eq!(rt.state.project().node(id).unwrap().x, 100.);
     assert_eq!(rt.state.canvas.camera(), start);
 }
+
+#[test]
+fn dark_glyphs_keep_readable_contrast_on_hover_and_press() {
+    let mut low = Vec::new();
+    for target in [
+        "first",
+        "play",
+        "pause",
+        "prompt-ok",
+        "audio-apply",
+        "Mute",
+        "master-clip",
+    ] {
+        let mut rt = run_workspace();
+        let mut key = target.to_owned();
+        match target {
+            "pause" => click(&mut rt, "play"),
+            "prompt-ok" => {
+                click(&mut rt, "project");
+                click(&mut rt, "project-rename");
+            }
+            "audio-apply" => click(&mut rt, "output-status"),
+            "Mute" => {
+                click(&mut rt, "first");
+                let id = rt.state.project().nodes[1].id;
+                key = format!("lane-Mute-{id}");
+                click(&mut rt, &key);
+            }
+            "master-clip" => {
+                rt.update(|s, tx| {
+                    s.status.device = Some(diva_engine::DeviceInfo::default());
+                    s.status.master.clip = [true, false];
+                    tx.instant();
+                });
+                rt.frame(0.);
+            }
+            _ => {}
+        }
+        let (x, y) = rt.find(&key).unwrap();
+        rt.pointer_move(x, y);
+        for state in ["hover", "pressed"] {
+            if state == "pressed" {
+                rt.pointer_down(x, y);
+            }
+            for _ in 0..15 {
+                rt.frame(0.03);
+            }
+            let fill = rt
+                .elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key.as_str()))
+                .unwrap()
+                .effective_fill
+                .unwrap();
+            let contrast =
+                (fill.luminance() + 0.05) / (crate::ui::rgb(crate::ui::WELL).luminance() + 0.05);
+            if contrast < 4.5 {
+                low.push((target, state, fill.hex(), contrast));
+            }
+        }
+        rt.cancel_pointer();
+    }
+    assert!(low.is_empty(), "{low:?}");
+}
