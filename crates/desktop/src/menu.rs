@@ -160,7 +160,8 @@ impl Menu {
             })
             .focus_group();
         // Moving through the canvas chooser must never create a node.
-        if !matches!(self.anchor, Some(Anchor::Canvas(_))) {
+        let on_canvas = matches!(self.anchor, Some(Anchor::Canvas(_)));
+        if !on_canvas {
             list = list.focus_follows();
         }
         if entries.is_empty() {
@@ -184,6 +185,11 @@ impl Menu {
                     s.dismiss_menu(tx);
                     action(s, tx);
                 });
+            let button = if on_canvas {
+                button.focus_ring(2., -2., rgb(ACCENT))
+            } else {
+                button
+            };
             list = list.child(if item.checked {
                 button
                     .fill(rgb(RAISED))

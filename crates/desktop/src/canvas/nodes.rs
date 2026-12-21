@@ -73,7 +73,7 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
 }
 
 impl Workspace {
-    fn add_node(&mut self, kind: NodeKind, title: &str, at: Option<Insertion>) {
+    fn add_node(&mut self, kind: NodeKind, title: &str, at: Option<Insertion>, tx: &mut Tx) {
         let node = match at {
             Some(target) => target.place(
                 named_node(self.project(), kind, title),
@@ -82,6 +82,7 @@ impl Workspace {
             ),
             None => new_node(self.project(), kind, title),
         };
+        let id = node.id;
         let edit = if kind == NodeKind::Oscillator {
             let pattern = Pattern::new(self.project().next_pattern_name(), Time::ONE);
             let placement = Placement::new(node.id, &pattern, Time::ZERO);
@@ -95,6 +96,7 @@ impl Workspace {
         };
         if self.apply(edit) {
             if at.is_some() {
+                tx.focus(format!("node-{id}"), false);
                 self.canvas.manual = Some(self.canvas.camera());
             } else {
                 self.canvas.fit();
@@ -112,8 +114,8 @@ impl Workspace {
         let mut menu = Menu::new("Add node");
         let target = point.map(|point| Insertion::new(point, &self.canvas));
         for (key, title, kind) in TYPES {
-            menu = menu.item(format!("add-{key}"), title, false, move |s, _| {
-                s.add_node(kind, title, target)
+            menu = menu.item(format!("add-{key}"), title, false, move |s, tx| {
+                s.add_node(kind, title, target, tx);
             });
         }
         if let Some(point) = point {
@@ -177,7 +179,7 @@ impl Workspace {
                     .child(label("Add Instrument").color(rgb(ACCENT)))
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
-                        s.add_node(NodeKind::Instrument, "Instrument", None);
+                        s.add_node(NodeKind::Instrument, "Instrument", None, tx);
                     }),
             );
         }
@@ -210,7 +212,7 @@ impl Workspace {
                         .child(label("Add Oscillator").color(rgb(WELL)))
                         .on_press(|s: &mut Workspace, tx: &mut Tx| {
                             tx.instant();
-                            s.add_node(NodeKind::Oscillator, "Oscillator", None);
+                            s.add_node(NodeKind::Oscillator, "Oscillator", None, tx);
                         }),
                 ),
         )

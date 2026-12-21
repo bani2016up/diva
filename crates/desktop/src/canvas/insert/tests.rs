@@ -63,12 +63,15 @@ fn shift_a_captures_the_pointer_after_zoom_and_pan_not_the_menu_item_location() 
     let mut rt = run_workspace();
     click(&mut rt, "zoom-in");
     click(&mut rt, "pan-tool");
+    let before_pan = rt.state.canvas.camera();
     rt.pointer_down(125., 240.);
     rt.pointer_move(193., 198.);
     rt.pointer_up(193., 198.);
     rt.frame(0.);
     click(&mut rt, "select-tool");
     let camera = rt.state.canvas.camera();
+    assert!((camera.x - before_pan.x - 68.).abs() < 0.1);
+    assert!((camera.y - before_pan.y + 42.).abs() < 0.1);
     rt.pointer_move(442., 256.);
     shift_a(&mut rt);
     let [x, y, _, _] = rt.presented("menu").expect("Shift+A opens Add node").0;
@@ -423,6 +426,55 @@ fn cancel_or_window_blur_releases_the_shortcut_after_a_held_control() {
             rt.frame(0.);
             shift_a(&mut rt);
             assert!(rt.find("add-osc").is_some(), "{button:?} cancel={cancel}");
+        }
+    }
+}
+#[test]
+fn accepting_a_canvas_pick_does_not_restore_an_unrelated_zoom_control() {
+    let mut rt = run_workspace();
+    click(&mut rt, "zoom-in");
+    let camera = rt.state.canvas.camera();
+    rt.pointer_move(420., 350.);
+    shift_a(&mut rt);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let node = format!("node-{}", rt.state.project().nodes[1].id);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.focused && e.key.as_deref() == Some(&node))
+    );
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("menu").is_none());
+    assert_eq!(rt.state.canvas.camera(), camera);
+    assert_eq!(rt.state.project().nodes.len(), 2);
+}
+
+#[test]
+fn keyboard_focus_stays_inside_the_first_middle_and_last_canvas_choices() {
+    for scale in [1., 2.] {
+        let mut rt = application().headless_runtime((960., 520.), Env::new(true, scale));
+        rt.frame(0.);
+        shift_a(&mut rt);
+        for (index, key_name) in [(0, "add-osc"), (5, "add-reverb"), (10, "add-blender")] {
+            if index != 0 {
+                for _ in 0..5 {
+                    key(&mut rt, Key::Down, Mods::NONE);
+                }
+            }
+            for _ in 0..12 {
+                rt.frame(0.03);
+            }
+            let image = rt.capture_subtree_pixels(key_name).unwrap();
+            let (w, h) = image.size();
+            let bytes = image.rgba();
+            let (pixels, _) = bytes.as_chunks::<4>();
+            let contrast = |x, y| {
+                let rgb = pixels[(y * w + x) as usize];
+                rgb[..3].iter().max().unwrap() - rgb[..3].iter().min().unwrap() > 45
+            };
+            for (x, y) in [(w / 2, 1), (w / 2, h - 2), (1, h / 2), (w - 2, h / 2)] {
+                assert!(contrast(x, y), "{key_name} at ({x},{y}) in {w}×{h}");
+            }
         }
     }
 }
