@@ -328,4 +328,5 @@ mod automation;
 mod night_drive;
 mod playback;
 mod processors;
+mod sounds;
 mod splitter;

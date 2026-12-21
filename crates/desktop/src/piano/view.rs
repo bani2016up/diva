@@ -91,6 +91,7 @@ impl Workspace {
                             move |s, _| {
                                 s.change_roll(id, |v| {
                                     v.octave = octave;
+                                    v.manual_octave = true;
                                     v.cursor = None;
                                 })
                             },
@@ -187,7 +188,7 @@ impl Workspace {
             let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
             let root = scale.enabled && pitch % 12 == scale.root;
             let white = rgb(0xb8bac1);
-            let key = button(format!("key-{id}-{pitch}"), format!("Audition {name}"))
+            let key = button(format!("key-{id}-{pitch}"), self.pitch_hint(id, pitch))
                 .absolute(0., f32::from(row) * row_height)
                 .size(KEYS, row_height - 0.6)
                 .radius(0.)

@@ -25,6 +25,7 @@ pub struct Roll {
     pub placement: Option<Id>,
     pub page: i64,
     pub octave: i8,
+    manual_octave: bool,
     division: u8,
     lane: bool,
     pub audition: bool,
@@ -38,6 +39,7 @@ impl Default for Roll {
             placement: None,
             page: 0,
             octave: 4,
+            manual_octave: false,
             division: 16,
             lane: true,
             audition: true,
@@ -69,6 +71,7 @@ impl Roll {
                 })
                 .unwrap_or(Time::ZERO)
                 .floor();
+            self.manual_octave = false;
             self.octave = pattern.and_then(starting_octave).unwrap_or(4);
             self.cursor = None;
         }
@@ -127,6 +130,15 @@ impl Workspace {
         }
         let mut view = self.piano.views.get(&id).copied().unwrap_or_default();
         view.normalize(self.project(), id, self.transport.cursor);
+        if !view.manual_octave
+            && view
+                .pattern
+                .and_then(|id| self.project().pattern(id))
+                .is_some_and(|p| p.notes.is_empty())
+            && let Some(octave) = self.starting_octave_for(id)
+        {
+            view.octave = octave;
+        }
         view
     }
 

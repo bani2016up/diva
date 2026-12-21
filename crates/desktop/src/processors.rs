@@ -2,6 +2,7 @@
 
 mod effects;
 mod midi;
+mod sounds;
 mod split;
 use crate::{Workspace, ui::*};
 use diva_domain::{Id, Node, NodeKind, Param, Target};
@@ -56,6 +57,7 @@ impl Workspace {
         let incoming = project.connections.iter().filter(|e| e.to == id).count();
         let outgoing = project.connections.iter().filter(|e| e.from == id).count();
         body = body
+            .child(self.sound_selector(id).absolute(8., 33.))
             .child(self.instrument_trace(id).absolute(8., 65.))
             .child(self.flag("node", id, Param::Mute).absolute(115., 2.))
             .child(self.flag("node", id, Param::Solo).absolute(141., 2.))
