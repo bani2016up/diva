@@ -47,7 +47,7 @@ fn marked(
 
 // At 120 BPM the row plays A for 250 ms, B for 120 ms with 130 ms of silence,
 // then A from 100 ms through its 320 ms file end.
-fn song(dir: &Path) -> (Project, PatchPaths) {
+pub(crate) fn song(dir: &Path) -> (Project, PatchPaths) {
     let mut p = Project::new("One row");
     p.bpm = 120.;
     let mut paths = PatchPaths::new();

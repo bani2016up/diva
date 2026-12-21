@@ -94,12 +94,12 @@ impl Controller {
         if edit == Edit::Visual {
             return Ok(edit);
         }
-        let previous = self
-            .current
-            .as_ref()
-            .filter(|old| old.sources == sources && old.project.id == project.id)
-            .map(|old| &old.recordings);
-        let recordings = Recordings::prepare(project, patches, previous)?;
+        let recordings = Recordings::prepare(project, patches, |id| {
+            self.current
+                .as_ref()
+                .filter(|old| old.project.id == project.id && sources.unchanged(id, &old.sources))
+                .map(|old| &old.recordings)
+        })?;
         let (levels, midi, slots) = match edit {
             Edit::Visual => unreachable!(),
             Edit::Plan => {
@@ -183,4 +183,36 @@ impl Controller {
             reading.waveform = plot.waveform;
         }
     }
+}
+
+#[test]
+fn audio_player_reuses_each_unchanged_buffer_and_reloads_only_the_replaced_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, paths) = crate::audio_player_tests::song(dir.path());
+    let a = project.audio_placements[0].recording;
+    let b = project.audio_placements[1].recording;
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    control.update(&project, &paths).unwrap();
+    let mut out = [[0.; 2]; 16];
+    callback.render(&mut out);
+    let buffers = |ui: &Controller| {
+        [a, b].map(|id| ui.current.as_ref().unwrap().recordings.buffer(id).unwrap())
+    };
+    let [first_a, first_b] = buffers(&control);
+    let changed = dir.path().join("changed.wav");
+    std::fs::copy(&paths[&a], &changed).unwrap();
+    std::fs::rename(changed, &paths[&b]).unwrap();
+    assert_eq!(control.update(&project, &paths).unwrap(), Edit::Plan);
+    let [second_a, second_b] = buffers(&control);
+    assert_eq!(
+        first_a, second_a,
+        "the other recording must remain resident"
+    );
+    assert_ne!(
+        first_b, second_b,
+        "a new inode at the same path must replace the old buffer"
+    );
+    control.action(Action::PlayFrom(project.audio_placements[1].start));
+    crate::live_tests::no_heap(|| callback.render(&mut out));
+    assert_eq!(out[0], [1. / 32768., -1. / 32768.]);
 }

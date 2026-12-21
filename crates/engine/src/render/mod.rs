@@ -140,7 +140,7 @@ impl Plan {
         range: Option<(Time, Time)>,
     ) -> Result<Self, EngineError> {
         project.validate()?;
-        let recordings = Recordings::prepare(project, patches, None)?;
+        let recordings = Recordings::prepare(project, patches, |_| None)?;
         Self::prepare(project, patches, rate, range, &Slots::new(), &recordings)
     }
 

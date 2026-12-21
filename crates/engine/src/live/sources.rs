@@ -94,6 +94,12 @@ impl Sources {
         Ok(Self(versions))
     }
 
+    pub fn unchanged(&self, id: Id, previous: &Self) -> bool {
+        self.0
+            .get(&id)
+            .is_some_and(|version| previous.0.get(&id) == Some(version))
+    }
+
     pub fn compatible(
         &self,
         project: &Project,

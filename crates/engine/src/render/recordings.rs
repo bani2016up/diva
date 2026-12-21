@@ -47,10 +47,15 @@ impl Recording {
 pub(crate) struct Recordings(BTreeMap<Id, Arc<Recording>>);
 
 impl Recordings {
-    pub fn prepare(
+    #[cfg(test)]
+    pub(crate) fn buffer(&self, id: Id) -> Option<*const Frame> {
+        self.0.get(&id).map(|recording| recording.samples.as_ptr())
+    }
+
+    pub fn prepare<'a>(
         project: &Project,
         paths: &PatchPaths,
-        previous: Option<&Self>,
+        previous: impl Fn(Id) -> Option<&'a Self>,
     ) -> Result<Self, EngineError> {
         let mut loaded = BTreeMap::new();
         for clip in &project.audio_placements {
@@ -58,7 +63,7 @@ impl Recordings {
             if loaded.contains_key(&id) {
                 continue;
             }
-            let data = if let Some(data) = previous.and_then(|cache| cache.0.get(&id)) {
+            let data = if let Some(data) = previous(id).and_then(|cache| cache.0.get(&id)) {
                 Arc::clone(data)
             } else {
                 let path = paths
