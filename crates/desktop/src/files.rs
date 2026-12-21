@@ -128,6 +128,9 @@ impl Workspace {
         self.files.pending_check = None;
         self.files.dialog = (!self.files.ready()).then_some(Dialog::Dependencies(None));
         self.replace_project(loaded.project, loaded.position);
+        self.files
+            .project
+            .align_opened_content(self.session.snapshot());
         if self.files.project.opened_snapshot() {
             self.session.mark_recovered();
             self.files.autosave.loaded_snapshot(self.session.revision());

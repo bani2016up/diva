@@ -334,3 +334,34 @@ fn autosave_does_not_promote_an_opened_snapshot_when_edits_cancel_out() {
         assert!(rt.state.session.is_dirty());
     }
 }
+
+#[test]
+fn autosave_does_not_replace_newer_work_after_returning_to_the_opened_manual_file() {
+    let (_dir, mut rt) = project();
+    let files = rt.state.files.project.clone();
+    let manual = files.root().unwrap().join(MANIFEST);
+    let initial = rt.state.project().clone();
+    let mut other = initial.clone();
+    other.bpm = 145.;
+    let newest = files.autosave(&other, 1, || false).unwrap().unwrap();
+    rt.update(|s, tx| {
+        s.files.autosave.configure(AutosaveSettings {
+            minutes: 5,
+            keep: 1,
+        });
+        s.change(Change::Open(manual), tx);
+    });
+    drain(&mut rt);
+    tick(&mut rt, 0.);
+    rt.update(|s, _| {
+        assert!(s.apply(Command::SetTempo(130.)));
+        assert!(s.apply(Command::SetTempo(initial.bpm)));
+    });
+    tick(&mut rt, 300.);
+    assert_eq!(files.autosaves(other.id).unwrap(), [newest]);
+    assert_eq!(rt.state.project(), &initial);
+    rt.update(|s, _| assert!(s.apply(Command::SetTempo(158.))));
+    tick(&mut rt, 600.);
+    let latest = files.autosaves(other.id).unwrap().remove(0);
+    assert_eq!(ProjectFiles::open(&latest.path).unwrap().1.bpm, 158.);
+}

@@ -114,7 +114,8 @@ When the adjacent manual file is malformed or contains an unsafe asset path, the
 A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup even after Undo or an in-place Save. A return to the manual version only retries cleanup.
 Changing **Keep** schedules cleanup on the next interval for an open snapshot or an automatically saved revision.
 Opening an older copy and changing this limit leaves newer versions first.
-Before the first new publication, undoing or reversing an edit back to that copy also leaves newer versions first.
+Before the first new publication, reversing an edit back to the opened manual file or snapshot also leaves newer versions first.
+This comparison uses the initial editor layout, including automatic alignment when opening a project.
 WAV export cannot replace a `.diva.json` manifest, including an autosave.
 Before saving over an existing manual file from an opened copy, Diva rechecks its identity and paths.
 If the file disappeared, became unreadable or now belongs to another project, choose **Save As**.

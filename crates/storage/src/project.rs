@@ -69,8 +69,8 @@ struct Publication {
     exists: bool,
     last_order: u64,
     opened: Option<PathBuf>,
-    // An opened historical document is not necessarily the newest one on disk.
-    opened_content: Option<Box<Project>>,
+    // Either an opened manual file or a snapshot can be older than another copy.
+    opened_content: Option<Arc<Project>>,
 }
 
 fn destination(parent: &Path, name: &str, project_id: Id) -> Result<Location> {
@@ -117,6 +117,18 @@ impl ProjectFiles {
             ..Self::default()
         };
         Ok((files, project))
+    }
+
+    /// Compare against the document as presented in the editor, including initial layout rounding.
+    pub fn align_opened_content(&self, project: Arc<Project>) {
+        if let Some(loc) = &self.location
+            && loc.project_id == project.id
+        {
+            let mut publication = loc.publication.lock().expect("file worker");
+            if publication.opened_content.is_some() {
+                publication.opened_content = Some(project);
+            }
+        }
     }
 
     pub fn opened_snapshot(&self) -> bool {
@@ -237,7 +249,7 @@ impl ProjectFiles {
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
             exists,
-            opened_content: (selected != manifest).then(|| Box::new(project.clone())),
+            opened_content: Some(Arc::new(project.clone())),
             opened: (selected != manifest).then_some(selected),
             last_order: if exists {
                 selected_order.max(read_order(&manifest)?.save_sequence)
