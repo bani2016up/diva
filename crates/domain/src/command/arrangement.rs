@@ -82,23 +82,25 @@ impl Project {
         {
             return edge;
         }
-        // The exact binary tempo ratio also preserves recurring fractions
-        // like one second at 80 BPM in 4/4 (one third of a bar).
+        // A compact exact fraction preserves intervals like one third of
+        // a bar at 80 BPM. The full binary tempo ratio can consume nearly
+        // every i64 bit even for ten milliseconds at 123.45 BPM.
         let num = base as u128 * seconds.1;
         let den = 1_000_000_000 * seconds.0;
+        const PRECISION: u32 = 12;
         if let Ok(span) = Time::reduce(num as i128, den as i128)
+            && span.den() <= 10i64.pow(PRECISION)
             && let Ok(origin) = reference.checked_sub(span)
         {
             return origin.max(Time::ZERO).min(clip.start);
         }
-        // An exact fraction may exceed the manifest's i64 time components.
-        // Accept a decimal only if it round-trips to the requested nanosecond.
-        for digits in [6, 9, 12] {
-            let Ok(ticks) = i64::try_from(rounded_ticks(num, den, digits)) else {
-                break;
-            };
-            let span = Time::new(ticks, 10i64.pow(digits));
-            if nanos_at(span, seconds) == base
+        // At the slowest supported meter, half a 10^-12 bar tick is
+        // below 0.2 ns. Only use a coarser scale if the fraction cannot
+        // fit and the resulting span still recovers the same nanosecond.
+        for digits in [PRECISION, 9, 6] {
+            let ticks = rounded_ticks(num, den, digits);
+            if let Ok(span) = Time::reduce(ticks as i128, 10i128.pow(digits))
+                && nanos_at(span, seconds) == base
                 && let Ok(origin) = reference.checked_sub(span)
             {
                 return origin.max(Time::ZERO).min(clip.start);

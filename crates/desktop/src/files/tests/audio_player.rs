@@ -1,5 +1,5 @@
 use super::*;
-use crate::tests::{add_at, at, click, enter, key, modifiers};
+use crate::tests::{add_at, at, click, drag, enter, key, modifiers};
 use diva_domain::{Id, NodeKind, Param};
 use rune::{FileDialogKind, Key, Mods};
 use std::fs;
@@ -706,4 +706,129 @@ fn audio_player_restores_the_original_edge_after_two_trims_and_moves() {
     );
     click(&mut rt, "undo");
     assert_eq!(rt.state.session.snapshot(), before);
+}
+
+fn loop_revealed_clip(bar: i64) -> (Runtime<Workspace>, Id) {
+    let (mut rt, player) = draft();
+    let (a, _) = pair(&mut rt, player);
+    click(&mut rt, "bpm");
+    enter(&mut rt, "123.45");
+    assert_eq!(rt.state.project().bpm, 123.45);
+    let id = draw(&mut rt, player, a, bar as f32, 1.);
+    click(&mut rt, &format!("source-offset-{player}"));
+    enter(&mut rt, "0.01");
+    assert_eq!(
+        rt.state.project().audio_placement(id).unwrap().offset_nanos,
+        10_000_000
+    );
+    at(
+        &mut rt,
+        &format!("clip-{id}"),
+        (0.02, 0.5),
+        (-0.5, 0.),
+        false,
+    );
+    let p = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(p.offset_nanos, 0);
+    assert!(p.start < Time::bars(bar));
+    assert_eq!(p.end(), Time::bars(bar + 1));
+    let start = p.start;
+    key(
+        &mut rt,
+        Key::Command('l'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    let range = rt.state.project().loop_range;
+    assert!(range.enabled);
+    assert_eq!((range.start, range.end), (start, Time::bars(bar + 1)));
+    assert_eq!(rt.state.transport.cursor, start);
+    (rt, id)
+}
+
+#[test]
+fn audio_player_revealed_loop_start_is_displayable_and_editable() {
+    let (mut rt, id) = loop_revealed_clip(5);
+    let saved = rt.state.session.snapshot();
+    click(&mut rt, "loop-start");
+    assert_eq!(rt.state.input.text, "5.994856");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.session.snapshot(), saved);
+    click(&mut rt, "loop-length");
+    enter(&mut rt, "2");
+    let range = rt.state.project().loop_range;
+    assert_eq!(range.end.checked_sub(range.start).unwrap(), Time::bars(2));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), saved);
+    click(&mut rt, "toggle-timeline");
+    assert!(rt.find("mini").is_some());
+    click(&mut rt, "toggle-timeline");
+    assert_eq!(rt.state.selected, [id]);
+    key(
+        &mut rt,
+        Key::Command('d'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    let copy = rt
+        .state
+        .project()
+        .audio_placement(rt.state.selected[0])
+        .unwrap();
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.start, Time::bars(6));
+}
+
+#[test]
+fn audio_player_revealed_loop_body_can_move_and_cancel() {
+    let (mut rt, _) = loop_revealed_clip(1);
+    let old = rt.state.session.snapshot();
+    let bar = rt.presented("ruler").unwrap().0[2] / 32.;
+    drag(&mut rt, "brace", bar, 0., true);
+    assert_eq!(rt.state.session.snapshot(), old);
+    drag(&mut rt, "brace", bar, 0., false);
+    let range = rt.state.project().loop_range;
+    assert_eq!(
+        range.start.checked_sub(old.loop_range.start).unwrap(),
+        Time::ONE
+    );
+    assert_eq!(range.end, Time::bars(3));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), old);
+    drag(&mut rt, "brace", 40. * bar, 0., false);
+    let range = rt.state.project().loop_range;
+    assert_eq!(range.end, Time::bars(32));
+    assert_eq!(
+        range.end - range.start,
+        old.loop_range.end - old.loop_range.start
+    );
+}
+
+#[test]
+fn audio_player_revealed_loop_left_drag_clamps_to_the_last_step() {
+    let (mut rt, _) = loop_revealed_clip(1);
+    let old = rt.state.session.snapshot();
+    let bar = rt.presented("ruler").unwrap().0[2] / 32.;
+    drag(&mut rt, "loop-left", 5. * bar, 0., false);
+    let range = rt.state.project().loop_range;
+    assert_eq!((range.start, range.end), (Time::new(7, 4), Time::bars(2)));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), old);
+}
+
+#[test]
+fn audio_player_revealed_loop_right_drag_keeps_the_restored_start() {
+    let (mut rt, _) = loop_revealed_clip(5);
+    let old = rt.state.session.snapshot();
+    let bar = rt.presented("ruler").unwrap().0[2] / 32.;
+    drag(&mut rt, "loop-right", -5. * bar, 0., false);
+    let range = rt.state.project().loop_range;
+    assert_eq!(range.start, old.loop_range.start);
+    assert_eq!(range.end - range.start, Time::new(1, 4));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), old);
 }

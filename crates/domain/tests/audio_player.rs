@@ -756,3 +756,39 @@ fn exact_half_nanoseconds_round_once_in_the_direction_of_the_trim() {
         assert_eq!(placement.offset_nanos, 5);
     }
 }
+
+#[test]
+fn a_revealed_manual_offset_fits_the_whole_song_at_fractional_tempo() {
+    for bar in [1, 5] {
+        let (mut session, id, a, _) = player();
+        let clip = AudioPlacement::new(id, a, Time::bars(bar), Time::ONE);
+        session
+            .execute(Compound(vec![
+                SetTempo(123.45),
+                AddAudioPlacement(clip.clone()),
+                SetRecordingOffset(clip.id, 10_000_000),
+            ]))
+            .unwrap();
+        let p = session.project();
+        let start = p.audio_start_limit(p.audio_placement(clip.id).unwrap());
+        assert_eq!(start, clip.start - Time::new(823, 160_000));
+        session.execute(Trim(clip.id, start, clip.end())).unwrap();
+        let mut session = reopen(&session);
+        let p = session.project();
+        let restored = p.audio_placement(clip.id).unwrap();
+        assert_eq!(restored.offset_nanos, 0);
+        assert!(start.checked_add(Time::ONE).is_ok());
+        assert!(p.length.checked_sub(restored.duration).is_ok());
+        session
+            .execute(Trim(clip.id, clip.start, clip.end()))
+            .unwrap();
+        assert_eq!(
+            session
+                .project()
+                .audio_placement(clip.id)
+                .unwrap()
+                .offset_nanos,
+            10_000_000
+        );
+    }
+}

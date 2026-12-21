@@ -160,9 +160,14 @@ Fully revealing a manually entered offset establishes a new zero base.
 The musical reference point is `start − trimDelta`. For a zero base, this is the original source edge.
 Stop at song zero if the source begins before the song. Keep any source time that still precedes that point.
 For a nonzero base, preserve a neighboring edge if the distance to the reference point converts to exactly the base nanoseconds.
-Otherwise subtract the base duration in bars as a reduced fraction.
-If the fraction exceeds the signed 64-bit time format, try six, nine and twelve decimal places in bars.
+Otherwise subtract the exact duration if its reduced denominator is at most 10¹².
+The full binary tempo ratio can exhaust the signed 64-bit time format even for a short manual offset.
+For larger denominators, try twelve decimal places in bars, then nine and six if necessary.
+At 40 BPM in 255/4, half a 10⁻¹² bar step is under 0.2 ns. Every faster bar gives a smaller error.
 Accept only a duration that converts back to the exact base nanoseconds. If no candidate fits, keep the current edge.
+
+For example, revealing a 10 ms offset at 123.45 BPM in 4/4 extends the window by 823/160000 bars.
+That fraction preserves the source nanosecond and leaves room for a move, repeat or selection loop.
 
 ### Canvas positions
 
