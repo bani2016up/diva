@@ -33,6 +33,7 @@ RenameNode(Id, String)
 MoveNode(Id, f64, f64)                        // Absolute canvas coordinates.
 SetColor(Id, u8)
 SetPatch(Id, Patch, Vec<Asset>)             // Instrument, prepared patch and collected files.
+SetRecordings(Id, Vec<Id>, Vec<Asset>)      // Consumer, ordered recording IDs and new files.
 Connect(Connection)
 Disconnect(Id)
 SetDisplay(Id, Option<SignalDisplay>)

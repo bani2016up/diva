@@ -136,6 +136,9 @@ pub struct Node {
     pub name: String,
     pub kind: NodeKind,
     pub patch: Option<Patch>,
+    /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recordings: Vec<Id>,
     pub controls: Controls,
     pub x: f64,
     pub y: f64,
@@ -149,6 +152,7 @@ impl Node {
             name: name.into(),
             kind,
             patch: None,
+            recordings: Vec::new(),
             controls: kind.controls(),
             x,
             y,

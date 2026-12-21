@@ -18,6 +18,9 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 4. Choose **Project → Save As…** to keep an example in a folder of your own. For a new composition, use **Project → New Project…**.
 5. To move a project, copy its whole folder. To share the music, choose **Project → Export WAV…**.
 
+The [native project format](docs/project.md#standalone-recordings) also supports standalone mono and stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings) recordings.
+The shared importer verifies project-owned copies. File pickers and playback belong to the separate Sampler and Audio Player features.
+
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
@@ -29,6 +32,7 @@ Press **⌘3** in the library to browse Instruments. Use the star to pin a sound
 
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
+Shift-click more headers and press **⌘Delete** to remove the selection. Master always stays. **⌘Z** restores the edit.
 
 Nodes move in 12-unit steps, halfway between dots on the [24-unit grid](docs/workspace.md#canvas-grid-and-node-alignment).
 **View → Snap to nodes** aligns edges, centers and equal gaps. Hold **Control** during a drag to use only the grid.
@@ -88,6 +92,15 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
 | Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |
+
+### Check the VST3 host
+
+The [macOS VST3 adapter](docs/vst3.md) can scan installed classes and process native test Instruments and Effects.
+Project playback and the Add node browser still use the existing built-ins and SFZ Instruments.
+
+Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
+The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.
+A scan reports malformed factory entries separately and keeps usable classes from the same bundle.
 
 ## Try the desktop mockup
 

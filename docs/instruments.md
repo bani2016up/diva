@@ -25,7 +25,10 @@ Solid arrows carry signals. Dashed arrows show a parameter binding and alternati
 
 For example, two nodes can use the same piano recordings with different release times. Each has its own voices and parameters. A change to one leaves the other untouched.
 
-An eventual VST instrument can open its own window. Its node stays on the canvas. A plugin that processes audio follows the Effect port contract. The graph never needs a VST-specific route.
+The [VST3 host](vst3.md) can prepare an Instrument or Effect from the same class.
+Eligibility depends on the declared roles, buses and requested processing mode. The host rejects classes with control voltage buses.
+An Instrument receives one MIDI feed. A hosted Effect receives the mixed audio input.
+The host exposes individual output buses for later routing. Graph integration and native editor windows remain separate work.
 
 ## Adding to the node library
 
@@ -60,7 +63,7 @@ Search includes the display name, section, category and optional aliases. Family
 The default list preserves registration order. The Instruments section puts playable sounds before Empty Instrument.
 
 The registry describes available implementations. Adding a new processor still requires its ports, editor and sound engine.
-The library has no preset or external plugin scanner.
+The library has no preset or external plugin scanner. The [standalone VST3 scan](verification/vst3.md#reproduce) runs independently of the library.
 
 Run `cargo test --locked -p diva-library --test catalog` to check the banks, including real sample attacks.
 Run `cargo test --locked -p diva-desktop -- library::tests::` to check search, navigation and filtering.
@@ -73,6 +76,10 @@ Use local [SFZ](https://sfzformat.com/) definitions and their referenced WAV or 
 Start with [sfizz](https://github.com/sfztools/sfizz) behind the Instrument contract. Use its [C API](https://sfztools.github.io/sfizz/api/) from Rust. This is the sampler choice for the first native trial. It leaves [Diva's renderer](audio-engine.md) and device selection independent.
 
 Prepare definitions, sample paths and initial data outside the audio callback. Check each patch against [sfizz's supported opcodes](https://sfztools.github.io/sfizz/). Report missing files before activating an Instrument. Preserve the playing graph if preparation fails. This applies when replacing a patch in an open project. Opening a project with missing dependencies instead blocks playback and export under the [project contract](project.md#manual-projects).
+
+For SFZ samples, validate WAV metadata and whole audio frames. A trailing fragment shorter than a RIFF chunk header is tolerated after complete audio.
+For FLAC, decode every block with Claxon and check the declared sample count when present.
+Keep these checks separate from the [standalone recording checks](audio-engine.md#preparing-recordings). Existing patches can play FLAC samples whose first frame number is nonzero.
 
 Collect SFZ definitions, nested includes and samples under the project root. Resolve the saved patch from its collected copy. Keep the original bank name and version for diagnosis. Two nodes can share the asset tree while retaining independent voice state. In V1 the Instrument owns Attack and Release. The pattern supplies note duration and velocity. Apply the [mixing rules](signal-model.md#stereo-mixing) to its output.
 
