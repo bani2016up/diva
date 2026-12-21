@@ -9,7 +9,7 @@ use tempfile::tempdir;
 const LEGACY: &str = include_str!("fixtures/sfz-v1.json");
 
 #[test]
-fn legacy_sfz_only_project_opens_plays_and_saves_without_new_fields() {
+fn legacy_sfz_only_project_roundtrips_with_only_the_two_publication_fields() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     let doc: Value = serde_json::from_str(LEGACY).unwrap();
@@ -40,8 +40,18 @@ fn legacy_sfz_only_project_opens_plays_and_saves_without_new_fields() {
     voice.render(&mut out);
     assert!(out.iter().flatten().any(|&v| v != 0.));
     files.save(&project).unwrap();
-    let saved: Value = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let mut saved: Value = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let fields = saved.as_object_mut().unwrap();
+    assert_eq!(fields.remove("saveSequence"), Some(json!(1)));
+    assert!(
+        fields
+            .remove("savedAtMs")
+            .and_then(|v| v.as_u64())
+            .is_some_and(|stamp| stamp > 0)
+    );
+    // The full legacy payload must survive, including absence of optional recording fields.
     assert_eq!(doc, saved);
+    assert_eq!(ProjectFiles::open(root).unwrap().1, project);
 }
 
 #[test]
