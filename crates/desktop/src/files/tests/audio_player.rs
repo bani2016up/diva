@@ -1149,6 +1149,43 @@ fn last_peak_clip(rate: u32, frames: u32) -> (Runtime<Workspace>, Id) {
     (rt, clip)
 }
 
+#[test]
+fn audio_player_offset_must_be_inside_the_file_after_rounding_to_nanoseconds() {
+    // At 24 kHz, seven frames end at 291666 and two thirds nanoseconds.
+    for (rate, frames, valid, nanos, invalid) in [
+        (44_100, 44_100, "0.999999999", 999_999_999, "0.9999999999"),
+        (24_000, 7, "0.000291666", 291_666, "0.0002916666"),
+    ] {
+        let (mut rt, clip) = last_peak_clip(rate, frames);
+        let player = rt.state.project().audio_placement(clip).unwrap().player;
+        let field = format!("source-offset-{player}");
+        click(&mut rt, &field);
+        enter(&mut rt, valid);
+        assert_eq!(
+            rt.state
+                .project()
+                .audio_placement(clip)
+                .unwrap()
+                .offset_nanos,
+            nanos
+        );
+        let revision = rt.state.session.revision();
+        click(&mut rt, &field);
+        enter(&mut rt, invalid);
+        assert_eq!(
+            rt.state
+                .project()
+                .audio_placement(clip)
+                .unwrap()
+                .offset_nanos,
+            nanos,
+            "{invalid} rounds to or past the file end"
+        );
+        assert_eq!(rt.state.session.revision(), revision);
+        assert!(rt.state.notice.is_some());
+    }
+}
+
 fn clip_has_waveform_pixels(rt: &mut Runtime<Workspace>, id: Id) -> bool {
     let pixels = rt
         .capture_subtree_pixels(&format!("clip-wave-{id}"))

@@ -10,6 +10,7 @@ use crate::{
     ui::*,
 };
 use diva_domain::{AudioPlacement, Command, Node, Param, Target};
+use diva_engine::RecordingInfo;
 use rune::{El, Tx, col, el};
 use std::time::Duration;
 
@@ -60,7 +61,7 @@ impl Workspace {
                 .get(&take)
                 .map(|wave| (take, wave.info))
         });
-        let seconds = if let Some((take, info)) = info {
+        if let Some((take, info)) = info {
             let seconds = info.frames as f64 / f64::from(info.sample_rate);
             body = body.child(
                 self.source_region(node, take, selected, width, seconds)
@@ -78,7 +79,6 @@ impl Workspace {
                     .color(rgb(MUTED)),
                 );
             }
-            Some(seconds)
         } else {
             let message = if recording.is_some() {
                 "Recording unavailable"
@@ -101,12 +101,11 @@ impl Workspace {
                 );
             }
             body = body.child(placeholder);
-            None
-        };
+        }
         // Offset and Window belong to the placement, even without audio.
         if let Some(p) = selected {
             body = body.child(
-                self.source_fields(p, width, seconds)
+                self.source_fields(p, width, info.map(|(_, info)| info))
                     .key(format!("recording-fields-{id}"))
                     .absolute(8., 156.),
             );
@@ -138,7 +137,7 @@ impl Workspace {
         });
     }
 
-    fn source_fields(&self, p: &AudioPlacement, w: f32, seconds: Option<f64>) -> El {
+    fn source_fields(&self, p: &AudioPlacement, w: f32, info: Option<RecordingInfo>) -> El {
         let id = p.id;
         let start = p.start;
         let source = Duration::from_nanos(p.offset_nanos);
@@ -148,15 +147,14 @@ impl Workspace {
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned();
-        let title = seconds.map_or_else(
-            || format!("Offset {initial} s · {OFFLINE_OFFSET}"),
-            |s| format!("Source offset in seconds · {s:.3} s recording"),
-        );
-        let offset = button(format!("source-offset-{}", p.player), title)
-            .size(146., 28.)
-            .child(label(format!("Offset {initial} s")).w(134.));
-        let offset = if let Some(seconds) = seconds {
-            offset
+        let offset = |title: String| {
+            button(format!("source-offset-{}", p.player), title)
+                .size(146., 28.)
+                .child(label(format!("Offset {initial} s")).w(134.))
+        };
+        let offset = if let Some(info) = info {
+            let seconds = info.frames as f64 / f64::from(info.sample_rate);
+            offset(format!("Source offset in seconds · {seconds:.3} s recording"))
                 .fill(rgb(RAISED))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     s.edit_placement_field(
@@ -168,19 +166,27 @@ impl Workspace {
                                 .parse::<f64>()
                                 .ok()
                                 .filter(|v| *v < seconds)
-                                .and_then(nanos);
+                                .and_then(nanos)
+                                // The renderer reads whole nanoseconds. Rounding can
+                                // move an otherwise valid entry to or past file end.
+                                .filter(|&value| {
+                                    u128::from(value) * u128::from(info.sample_rate)
+                                        < u128::from(info.frames) * 1_000_000_000
+                                });
                             if let Some(value) = parsed {
                                 s.apply(Command::SetRecordingOffset(id, value));
                             } else {
-                                s.notice = Some(format!(
-                                    "Enter a source offset from zero up to {seconds:.6} seconds."
-                                ));
+                                s.notice = Some(
+                                    "Enter a nonnegative offset that rounds to a time before the recording ends.".into()
+                                );
                             }
                         },
                     )
                 })
         } else {
-            offset.fill(rgb(WELL)).disabled(true)
+            offset(format!("Offset {initial} s · {OFFLINE_OFFSET}"))
+                .fill(rgb(WELL))
+                .disabled(true)
         };
         el().size(w, 28.).child(offset).child(
             button(

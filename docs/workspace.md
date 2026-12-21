@@ -293,6 +293,8 @@ Select a placement and click **Edit** to center the Oscillator. Its piano roll s
 | Shift-click, drag, Option-drag, **⌘D**, Delete or Esc | Use the same selection, move, copy, repeat, deletion and cancellation gestures as for patterns. A mixed selection moves or copies as one edit. |
 
 Confirming **Offset** or **Window** without changing the displayed text preserves the exact value and leaves Undo history untouched.
+A new **Offset** must start before the recording ends, both as entered and when rounded to whole nanoseconds.
+A left trim can still move a placement into its silent tail.
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
 Each verified recording shows its portion of the waveform. The empty remainder of a short file stays silent.
 A placement starting at or beyond the file end has a blank timeline waveform.
