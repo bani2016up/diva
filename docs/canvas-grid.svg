@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="744" height="264" viewBox="0 0 744 264" role="img" aria-labelledby="title desc">
+  <title id="title">Placing Delay between EQ and Reverb</title>
+  <desc id="desc">Each node covers seven cells in each direction. The cell spacing is 24.
+    The three centers align horizontally. Both gaps measure 72 canvas units.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse" x="-12" y="-12">
+      <circle cx="12" cy="12" r="1.3" fill="#4a4b54"/>
+    </pattern>
+    <g id="frame">
+      <rect width="168" height="168" rx="3" fill="#1b1c1e"/>
+      <path fill="#303136" d="M0 0h168v32H0z"/>
+      <rect width="168" height="168" rx="3" stroke="#797b84" fill="none"/>
+    </g>
+    <path id="cross" d="M-4-4l8 8m-8 0 8-8" stroke="#ff595e" stroke-width="1.5"/>
+    <g id="gap">
+      <path d="M0-5V5M0 0H72M72-5V5" stroke="#ff595e" fill="none"/>
+      <rect x="22" y="-10" width="28" height="20" rx="3" fill="#ff595e"/>
+      <text x="36" y="4.5" text-anchor="middle" fill="#160608" font-size="13">72</text>
+    </g>
+  </defs>
+  <rect width="744" height="264" fill="#050506"/>
+  <rect width="744" height="264" fill="url(#grid)"/>
+  <g font-family="Helvetica Neue, Arial, sans-serif" font-weight="600">
+    <use xlink:href="#frame" x="48" y="48"/>
+    <use xlink:href="#frame" x="288" y="48"/>
+    <use xlink:href="#frame" x="528" y="48"/>
+    <rect x="288" y="48" width="168" height="168" rx="3" stroke="#ffac55" stroke-width="2" fill="none"/>
+    <g font-size="15" fill="#f3f3f4">
+      <text x="60" y="69">EQ</text>
+      <text x="300" y="69">Delay</text>
+      <text x="540" y="69">Reverb</text>
+    </g>
+    <path d="M48 20v8m0-4h24m0-4v8" stroke="#c5c6cf"/>
+    <text x="81" y="29" fill="#e1e2e8" font-size="13">24</text>
+    <path d="M132 132H612" stroke="#ff595e"/>
+    <use xlink:href="#cross" x="132" y="132"/>
+    <use xlink:href="#cross" x="372" y="132"/>
+    <use xlink:href="#cross" x="612" y="132"/>
+    <use xlink:href="#gap" x="216" y="174"/>
+    <use xlink:href="#gap" x="456" y="174"/>
+    <g fill="#ffac55">
+      <circle cx="288" cy="48" r="3.5"/>
+      <circle cx="456" cy="48" r="3.5"/>
+      <circle cx="288" cy="216" r="3.5"/>
+      <circle cx="456" cy="216" r="3.5"/>
+    </g>
+  </g>
+</svg>

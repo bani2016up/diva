@@ -63,6 +63,17 @@ Use an empty requirements list when all resources are local. Record only depende
 
 For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
 
+### Canvas positions
+
+The planned [canvas grid](workspace.md#canvas-grid-and-node-alignment) keeps schema version 1.
+Store the top-left corner in the existing `x` and `y` fields in canvas units. Derive frame dimensions from node kind and input count.
+The **Snap to nodes** preference stays on the Mac. Guides belong only to the current gesture.
+
+When opening a validated project, round each coordinate to the nearest grid point before starting the editor session.
+An exact half step rounds away from zero. The initial layout is clean and has no undo entries.
+Only a manual save writes the adjusted positions. Reopening that save preserves every coordinate.
+Closely spaced frames may overlap after rounding. Keep the original node order, groups, routing and musical data.
+
 ## Stereo WAV
 
 Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an isolated offline instance. Export a committed snapshot of the stereo Master after its gain. Include current routing, mute, solo, pre/post sends, effects and active or overridden parameter values. Exclude audition, metronome and display processing.

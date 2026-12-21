@@ -32,7 +32,50 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 | Organize effects | Select a set of nodes and create a named group | Connections can cross the frame in either direction |
 | Recover from a mistake | Cancel a pending connection or try a compatible port | An invalid connection never replaces a working route |
 
-The time ruler belongs to the timeline and note editor. Quarter-note, eighth-note and finer subdivisions are useful editing choices. Free positioning on the canvas should remain independent of musical snap.
+The time ruler belongs to the timeline and note editor. Musical snap in either editor is independent of the canvas grid.
+
+## Canvas grid and node alignment
+
+**Planned for the native editor.** The current build and the HTML study allow free placement.
+The [implementation plan](delivery.md#native-canvas-grid) covers the transition.
+
+### Fixed grid
+
+One cell measures **24 × 24 canvas units** at every zoom level. The grid starts at the canvas origin `(0, 0)`.
+All four corners of a node frame land on grid points, including during a drag.
+The top-left coordinates, width and height are multiples of 24. Coordinates can be negative. Dimensions must be positive.
+Ports, borders and invisible hit areas do not extend the frame used for snapping.
+
+| Action | Result |
+| --- | --- |
+| Place a node at the pointer | Put the frame center as close to the pointer as visibility and clearance allow. |
+| Add a node automatically | Check the final grid position and size against existing nodes and groups. |
+| Drag a node | Keep the original grab offset. Move in whole cells and commit the preview on release. |
+| Move a group | Apply one whole-cell offset to all members. Resizing the group still changes only its padding. |
+| Connect or disconnect an input | Keep the top-left corner fixed. Master and Blender grow or shrink in whole rows as needed. |
+| Pan, zoom or use Fit | Move only the camera. Dot centers are 24 screen points apart at 100% and 48 at 200%. |
+
+Zooming in never inserts intermediate dots. In a distant overview, hide rows and columns of dots to keep the canvas legible.
+Every hidden point remains a valid position. Node sizes follow their contents. Dragging a node does not resize it.
+See [opening existing projects](project.md#canvas-positions) for older layouts.
+
+### Snap to nodes
+
+Use Figma Design's [Snap to objects](https://help.figma.com/hc/en-us/articles/360039956914-Adjust-alignment-rotation-position-and-dimensions)
+and [equal spacing guides](https://www.figma.com/blog/figmatip-roundup-5-0/) as the interaction reference.
+**View → Snap to nodes** is on by default and applies across projects.
+Hold **Control** during a drag to suspend alignment. Release it to resume. The fixed grid stays active throughout.
+
+![Delay snaps between EQ and Reverb. The red line joins their centers. Each gap is three cells, or 72 canvas units.](canvas-grid.svg)
+
+- Match left, center and right on the horizontal axis. Match top, center and bottom independently on the vertical axis.
+- Snap between two neighbors or continue an existing row or column with the same gap. Measure between facing edges.
+- Show thin red guides through matched points. Mark equal gaps with the same distance in canvas units.
+  Remove guides when the match breaks, snapping is suspended or the gesture ends.
+- Use the combined bounds of moving group members. Exclude every moving node from the targets. Leave stationary nodes in place.
+
+**The grid takes precedence.** A seven-cell frame and an eight-cell frame need a half-cell offset to share a center on that axis.
+Skip that match and its guide. Their edges can still align. Two seven-cell frames can share a center between dots.
 
 ## Editing by zooming
 
