@@ -46,6 +46,8 @@ struct Lane {
     base: f64,
     static_gain: f32,
     points: Vec<(u64, f64)>,
+    // Index incoming points by musical equality, before sample rounding.
+    jumps: Vec<usize>,
     transition: Option<GainTransition>,
 }
 
@@ -57,23 +59,30 @@ impl Lane {
         clock: Clock,
     ) -> Result<Self, EngineError> {
         let mut points = Vec::new();
-        let (source, base, base_curve) = match project.curve(target) {
-            None => (Source::Manual, base, false),
-            Some(curve) => {
-                if let Some(value) = curve.override_value {
-                    (Source::Override, value, false)
-                } else {
-                    // Recognize AddCurve's initial point before rounding musical
-                    // time to frames. A moved point can still land on frame zero.
-                    let base_curve = matches!(curve.points.as_slice(), [point]
+        let mut jumps = Vec::new();
+        let (source, base, base_curve) =
+            match project.curve(target) {
+                None => (Source::Manual, base, false),
+                Some(curve) => {
+                    if let Some(value) = curve.override_value {
+                        (Source::Override, value, false)
+                    } else {
+                        // Recognize AddCurve's initial point before rounding musical
+                        // time to frames. A moved point can still land on frame zero.
+                        let base_curve = matches!(curve.points.as_slice(), [point]
                         if point.time == Time::ZERO && point.value == base);
-                    for point in &curve.points {
-                        points.push((clock.at(point.time)?, point.value));
+                        jumps.extend(
+                            curve.points.windows(2).enumerate().filter_map(|(i, pair)| {
+                                (pair[0].time == pair[1].time).then_some(i)
+                            }),
+                        );
+                        for point in &curve.points {
+                            points.push((clock.at(point.time)?, point.value));
+                        }
+                        (Source::Automated, base, base_curve)
                     }
-                    (Source::Automated, base, base_curve)
                 }
-            }
-        };
+            };
         Ok(Self {
             key: target.param(),
             stepped: target.param().stepped(),
@@ -86,6 +95,7 @@ impl Lane {
                 1.
             },
             points,
+            jumps,
             transition: None,
         })
     }
@@ -151,6 +161,25 @@ impl Lane {
         }
     }
 
+    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
+        if !self.jumps.is_empty() {
+            let first = self
+                .jumps
+                .partition_point(|&i| self.points[i].0 < window.start);
+            if let Some(&i) = self.jumps.get(first) {
+                let frame = self.points[i].0;
+                let until = frame - window.start;
+                if until == 0 || (window.moving && until <= duration) {
+                    // A distinct earlier point may round to this same frame.
+                    // Lane::at approaches its first level, then takes the last.
+                    let incoming = self.points[..i].partition_point(|p| p.0 < frame);
+                    return (until, amplitude(self.points[incoming].1));
+                }
+            }
+        }
+        (duration, self.scheduled_gain(window.at(duration as usize)))
+    }
+
     fn transition_from(&mut self, origin: GainOrigin, window: Window, rate: u32) {
         // The initial point carries a direct edit until the user supplies
         // actual automation. A return from an override already targets the
@@ -168,16 +197,17 @@ impl Lane {
         } else {
             0
         };
+        let (duration, to) = if duration == 0 {
+            (0, origin.level)
+        } else {
+            self.ramp_target(window, duration)
+        };
         self.transition = Some(GainTransition {
             start: window.rendered,
             origin,
             target_source,
             duration,
-            to: if duration == 0 {
-                origin.level
-            } else {
-                self.scheduled_gain(window.at(duration as usize))
-            },
+            to,
         });
     }
 }
