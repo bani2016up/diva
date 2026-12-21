@@ -386,7 +386,22 @@ fn live_effect_lanes_match_offline_audio_without_callback_allocation() {
     }
 }
 
-fn check_pending_band_override(kind: NodeKind, resume_all: bool) {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PendingGain {
+    ResumeBand,
+    ResumeAll,
+    ChangeFrequencyThenResumeBand,
+    ChangeFrequencyThenResumeAll,
+    UndoRedo,
+}
+
+fn check_pending_band_override(kind: NodeKind, action: PendingGain) {
+    use PendingGain::*;
+    let resume_all = matches!(action, ResumeAll | ChangeFrequencyThenResumeAll | UndoRedo);
+    let change_frequency = matches!(
+        action,
+        ChangeFrequencyThenResumeBand | ChangeFrequencyThenResumeAll
+    );
     let dir = tempdir().unwrap();
     let (mut project, instrument, frequency) =
         crate::render_tests::shelf_project(kind, true, 20., 0.);
@@ -401,7 +416,7 @@ fn check_pending_band_override(kind: NodeKind, resume_all: bool) {
     );
 
     let shelf = Target::Node(frequency.owner(), Param::ShelfFrequency);
-    if resume_all {
+    if resume_all || change_frequency {
         // The main shelf is flat, so releasing its override should leave the signal unchanged.
         automation(&mut project, shelf, &[(Time::ZERO, 5000.)]);
     }
@@ -418,46 +433,90 @@ fn check_pending_band_override(kind: NodeKind, resume_all: bool) {
     if resume_all {
         session.execute(Command::SetValue(shelf, 301.)).unwrap();
     }
+    if action == UndoRedo {
+        session.execute(Command::SetValue(gain, -3.)).unwrap();
+        session.execute(Command::ResumeAutomation(None)).unwrap();
+    }
     let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
     ui.update(session.project(), &paths).unwrap();
     ui.action(Action::Play);
     let mut actual = [[0.; 2]; 257];
     no_heap(|| audio.render(&mut actual[..16]));
-    session.execute(Command::SetValue(gain, -3.)).unwrap();
-    assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Gain);
-    let target = if resume_all { None } else { Some(gain) };
-    session.execute(Command::ResumeAutomation(target)).unwrap();
-    assert_eq!(
-        ui.update(session.project(), &paths).unwrap(),
-        if resume_all { Edit::Score } else { Edit::Gain }
-    );
+    if action == UndoRedo {
+        let before = session.snapshot();
+        assert!(session.undo());
+        assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Score);
+        assert!(session.redo());
+        assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Score);
+        assert_eq!(session.snapshot(), before);
+    } else {
+        session.execute(Command::SetValue(gain, -3.)).unwrap();
+        assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Gain);
+        if change_frequency {
+            session.execute(Command::SetValue(shelf, 700.)).unwrap();
+            assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Score);
+        }
+        let target = if resume_all { None } else { Some(gain) };
+        session.execute(Command::ResumeAutomation(target)).unwrap();
+        assert_eq!(
+            ui.update(session.project(), &paths).unwrap(),
+            if resume_all { Edit::Score } else { Edit::Gain }
+        );
+    }
     no_heap(|| audio.render(&mut actual[16..]));
     for (frame, (live, offline)) in actual.iter().zip(&expected).enumerate() {
         for (a, b) in live.iter().zip(offline) {
-            assert!((a - b).abs() < 1e-6, "{kind:?} frame {frame}: {a} vs {b}");
+            assert!(
+                (a - b).abs() < 1e-6,
+                "{kind:?} {action:?} frame {frame}: {a} vs {b}"
+            );
         }
     }
-    assert_eq!(audio.coalesced(), 1);
+    assert_eq!(audio.coalesced(), u64::from(action != UndoRedo));
 }
 
 #[test]
 fn pending_eq_band_override_and_resume_preserve_the_scheduled_peak() {
-    check_pending_band_override(NodeKind::Effect(Effect::Eq), false);
+    check_pending_band_override(NodeKind::Effect(Effect::Eq), PendingGain::ResumeBand);
 }
 
 #[test]
 fn pending_splitter_band_override_and_resume_preserve_the_scheduled_peak() {
-    check_pending_band_override(NodeKind::Splitter, false);
+    check_pending_band_override(NodeKind::Splitter, PendingGain::ResumeBand);
 }
 
 #[test]
 fn resume_all_preserves_the_eq_peak_after_a_pending_band_override() {
-    check_pending_band_override(NodeKind::Effect(Effect::Eq), true);
+    check_pending_band_override(NodeKind::Effect(Effect::Eq), PendingGain::ResumeAll);
 }
 
 #[test]
 fn resume_all_preserves_the_splitter_peak_after_a_pending_band_override() {
-    check_pending_band_override(NodeKind::Splitter, true);
+    check_pending_band_override(NodeKind::Splitter, PendingGain::ResumeAll);
+}
+
+#[test]
+fn undo_redo_between_blocks_preserves_the_eq_peak() {
+    check_pending_band_override(NodeKind::Effect(Effect::Eq), PendingGain::UndoRedo);
+}
+
+#[test]
+fn undo_redo_between_blocks_preserves_the_splitter_peak() {
+    check_pending_band_override(NodeKind::Splitter, PendingGain::UndoRedo);
+}
+
+#[test]
+fn changing_frequency_before_resuming_the_band_preserves_automation() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        check_pending_band_override(kind, PendingGain::ChangeFrequencyThenResumeBand);
+    }
+}
+
+#[test]
+fn changing_frequency_before_resuming_all_preserves_automation() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        check_pending_band_override(kind, PendingGain::ChangeFrequencyThenResumeAll);
+    }
 }
 
 #[test]

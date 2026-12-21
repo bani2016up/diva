@@ -110,8 +110,12 @@ The controller still prepares a complete score, including routed MIDI, for every
 
 At a block boundary the renderer skips a pending gain edit if another score follows immediately.
 That score contains all controls, including simultaneous releases of Gain and other overrides.
-A pending override released this way leaves the original curve uninterrupted.
 The renderer preserves other score changes and keeps transport commands and graph replacements in order.
+
+Volume, Send and band Gain each retain their starting state across score changes at the same rendered frame.
+The first change records the previous source, base value, current amplitude and remaining ramp duration.
+Subsequent changes use that same starting state until audio advances or the plan resets.
+Undo followed by Redo between blocks can therefore restore an uninterrupted curve or the remaining part of an active ramp.
 
 When a band Gain edit or override release takes effect, a 5 ms linear amplitude ramp starts from the current level.
 The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.

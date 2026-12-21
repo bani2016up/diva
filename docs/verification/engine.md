@@ -491,9 +491,15 @@ A simultaneous frequency or curve point edit prevents that reuse. The controller
 At 48 kHz, the test curve reaches 0, +9 and 0 dB at frames 16, 136 and 256.
 Applying a −3 dB override and releasing it between callbacks used to flatten the peak.
 The tests release Gain alone and together with a 301 Hz override on the flat main shelf's 5 kHz curve.
+They repeat both releases after an intervening frequency edit to 700 Hz.
+Undo and Redo of the combined release also arrive between callbacks. Both scores activate and restore the original project.
 Both channels match the untouched offline render within 10⁻⁶ at every frame with identical block boundaries.
 A note deletion immediately after a gain edit still releases the held note.
 Separate checks preserve frequency edits and prevent coalescing across Pause or a graph replacement.
+
+The [transport tests](../../crates/engine/src/transport_tests.rs) check Instrument Volume, Master Volume and cable Send.
+A point edit followed by an override before the next block still starts the ramp from the previously rendered curve.
+During audition, undoing an unheard edit after 80 ramp frames preserves the remaining 160 frames and the frozen playhead.
 
 ## Preview and source audibility
 

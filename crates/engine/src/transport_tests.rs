@@ -407,6 +407,64 @@ fn gain_ramp_keeps_remaining_frames_after_tempo_changes_in_both_directions() {
 }
 
 #[test]
+fn gain_override_starts_from_the_rendered_curve_after_a_pending_point_edit() {
+    let (project, _, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        let mut p = project.clone();
+        automation(&mut p, target, &[(Time::ZERO, 0.)]);
+        let mut player = Player::new(plan(&p));
+        player.play();
+        assert_eq!(frames(&mut player, 16)[15][0], 1.);
+        // The point edit has no ramp and is never rendered before the override.
+        p.curves[0].points[0].value = -9.;
+        publish(&mut player, &p);
+        p.curves[0].override_value = Some(-20.);
+        publish(&mut player, &p);
+        for (frame, [actual, _]) in frames(&mut player, 241).into_iter().enumerate() {
+            let expected = 1. - 0.9 * (frame as f32 / 240.);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{target:?} frame {frame}: {actual} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cancelling_a_pending_gain_edit_preserves_the_remaining_audition_ramp() {
+    let (project, osc, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        let mut session = Session::new(project.clone()).unwrap();
+        let mut player = Player::new(plan(&project));
+        player.audition(osc, 60, 100);
+        assert_eq!(frames(&mut player, 1)[0][0], 1.);
+        session.execute(Command::SetValue(target, -20.)).unwrap();
+        publish(&mut player, session.project());
+        frames(&mut player, 80);
+        session.execute(Command::SetValue(target, -3.)).unwrap();
+        publish(&mut player, session.project());
+        assert!(session.undo());
+        publish(&mut player, session.project());
+        for (frame, [actual, _]) in frames(&mut player, 161).into_iter().enumerate() {
+            let expected = 1. - 0.9 * ((80 + frame) as f32 / 240.);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{target:?} frame {frame}: {actual} vs {expected}"
+            );
+        }
+        assert_eq!(player.cursor, 0);
+    }
+}
+
+#[test]
 fn gain_return_to_automation_during_audition_targets_the_frozen_curve_position() {
     let (mut project, osc, id) = reference();
     automation(

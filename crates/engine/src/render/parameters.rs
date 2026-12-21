@@ -20,10 +20,18 @@ enum Source {
 }
 
 #[derive(Clone, Copy)]
-struct Ramp {
+struct GainOrigin {
+    source: Source,
+    base: f64,
+    level: f32,
+    remaining: u64,
+}
+
+struct GainTransition {
     start: u64,
+    origin: GainOrigin,
+    // Zero retains the boundary state without smoothing scheduled points.
     duration: u64,
-    from: f32,
     to: f32,
 }
 
@@ -34,7 +42,7 @@ struct Lane {
     base: f64,
     static_gain: f32,
     points: Vec<(u64, f64)>,
-    ramp: Option<Ramp>,
+    transition: Option<GainTransition>,
 }
 
 impl Lane {
@@ -69,7 +77,7 @@ impl Lane {
                 1.
             },
             points,
-            ramp: None,
+            transition: None,
         })
     }
 
@@ -90,43 +98,63 @@ impl Lane {
     }
 
     fn ramped_gain(&self, rendered: u64) -> Option<f32> {
-        let ramp = self.ramp?;
+        let ramp = self.transition.as_ref()?;
         let elapsed = rendered.checked_sub(ramp.start)?;
+        let from = ramp.origin.level;
         (elapsed < ramp.duration)
-            .then(|| ramp.from + (ramp.to - ramp.from) * (elapsed as f32 / ramp.duration as f32))
+            .then(|| from + (ramp.to - from) * (elapsed as f32 / ramp.duration as f32))
     }
 
-    fn gain(&self, frame: u64, rendered: u64) -> f32 {
-        if let Some(value) = self.ramped_gain(rendered) {
-            value
-        } else if self.points.is_empty() {
+    fn scheduled_gain(&self, frame: u64) -> f32 {
+        if self.points.is_empty() {
             self.static_gain
         } else {
             amplitude(self.at(frame))
         }
     }
 
-    fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
-        let start = window.rendered;
-        let duration = if self.source == old.source && self.base == old.base {
-            // A tempo edit can move a curve endpoint in song time. Keep the
-            // current level and only the unrendered part of the transition.
-            let Some(ramp) = old.ramp else { return };
-            let elapsed = start.saturating_sub(ramp.start);
-            if elapsed >= ramp.duration {
-                return;
-            }
-            ramp.duration - elapsed
-        } else if self.source != Source::Automated || old.source == Source::Override {
+    fn gain(&self, frame: u64, rendered: u64) -> f32 {
+        self.ramped_gain(rendered)
+            .unwrap_or_else(|| self.scheduled_gain(frame))
+    }
+
+    fn origin_at(&self, frame: u64, rendered: u64) -> GainOrigin {
+        // Several scores can arrive before another sample is rendered. Every
+        // change at this boundary must start from the same audible state.
+        let remaining = match &self.transition {
+            Some(change) if change.start == rendered => return change.origin,
+            Some(change) => change
+                .duration
+                .saturating_sub(rendered.saturating_sub(change.start)),
+            None => 0,
+        };
+        GainOrigin {
+            source: self.source,
+            base: self.base,
+            level: self.gain(frame, rendered),
+            remaining,
+        }
+    }
+
+    fn transition_from(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
+        let origin = old.origin_at(from, window.rendered);
+        let duration = if self.source == origin.source && self.base == origin.base {
+            // Tempo changes can move the endpoint in song time.
+            origin.remaining
+        } else if self.source != Source::Automated || origin.source == Source::Override {
             (u64::from(rate) * 5 + 500) / 1000
         } else {
-            return;
+            0
         };
-        self.ramp = Some(Ramp {
-            start,
+        self.transition = Some(GainTransition {
+            start: window.rendered,
+            origin,
             duration,
-            from: old.gain(from, start),
-            to: self.gain(window.at(duration as usize), start + duration),
+            to: if duration == 0 {
+                origin.level
+            } else {
+                self.scheduled_gain(window.at(duration as usize))
+            },
         });
     }
 }
@@ -213,7 +241,7 @@ impl Parameters {
     pub fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         for lane in &mut self.lanes {
             if is_ramped_gain(lane.key) {
-                lane.transition(old.get(lane.key), from, window, rate);
+                lane.transition_from(old.get(lane.key), from, window, rate);
             }
         }
         // Plan::refresh requires the same band identities. Structural edits
@@ -226,7 +254,7 @@ impl Parameters {
     }
     pub fn reset(&mut self) {
         for lane in &mut self.lanes {
-            lane.ramp = None;
+            lane.transition = None;
         }
         for band in &mut self.bands {
             band.reset();
