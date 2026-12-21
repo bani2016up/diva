@@ -61,6 +61,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 
 | What the check covers | Evidence |
 | --- | --- |
+| Create a song from scratch, move its folder and export a selection | [Blank project session](docs/verification/session.md) |
 | Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
 | Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |

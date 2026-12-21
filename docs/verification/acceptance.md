@@ -14,6 +14,11 @@ The original design documents keep their planning context.
 Open the songs from the Project menu or open either folder in `dist/Examples`. The two WAVs sit beside those folders.
 The [render report](library.md#final-delivery-check) includes the manifest checks, peak measurements, listening method and comparison between Rune and command-line exports.
 
+The [blank project test](session.md) also creates a third arrangement through Rune without a template.
+It builds the graph, edits notes, adds a Volume rise, runs Undo and Redo, saves and moves the folder.
+The reopened four-bar selection produces 371,613 stereo frames at 48 kHz. Both channels carry audio in all four bars.
+The temporary project and its WAV belong to the test. See commit `11ae84c`.
+
 ## Foundation and first phrase
 
 | Gate | Native evidence | Related commits |

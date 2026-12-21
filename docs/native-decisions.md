@@ -21,6 +21,31 @@ The [verification map](verification/acceptance.md) links the decisions to tests,
 | What happens when I rewire? | Playback continues during preparation. A successful structural change clears voices and pauses at the cursor. Press Play to resume. | The browser can restart a preview. The [native plan contract](audio-engine.md#replacing-a-plan) protects playback if preparation fails. |
 | What does Release 0 mean? | On ordinary note-off, values from 0 to 6 ms use sfizz's shortest controlled decay. Stop and seek reset the voices immediately. | A literal zero triggered a longer native anti-click fade. [Release measurements](verification/engine.md) include a short kick and a sustained tone. |
 
+## From an edit to sound
+
+The [blank project session](verification/session.md) follows one arrangement from piano roll input to a stereo WAV after moving the project.
+The same boundary applies to changing a single note and to restoring a compound edit.
+
+```mermaid
+flowchart LR
+    U["Rune editor"] -->|"Edit · Undo · Redo"| C["Session · Command dispatcher"]
+    C -->|"Validated change"| P["Immutable project revision"]
+    P -->|"Manual save"| S["File worker"]
+    S --> F["Manifest and collected assets"]
+    P -->|"Prepare"| B["Diva plan compiler"]
+    B -->|"Live instance"| L["Playback renderer"]
+    B -->|"Isolated instance"| O["Offline renderer"]
+    L --> D["CPAL · Core Audio"]
+    L -->|"Peaks and clip latches"| U
+    L -->|"Bounded observations"| A["Analysis worker"]
+    A -->|"Spectra and waveforms"| U
+    O --> W["Stereo WAV writer"]
+```
+
+The [domain](verification/domain.md) owns musical state and history. It can validate a command without a sound card or a window.
+The [engine](verification/engine.md#live-control-bridge) prepares playback changes outside the audio callback.
+The [file worker](verification/files.md) can finish saving an older revision while the editor accepts the next change.
+
 ## Project and editor
 
 - **Identity.** Each entity receives an opaque UUID. Times store a reduced numerator and positive denominator in bars.
@@ -82,6 +107,10 @@ The physical speaker probe used an attenuated output. BlackHole 2ch is a virtual
 Trials kept each device's existing rate and buffer. Manual format requests go to the shared hardware and can affect other apps.
 Explicit device loss, return and default changes also have deterministic tests.
 There was no physical USB unplug and reconnect trial.
+
+Both measured devices delivered 512 frames. The [smaller-block trials](verification/engine.md#fixed-callback-sizes-at-48-khz) exercised the production callback on an ordinary test thread.
+Elapsed time exceeded the block duration 20 times in 172,800 calls. The paired CPU measurements stayed within budget on 69,120 calls.
+Those trials measure computation and scheduling on this Mac. They cannot establish dropouts or reliability on a 64-frame device.
 
 Listening checks used short mono excerpts plus separate stereo measurements.
 These results cannot establish an independent musician's preference or a live monitoring round-trip time.
