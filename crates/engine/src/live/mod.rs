@@ -7,6 +7,7 @@ mod sources;
 pub(crate) use callback::Callback;
 pub(crate) use control::Controller;
 pub(crate) use edits::Edit;
+pub use edits::same_schedule;
 
 use crate::{
     Analysis, Fault, MeterReading, MidiGate,

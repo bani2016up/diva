@@ -3,6 +3,16 @@
 use crate::{PatchPaths, render::Topology};
 use diva_domain::{Controls, Param, Project};
 
+/// At a fixed sample rate, these changes preserve all scheduled transitions.
+/// File availability is checked independently when the plan loads the patches.
+pub fn same_schedule(old: &Project, new: &Project) -> bool {
+    let paths = PatchPaths::new();
+    matches!(
+        Edit::classify(old, new, &paths, &paths),
+        Edit::Visual | Edit::Gain
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Edit {
     Visual,

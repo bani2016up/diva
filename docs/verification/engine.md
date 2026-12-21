@@ -462,6 +462,12 @@ A release harness checked 1, 4 and 32 bars at 48 kHz, with 201 checks per case o
 Enabled-loop preflight took at most 0.915 ms. The highest p95 was 0.669 ms for Night Drive and 0.790 ms for First Light.
 This measures control-side preparation without loading samplers.
 
+The first disabled-loop test wrongly admitted 1,025 one-frame notes on a displayed source and an Instrument, or 4,100 transitions.
+`validate_schedule` now checks linear density at every loop setting. Disabled loop endpoints never enter the calculation.
+The same dense pattern passed while unused or muted. The active 1,024-note boundary passed.
+`same_schedule` shares the edit classifier with the control worker. At a fixed rate it allows preflight reuse for visual and gain changes.
+The two new regressions and strict Clippy passed.
+
 ### Very short loop cost
 
 The independent release harness fed the same C4 onset into separate local stereo samplers with one shared Oscillator.

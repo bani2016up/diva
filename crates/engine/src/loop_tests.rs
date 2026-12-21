@@ -20,23 +20,23 @@ fn preflight_uses_absolute_frame_boundaries_at_the_current_rate_and_tempo() {
     p.bpm = 124.;
     for (a, b, playable) in [(0, 1, false), (0, 6, true), (3, 6, true), (6, 12, false)] {
         p.loop_range = bounds(a, b);
-        assert_eq!(crate::validate_loop(&p, 48_000).is_ok(), playable);
+        assert_eq!(crate::validate_schedule(&p, 48_000).is_ok(), playable);
         p.loop_range.enabled = false;
-        crate::validate_loop(&p, 48_000).unwrap();
+        crate::validate_schedule(&p, 48_000).unwrap();
     }
     p.loop_range = bounds(0, 1);
     for rate in [8_000, 44_100, 48_000, 96_000, 192_000, 384_000] {
-        assert_eq!(crate::validate_loop(&p, rate).is_ok(), rate == 384_000);
+        assert_eq!(crate::validate_schedule(&p, rate).is_ok(), rate == 384_000);
     }
     p.loop_range = bounds(0, 6);
     p.bpm = 240.;
-    assert!(crate::validate_loop(&p, 48_000).is_err());
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
     p.bpm = 124.;
     p.meter = Meter {
         beats: 3,
         denominator: 8,
     };
-    assert!(crate::validate_loop(&p, 48_000).is_err());
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn repeated_attacks_and_forced_releases_share_one_preflight_budget() {
     let mut out = [[0.; 2]; 128];
     // Two tracks (Instrument, visible MIDI) × two transitions × 8 × 128 = 4096.
     for p in [repeated_chord(8, 1), repeated_chord(128, 16)] {
-        crate::validate_loop(&p, 48_000).unwrap();
+        crate::validate_schedule(&p, 48_000).unwrap();
         control.update(&p, &patches).unwrap();
         control.action(Action::Play);
         no_heap(|| callback.render(&mut out));
@@ -147,7 +147,7 @@ fn repeated_attacks_and_forced_releases_share_one_preflight_budget() {
             Err(crate::EngineError::Density { limit: 4096 })
         ));
         assert!(matches!(
-            crate::validate_loop(&p, 48_000),
+            crate::validate_schedule(&p, 48_000),
             Err(crate::EngineError::Density { limit: 4096 })
         ));
         no_heap(|| callback.render(&mut out));
@@ -156,7 +156,7 @@ fn repeated_attacks_and_forced_releases_share_one_preflight_budget() {
         let mut wav = Offline::new(&p, &patches, 48_000, Time::ZERO, p.length, 0.).unwrap();
         assert_eq!(wav.read(&mut out).unwrap(), out.len());
         p.loop_range.enabled = false;
-        crate::validate_loop(&p, 48_000).unwrap();
+        crate::validate_schedule(&p, 48_000).unwrap();
         control.update(&p, &patches).unwrap();
         control.action(Action::Play);
         no_heap(|| callback.render(&mut out));
@@ -188,4 +188,64 @@ fn wrapped_remainder_shares_the_inclusive_4096_transition_limit() {
     crate::schedule::check_loop_density(&frames, (0, 60), 0).unwrap();
     frames.insert(682, 7); // preceding 59 to 7 now spans 9 frames, so 4097
     assert!(crate::schedule::check_loop_density(&frames, (0, 60), 0).is_err());
+}
+
+#[test]
+fn disabled_bounds_do_not_hide_an_overloaded_linear_schedule() {
+    let (mut p, osc, _) = reference();
+    p.loop_range = bounds(0, 1);
+    p.loop_range.enabled = false;
+    p.placements.truncate(1);
+    p.patterns[0].notes = (0..1025)
+        .map(|n| Note::new(60, Time::new(n, 96_000_000), Time::new(1, 96_000_000), 80))
+        .collect();
+    p.validate().unwrap();
+    let mut without_use = p.clone();
+    without_use.placements.clear();
+    crate::validate_schedule(&without_use, 48_000).unwrap();
+    let mut muted = p.clone();
+    crate::fixtures::node_mut(&mut muted, osc)
+        .controls
+        .insert(Param::Mute, 1.);
+    crate::validate_schedule(&muted, 48_000).unwrap();
+    assert!(matches!(
+        crate::validate_schedule(&p, 48_000),
+        Err(crate::EngineError::Density { limit: 4096 })
+    ));
+    p.patterns[0].notes.pop();
+    crate::validate_schedule(&p, 48_000).unwrap();
+}
+
+#[test]
+fn reuse_a_preflight_for_visual_and_gain_edits_only() {
+    let (p, osc, instrument) = reference();
+    crate::validate_schedule(&p, 48_000).unwrap();
+    let mut gain = p.clone();
+    gain.patterns[0].name.push('!');
+    crate::fixtures::node_mut(&mut gain, osc).x += 10.;
+    assert!(crate::same_schedule(&p, &gain));
+    gain.connections[1].controls.insert(Param::Send, -12.);
+    crate::fixtures::node_mut(&mut gain, instrument)
+        .controls
+        .insert(Param::Volume, -6.);
+    assert!(crate::same_schedule(&p, &gain));
+
+    let mut next = p.clone();
+    next.patterns[0].notes.clear();
+    assert!(!crate::same_schedule(&p, &next));
+    let mut next = p.clone();
+    next.bpm = 200.;
+    assert!(!crate::same_schedule(&p, &next));
+    let mut next = p.clone();
+    next.loop_range.enabled = !p.loop_range.enabled;
+    assert!(!crate::same_schedule(&p, &next));
+    let mut next = p.clone();
+    crate::fixtures::node_mut(&mut next, osc)
+        .controls
+        .insert(Param::Mute, 1.);
+    assert!(!crate::same_schedule(&p, &next));
+    let mut next = p.clone();
+    let dir = tempfile::tempdir().unwrap();
+    crate::fixtures::collected(&mut next, instrument, dir.path());
+    assert!(!crate::same_schedule(&p, &next));
 }

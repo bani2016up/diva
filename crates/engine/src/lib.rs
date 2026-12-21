@@ -2,7 +2,7 @@
 mod analysis;
 pub use analysis::{Analysis, MeterReading};
 mod live;
-pub use live::{AudioStatus, DeviceInfo, DeviceSettings};
+pub use live::{AudioStatus, DeviceInfo, DeviceSettings, same_schedule};
 mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
@@ -12,7 +12,7 @@ mod render;
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
-pub use render::{Fault, Offline, PatchPaths, validate_loop};
+pub use render::{Fault, Offline, PatchPaths, validate_schedule};
 pub use sampler::{Instrument, Layout, PatchInfo, Sampler, inspect_patch};
 pub use schedule::{MidiGate, midi_preview};
 

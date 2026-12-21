@@ -90,13 +90,11 @@ pub(super) struct Audition {
     pub audible: Audibility,
 }
 
-/// Inspect candidate loops without preparing samplers, DSP or display state.
-pub fn validate_loop(project: &Project, rate: u32) -> Result<(), EngineError> {
+/// Inspect playback edits without preparing samplers, DSP or display state.
+pub fn validate_schedule(project: &Project, rate: u32) -> Result<(), EngineError> {
     let clock = Clock::new(project, rate)?;
     let bounds = clock.loop_frames(project.loop_range)?;
-    if bounds.is_some() {
-        RoutedMidi::prepare(project, clock, None, bounds)?;
-    }
+    RoutedMidi::prepare(project, clock, None, bounds)?;
     Ok(())
 }
 
