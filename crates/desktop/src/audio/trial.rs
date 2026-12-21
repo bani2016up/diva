@@ -290,3 +290,116 @@ fn rune_playback_matrix() {
         window.finish().unwrap();
     }
 }
+
+fn save_frame(window: &mut Window, name: &str) {
+    let image = window.read_rgba_buffer().unwrap();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+    std::fs::create_dir_all(&folder).unwrap();
+    let data = rune::encode_png_rgba8(image.width, image.height, &image.bytes).unwrap();
+    std::fs::write(folder.join(format!("{name}.png")), data).unwrap();
+}
+
+fn live_frame(window: &mut Window, source: Id) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        std::thread::sleep(Duration::from_millis(32));
+        window.step_frame().unwrap();
+        let s = window.state();
+        let status = &s.status;
+        if status.playing
+            && !status.master.spectrum_db.is_empty()
+            && status.master.peak_db.iter().any(|d| *d > -60.)
+            && status
+                .midi
+                .get(&source)
+                .is_some_and(|notes| !notes.is_empty())
+            && status.signals.values().any(|m| !m.spectrum_db.is_empty())
+        {
+            eprintln!(
+                "LIVE {} {:.4} bar {:?} dBFS, {} MIDI sources, {} cables",
+                s.project().name,
+                status.position,
+                status.master.peak_db,
+                status.midi.len(),
+                status.signals.len()
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no live frame for {source}, {:?}",
+            s.notice
+        );
+    }
+}
+
+#[test]
+#[ignore = "renders 2x Metal PNGs with real instrument analysis through BlackHole 2ch"]
+fn capture_workspace() {
+    let device = list_devices()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.name == "BlackHole 2ch")
+        .expect("BlackHole 2ch must be available");
+    let mut s = Workspace::demo("Night Drive");
+    assert!(s.files.ready());
+    let fixture = Fixture::new(&s);
+    let source = fixture.source;
+    let group = s
+        .project()
+        .groups
+        .iter()
+        .find(|g| g.name == "Air & Space")
+        .unwrap()
+        .id;
+    let instrument = s
+        .project()
+        .nodes
+        .iter()
+        .find(|n| n.name == "Glass Keys")
+        .unwrap()
+        .id;
+    s.connect_audio(DeviceSettings {
+        id: Some(device.id),
+        ..Default::default()
+    });
+    let config = HeadlessStepperConfig::default().scale(2.).fps(30.);
+    let mut window = application()
+        .with_state(s)
+        .headless_stepper(config)
+        .unwrap();
+    window.step_frame().unwrap();
+    fixture.set_up(&mut window, Analysis::All, Load::Playback);
+    live_frame(&mut window, source);
+    save_frame(&mut window, "night-drive");
+    press(window.runtime_mut(), &format!("header-{source}"));
+    live_frame(&mut window, source);
+    assert!(
+        window
+            .runtime()
+            .find(&format!("page-cursor-{source}"))
+            .is_some()
+    );
+    save_frame(&mut window, "piano");
+    press(window.runtime_mut(), "fit-canvas");
+    window.step_frame().unwrap();
+    press(window.runtime_mut(), &format!("fit-group-{group}"));
+    live_frame(&mut window, source);
+    save_frame(&mut window, "effects");
+    press(window.runtime_mut(), "fit-canvas");
+    window.step_frame().unwrap();
+    window.resize((960., 520.), 2.).unwrap();
+    live_frame(&mut window, source);
+    save_frame(&mut window, "compact");
+    window.resize((1512., 982.), 2.).unwrap();
+    window.step_frame().unwrap();
+    press(window.runtime_mut(), "stop");
+    window.step_frame().unwrap();
+    press(window.runtime_mut(), &format!("header-{instrument}"));
+    window.step_frame().unwrap();
+    press(window.runtime_mut(), &format!("sound-{instrument}"));
+    window.step_frame().unwrap();
+    assert!(window.runtime().find("sounds-Drums").is_some());
+    save_frame(&mut window, "sounds");
+    window.finish().unwrap();
+}
