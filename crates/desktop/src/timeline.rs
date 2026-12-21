@@ -1,0 +1,114 @@
+//! The arrangement shares one horizontal musical axis across the ruler, rows and overview.
+
+mod ruler;
+mod tracks;
+
+use crate::{Workspace, layout::Layout, ui::*};
+use diva_domain::{NodeKind, Time};
+use rune::{El, ScrollSpec, col, el};
+
+pub struct Timeline {
+    snap: u8,
+    seek_origin: Option<Time>,
+}
+
+impl Default for Timeline {
+    fn default() -> Self {
+        Self {
+            snap: 4,
+            seek_origin: None,
+        }
+    }
+}
+
+const TOOLS: f32 = 36.;
+const RULER: f32 = 24.;
+const CURVE: f32 = 64.;
+
+#[derive(Clone, Copy)]
+struct Axis {
+    sidebar: f32,
+    width: f32,
+    length: Time,
+    snap: i64,
+}
+
+impl Axis {
+    fn x(self, time: Time) -> f32 {
+        (time.as_f64() / self.length.as_f64()) as f32 * self.width
+    }
+    fn quantize(self, x: f32, division: i64) -> Time {
+        let bars = f64::from(x / self.width) * self.length.as_f64();
+        Time::new((bars * division as f64).round() as i64, division)
+    }
+    fn snapped(self, x: f32) -> Time {
+        self.quantize(x, self.snap)
+    }
+    fn step(self) -> Time {
+        Time::new(1, self.snap)
+    }
+    fn bar_stride(self) -> i64 {
+        (self.length.as_f64() * 18. / f64::from(self.width))
+            .ceil()
+            .max(1.) as i64
+    }
+}
+
+impl Workspace {
+    pub fn timeline_view(&self, layout: Layout) -> El {
+        let width = layout.width;
+        let sidebar = (width * 0.14).round().clamp(196., 232.);
+        let axis = Axis {
+            sidebar,
+            width: width - sidebar,
+            length: self.session.project().length,
+            snap: self.timeline.snap.into(),
+        };
+        let dock = layout
+            .timeline(self.dock)
+            .child(el().absolute(103., 8.).size(1., 20.).fill(rgb(LINE)))
+            .child(
+                label(format!("{} bars", axis.length.floor()))
+                    .absolute(115., 10.)
+                    .color(rgb(MUTED)),
+            )
+            .child(self.snap_control(width))
+            .child(
+                el().absolute(0., TOOLS - 1.)
+                    .size(width, 1.)
+                    .fill(rgb(LINE)),
+            );
+        if self.dock.folded {
+            return dock.child(self.overview(axis));
+        }
+        let height = layout.dock - TOOLS - RULER;
+        let row_height = ((height - CURVE - 1.) / 3.).clamp(36., 88.);
+        let mut rows = col()
+            .key("lanes")
+            .absolute(0., TOOLS + RULER)
+            .size(width, height)
+            .fill(rgb(WELL))
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
+        for node in self
+            .project()
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Oscillator)
+        {
+            rows = rows.child(self.lane(axis, node, row_height).shrink_by(0.));
+        }
+        let x = (axis.sidebar + axis.x(self.transport.cursor)).min(width - 1.);
+        self.selection_controls(dock, width)
+            .child(rows)
+            .child(self.ruler(axis))
+            .child(
+                el().key("playhead")
+                    .absolute(x, TOOLS)
+                    .size(1.5, layout.dock - TOOLS)
+                    .fill(rgb(ACCENT))
+                    .inert(),
+            )
+    }
+}

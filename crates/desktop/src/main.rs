@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod canvas;
+mod controls;
 mod editor;
 mod layout;
 mod menu;
@@ -8,6 +9,7 @@ mod piano;
 mod prompt;
 #[cfg(test)]
 mod tests;
+mod timeline;
 mod transport;
 mod ui;
 
@@ -26,6 +28,7 @@ struct Workspace {
     menu: Option<menu::Menu>,
     input: rune::TextEdit,
     dock: Dock,
+    timeline: timeline::Timeline,
     canvas: canvas::Canvas,
 }
 
@@ -49,6 +52,7 @@ impl Workspace {
             menu: None,
             input: ui::field(""),
             dock: Dock::default(),
+            timeline: timeline::Timeline::default(),
             canvas: canvas::Canvas::default(),
         }
     }
@@ -63,7 +67,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .child(s.canvas.view(s, layout))
         .child(s.node_controls(s.history_controls(s.canvas.toolbar(layout))))
         .child(s.transport_bar(layout))
-        .child(layout.timeline(s.dock))
+        .child(s.timeline_view(layout))
         .child(layout.resize_handle());
     if let Some(message) = &s.notice {
         let width = (layout.width - 32.).min(700.);

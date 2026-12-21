@@ -307,3 +307,20 @@ mod routing;
 
 mod catalog;
 mod piano;
+mod timeline;
+
+fn at(rt: &mut Runtime<Workspace>, id: &str, from: (f32, f32), delta: (f32, f32), cancel: bool) {
+    let [x, y, w, h] = rt.presented(id).unwrap_or_else(|| panic!("missing {id}")).0;
+    let left = x + w * from.0;
+    let top = y + h * from.1;
+    rt.pointer_down(left, top);
+    if delta != (0., 0.) {
+        rt.pointer_move(left + w * delta.0, top + h * delta.1);
+    }
+    rt.frame(0.);
+    if cancel {
+        key_event_escape(rt);
+    }
+    rt.pointer_up(left + w * delta.0, top + h * delta.1);
+    rt.frame(0.);
+}
