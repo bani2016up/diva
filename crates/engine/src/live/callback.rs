@@ -86,6 +86,8 @@ impl Callback {
         if let (Some(active), Some(next)) = (&mut self.graph, &mut *slot) {
             if active.player.same_project(&next.player) {
                 next.levels.adopt(&mut active.levels);
+                // Replacing a graph pauses playback, even when Play follows in this callback.
+                next.levels.pause_interpolation();
             }
             active.player.replace(&mut next.player);
             std::mem::swap(&mut active.levels, &mut next.levels);
@@ -262,6 +264,42 @@ mod tests {
         assert_eq!(single.frames, 2);
         assert_eq!(single.true_peak_db, divided.true_peak_db);
         assert_eq!(single.true_peak_db[0], 0.);
+    }
+
+    #[test]
+    fn master_meter_separates_graph_changes_even_when_play_is_already_queued() {
+        use diva_domain::{Effect, Node, NodeKind};
+        let run = |render_pause: bool| {
+            let (mut p, _, _) = reference();
+            let mut callback = monitor(&p, plan(&p));
+            p.patterns[0].notes[0].start = Time::new(1, 96000);
+            p.nodes
+                .push(Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.));
+            let mut next = monitor(&p, plan(&p)).graph;
+            let mut block = [[0.; 2]; 1];
+            no_heap(|| {
+                callback.transport(Action::Play);
+                callback.render(&mut block);
+                assert_eq!(block[0], [1., -0.5]);
+                callback.activate(&mut next);
+                if render_pause {
+                    callback.render(&mut block);
+                    assert_eq!(block[0], [0., 0.]);
+                }
+                callback.transport(Action::Play);
+                callback.render(&mut block);
+                assert_eq!(block[0], [1., -0.5]);
+                callback.transport(Action::Pause);
+                callback.render(&mut block);
+            });
+            reading(&callback)
+        };
+        let immediate = run(false);
+        let separate = run(true);
+        assert_eq!(separate.frames, 2);
+        assert_eq!(immediate.frames, separate.frames);
+        assert_eq!(separate.true_peak_db[0], 0.);
+        assert_eq!(immediate.true_peak_db, separate.true_peak_db);
     }
 
     struct FaultAfter(usize);

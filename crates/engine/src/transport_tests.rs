@@ -767,6 +767,7 @@ fn master_meter_holds_after_resume_and_immediate_release_with_delayed_preview_ta
     let (mut p, osc, inst) = reference();
     p.placements.clear();
     let mut fx = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    fx.sync.remove(&Param::Time);
     fx.controls.insert(Param::Time, 40.);
     p.connections.pop();
     p.connections.extend([

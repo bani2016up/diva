@@ -55,6 +55,7 @@ cargo test --locked -p diva-desktop -- master_meter the_toolbar_matches
   They cover manual reset, pause, Stop, seek, loop, disabled cable analysis, preview during playback and metronome exclusion.
   A preview refused because the note already sounds must not hold measurement. An existing delayed preview holds it even when Play and Release arrive together.
 - [Callback tests](../../crates/engine/src/live/callback.rs) compare a preview crossing a loop restart within a block and across two blocks.
+  A same-project replacement followed immediately by Play measures two separate peaks, matching the result with a paused callback.
   They also inject a late render failure after a valid prefix. The silent output clears the partial run.
 - [WAV tests](../../crates/storage/tests/export.rs) read the final file independently after writing a selected range and a half-second tail.
   All three normalized encodings and an unnormalized PCM render match measured sample peak, true peak and integrated loudness exactly.
