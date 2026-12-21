@@ -253,6 +253,35 @@ fn processing_modes(found: &Scan) {
     }
 }
 
+fn analyzer_inserts() {
+    let dir = tempfile::tempdir().unwrap();
+    build_bundle(dir.path(), "Meter", &["--features", "analyzers"]);
+    let found = scan(&[dir.path().to_owned()], PROBE_TIMEOUT);
+    assert!(found.failures.is_empty(), "{:?}", found.failures);
+    let meter = &found.classes[2];
+    let insert = &found.classes[3];
+    assert_eq!(meter.class.subcategories, ["Analyzer"]);
+    assert_eq!(insert.class.subcategories, ["Fx", "Analyzer"]);
+    for mode in [Mode::Live, Mode::Offline] {
+        let setup = Setup {
+            role: Role::Effect,
+            mode,
+            ..LIVE
+        };
+        let reason = meter
+            .class
+            .supports_mode(Role::Effect, mode)
+            .expect_err("a standalone Analyzer is not an insert effect");
+        assert!(reason.contains("Analyzer"));
+        assert_eq!(meter.prepare(Id::new(), setup).err(), Some(reason));
+        let mut allowed = insert
+            .prepare(Id::new(), setup)
+            .expect("Fx|Analyzer accepts an insert slot");
+        allowed.process(TIME, 1, Some(&[[0.25; 2]]), &[]).unwrap();
+        assert_eq!(allowed.output(0).unwrap()[0][0], 0.25);
+    }
+}
+
 fn diagnostics(root: &Path) {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .arg("--scan-vst3")
@@ -647,6 +676,7 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    analyzer_inserts();
     hidden_plugins();
     misleading_aliases();
     package_boundaries();

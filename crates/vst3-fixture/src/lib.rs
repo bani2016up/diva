@@ -148,6 +148,7 @@ impl IPluginFactory2Trait for Factory {
         ascii(
             &mut out.subCategories,
             match index as usize {
+                ECHO if cfg!(feature = "analyzers") => "Analyzer",
                 BATCH => "Fx|OnlyOfflineProcess|Instrument",
                 STREAM => "NoOfflineProcess|Fx|Instrument",
                 MONITOR => "Fx|Instrument|OnlyRT",
@@ -191,6 +192,8 @@ impl IPluginFactory3Trait for Factory {
             &mut out.subCategories,
             if index == SCORE {
                 "Fx|OnlyARA|Instrument"
+            } else if cfg!(feature = "analyzers") {
+                "Fx|Analyzer"
             } else {
                 "Fx|Instrument|OnlyRTPreview"
             },

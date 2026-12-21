@@ -450,6 +450,14 @@ impl Class {
 
     /// Check advertised restrictions before attempting native setup.
     pub fn supports_mode(&self, role: Role, mode: Mode) -> Result<(), String> {
+        // Steinberg distinguishes a standalone meter from an Fx|Analyzer
+        // insert. Both can advertise identical audio buses.
+        if role == Role::Effect
+            && self.subcategories.iter().any(|tag| tag == "Analyzer")
+            && !self.subcategories.iter().any(|tag| tag == "Fx")
+        {
+            return Err("A standalone VST3 Analyzer cannot be used as an insert Effect".into());
+        }
         for tag in &self.subcategories {
             match (tag.as_str(), mode) {
                 ("OnlyARA", _) => return Err("VST3 OnlyARA requires an ARA host".into()),

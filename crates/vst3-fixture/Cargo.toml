@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [features]
 malformed-factory = []
+analyzers = []
 
 [dependencies]
 vst3 = "=0.3.0"
