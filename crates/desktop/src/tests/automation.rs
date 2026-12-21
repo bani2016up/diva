@@ -988,3 +988,29 @@ fn bend_segment_accepts_the_visible_pixel_at_the_first_column() {
         );
     }
 }
+
+#[test]
+fn bend_segment_outer_holds_are_not_part_of_the_adjacent_slope() {
+    use diva_domain::Point;
+    for (bar, offset, value) in [(8., -5., 0.8), (16., 5., 0.2)] {
+        let (rt, _, plot) = bend_fixture();
+        let mut p = rt.state.project().clone();
+        p.curves[0].points = vec![
+            Point::new(Time::bars(8), 20.),
+            Point::new(Time::bars(16), 80.),
+        ];
+        p.curves[0].points[0].bend = 0.5;
+        let mut rt = project_window(p.clone());
+        let [_, _, w, _] = rt.presented(&plot).unwrap().0;
+        control_bend(&mut rt);
+        at(
+            &mut rt,
+            &plot,
+            (bar / 32. + offset / w, value),
+            (0., 0.),
+            false,
+        );
+        assert_eq!(rt.state.project().curves[0].points, p.curves[0].points);
+        assert!(!rt.state.session.can_undo());
+    }
+}

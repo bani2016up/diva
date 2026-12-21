@@ -53,6 +53,14 @@ fn pressed_bend(
     let scale = ControlScale::new(curve.target.param(), false);
     let mut nearest = None;
     let mut best = RADIUS;
+    // The line also extends horizontally before and after the defined points.
+    // These visible holds own their stroke, just like interior flat segments.
+    for (p, right) in [(curve.points.first()?, false), (curve.points.last()?, true)] {
+        let edge = axis.x(p.time);
+        if (right && x >= edge) || (!right && x <= edge) {
+            best = best.min((y - PLOT * (1. - scale.normalized(p.value))).abs());
+        }
+    }
     for pair in curve.points[start.saturating_sub(1)..].windows(2) {
         let (a, b) = (&pair[0], &pair[1]);
         let (left, right) = (axis.x(a.time), axis.x(b.time));
