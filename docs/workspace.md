@@ -108,6 +108,15 @@ Their centered ports share the same height, so the cable runs horizontally when 
 The Oscillator header and its timeline row share **M** (Mute) and **S** (Solo).
 Both switches work at overview zoom. Right-click either copy to automate the same parameter.
 
+| Action | Result |
+| --- | --- |
+| Click **S** on an Oscillator or Instrument | Keep only this source soloed. Click its **S** again to leave Solo. |
+| **⌘-click S** | Add or remove this source without changing the other solos. |
+| Click **M** with or without **⌘** | Toggle only this source's mute. Solo never clears a mute. |
+
+Each click is one undo step. Only switches that change receive a manual override when automated.
+The [mixing rules](signal-model.md#stereo-mixing) still apply when combining Oscillator and Instrument solos.
+
 Manual zoom stays anchored to the pointer. At a distance, click the body of a small node to center it.
 At working scale, edit any visible control directly. Double-click the title or use **Fit** to frame a node.
 **Esc** restores the previous camera position.

@@ -18,6 +18,32 @@ impl Workspace {
         ));
     }
 
+    fn active_flags(&self, parameter: Param) -> impl Iterator<Item = Target> + '_ {
+        self.project()
+            .nodes
+            .iter()
+            .filter(move |node| node.controls.contains_key(&parameter))
+            .map(move |node| Target::Node(node.id, parameter))
+            .filter(|&target| self.value(target) > 0.)
+    }
+
+    fn solo_only(&mut self, target: Target) {
+        let mut edits: Vec<_> = self
+            .active_flags(Param::Solo)
+            .filter(|&other| other != target)
+            .map(|other| Command::SetValue(other, 0.))
+            .collect();
+        if edits.is_empty() {
+            self.toggle(target);
+            return;
+        }
+        // Leave an already active Solo under automation when narrowing a set.
+        if self.value(target) == 0. {
+            edits.push(Command::SetValue(target, 1.));
+        }
+        self.apply(Command::Compound(edits));
+    }
+
     pub fn curve_mark(&self, target: Target) -> El {
         let marker = el().inert();
         if self.project().curve(target).is_none() {
@@ -43,6 +69,11 @@ impl Workspace {
         } else {
             button(key, title).fill(rgb(RAISED))
         };
+        let switch = if parameter == Param::Solo {
+            switch.help("Solo · ⌘-click to add or remove one source")
+        } else {
+            switch
+        };
         switch
             .size(24., 24.)
             .child(label(letter).color(rgb(if on { WELL } else { TEXT })))
@@ -50,7 +81,11 @@ impl Workspace {
             .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
             .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                 tx.instant();
-                s.toggle(target);
+                if parameter == Param::Solo && !tx.mods().cmd {
+                    s.solo_only(target);
+                } else {
+                    s.toggle(target);
+                }
             })
     }
 }
