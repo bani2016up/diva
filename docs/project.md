@@ -86,6 +86,8 @@ Retention offers 1, 5, 10, 20, 25, 50, 100, 250, 500 or 1,000 copies. Apply leav
 A project with a reserved folder can autosave before its first manual save. Use **Save As** on a bundled example to give it a folder.
 At each interval Diva considers the last committed revision. It skips clean or unchanged content, previews, playback and navigation.
 A separate worker installs new immutable assets under the project root and verifies the referenced copies.
+It checks each SFZ definition against its complete list of samples and includes.
+A snapshot with an incomplete bank cannot replace a playable copy during retention.
 It writes a temporary manifest under `Autosave/`, flushes and reads it back, then publishes under a unique final name.
 Each copy shares the project’s `Assets/` folder. Retention removes older complete manifests for this project only after successful publication.
 A copy with a missing or damaged local asset never displaces a complete one. Retention verifies shared files once per cleanup pass.

@@ -133,6 +133,59 @@ fn directory(root: &Path, create: bool) -> Result<Option<PathBuf>> {
     }
 }
 
+// A file checksum alone does not prove that the manifest lists every
+// dependency reachable from an SFZ definition. Reuse a bank check only for
+// the same declaration and its entire membership within this pass.
+#[derive(Default)]
+struct VerifiedAssets {
+    files: HashMap<String, Asset>,
+    banks: HashMap<Id, (diva_domain::Patch, Vec<Asset>)>,
+}
+
+impl VerifiedAssets {
+    fn check(
+        &mut self,
+        project: &Project,
+        root: &Path,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<()> {
+        for asset in &project.assets {
+            if cancelled() {
+                return Err(StorageError::Cancelled);
+            }
+            if self.files.get(&asset.path) != Some(asset) {
+                verify(asset, &safe_path(root, &asset.path)?)?;
+                self.files.insert(asset.path.clone(), asset.clone());
+            }
+        }
+        let mut seen = HashSet::new();
+        for patch in project.nodes.iter().filter_map(|node| node.patch.as_ref()) {
+            if !seen.insert(patch.id) {
+                continue;
+            }
+            if cancelled() {
+                return Err(StorageError::Cancelled);
+            }
+            let members = || {
+                project
+                    .assets
+                    .iter()
+                    .filter(|a| a.patches.contains(&patch.id))
+            };
+            if let Some((prior, assets)) = self.banks.get(&patch.id)
+                && prior == patch
+                && assets.iter().eq(members())
+            {
+                continue;
+            }
+            verify_bank(project, patch, root)?;
+            self.banks
+                .insert(patch.id, (patch.clone(), members().cloned().collect()));
+        }
+        Ok(())
+    }
+}
+
 // Retry a previous incomplete rotation even when this interval has no
 // new content. Never count unrelated, unreadable or partial snapshots.
 fn rotate(
@@ -146,26 +199,13 @@ fn rotate(
     }
     // Check each immutable recording only once across all retained
     // versions in this pass. A missing take cannot displace a usable one.
-    let mut verified = HashMap::<String, Asset>::new();
+    let mut verified = VerifiedAssets::default();
     let mut retained = 0;
     for previous in older {
         let Some((project, root)) = previous.validated(id) else {
             continue;
         };
-        let complete = project.assets.iter().all(|asset| {
-            if verified.get(&asset.path) == Some(asset) {
-                return true;
-            }
-            if safe_path(root, &asset.path)
-                .and_then(|path| verify(asset, &path))
-                .is_err()
-            {
-                return false;
-            }
-            verified.insert(asset.path.clone(), asset.clone());
-            true
-        });
-        if !complete {
+        if verified.check(&project, root, || false).is_err() {
             continue;
         }
         if retained >= keep {
@@ -265,12 +305,7 @@ impl ProjectFiles {
         if let Some(path) = latest
             && read_manifest(path).is_ok_and(|copy| copy == *project)
         {
-            for asset in &project.assets {
-                if cancelled() {
-                    return Err(StorageError::Cancelled);
-                }
-                verify(asset, &safe_path(&loc.root, &asset.path)?)?;
-            }
+            VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
             rotate(older, project.id, keep, |path| fs::remove_file(path))?;
             return Ok(None);
         }
@@ -288,12 +323,7 @@ impl ProjectFiles {
         let timestamp_ms = order.saved_at_ms;
         let dir = directory(&loc.root, true)?.expect("created directory");
         self.install_assets(project, &publication, &loc.root, &mut cancelled)?;
-        for asset in &project.assets {
-            if cancelled() {
-                return Err(StorageError::Cancelled);
-            }
-            verify(asset, &safe_path(&loc.root, &asset.path)?)?;
-        }
+        VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
         let temp = stage_manifest(&dir, project, order, write)?;
         if cancelled() {
             return Err(StorageError::Cancelled);
