@@ -219,11 +219,23 @@ impl IAudioProcessorTrait for Processor {
         if !self.active.get() {
             return kResultFalse;
         }
+        // Exercise both the SDK default and a real processor refusal.
+        if self
+            .setup
+            .get()
+            .is_some_and(|setup| setup.sampleRate == 8_000.)
+        {
+            return kResultFalse;
+        }
         self.running.set(state != 0);
         if state == 0 {
             *self.memory.borrow_mut() = Memory::new();
         }
-        kResultOk
+        if self.kind == DRUMS {
+            kNotImplemented
+        } else {
+            kResultOk
+        }
     }
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
         let data = unsafe { &*data };

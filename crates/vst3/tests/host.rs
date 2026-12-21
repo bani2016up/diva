@@ -335,6 +335,19 @@ fn processing(scan: &Scan) {
     }
     assert_eq!(active(), 0);
     {
+        let mut refused = pulse
+            .prepare(
+                id,
+                Setup {
+                    sample_rate: 8_000,
+                    ..LIVE
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            refused.process(TIME, 1, None, &[]),
+            Err(Fault::Processing(vst3::Steinberg::kResultFalse))
+        );
         let mut drums = scan.classes[1].prepare(Id::new(), LIVE).unwrap();
         drums
             .process(
@@ -349,6 +362,12 @@ fn processing(scan: &Scan) {
             assert_eq!(out.iter().position(|f| f[0] != 0.), Some(bus + 1));
             assert_eq!(out[3][0], 0.5 * [127., 64., 32.][bus] / 127.);
         }
+        drums
+            .reset()
+            .expect("allow the SDK default setProcessing(false)");
+        drums
+            .process(TIME, 1, None, &[])
+            .expect("restart after a no-op setProcessing");
         let mut echo = scan.classes[2]
             .prepare(
                 Id::new(),

@@ -7,7 +7,7 @@ use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::MainThreadMarker;
 use vst3::{
     ComPtr,
-    Steinberg::{Vst::*, kResultOk},
+    Steinberg::{Vst::*, kNotImplemented, kResultOk},
 };
 
 /// The renderer has its own IAudioProcessor reference. UI lifecycle operations
@@ -39,7 +39,8 @@ impl Control {
     pub fn processing(&mut self, running: bool) -> Result<(), Fault> {
         if self.running != running {
             let code = unsafe { self.audio().setProcessing(running.into()) };
-            if code != kResultOk {
+            // The SDK's default AudioEffect does not need this notification.
+            if code != kResultOk && code != kNotImplemented {
                 return Err(Fault::Processing(code));
             }
             self.running = running;
