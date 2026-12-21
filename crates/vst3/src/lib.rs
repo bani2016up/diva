@@ -6,6 +6,7 @@ use vst3::Steinberg::Vst::{BusDirections_, MediaTypes_};
 
 mod activation;
 mod events;
+mod host;
 mod render;
 pub use render::{Fault, Instance, Mode, Note, Setup, Tail, Transport};
 mod bundle;

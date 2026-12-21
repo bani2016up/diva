@@ -1,7 +1,7 @@
 use super::*;
 use controller::{read_state, write_state};
 use std::cell::{Cell, RefCell};
-use vst3::ComRef;
+use vst3::{ComPtr, ComRef};
 
 const AUDIO: i32 = MediaTypes_::kAudio as i32;
 const EVENT: i32 = MediaTypes_::kEvent as i32;
@@ -11,7 +11,8 @@ const OUT: i32 = BusDirections_::kOutput as i32;
 pub(super) struct Processor<const COMBINED: bool> {
     pub(super) controller: Controller,
     kind: usize,
-    initialized: Cell<bool>,
+    host: RefCell<Option<ComPtr<IHostApplication>>>,
+    linked: Cell<bool>,
     gain: Cell<u8>,
     setup: Cell<Option<ProcessSetup>>,
     active: Cell<bool>,
@@ -41,7 +42,8 @@ impl<const COMBINED: bool> Processor<COMBINED> {
         Self {
             controller: Controller::default(),
             kind,
-            initialized: Cell::new(false),
+            host: RefCell::new(None),
+            linked: Cell::new(false),
             gain: Cell::new(50),
             setup: Cell::new(None),
             active: Cell::new(false),
@@ -69,18 +71,17 @@ impl Class for Processor<true> {
 }
 
 impl Class for Processor<false> {
-    type Interfaces = (IComponent, IAudioProcessor);
+    type Interfaces = (IComponent, IAudioProcessor, IConnectionPoint);
 }
 
 impl<const COMBINED: bool> IPluginBaseTrait for Processor<COMBINED> {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
-        if unsafe { ComRef::from_raw(context) }
-            .and_then(|host| host.cast::<IHostApplication>())
-            .is_none()
-        {
+        let Some(host) =
+            (unsafe { ComRef::from_raw(context) }).and_then(|host| host.cast::<IHostApplication>())
+        else {
             return kInvalidArgument;
-        }
-        if self.initialized.replace(true) {
+        };
+        if self.host.replace(Some(host)).is_some() {
             return kResultFalse;
         }
         INITIALIZED.fetch_add(1, Ordering::Relaxed);
@@ -89,12 +90,14 @@ impl<const COMBINED: bool> IPluginBaseTrait for Processor<COMBINED> {
 
     unsafe fn terminate(&self) -> tresult {
         if self.controller.attached()
+            || self.linked.get()
             || self.active.get()
             || self.running.get()
             || self.buses.get() != 0
         {
             return kResultFalse;
         }
+        self.host.take();
         INITIALIZED.fetch_sub(1, Ordering::Relaxed);
         kResultOk
     }
@@ -102,7 +105,7 @@ impl<const COMBINED: bool> IPluginBaseTrait for Processor<COMBINED> {
 
 impl<const COMBINED: bool> IComponentTrait for Processor<COMBINED> {
     unsafe fn getControllerClassId(&self, result: *mut TUID) -> tresult {
-        if self.initialized.get() {
+        if self.host.borrow().is_some() {
             return kInvalidArgument;
         }
         if COMBINED {
@@ -343,5 +346,48 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         } else {
             kResultFalse
         }
+    }
+}
+
+impl IConnectionPointTrait for Processor<false> {
+    unsafe fn connect(&self, other: *mut IConnectionPoint) -> tresult {
+        let Some(other) = (unsafe { ComRef::from_raw(other) }) else {
+            return kInvalidArgument;
+        };
+        let host = self.host.borrow();
+        let Some(host) = host.as_ref() else {
+            return kResultFalse;
+        };
+        let (mut class_id, mut interface_id) = (IMessage_iid, IMessage_iid);
+        let mut ptr = std::ptr::null_mut();
+        unsafe {
+            let code = host.createInstance(&mut class_id, &mut interface_id, &mut ptr);
+            if code != kResultOk {
+                return code;
+            }
+            let Some(message) = ComPtr::<IMessage>::from_raw(ptr.cast()) else {
+                return kResultFalse;
+            };
+            message.setMessageID(c"ready".as_ptr());
+            let Some(attrs) = ComRef::from_raw(message.getAttributes()) else {
+                return kResultFalse;
+            };
+            if attrs.setInt(c"channels".as_ptr(), 2) != kResultOk
+                || other.notify(message.as_ptr()) != kResultOk
+            {
+                return kResultFalse;
+            }
+        }
+        self.linked.set(true);
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _: *mut IConnectionPoint) -> tresult {
+        self.linked.set(false);
+        kResultOk
+    }
+
+    unsafe fn notify(&self, _: *mut IMessage) -> tresult {
+        kNotImplemented
     }
 }

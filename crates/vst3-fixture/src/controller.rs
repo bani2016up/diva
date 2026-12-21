@@ -37,6 +37,8 @@ pub(super) struct Controller {
     gain: Cell<u8>,
     ui: Cell<u8>,
     handler: RefCell<Option<ComPtr<IComponentHandler>>>,
+    linked: Cell<bool>,
+    ready: Cell<bool>,
 }
 
 impl Controller {
@@ -76,7 +78,7 @@ impl Processor<true> {
 }
 
 impl Class for Controller {
-    type Interfaces = (IEditController,);
+    type Interfaces = (IEditController, IConnectionPoint);
 }
 
 impl IPluginBaseTrait for Controller {
@@ -86,7 +88,7 @@ impl IPluginBaseTrait for Controller {
         kResultOk
     }
     unsafe fn terminate(&self) -> tresult {
-        if self.attached() {
+        if self.attached() || self.linked.get() {
             return kResultFalse;
         }
         INITIALIZED.fetch_sub(1, Ordering::Relaxed);
@@ -152,3 +154,41 @@ macro_rules! controller {
 }
 controller!(Controller);
 controller!(Processor<true>);
+
+impl IConnectionPointTrait for Controller {
+    unsafe fn connect(&self, _: *mut IConnectionPoint) -> tresult {
+        if !self.ready.get() {
+            return kResultFalse;
+        }
+        self.linked.set(true);
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _: *mut IConnectionPoint) -> tresult {
+        self.linked.set(false);
+        kResultOk
+    }
+
+    unsafe fn notify(&self, message: *mut IMessage) -> tresult {
+        let Some(message) = (unsafe { ComRef::from_raw(message) }) else {
+            return kInvalidArgument;
+        };
+        let mut channels = 0;
+        unsafe {
+            let id = message.getMessageID();
+            let Some(attrs) = ComRef::from_raw(message.getAttributes()) else {
+                return kResultFalse;
+            };
+            if !self.attached()
+                || id.is_null()
+                || std::ffi::CStr::from_ptr(id) != c"ready"
+                || attrs.getInt(c"channels".as_ptr(), &mut channels) != kResultOk
+                || channels != 2
+            {
+                return kResultFalse;
+            }
+        }
+        self.ready.set(true);
+        kResultOk
+    }
+}

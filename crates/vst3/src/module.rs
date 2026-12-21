@@ -1,9 +1,9 @@
 //! COM object ownership and capability discovery on the macOS main thread.
+use crate::host::Host;
 use crate::{Bus, Class, Direction, Media, Role, bundle::Bundle};
 use objc2::MainThreadMarker;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::rc::{Rc, Weak};
@@ -28,37 +28,6 @@ fn ascii(value: &[char8]) -> String {
 
 fn wide(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..value.iter().position(|&ch| ch == 0).unwrap_or(value.len())])
-}
-
-struct Host;
-
-impl vst3::Class for Host {
-    type Interfaces = (IHostApplication,);
-}
-
-impl IHostApplicationTrait for Host {
-    unsafe fn getName(&self, name: *mut String128) -> tresult {
-        if name.is_null() {
-            return kInvalidArgument;
-        }
-        let mut value = [0; 128];
-        for (out, ch) in value.iter_mut().zip("Diva".encode_utf16()) {
-            *out = ch;
-        }
-        unsafe {
-            name.write(value);
-        }
-        kResultOk
-    }
-
-    unsafe fn createInstance(&self, _: *mut TUID, _: *mut TUID, out: *mut *mut c_void) -> tresult {
-        if !out.is_null() {
-            unsafe {
-                out.write(ptr::null_mut());
-            }
-        }
-        kNoInterface
-    }
 }
 
 thread_local! {
