@@ -12,6 +12,7 @@ enum Action {
     SaveAs,
     Rename,
     Dependencies,
+    Export,
     Demo(&'static str),
 }
 
@@ -23,10 +24,11 @@ const ACTIONS: &[(&str, &str, Action, &str)] = &[
     ("project-rename", "Rename Project…", Action::Rename, ""),
     (
         "project-dependencies",
-        "Project Resources…",
+        "Dependencies…",
         Action::Dependencies,
         "",
     ),
+    ("project-export", "Export WAV…", Action::Export, "mod+e"),
     (
         "project-night-drive",
         "Night Drive",
@@ -96,6 +98,7 @@ impl Workspace {
         let action = match &event.key {
             Key::Command('n') => Action::New,
             Key::Command('o') => Action::Open,
+            Key::Command('e') => Action::Export,
             Key::Command('s') if event.mods.shift => Action::SaveAs,
             Key::Command('s') => Action::Save,
             Key::Text(letter) if event.mods.shift && letter.eq_ignore_ascii_case("b") => {
@@ -124,6 +127,7 @@ impl Workspace {
         tx.instant();
         tx.blur();
         match action {
+            Action::Export => self.open_export(),
             Action::New => self.choose_parent(Folder::New, tx),
             Action::Open => self.open_project(tx),
             Action::Save => self.save_project(None, tx),

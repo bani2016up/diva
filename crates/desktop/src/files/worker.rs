@@ -2,7 +2,7 @@
 use crate::Workspace;
 use diva_domain::Project;
 use rune::Tx;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
@@ -13,14 +13,23 @@ pub(super) enum Task {
     Save,
     Check,
     Collect,
+    Export,
 }
 
 #[derive(Default)]
 pub(super) struct Progress {
     cancel: AtomicBool,
+    fraction: AtomicU32,
 }
 
 impl Progress {
+    pub fn update(&self, fraction: f32) -> bool {
+        self.fraction.store(fraction.to_bits(), Ordering::Relaxed);
+        !self.cancelled()
+    }
+    pub fn fraction(&self) -> f32 {
+        f32::from_bits(self.fraction.load(Ordering::Relaxed))
+    }
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -101,6 +110,10 @@ impl Workspace {
             }
             Err(mpsc::TryRecvError::Empty) => {
                 tx.wake_at(tx.clock() + 0.033);
+                if matches!(work.task, Task::Export) {
+                    tx.instant();
+                    return true;
+                }
                 changed
             }
             Err(mpsc::TryRecvError::Disconnected) => {

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub(super) enum Dialog {
     Unsaved(Change),
     Dependencies,
+    Export(Box<super::export::Wave>),
     Folder(PathBuf, Folder),
 }
 
@@ -46,6 +47,12 @@ impl Workspace {
         if let Some(worker) = &self.files.worker {
             let saving = matches!(worker.task, Task::Save);
             let title = match worker.task {
+                Task::Export => {
+                    return Some(super::export::progress_panel(
+                        layout,
+                        worker.progress.fraction(),
+                    ));
+                }
                 Task::Load => "Opening project…",
                 Task::Save => "Saving project…",
                 Task::Collect => "Preparing instrument…",
@@ -66,6 +73,7 @@ impl Workspace {
         }
         let panel = match self.files.dialog.as_ref()? {
             Dialog::Dependencies => self.dependency_panel(layout),
+            Dialog::Export(editor) => editor.view(layout, self.session.project()),
             Dialog::Unsaved(_) => {
                 let title = format!("Save changes to “{}”?", self.session.project().name);
                 panel(layout, "file-unsaved", &title, 432., 148.)
@@ -132,7 +140,7 @@ impl Workspace {
 
     pub(super) fn cancel_file(&mut self, tx: &mut Tx) {
         if let Some(worker) = &self.files.worker {
-            if matches!(worker.task, Task::Save) {
+            if matches!(worker.task, Task::Save | Task::Export) {
                 worker.progress.cancel();
             }
             return;
@@ -167,7 +175,7 @@ impl Workspace {
                     Folder::Save(next) => self.save_snapshot(Some((parent, name)), next),
                 }
             }
-            None | Some(Dialog::Dependencies) => (),
+            None | Some(Dialog::Dependencies | Dialog::Export(_)) => (),
         }
     }
 }

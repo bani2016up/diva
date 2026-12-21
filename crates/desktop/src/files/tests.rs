@@ -80,4 +80,5 @@ fn interactive_startup_wakes_rune_without_pointer_or_keyboard_input() {
 }
 
 mod dependencies;
+mod export;
 mod lifecycle;

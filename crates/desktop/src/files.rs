@@ -1,5 +1,6 @@
 //! Native project lifecycle. Workers own all file access and sampler preparation.
 mod dialogs;
+mod export;
 mod issues;
 mod lifecycle;
 mod menu;
