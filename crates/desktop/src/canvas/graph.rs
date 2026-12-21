@@ -114,7 +114,7 @@ pub fn render(mut graph: El, ws: &Workspace, geometry: &Geometry, camera: Camera
     graph = routes.lines(graph, ws, camera);
     for node in &ws.project().nodes {
         let rect = geometry.nodes[&node.id];
-        graph = graph.child(place(node_frame(ws, node, rect), rect, camera));
+        graph = graph.child(place(node_frame(ws, node, geometry), rect, camera));
     }
     routes.ports(graph, ws, camera)
 }
@@ -141,8 +141,9 @@ fn glyph(kind: NodeKind) -> &'static str {
     }
 }
 
-fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
+fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
     let id = node.id;
+    let rect = geometry.nodes[&id];
     let header = if node.kind == NodeKind::Oscillator {
         32.
     } else {
@@ -213,7 +214,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
                 }),
         );
     }
-    let body = ws.processor_view(node, rect.w - 2., rect.h - 2.);
+    let body = ws.processor_view(node, rect.w - 2., rect.h - 2., geometry.incoming(id));
     frame = frame.child(if distant { body.inert() } else { body });
     frame = frame.child(
         button(format!("fit-node-{id}"), "Fit node")

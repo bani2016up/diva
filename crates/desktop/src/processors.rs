@@ -5,7 +5,7 @@ mod midi;
 mod sounds;
 mod split;
 use crate::{Workspace, ui::*};
-use diva_domain::{Id, Node, NodeKind, Param, Target};
+use diva_domain::{Connection, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
 pub use split::{Comparisons, direct_splitter};
 
@@ -14,7 +14,7 @@ pub(super) fn small(value: impl Into<String>) -> El {
 }
 
 impl Workspace {
-    pub fn processor_view(&self, node: &Node, w: f32, h: f32) -> El {
+    pub fn processor_view(&self, node: &Node, w: f32, h: f32, incoming: &[&Connection]) -> El {
         let id = node.id;
         let mut body = el().absolute(0., 0.).size(w, h);
         let mut body = match node.kind {
@@ -22,7 +22,7 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::VelocityScale), 136.)
                     .absolute(8., 32.),
             ),
-            NodeKind::Instrument => self.instrument(body, id),
+            NodeKind::Instrument => self.instrument(body, id, incoming.len()),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;
@@ -49,13 +49,15 @@ impl Workspace {
                         .absolute(0., top),
                 )
             }
-            NodeKind::Master => self.master_levels(body, id, w).child(
+            NodeKind::Master => self.master_levels(body, id, w, incoming).child(
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)
                     .absolute(8., 149.),
             ),
-            NodeKind::MidiCombiner | NodeKind::Arpeggiator => self.midi_editor(body, node),
+            NodeKind::MidiCombiner | NodeKind::Arpeggiator => {
+                self.midi_editor(body, node, incoming)
+            }
             NodeKind::Splitter => self.split_editor(body, id),
-            NodeKind::Blender => self.blend_editor(body, id, w, h),
+            NodeKind::Blender => self.blend_editor(body, id, w, h, incoming),
         };
         if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {
             body = body.child(self.bypass(id).absolute(2., 2.));
@@ -75,9 +77,8 @@ impl Workspace {
             .child(self.fader("node", target, w).absolute(0., 14.))
     }
 
-    fn instrument(&self, mut body: El, id: Id) -> El {
+    fn instrument(&self, mut body: El, id: Id, incoming: usize) -> El {
         let project = self.project();
-        let incoming = project.connections.iter().filter(|e| e.to == id).count();
         let outgoing = project.connections.iter().filter(|e| e.from == id).count();
         body = body
             .child(self.sound_selector(id).absolute(8., 33.))

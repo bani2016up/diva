@@ -249,7 +249,8 @@ mod tests {
     use super::*;
     #[test]
     fn both_splitter_outputs_have_a_flat_span_for_telemetry() {
-        let geometry = Geometry::new(&diva_domain::Project::new("Pair"));
+        let project = diva_domain::Project::new("Pair");
+        let geometry = Geometry::new(&project);
         let camera = Camera {
             x: 0.,
             y: 0.,

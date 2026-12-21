@@ -122,6 +122,107 @@ fn insertion_preserves_the_original_combiner_input_and_undo_restores_the_route()
 }
 
 #[test]
+fn master_ports_and_rows_follow_source_height_through_a_drag_and_undo() {
+    let mut p = Project::new("Master order");
+    let master = p.master().id;
+    let top = Node::new(
+        NodeKind::Effect(Effect::Compressor),
+        "Compressor",
+        1200.,
+        120.,
+    );
+    let mid = Node::new(
+        NodeKind::Effect(Effect::Saturator),
+        "Saturator",
+        1200.,
+        360.,
+    );
+    let low = Node::new(NodeKind::Effect(Effect::Eq), "EQ 2", 900., 600.);
+    let moving = mid.id;
+    let [a, b, c] = [&top, &mid, &low].map(|n| Connection::new(n, Port::Out, p.master(), 0));
+    let [first, second, third] = [a.id, b.id, c.id];
+    p.nodes.extend([top, mid, low]);
+    p.connections.extend([a, c, b]);
+    let original = p.connections.clone();
+    let mut rt = project_window(p);
+    let rows = |rt: &Runtime<Workspace>, order: [Id; 3]| {
+        let [y1, y2, y3] = order.map(|id| rt.find(&format!("master-input-{id}")).unwrap().1);
+        assert!(y1 < y2 && y2 < y3, "{y1}, {y2}, {y3}");
+        assert_eq!(rt.state.project().connections, original);
+    };
+    let check_port = |rt: &mut Runtime<Workspace>, slot: usize, id: Id| {
+        click(rt, &format!("in-{master}-{slot}"));
+        assert!(rt.find(&format!("inspector-{id}-Send")).is_some());
+        click(rt, "close-inspector");
+    };
+    rows(&rt, [first, second, third]);
+    check_port(&mut rt, 1, second);
+    check_port(&mut rt, 2, third);
+    let (x, y) = rt.find(&format!("header-{moving}")).unwrap();
+    let dy = 288. * rt.state.canvas.camera().zoom;
+    rt.pointer_down(x, y);
+    rt.pointer_move(x, y + dy);
+    rt.frame(0.);
+    rows(&rt, [first, third, second]);
+    assert_eq!(rt.state.session.revision(), 0);
+    rt.pointer_up(x, y + dy);
+    rt.frame(0.);
+    rows(&rt, [first, third, second]);
+    check_port(&mut rt, 1, third);
+    click(&mut rt, "undo");
+    rows(&rt, [first, second, third]);
+    check_port(&mut rt, 1, second);
+}
+
+#[test]
+fn blender_sorts_by_actual_splitter_outputs_and_keeps_equal_heights_stable() {
+    let mut p = Project::new("Splitter order");
+    let split = Node::new(NodeKind::Splitter, "Pair", 480., 0.);
+    let eq = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 24.);
+    let inst = Node::new(NodeKind::Instrument, "Keys", 192., 12.);
+    let mixer = Node::new(NodeKind::Blender, "Mix", 960., 0.);
+    let id = mixer.id;
+    let a = Connection::new(&split, Port::A, &mixer, 0);
+    let b = Connection::new(&split, Port::B, &mixer, 0);
+    let eq_edge = Connection::new(&eq, Port::Out, &mixer, 0);
+    let inst_edge = Connection::new(&inst, Port::Out, &mixer, 0);
+    // Both middle outputs are at y = 108 despite their different top edges.
+    let expected = [a.id, eq_edge.id, inst_edge.id, b.id];
+    p.nodes.extend([split, eq, inst, mixer]);
+    p.connections.extend([b, eq_edge, inst_edge, a]);
+    let mut rt = project_window(p);
+    let mut previous = 0.;
+    for (slot, cable) in expected.into_iter().enumerate() {
+        let y = rt.find(&format!("blender-channel-{cable}")).unwrap().1;
+        assert!(y > previous);
+        previous = y;
+        click(&mut rt, &format!("in-{id}-{slot}"));
+        assert!(rt.find(&format!("inspector-{cable}-Send")).is_some());
+        click(&mut rt, "close-inspector");
+    }
+}
+
+#[test]
+fn combiner_sorts_both_cables_without_reassigning_their_logical_inputs() {
+    let mut p = Project::new("MIDI order");
+    let high = Node::new(NodeKind::Oscillator, "Chords", 0., 0.);
+    let low = Node::new(NodeKind::Oscillator, "Bass", 0., 360.);
+    let mix = Node::new(NodeKind::MidiCombiner, "Merge", 780., 180.);
+    let id = mix.id;
+    let upper = Connection::new(&high, Port::Out, &mix, 1);
+    let lower = Connection::new(&low, Port::Out, &mix, 0);
+    p.nodes.extend([high, low, mix]);
+    p.connections.extend([lower, upper.clone()]);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("in-{id}-1"));
+    click(&mut rt, "disconnect");
+    assert_eq!(rt.state.project().connections, [upper]);
+    // The remaining cable is still on logical input 1.
+    click(&mut rt, &format!("in-{id}-1"));
+    assert!(rt.find("inspector").is_some());
+}
+
+#[test]
 fn fan_in_contacts_remain_distinct_and_cycles_preserve_the_old_graph() {
     let mut p = Project::new("Parallel");
     let a = Node::new(NodeKind::Splitter, "Split", 500., 0.);

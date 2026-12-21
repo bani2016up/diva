@@ -1,17 +1,11 @@
 use super::small;
 use crate::{Workspace, menu::Menu, ui::*};
-use diva_domain::{Command, Id, Node, NodeKind, Param, Target};
+use diva_domain::{Command, Connection, Id, Node, NodeKind, Param, Target};
 use rune::{El, Shape, Tx, canvas, el};
 
 impl Workspace {
-    pub(super) fn midi_editor(&self, body: El, node: &Node) -> El {
+    pub(super) fn midi_editor(&self, body: El, node: &Node, incoming: &[&Connection]) -> El {
         let id = node.id;
-        let incoming: Vec<_> = self
-            .project()
-            .connections
-            .iter()
-            .filter(|e| e.to == id)
-            .collect();
         if node.kind == NodeKind::MidiCombiner {
             return body
                 .child(

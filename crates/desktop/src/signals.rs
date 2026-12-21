@@ -4,7 +4,7 @@ mod display;
 mod inspector;
 
 use crate::{Workspace, ui::*};
-use diva_domain::{Id, Param, Target};
+use diva_domain::{Connection, Id, Param, Target};
 use diva_engine::MeterReading;
 use rune::{Color, El, Shape, TextStyle, Tx, canvas, el};
 
@@ -226,7 +226,7 @@ impl Workspace {
         view
     }
 
-    pub fn master_levels(&self, mut body: El, id: Id, w: f32) -> El {
+    pub fn master_levels(&self, mut body: El, id: Id, w: f32, incoming: &[&Connection]) -> El {
         let reading = self.status.device.as_ref().map(|_| &self.status.master);
         let color = self.target_tint(Target::Node(id, Param::Volume));
         body = body
@@ -245,13 +245,7 @@ impl Workspace {
                     .absolute(8., 113. + i as f32 * 16.),
             );
         }
-        for (i, edge) in self
-            .project()
-            .connections
-            .iter()
-            .filter(|e| e.to == id)
-            .enumerate()
-        {
+        for (i, edge) in incoming.iter().enumerate() {
             let name = crate::canvas::source_title(self.project(), edge.from, edge.port);
             let cable = edge.id;
             let color = tint(self.project().connection_color(cable));

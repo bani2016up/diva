@@ -7,7 +7,7 @@ use crate::{
     signals::{db, trace},
     ui::*,
 };
-use diva_domain::{Command, Effect, Id, NodeKind, Param, Port, Project, Target};
+use diva_domain::{Command, Connection, Effect, Id, NodeKind, Param, Port, Project, Target};
 use diva_engine::{SplitPreview, splitter_preview};
 use rune::{Color, El, Tx, el};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
@@ -172,13 +172,14 @@ impl Workspace {
         body
     }
 
-    pub(super) fn blend_editor(&self, mut body: El, id: Id, w: f32, h: f32) -> El {
-        let incoming: Vec<_> = self
-            .project()
-            .connections
-            .iter()
-            .filter(|e| e.to == id)
-            .collect();
+    pub(super) fn blend_editor(
+        &self,
+        mut body: El,
+        id: Id,
+        w: f32,
+        h: f32,
+        incoming: &[&Connection],
+    ) -> El {
         if incoming.is_empty() {
             body = body.child(
                 small("Connect audio inputs")
@@ -186,7 +187,7 @@ impl Workspace {
                     .color(rgb(MUTED)),
             );
         }
-        for (index, edge) in incoming.into_iter().enumerate() {
+        for (index, edge) in incoming.iter().enumerate() {
             let cable = edge.id;
             let target = Target::Connection(cable, Param::Send);
             let name = crate::canvas::source_title(self.project(), edge.from, edge.port);

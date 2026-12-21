@@ -1,7 +1,7 @@
 //! Geometry is computed in world coordinates before a single uniform camera transform.
 
 use super::Camera;
-use diva_domain::{Effect, Group, Id, Node, NodeKind, Project};
+use diva_domain::{Connection, Effect, Group, Id, Node, NodeKind, Port, Project};
 use std::collections::BTreeMap;
 
 // The dots and frame extents use whole cells. Half steps let the centers
@@ -71,6 +71,14 @@ impl Rect {
         }
     }
 
+    pub(super) fn output_y(self, port: Port) -> f32 {
+        match port {
+            Port::Out => self.y + self.h / 2.,
+            Port::A => self.y + 36. + (self.h - 37.) * 0.25,
+            Port::B => self.y + 36. + (self.h - 37.) * 0.75,
+        }
+    }
+
     fn group(self, group: &Group) -> Self {
         Self {
             x: self.x - 22.,
@@ -93,22 +101,29 @@ impl Rect {
     }
 }
 
-pub struct Geometry {
+pub struct Geometry<'a> {
     pub nodes: BTreeMap<Id, Rect>,
     pub groups: BTreeMap<Id, Rect>,
+    inputs: BTreeMap<Id, Vec<&'a Connection>>,
 }
 
-impl Geometry {
-    pub fn new(project: &Project) -> Self {
-        let mut counts = BTreeMap::new();
+impl<'a> Geometry<'a> {
+    pub fn new(project: &'a Project) -> Self {
+        let mut inputs: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for edge in &project.connections {
-            *counts.entry(edge.to).or_insert(0) += 1;
+            inputs.entry(edge.to).or_default().push(edge);
         }
         let nodes: BTreeMap<_, _> = project
             .nodes
             .iter()
-            .map(|n| (n.id, Rect::node(n, *counts.get(&n.id).unwrap_or(&0))))
+            .map(|n| (n.id, Rect::node(n, inputs.get(&n.id).map_or(0, Vec::len))))
             .collect();
+        // Sockets and channel rows share a visual order. A tie keeps the
+        // project's connection order, including during a drag preview.
+        let height = |edge: &Connection| nodes[&edge.from].output_y(edge.port);
+        for incoming in inputs.values_mut() {
+            incoming.sort_by(|a, b| height(a).total_cmp(&height(b)));
+        }
         let groups = project
             .groups
             .iter()
@@ -121,7 +136,15 @@ impl Geometry {
                 Some((group.id, frame.group(group)))
             })
             .collect();
-        Self { nodes, groups }
+        Self {
+            nodes,
+            groups,
+            inputs,
+        }
+    }
+
+    pub(super) fn incoming(&self, node: Id) -> &[&'a Connection] {
+        self.inputs.get(&node).map_or(&[], Vec::as_slice)
     }
 
     pub fn overview(&self, size: [f32; 2]) -> Camera {

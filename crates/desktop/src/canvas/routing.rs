@@ -126,7 +126,7 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
         // A single centered port must leave the title, Fit and bottom edge reachable.
         let single_gap = rect.h * 0.6;
         if let Some(signal) = node.kind.input() {
-            let incoming: Vec<_> = project.connections.iter().filter(|e| e.to == id).collect();
+            let incoming = geometry.incoming(id);
             let combiner = node.kind == NodeKind::MidiCombiner;
             let count = if combiner { 2 } else { incoming.len().max(1) };
             let gap = if count == 1 {
@@ -140,53 +140,51 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                 ((rect.h - 46.) / (count - 1) as f32).min(max)
             };
             for slot in 0..count {
-                let index = if combiner { slot as u8 } else { 0 };
+                // A lone MIDI cable stays on its chosen input. Once both
+                // are connected, their logical indices travel with the cables.
+                let edge = if combiner && incoming.len() == 1 {
+                    Some(incoming[0]).filter(|e| e.input as usize == slot)
+                } else {
+                    incoming.get(slot).copied()
+                };
+                let index = if combiner {
+                    edge.map_or(slot as u8, |e| e.input)
+                } else {
+                    0
+                };
                 let offset = if count == 1 {
                     0.
                 } else {
                     (slot as f32 - (count - 1) as f32 / 2.) * gap
                 };
-                let cable = if combiner {
-                    incoming.iter().find(|e| e.input == index)
-                } else {
-                    incoming.get(slot)
-                }
-                .map(|e| e.id);
                 list.push(Contact {
                     node: id,
                     side: Side::Input(index),
                     point: [rect.x, mid + offset],
                     signal,
-                    cable,
+                    cable: edge.map(|e| e.id),
                     slot,
                     gap,
                     node_width: rect.w,
                 });
             }
         }
-        for (port, offset) in [
-            (Port::Out, None),
-            (Port::A, Some(0.25)),
-            (Port::B, Some(0.75)),
-        ] {
+        for port in [Port::Out, Port::A, Port::B] {
             let Some(signal) = node.kind.output(port) else {
                 continue;
             };
-            let y = offset
-                .map(|n| rect.y + 36. + (rect.h - 37.) * n)
-                .unwrap_or(mid);
             list.push(Contact {
                 node: id,
                 side: Side::Output(port),
-                point: [rect.x + rect.w, y],
+                point: [rect.x + rect.w, rect.output_y(port)],
                 signal,
                 cable: None,
                 slot: 0,
                 node_width: rect.w,
-                gap: if offset.is_some() {
-                    (rect.h - 37.) / 2.
-                } else {
+                gap: if port == Port::Out {
                     single_gap
+                } else {
+                    (rect.h - 37.) / 2.
                 },
             });
         }
