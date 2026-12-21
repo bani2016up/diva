@@ -29,6 +29,78 @@ fn bounds(rt: &Runtime<Workspace>, id: Id) -> [f32; 4] {
 }
 
 #[test]
+fn a_neighbors_outer_grip_does_not_cover_fit_on_a_tiny_node() {
+    let mut p = Project::new("Compact");
+    let left = Node::new(NodeKind::Effect(Effect::Delay), "Delay", 100., 100.);
+    let right = Node::new(NodeKind::Effect(Effect::Reverb), "Reverb", 262., 100.);
+    let id = left.id;
+    p.nodes.extend([left, right]);
+    let mut rt = project_window(p);
+    for _ in 0..11 {
+        click(&mut rt, "zoom-out");
+    }
+    let zoom = rt.state.canvas.camera().zoom;
+    assert!(zoom < 0.1);
+    click(&mut rt, &format!("fit-node-{id}"));
+    assert!(rt.state.canvas.camera().zoom > zoom);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn the_scaled_right_and_bottom_margins_move_a_focused_oscillator() {
+    let (mut rt, id) = oscillator_at(1.);
+    click(&mut rt, &format!("fit-node-{id}"));
+    let zoom = rt.state.canvas.camera().zoom;
+    let [x, y, w, h] = bounds(&rt, id);
+    for (u, v) in [
+        (x + w - 1.5 * zoom, y + 0.3 * h),
+        (x + w / 2., y + h - 1.5 * zoom),
+    ] {
+        rt.pointer_down(u, v);
+        rt.pointer_move(u - 22., v - 18.);
+        rt.pointer_up(u - 22., v - 18.);
+        rt.frame(0.);
+        assert!(
+            (bounds(&rt, id)[0] - x + 22.).abs() < 0.05,
+            "miss at {u},{v}"
+        );
+        click(&mut rt, "undo");
+    }
+}
+
+#[test]
+fn the_last_note_edge_resizes_in_a_compact_focused_editor() {
+    let (mut rt, id) = oscillator_at(1.);
+    rt.set_viewport((960., 520.), 2.);
+    rt.frame(0.);
+    click(&mut rt, &format!("fit-node-{id}"));
+    let initial = bounds(&rt, id);
+    let roll = format!("roll-{id}");
+    at(
+        &mut rt,
+        &roll,
+        (14.5 / 16., 0.5 / 12.),
+        (1. / 16., 0.),
+        false,
+    );
+    assert_eq!(
+        rt.state.project().patterns[0].notes[0].duration,
+        Time::new(2, 16)
+    );
+    let [x, y, w, h] = rt.presented(&roll).unwrap().0;
+    let (u, v) = (x + w - 0.5, y + h / 24.);
+    rt.pointer_down(u, v);
+    rt.pointer_move(u - w / 16., v);
+    rt.pointer_up(u - w / 16., v);
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.project().patterns[0].notes[0].duration,
+        Time::new(1, 16)
+    );
+    assert_eq!(bounds(&rt, id), initial);
+}
+
+#[test]
 fn drag_the_free_title_all_four_edges_and_corners_at_overview_and_working_scales() {
     let mut misses = Vec::new();
     for zoom in [0.35, 1., 1.8] {

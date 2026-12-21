@@ -65,10 +65,11 @@ fn grip(element: El, id: Id) -> El {
         .on_secondary_press(move |s: &mut Workspace, _, tx| s.node_menu(id, tx))
 }
 
-fn frame_edges(mut frame: El, id: Id, rect: Rect, zoom: f32) -> El {
-    // Keep most of the hit area outside the editor. Ports render above these strips.
-    let outer = 4. / zoom;
-    let inner = (2. / zoom).min(6.);
+fn frame_edges(mut frame: El, id: Id, rect: Rect, zoom: f32, distant: bool) -> El {
+    // At low zoom the outside strip must fit between nearby nodes. An active editor
+    // owns every point up to its two-unit margin, including the last note edge.
+    let outer = (4. / zoom).min(12.);
+    let inner = if distant { (2. / zoom).min(6.) } else { 2. };
     let width = rect.w + 2. * outer;
     let band = outer + inner;
     for (edge, x, y, w, h) in [
@@ -201,7 +202,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
     if ws.canvas.pan_tool {
         return frame.inert();
     }
-    let frame = frame_edges(frame, id, rect, zoom);
+    let frame = frame_edges(frame, id, rect, zoom, distant);
     if distant {
         frame
             .cursor(Cursor::Pointer)
