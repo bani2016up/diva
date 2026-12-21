@@ -58,13 +58,19 @@ pub fn with_verified_asset<T>(
 ) -> io::Result<T> {
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() || metadata.len() != asset.bytes {
-        return Err(io::Error::other("Unexpected file type or byte length"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Unexpected file type or byte length",
+        ));
     }
     let stamp = Stamp::from(&metadata);
     let mut file = File::open(path)?;
     let (bytes, checksum) = digest(&mut file)?;
     if bytes != asset.bytes || !checksum.eq_ignore_ascii_case(&asset.checksum) {
-        return Err(io::Error::other("SHA-256 checksum mismatch"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "SHA-256 checksum mismatch",
+        ));
     }
     file.rewind()?;
     let result = read(&file)?;

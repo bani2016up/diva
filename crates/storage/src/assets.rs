@@ -99,8 +99,10 @@ pub(crate) fn check_paths(project: &Project, root: &Path) -> Result<()> {
 }
 
 fn verify_bytes(asset: &Asset, path: &Path) -> Result<()> {
-    diva_engine::with_verified_asset(asset, path, |_| Ok(()))
-        .map_err(|error| StorageError::Asset(path.into(), error.to_string()))
+    diva_engine::with_verified_asset(asset, path, |_| Ok(())).map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidData => StorageError::Asset(path.into(), error.to_string()),
+        _ => StorageError::Io(error),
+    })
 }
 
 fn invalid_recording(path: &Path, error: io::Error) -> StorageError {
@@ -389,4 +391,27 @@ impl ProjectFiles {
         }
         report
     }
+}
+
+#[test]
+fn verification_distinguishes_filesystem_failures_from_repairable_corrupt_assets() {
+    // Source::copy_to can skip a corrupt previous asset on Save As. A read
+    // failure must propagate so Save As cannot silently discard a good copy.
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("take.wav");
+    let asset = Asset {
+        id: Id::new(),
+        kind: AssetKind::Recording,
+        path: "Assets/test/take.wav".into(),
+        bytes: 4,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    };
+    assert!(
+        matches!(verify_bytes(&asset, &path), Err(StorageError::Io(e)) if e.kind() == io::ErrorKind::NotFound)
+    );
+    fs::write(&path, b"RIFF").unwrap();
+    assert!(
+        matches!(verify_bytes(&asset, &path), Err(StorageError::Asset(_, message)) if message.contains("checksum"))
+    );
 }
