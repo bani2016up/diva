@@ -92,7 +92,12 @@ impl NoteEdit {
             }
             Mode::Move => {
                 let bar = Time::bars(n.start.floor());
-                let cell = ((n.start - bar).as_f64() * self.steps as f64).round() as i64;
+                // Keep ties exact in meters such as 11/8. A single bar
+                // times the grid resolution fits comfortably in i128.
+                let fraction = n.start - bar;
+                let denominator = i128::from(fraction.den());
+                let scaled = i128::from(fraction.num()) * i128::from(self.steps);
+                let cell = ((2 * scaled + denominator) / (2 * denominator)) as i64;
                 // An extension can make the very last legal onset too large
                 // to represent even though this note still fits at its target.
                 let snapped = Time::new(cell, self.steps)

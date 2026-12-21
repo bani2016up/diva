@@ -475,3 +475,30 @@ fn an_unrepresentable_first_cell_can_grow_into_an_exact_two_cell_gate() {
     click(&mut rt, "undo");
     assert!(rt.state.project().patterns[0].notes.is_empty());
 }
+
+#[test]
+fn dragging_at_half_a_grid_step_rounds_forward_in_an_imported_eleven_eight_phrase() {
+    let note = Note::new(60, Time::new(59, 44), Time::new(1, 44), 90);
+    let id = note.id;
+    let neighbor = Note::new(61, Time::new(58, 44), Time::new(1, 44), 100);
+    let (mut rt, osc, pid) = keyboard(vec![note, neighbor], 2);
+    rt.update(|s, _| {
+        assert!(s.apply(diva_domain::Command::SetMeter(diva_domain::Meter {
+            beats: 11,
+            denominator: 8
+        })))
+    });
+    rt.frame(0.);
+    click(&mut rt, &format!("next-page-{osc}"));
+    gesture(&mut rt, osc, (15.15 / 44., C4), (0., -1. / 12.), false);
+    let changed = rt
+        .state
+        .project()
+        .pattern(pid)
+        .unwrap()
+        .notes
+        .iter()
+        .find(|n| n.id == id)
+        .unwrap();
+    assert_eq!((changed.pitch, changed.start), (61, Time::new(15, 11)));
+}
