@@ -254,14 +254,14 @@ impl Routes {
                 rgb(ACCENT),
             );
         }
-        graph = graph.child(canvas(wire_layer).absolute(0., 0.).size(width, height));
         for (id, wire, signal) in &self.wires {
             let delta = wire.points.last().unwrap()[0] - wire.points[0][0];
             if delta >= 82. * camera.zoom {
                 graph = graph.child(s.cable_display(*id, *signal, wire.middle, camera.zoom));
             }
         }
-        graph
+        // Keep directional arrows and sloped wires continuous across compact telemetry plots.
+        graph.child(canvas(wire_layer).absolute(0., 0.).size(width, height))
     }
 
     pub fn ports(&self, mut graph: El, s: &Workspace, camera: Camera) -> El {

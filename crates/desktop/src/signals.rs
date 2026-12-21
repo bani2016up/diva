@@ -80,8 +80,15 @@ fn spectrum(reading: Option<&MeterReading>, w: f32, h: f32, color: Color, detail
     ] {
         shape = shape.rect([x(hz), 0., 0.8, height], rgb(0x33343a));
         if labels {
-            let label_x = (x(hz) - 8.).clamp(inset, w - 21.);
-            plot = plot.child(legend(name).absolute(label_x, h - 13.));
+            // Reserve the right-aligned 20 kHz label even at Master width.
+            let right = if name == "10k" { w - 40. } else { w - 18. };
+            let label_x = (x(hz) - 8.).clamp(inset, right);
+            let prefix = if detailed { "inspection" } else { "master" };
+            plot = plot.child(
+                legend(name)
+                    .key(format!("{prefix}-frequency-{name}"))
+                    .absolute(label_x, h - 13.),
+            );
         }
     }
     for value in [0., -24., -48., -72.] {
@@ -177,7 +184,41 @@ impl Workspace {
         } else {
             "Connect an output to monitor its waveform.".into()
         };
-        trace(signal, 242., 55., tint(self.project().branch_color(id)), 1.).help(title)
+        let peak = signal.iter().map(|sample| sample.abs()).fold(0., f32::max);
+        // Keep the oscilloscope readable across banks. Never amplify incoming silence or the audio.
+        let gain = if peak < 0.001 {
+            1
+        } else {
+            [32, 16, 8, 4, 2]
+                .into_iter()
+                .find(|factor| peak * *factor as f32 <= 1.)
+                .unwrap_or(1)
+        };
+        let mut view = trace(
+            signal,
+            242.,
+            55.,
+            tint(self.project().branch_color(id)),
+            1. / gain as f32,
+        )
+        .help(title);
+        if gain > 1 {
+            view = view.child(
+                el().key(format!("wave-scale-{id}"))
+                    .absolute(211., 2.)
+                    .size(29., 14.)
+                    .fill(rgb(WELL).alpha(0.86))
+                    .radius(2.)
+                    .center()
+                    .help("Waveform display magnification")
+                    .child(
+                        mono(format!("×{gain}"))
+                            .color(rgb(MUTED))
+                            .font(TextStyle::new(9., 500.).mono()),
+                    ),
+            );
+        }
+        view
     }
 
     pub fn master_levels(&self, mut body: El, id: Id, w: f32) -> El {

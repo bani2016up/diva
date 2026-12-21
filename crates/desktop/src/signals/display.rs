@@ -73,7 +73,7 @@ impl Workspace {
             return el();
         };
         let panel = el()
-            .absolute(at[0] - 27. * zoom, at[1] - 10. * zoom)
+            .absolute(at[0] - 27. * zoom, at[1] - 23. * zoom)
             .size(54., 20.)
             .origin(0., 0.)
             .scale(zoom)
@@ -94,9 +94,9 @@ impl Workspace {
         }
         if matches!(mode, SignalDisplay::SpectrumPeak | SignalDisplay::Peak) {
             let label = reading.map(|r| db(peak(r))).unwrap_or_else(|| "—".into());
-            let y = if mode == SignalDisplay::Peak { 2. } else { 21. };
             panel = panel.child(
-                el().absolute(0., y)
+                el().key(format!("signal-peak-{id}"))
+                    .absolute(0., 26.)
                     .size(54., 14.)
                     .fill(rune::Color::BLACK)
                     .center()

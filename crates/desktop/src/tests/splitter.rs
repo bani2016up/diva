@@ -216,3 +216,61 @@ fn live_instrument_inspector_distinguishes_a_held_midi_gate_from_the_release_tai
     rt.frame(0.);
     assert!(rt.find("analysis-decaying").is_some());
 }
+
+#[test]
+fn master_and_inspector_log_frequency_legends_do_not_overlap_at_working_size() {
+    let (mut rt, _, _, a, _) = direct_pair();
+    key_event_escape(&mut rt);
+    click(&mut rt, &format!("wire-{a}"));
+    for prefix in ["master", "inspection"] {
+        let mut right = 0.;
+        for name in ["20", "100", "1k", "10k", "20k"] {
+            let key = format!("{prefix}-frequency-{name}");
+            let [x, _, w, _] = rt.presented(&key).expect("log axis label").0;
+            assert!(x > right + 1., "{key} starts at {x}, prior edge {right}");
+            right = x + w;
+        }
+    }
+}
+
+#[test]
+fn wire_direction_and_audio_peaks_remain_visible_next_to_the_live_plot() {
+    let (rt, _, _, a, _) = direct_pair();
+    let (_, middle) = rt.find(&format!("wire-{a}")).unwrap();
+    let [_, y, _, h] = rt.presented(&format!("signal-spectrum-{a}")).unwrap().0;
+    assert!(y + h < middle, "spectrum covers the cable");
+    let [_, y, _, _] = rt.presented(&format!("signal-peak-{a}")).unwrap().0;
+    assert!(y > middle, "peak covers the cable");
+}
+
+#[test]
+fn a_quiet_instrument_gets_a_labeled_display_scale_without_changing_samples_or_meter_values() {
+    let mut p = Project::new("Soft bass");
+    let mut bass = Node::new(NodeKind::Instrument, "Bass", 510., 434.);
+    bass.color = 1;
+    let edge = Connection::new(&bass, Port::Out, p.master(), 0);
+    let id = edge.id;
+    let key = format!("wave-scale-{}", bass.id);
+    p.nodes.push(bass);
+    p.connections.push(edge);
+    let mut rt = project_window(p);
+    assert!(rt.find(&key).is_none());
+    for (sample, scaled) in [(0.01, true), (0., false), (1e-7, false), (0.9, false)] {
+        rt.update(|s, tx| {
+            s.status.signals.insert(
+                id,
+                diva_engine::MeterReading {
+                    peak_db: [-32.; 2],
+                    waveform: vec![-sample, sample, 0.],
+                    ..Default::default()
+                },
+            );
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(rt.find(&key).is_some(), scaled, "{sample}");
+        let reading = &rt.state.status.signals[&id];
+        assert_eq!(reading.peak_db, [-32.; 2]);
+        assert_eq!(reading.waveform, vec![-sample, sample, 0.]);
+    }
+}
