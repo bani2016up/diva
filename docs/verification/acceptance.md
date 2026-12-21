@@ -2,7 +2,7 @@
 
 The [delivery plan](../delivery.md#candidate-work-packages) defines the checks. The tables below link each check to its native evidence.
 Commit IDs identify the first implementation or a relevant regression fix. Later tests run against the combined workspace on `main`.
-The original design documents keep their planning context.
+The original design documents keep their planning context. See the [release report](release.md) for final build results.
 
 ## What plays
 

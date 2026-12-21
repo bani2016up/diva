@@ -4,6 +4,7 @@ The [decision index](decisions.md) assigns each contract to one specification.
 The [HTML study](../mockup/index.html) supplies the visual layout, gestures and Night Drive data.
 This record explains where the native implementation needs a choice beyond either reference.
 The [verification map](verification/acceptance.md) links the decisions to tests, listening notes and local commits.
+The [release report](verification/release.md) records the final app, example checksums and test environment.
 
 ## What changes for a musician
 
@@ -113,6 +114,10 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Quiet scopes show their magnification. Short bends keep the cable clickable and leave detailed readings in its inspector.
 
 ## Evidence boundaries
+
+The [note entry trial](verification/release.md#live-output) distinguishes cold instrument preparation from playing a loaded patch.
+The [native window trace](verification/desktop-performance.md#native-metal-presentation-trace) separates Metal presentation from visible changes to the scene.
+Short live samples cannot rule out rare stalls. Longer [offscreen runs](verification/desktop-performance.md#editing-matrix) included frames above 100 ms.
 
 The reference machine is an Apple Silicon Mac14,9 running macOS 27.2. The deployment floor was checked in binary metadata.
 There was no runtime test on macOS 13 or an Intel Mac. Distribution signing and notarization are outside this personal build.

@@ -42,6 +42,7 @@ The [native decision record](docs/native-decisions.md) explains the choices made
 
 ## Verify the build
 
+The [release report](docs/verification/release.md) identifies the tested code, commands, measurements and WAV checksums.
 The [verification map](docs/verification/acceptance.md) follows the delivery gates from the first two-bar phrase to a portable arrangement.
 
 ```sh
@@ -64,6 +65,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Create a song from scratch, move its folder and export a selection | [Blank project session](docs/verification/session.md) |
 | Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
 | Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
+| Keyboard focus, menu behavior and visual comparison | [Independent editor review](docs/verification/review-desktop.md) |
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
