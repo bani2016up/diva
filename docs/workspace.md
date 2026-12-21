@@ -273,7 +273,7 @@ Select a placement and click **Edit** to center the Oscillator. Its piano roll s
 | Click an empty spot | Place the current recording once. Round its length up to the snap grid, stopping at the next placement. Extend the song when necessary. |
 | Drag on the waveform or click **Offset** | Set the source start directly or enter seconds. The timeline start and duration stay fixed. |
 | Click **Window** | Enter a positive duration in bars. See the corresponding time in seconds. |
-| Drag either timeline edge | The left edge moves the source start. The right edge changes the window. Drag back to restore material. |
+| Drag either timeline edge | The left edge moves the source start. Dragging back to source zero restores the full available section, even across a partial snap interval. The right edge changes the window. |
 | Shift-click, drag, Option-drag, **⌘D**, Delete or Esc | Use the same selection, move, copy, repeat, deletion and cancellation gestures as for patterns. A mixed selection moves or copies as one edit. |
 
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.

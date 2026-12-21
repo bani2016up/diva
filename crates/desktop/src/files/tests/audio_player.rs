@@ -322,3 +322,48 @@ fn audio_player_exports_the_selected_flac_window_in_the_native_file_flow() {
     assert_eq!(bytes.len(), 44 + 48000 * 6);
     assert!(bytes[44..].iter().any(|b| *b != 0));
 }
+
+#[test]
+fn audio_player_restores_left_trim_after_the_window_minimum_left_a_partial_grid_step() {
+    let (mut rt, player) = draft();
+    let (a, _) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, a, 1., 2.);
+    click(&mut rt, &format!("window-duration-{player}"));
+    enter(&mut rt, "1.6");
+    let original = rt.state.session.snapshot();
+    let clip = format!("clip-{id}");
+    at(&mut rt, &clip, (0.02, 0.5), (1.5 / 1.6, 0.), false);
+    let p = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(
+        (p.duration, p.offset_nanos),
+        (Time::new(1, 4), 2_700_000_000)
+    );
+    at(&mut rt, &clip, (0.02, 0.5), (-1.5 / 0.25, 0.), false);
+    let restored = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(restored.offset_nanos, 0);
+    assert_eq!(rt.state.session.snapshot(), original);
+}
+
+#[test]
+fn audio_player_restores_a_left_trim_after_switching_to_coarser_snap() {
+    let (mut rt, player) = draft();
+    let (a, _) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, a, 1., 2.);
+    let original = rt.state.session.snapshot();
+    let clip = format!("clip-{id}");
+    click(&mut rt, "snap");
+    click(&mut rt, "snap-8");
+    at(&mut rt, &clip, (0.02, 0.5), (0.375 / 2., 0.), false);
+    assert_eq!(
+        rt.state.project().audio_placement(id).unwrap().offset_nanos,
+        750_000_000
+    );
+    click(&mut rt, "snap");
+    click(&mut rt, "snap-4");
+    at(&mut rt, &clip, (0.02, 0.5), (-0.5 / 1.625, 0.), false);
+    assert_eq!(
+        rt.state.project().audio_placement(id).unwrap().offset_nanos,
+        0
+    );
+    assert_eq!(rt.state.session.snapshot(), original);
+}

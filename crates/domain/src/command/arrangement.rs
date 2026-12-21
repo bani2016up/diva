@@ -1,7 +1,39 @@
 use crate::{AudioPlacement, Error, Id, Pattern, Placement, Project, Time};
 use std::collections::HashSet;
 
+fn nanos_at(at: Time, seconds_per_bar: f64) -> Result<u128, Error> {
+    std::time::Duration::try_from_secs_f64(at.as_f64() * seconds_per_bar)
+        .map(|t| t.as_nanos())
+        .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))
+}
+
 impl Project {
+    /// Earliest recoverable left edge. Snap controls the drag delta, never
+    /// the source boundary. Use the same rounded endpoints as `trim_audio`.
+    pub fn audio_start_limit(&self, clip: &AudioPlacement) -> Time {
+        let seconds = self.seconds_per_bar();
+        let Ok(start) = nanos_at(clip.start, seconds) else {
+            return clip.start;
+        };
+        let zero = start.saturating_sub(u128::from(clip.offset_nanos));
+        let bars = zero as f64 / 1e9 / seconds;
+        let mut limit = clip.start;
+        // Prefer exact editor times (up to six decimal places). A manually
+        // entered nanosecond offset may need a finer fraction of a bar.
+        for scale in [1_000_000, 1_000_000_000, 1_000_000_000_000] {
+            let ticks = bars * scale as f64;
+            if ticks >= i64::MAX as f64 {
+                break;
+            }
+            let nearest = Time::new(ticks.round() as i64, scale);
+            if nanos_at(nearest, seconds).ok() == Some(zero) {
+                return nearest.min(clip.start);
+            }
+            limit = limit.min(Time::new(ticks.ceil() as i64, scale));
+        }
+        limit
+    }
+
     pub(super) fn pattern_mut(&mut self, id: Id) -> Result<&mut Pattern, Error> {
         self.patterns
             .iter_mut()
@@ -28,12 +60,7 @@ impl Project {
         let slice = self.audio_placement_mut(id)?;
         // Round absolute endpoints so adjacent trims telescope exactly. Rounding
         // each drag separately can put a later restore a nanosecond before zero.
-        let position = |at: Time| {
-            std::time::Duration::try_from_secs_f64(at.as_f64() * seconds)
-                .map(|t| t.as_nanos())
-                .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))
-        };
-        let elapsed = position(start)?.abs_diff(position(slice.start)?);
+        let elapsed = nanos_at(start, seconds)?.abs_diff(nanos_at(slice.start, seconds)?);
         let elapsed = u64::try_from(elapsed)
             .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))?;
         let offset = slice.offset_nanos;

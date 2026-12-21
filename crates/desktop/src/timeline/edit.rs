@@ -287,17 +287,22 @@ impl Workspace {
             Edit::Move => Command::MovePlacements(self.selected.clone(), delta),
             Edit::Copy => Command::CopyPlacements(self.selected.clone(), delta),
             Edit::Start => {
-                let available = if let Some(audio) = original.audio_placement(id) {
-                    // A left edge can restore only as much recording as precedes its offset.
-                    let ticks = (audio.offset_nanos as f64 + 1.) / 1e9 / original.seconds_per_bar()
-                        * axis.snap as f64;
-                    Time::new(ticks.floor() as i64, axis.snap)
+                let requested = (p.start + delta).min(p.end() - step);
+                let start = if let Some(audio) = original.audio_placement(id) {
+                    let limit = original.audio_start_limit(audio);
+                    // Reaching the original source edge must restore it even if
+                    // the nearest grid line rounds back into the recording.
+                    if d.dx < 0. && axis.x(p.start) + d.dx <= axis.x(limit) + 0.5 {
+                        limit
+                    } else {
+                        requested.max(limit)
+                    }
                 } else {
                     let midi = original.placement(id).expect("validated placement");
-                    midi.offset / midi.rate
+                    requested
+                        .max(p.start - midi.offset / midi.rate)
+                        .max(Time::ZERO)
                 };
-                let earliest = (p.start - available).max(Time::ZERO);
-                let start = (p.start + delta).clamp(earliest, p.end() - step);
                 Command::Trim(id, start, p.end())
             }
             Edit::End => {

@@ -220,3 +220,37 @@ fn repeated_left_trims_and_one_restore_return_to_the_same_source_at_fractional_t
         assert_eq!(s.project().audio_placement(clip.id), Some(&clip));
     }
 }
+
+#[test]
+fn the_left_audio_limit_uses_source_zero_independently_of_the_current_grid() {
+    let (mut session, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::new(1_234_567, 1_000_000), Time::new(8, 5));
+    session.execute(AddAudioPlacement(clip.clone())).unwrap();
+    for tempo in [40., 110., 123.45, 240.] {
+        session.execute(SetTempo(tempo)).unwrap();
+        session
+            .execute(Trim(clip.id, clip.end() - Time::new(1, 4), clip.end()))
+            .unwrap();
+        let p = session.project();
+        let start = p.audio_start_limit(p.audio_placement(clip.id).unwrap());
+        assert_eq!(start, clip.start, "tempo {tempo}");
+        session.execute(Trim(clip.id, start, clip.end())).unwrap();
+        assert_eq!(session.project().audio_placement(clip.id), Some(&clip));
+        session
+            .execute(SetRecordingOffset(clip.id, 123_456_789))
+            .unwrap();
+        let p = session.project();
+        let start = p.audio_start_limit(p.audio_placement(clip.id).unwrap());
+        session.execute(Trim(clip.id, start, clip.end())).unwrap();
+        assert_eq!(
+            session
+                .project()
+                .audio_placement(clip.id)
+                .unwrap()
+                .offset_nanos,
+            0
+        );
+        assert!(session.undo());
+        assert!(session.undo());
+    }
+}

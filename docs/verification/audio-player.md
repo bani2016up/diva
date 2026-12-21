@@ -12,7 +12,7 @@ cargo test --locked --offline -p diva-desktop -- audio_player
 
 | Check | Evidence |
 | --- | --- |
-| Stable IDs, stereo output, invalid routes, mixed selection and Undo | [Domain tests](../../crates/domain/tests/audio_player.rs) cover alternate takes, collisions, copy, repeat, deletion and exact restoration after successive trims. |
+| Stable IDs, stereo output, invalid routes, mixed selection and Undo | [Domain tests](../../crates/domain/tests/audio_player.rs) cover alternate takes, collisions, copy, repeat, deletion and exact restoration after successive trims, a partial grid step or a grid change. |
 | Natural speed | [Engine tests](../../crates/engine/src/audio_player_tests.rs) use a 24 kHz stereo ramp with opposite channel signs. Output runs at 44.1 and 48 kHz in requests of 1, 37, 128 and 1,001 frames. |
 | Discontinuities | Compare a continuous render with seek, Pause and resume, a transport loop inside the final A and an export starting inside it. Check exact file-end silence. |
 | Mix and tail | Solo an Instrument, then include the player. Compare pre/post taps and mute. Check the surviving 40 ms delay after the source stops. |
