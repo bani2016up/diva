@@ -1,0 +1,96 @@
+# VST3 host checks
+
+The [shared host](../vst3.md) loaded a native arm64 VST3 bundle, classified five audio classes and rendered MIDI and audio.
+Save As, relocation and restoration preserved two independent instances of one product.
+The trial covered the adapter and the storage layer. No audio device, editor window or commercial plugin was involved.
+
+## Reproduce
+
+Run from the repository root on macOS with Rust and the Command Line Tools installed.
+
+```sh
+cargo test --locked -p diva-vst3
+cargo clippy --locked -p diva-vst3 -p diva-vst3-fixture --all-targets -- -D warnings
+```
+
+The [host executable](../../crates/vst3/tests/host.rs) uses a custom test harness to exercise main-thread initialization.
+It builds the [test plugin](../../crates/vst3-fixture/src/lib.rs) offline from the locked workspace and creates temporary bundles.
+The scanner subprocess uses the same entry point as the desktop.
+No installation into the user's Library is required.
+
+To test the desktop scanner with the same module, leave the fixture in a fresh directory under `target`.
+
+```sh
+cargo build --locked -p diva-desktop -p diva-vst3-fixture
+root=$(mktemp -d "$PWD/target/vst3-test.XXXXXX")
+contents="$root/Diva Tests.vst3/Contents"
+mkdir -p "$contents/MacOS"
+cp target/debug/libdiva_vst3_fixture.dylib "$contents/MacOS/Test"
+plutil -create xml1 "$contents/Info.plist"
+plutil -insert CFBundleExecutable -string Test "$contents/Info.plist"
+plutil -insert CFBundleIdentifier -string org.diva.fixture "$contents/Info.plist"
+plutil -insert CFBundlePackageType -string BNDL "$contents/Info.plist"
+target/debug/diva --scan-vst3 "$root"
+```
+
+The result contains classes, buses, role eligibility and failures in JSON.
+An unsuccessful probe produces a nonzero command exit status while retaining the other results.
+With no explicit root, `--scan-vst3` probes installed bundles in the [standard directories](../vst3.md#ownership-and-failures).
+Scanning executes third-party native code in child processes. Only scan trusted locations.
+
+## Native fixture results
+
+The December 21, 2026 run used Mac14,9, macOS 27.2 build 26B123, Rust 1.100.1 and the debug profile.
+The host and plugin both used `aarch64-apple-darwin`.
+`file` reported arm64 for the desktop executable and the test library.
+`otool -l` reported macOS 13.0 as their deployment floor and SDK 27.2.
+The version of every class below was 0.1.0, vendor Diva Tests.
+
+| Class | Buses | Verified behavior |
+| --- | --- | --- |
+| Pulse | Event input, stereo output | A note started at offset 46 of 128. It ended at offset 2 of the next five-frame block. Reset cleared a held note. |
+| Drums | Event input, three stereo outputs | Kick, Snare and Overheads started at offsets 1, 2 and 3. Velocities 127, 64 and 32 remained separate. |
+| Echo | Stereo main input, stereo sidechain, stereo output | A signed stereo impulse emerged at half gain after three frames. The echo arrived four frames later at quarter gain. The inactive sidechain stayed separate. |
+| Hybrid | Event input and output, stereo input and output | Both roles were available. The processor combined a note and audio. It observed 90 BPM and three quarter notes at frame 96,000 at 48 kHz. It reported an infinite tail. |
+| Surround | Six-channel output | Discovery retained the 5.1 speaker mask. Both roles reported the unsupported layout. |
+
+The scanner skipped the separate controller class and followed a directory cycle only once.
+Rescanning after installation found the new classes.
+A bad bundle, a probe exiting with code 42 and a probe sleeping for 30 seconds produced separate failures.
+The one-second timeout terminated the sleeping child. This matrix took 1.377 seconds on the recorded host run.
+A pre-existing live instance retained its state and sustained tone across the failed probes.
+
+The test rejected stale bus metadata and preparation from a worker thread.
+A native counter verified controller and processor teardown, including retirement through the main queue.
+Out-of-range or unordered events, more than 4,096 transitions, mismatched buffers and nonfinite output failed without exposing a stale block.
+
+The storage test set different opaque gain and controller bytes for two Pulse instances.
+A normal Save As wrote only the manifest. Reopening its moved directory preserved all requirements.
+New offline instances reproduced amplitudes 0.5 and 0.25 for the same note.
+Mismatched nodes, products, versions, duplicate classes and malformed state streams were rejected.
+A separate Echo restored from an active instance had independent delay memory.
+
+## Timing
+
+The [timing loop](../../crates/vst3/tests/host.rs) ran a Pulse instance into an Echo instance on an ordinary worker thread.
+Each block had one attack and one release. Both processors used stereo 32-bit floating-point audio at 120 BPM in 4/4.
+These are elapsed times on the host test run at `c5fb1a9`, including scheduling delays.
+Each row covers 512 consecutive blocks without pacing.
+
+| Mode | Sample rate | Frames | p50 | p99 | Maximum | Longer than one block |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Live | 48,000 Hz | 64 | 136 µs | 435 µs | 950 µs | 0 |
+| Live | 48,000 Hz | 128 | 270 µs | 770 µs | 1,367 µs | 0 |
+| Offline | 44,100 Hz | 256 | 518 µs | 703 µs | 907 µs | 0 |
+
+An earlier run at 44,100 Hz recorded one 8.732 ms offline block above its 5.805 ms audio duration.
+Offline rendering has no device deadline. No device dropout rate can be derived from this experiment.
+The test executable counted zero Rust host heap allocations and deallocations during the measured loops and resets.
+It does not observe an independently linked plugin's allocator.
+
+## Commercial and platform coverage
+
+No commercial plugin was tested. Neither standard VST3 installation directory existed on this Mac at inspection time.
+There was no runtime test on Intel, macOS 13 or another Mac.
+The fixture is a deterministic implementation of the VST3 ABI.
+It cannot establish compatibility with another vendor's initialization, content libraries, GUI or licensing.

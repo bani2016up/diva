@@ -11,12 +11,13 @@ The first native target is macOS. Diva will use Rust, Rune and its own [audio en
 | Device access on macOS | [Core Audio](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/CoreAudioOverview/WhatisCoreAudio/WhatisCoreAudio.html) through [CPAL](https://github.com/RustAudio/cpal) | CPAL is the first adapter to evaluate. |
 | Sound synthesis and effects | Evaluate [FunDSP](https://github.com/SamiPerttu/fundsp) components inside individual Instruments and effects | Select algorithms after listening tests and CPU measurements. |
 | Sampler | [sfizz and local SFZ](instruments.md) | First native implementation. Verify patch support and loading costs. |
+| Post-V1 VST3 | [Rust bindings and Core Foundation](vst3.md#decision) | [Native fixture checks](verification/vst3.md) cover discovery, processing and state. |
 | Project and export | [Versioned JSON, collected assets and offline stereo WAV](project.md) | Engine and file workers operate on immutable project revisions. |
 | External MIDI devices | [midir](https://github.com/Boddlnagg/midir) through Core MIDI | Deferred beyond V1. Internal Oscillator events stay in the engine. |
 
 [Firewheel](https://github.com/BillyDM/firewheel) is a useful reference for compiling an acyclic audio graph and supporting custom processors. Diva needs direct control over shared processing, [Splitter alignment](audio-engine.md#keeping-parallel-paths-aligned) and state across edits. Keep those rules in Diva.
 
-Library versions remain open. See the [product scope](product.md#scope-from-the-brief) for recording, export and plugin hosting.
+The [VST3 host decision](vst3.md#decision) lists the selected dependency versions and licenses. See the [product scope](product.md#scope-from-the-brief) for recording, export and plugin hosting.
 
 ## From Master to headphones
 

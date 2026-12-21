@@ -1,0 +1,139 @@
+# macOS VST3 host
+
+Diva uses one [Rust adapter](../crates/vst3/src/lib.rs) for both Instrument and Effect roles.
+The adapter discovers installed classes, prepares instances and processes audio independently of a window or device.
+The [host checks](verification/vst3.md) cover native test plugins on Apple Silicon.
+
+This is the foundation for [#13](https://github.com/bani2016up/diva/issues/13).
+The editor and render plan still use their existing implementations.
+Opening a project never loads an executable named by its manifest.
+
+## Decision
+
+Use Rust bindings and Core Foundation for macOS 13 or later.
+Probe each bundle in a disposable process.
+Run explicitly selected, trusted processors in Diva's address space.
+
+| Question | Rust adapter, selected | Steinberg SDK bridge, considered |
+| --- | --- | --- |
+| Native dependency | [vst3 0.3.0](https://github.com/coupler-rs/vst3-rs) provides generated COM bindings. Diva implements the host interfaces it uses. | Build a C++ and Objective-C++ bridge against the [VST 3.8.0 SDK](https://github.com/steinbergmedia/vst3sdk). Export a separate C interface to Rust. |
+| Module ownership | Keep the CFBundle alive through the last COM release. Main-thread ownership is explicit in the Rust adapter. | Reuse the SDK's [macOS module loader](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module_mac.mm) and [PlugProvider](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/plugprovider.cpp). Bridge their lifetimes to Rust handles. |
+| Rendering | Bind preallocated channel buffers and events to the existing Rust renderer's frame format. The adapter owns the unsafe calls. | Translate buffers and errors across a second interface. The SDK supplies more hosting helpers and examples. |
+| Editor | A future AppKit window can provide its NSView to the controller's plug view. | The same view contract applies. The SDK supplies an [editor host example](https://github.com/steinbergmedia/vst3_public_sdk/tree/master/samples/vst-hosting). |
+| Failure boundary | The scanner isolates bundle failures. A crash or hang inside an active processor can still crash or stall Diva. | Linking a C++ bridge offers the same process boundary. Isolating processing also requires audio, event, UI and state exchange between processes. |
+
+Rust keeps scheduling, sample storage and control ownership in the existing toolchain.
+Its cost is maintaining the host side of an unsafe ABI.
+The comparison used source review of the SDK and native trials of the Rust adapter. No C++ performance comparison was run.
+
+The [SDK interface version](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/vsttypes.h) is 3.8.0.
+The [SDK license](https://github.com/steinbergmedia/vst3sdk/blob/master/LICENSE.txt) is MIT.
+Diva builds from [Cargo.lock](../Cargo.lock) without downloading or linking the C++ SDK.
+These dependencies have separate licenses from any installed plugin.
+
+| Dependency | Use | License |
+| --- | --- | --- |
+| vst3 0.3.0, com-scrape-types 0.1.1 | VST3 interfaces, COM ownership and host callbacks | MIT or Apache-2.0 |
+| core-foundation-sys 0.8.7 | macOS bundle functions | MIT or Apache-2.0 |
+| objc2 0.6.5 | Main-thread checks and autorelease pools | MIT |
+| dispatch2 0.3.1 | Return retired processors to the main queue | MIT, Apache-2.0 or Zlib |
+| base64 0.22.1 | Encode opaque streams in project JSON | MIT or Apache-2.0 |
+| libloading 0.9.1 | Test-only lifecycle observation | ISC |
+
+## Ownership and failures
+
+```mermaid
+flowchart LR
+    W["Control worker"] -->|"One bundle per process"| P["Probe · main thread"]
+    P -->|"Metadata or failure"| W
+    W -->|"Trusted local class"| M["Diva main thread"]
+    S["Project requirement"] -->|"Class ID, node ID and state"| M
+    M -->|"Prepare"| L["Live instance"]
+    M -->|"Prepare separately"| O["Offline instance"]
+    L -->|"Return ownership"| M
+    O -->|"Return ownership"| M
+    M -->|"Capture streams"| S
+```
+
+[Discovery](../crates/vst3/src/scan.rs) uses the user and system `Library/Audio/Plug-Ins/VST3` directories and the app's `Contents/VST3`.
+An explicit scan can supply different roots. Walk nested directories once per canonical path. Stop at bundle boundaries.
+Rescans rebuild a separate catalog. A failed probe never replaces an open project or its running instance.
+
+Call `diva_vst3::command()` at executable entry before UI, project or device startup.
+The probe runs the same executable with one bundle path.
+The parent drains up to 4 MiB of output, rejects malformed replies and terminates an overdue probe.
+The CLI allows ten seconds per bundle. A caller of `scan` supplies its own timeout.
+An isolated probe can still execute arbitrary native plugin code with the user's permissions. It provides no security sandbox.
+
+The main thread calls `Installed::prepare` or `Installed::restore` before transferring an instance to a renderer.
+It checks the selected class, current buses and requested setup again.
+Preparation failure drops the candidate. Keep the existing plan until the candidate succeeds.
+
+The renderer alone calls `Instance::process` and `reset` while it owns the instance.
+Return ownership before capturing state or disposing of an instance.
+A control worker can retire the instance asynchronously through the main queue.
+Keep teardown outside the audio callback. The main run loop must still be servicing that queue.
+
+## Discovery and rendering contract
+
+[Steinberg's component interface](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstcomponent.h) describes buses independently by medium, direction and index.
+The adapter enumerates every audio class in the factory, including multiple classes in one bundle.
+The filename only identifies a bundle candidate.
+A class can support both roles.
+
+| Capability | Current contract |
+| --- | --- |
+| Instrument | Require a main event input and a main audio output. Send notes to the first main event input. Any audio inputs receive silence. |
+| Effect | Require exactly one main audio input and at least one main audio output. Supply one mixed input block. A class with an event input can also receive notes. |
+| Audio buses | Preserve names, indices, default activation, main or auxiliary status, channel counts and speaker masks. Activate every output. Leave sidechain inputs inactive with zeroed storage. |
+| Layout | Use the plugin's reported mono or stereo layouts. Request those arrangements and verify the result. A mono input receives the mean of left and right. Duplicate a mono output into both channels. |
+| Other configurations | Reject unsupported counts, speaker masks and sample formats. Report the reason for each role. Skip controller classes in the product list. Event outputs remain inactive. |
+
+The scanner reports the advertised layout. It does not exhaustively search alternative channel arrangements.
+An individual product may still reject negotiation, activation or a sample rate.
+The host accepts 32-bit floating-point audio, 8–384 kHz and a maximum block size of 1–16,384 frames.
+It limits each media and direction pair to 128 buses and each bundle to 4,096 classes.
+
+The [processing interface](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h) takes one call per block across all active outputs.
+Read `Instance::output` by audio bus index before processing the next block.
+Provide a positive frame count up to the prepared maximum and at most 4,096 ordered notes per block.
+Offsets use the half-open interval `[0, frames)`. A velocity of zero releases a pitch on MIDI channel 1.
+The scheduler supplies release-before-attack order for equal offsets.
+
+Supply the project frame, tempo, meter and playing state for each block.
+The adapter computes musical position and bar start from the constant song tempo.
+A reset stops processing and invalidates the previous output. The next valid block starts processing again.
+The plugin owns voice and delay history. Verify its reset behavior before relying on it for loop transitions.
+
+Preparation reads technical latency and finite or infinite tail length in frames.
+Processing errors and nonfinite samples invalidate every output of the failed block.
+The caller applies the [renderer fault policy](audio-engine.md#changes-during-playback).
+The adapter provides no automatic recovery from native crashes. Third-party code can allocate, block or miss a deadline inside a callback.
+
+## State and editor boundary
+
+The [project contract](project.md#manual-projects) stores one requirement per instance.
+The adapter keeps a local bundle path only in the machine's scan result.
+Resolve by the 32-digit hexadecimal class ID. Reject duplicate matches, vendor mismatches and different reported versions.
+A factory without extended version metadata is recorded as `unknown`. Compatibility cannot be inferred from that value.
+
+`Instance::requirement` captures the component and optional controller streams on the main thread.
+Each stream has a 16 MiB limit. Exceeding it fails the snapshot.
+`Installed::restore` validates the class, node, role and saved layout before loading.
+Restore the component first. Then give the controller a fresh copy of the component stream followed by its own optional stream.
+Separate controllers initialize and terminate independently. Combined controllers share the component's lifetime.
+These rules follow the [VST3 lifecycle and threading model](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/API+Documentation/Index.html).
+
+The host preserves the plugin's opaque project bytes. Diva cannot inspect their internal format or guarantee a vendor omits private metadata.
+Diva never searches for or collects activation files, executables or external library content.
+A successful load cannot prove the plugin found all of its own samples.
+
+| Follow-up | Boundary |
+| --- | --- |
+| [#14](https://github.com/bani2016up/diva/issues/14) | Missing dependencies, replacement, disable and re-enable. Preserve unresolved data without instantiation. |
+| [#15](https://github.com/bani2016up/diva/issues/15) | Parameter IDs, host edits, controller notifications, automation and windows. Use [IPlugView](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/gui/iplugview.h) with an NSView on the main thread. |
+| [#16](https://github.com/bani2016up/diva/issues/16) | Instrument node integration, audition and routing of individual output buses. |
+| [#17](https://github.com/bani2016up/diva/issues/17) | Effect node integration, bypass, latency compensation, runtime changes and export trimming. |
+
+The current host does not implement host message creation, parameter queues, editor windows or dynamic topology changes.
+The Add node browser stays unchanged.

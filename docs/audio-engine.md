@@ -107,6 +107,14 @@ Input x ──┬── Effect with 240 frames of latency ──┬──▶ A
 
 At unity gain, A + B recovers the aligned input within floating-point precision. Compare before clipping. With zero technical latency, the usual rule is `B = x − A`. An intentional echo still appears in A and cancels in the sum.
 
+### External processors
+
+The [post-V1 VST3 adapter](vst3.md#discovery-and-rendering-contract) accepts prepared live and offline instances.
+The caller supplies transport, block-relative notes and the mixed input for an Effect.
+Read each audio output of one processing call before advancing the instance.
+Report technical latency and tail length separately. A failed block exposes no output.
+The [native fixture checks](verification/vst3.md) exercise this boundary independently of the V1 render plan.
+
 ## Changes during playback
 
 | Edit | Work required |
