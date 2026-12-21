@@ -505,3 +505,78 @@ fn case_aliases_of_the_project_are_protected_from_export() {
         assert_eq!(fs::read(manifest).unwrap(), expected);
     }
 }
+
+#[test]
+fn the_suggested_export_is_portable_and_cannot_escape_through_the_project_name_or_a_link() {
+    use std::os::unix::fs::symlink;
+    let mut song = phrase();
+    let dir = tempdir().unwrap();
+    assert_eq!(
+        song.files.suggested_wav(&song.project),
+        Path::new("Delivery.wav")
+    );
+    song.files
+        .save_as(&song.project, dir.path(), "Portable")
+        .unwrap();
+    let root = song.files.root().unwrap();
+    let target = song.files.suggested_wav(&song.project);
+    assert_eq!(target, root.join("Exports/Delivery.wav"));
+    let options = two_bars(&song.project);
+    let cancel = song.files.export(
+        &song.project,
+        &target,
+        &options,
+        ExportConsent::default(),
+        |_| false,
+    );
+    assert!(matches!(cancel, Err(StorageError::Cancelled)));
+    assert!(!root.join("Exports").exists());
+    song.files
+        .export(
+            &song.project,
+            &target,
+            &options,
+            ExportConsent::default(),
+            |_| true,
+        )
+        .unwrap();
+    assert!(target.is_file());
+    song.project.name = "../Elsewhere/Take:2".into();
+    let safe = song.files.suggested_wav(&song.project);
+    assert_eq!(safe.parent().unwrap(), root.join("Exports"));
+    assert!(!safe.file_name().unwrap().to_string_lossy().contains(':'));
+    fs::rename(root.join("Exports"), dir.path().join("Saved")).unwrap();
+    let outside = tempdir().unwrap();
+    symlink(outside.path(), root.join("Exports")).unwrap();
+    let result = song.files.export(
+        &song.project,
+        &safe,
+        &options,
+        ExportConsent::default(),
+        |_| true,
+    );
+    assert!(matches!(result, Err(StorageError::UnsafePath(_))));
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn export_estimate_and_worker_share_the_same_duration_and_riff_limits() {
+    let source = phrase();
+    let mut options = two_bars(&source.project);
+    assert_eq!(options.frames(&source.project).unwrap(), 192_000);
+    options.tail_seconds = 0.5;
+    assert_eq!(options.frames(&source.project).unwrap(), 216_000);
+    options.tail_seconds = 0.;
+    options.end = Time::new(1, 1_000_000);
+    assert!(matches!(
+        options.frames(&source.project),
+        Err(StorageError::Invalid(_))
+    ));
+    let mut giant = source.project.clone();
+    giant.length = Time::bars(1_000_000);
+    options.end = giant.length;
+    assert!(matches!(
+        options.frames(&giant),
+        Err(StorageError::TooLarge)
+    ));
+}

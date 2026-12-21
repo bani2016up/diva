@@ -95,6 +95,39 @@ impl ProjectFiles {
             .map(|location| location.root.as_path())
     }
 
+    /// Scratch projects provide a filename to the native picker. Saved projects also have a
+    /// project-local Exports folder, created lazily after render preflight.
+    pub fn suggested_wav(&self, project: &Project) -> PathBuf {
+        let safe = project.name.trim().replace(['/', '\\', ':', '\0'], "-");
+        let stem: String = safe.trim_matches([' ', '.']).chars().take(60).collect();
+        let stem = if stem.is_empty() { "Untitled" } else { &stem };
+        let folder = self
+            .root()
+            .map(|root| root.join("Exports"))
+            .unwrap_or_default();
+        folder.join(format!("{stem}.wav"))
+    }
+
+    pub(crate) fn export_parent(&self, parent: &Path, create: bool) -> Result<PathBuf> {
+        let Some(root) = self.root().filter(|root| root.join("Exports") == parent) else {
+            return Ok(parent.canonicalize()?);
+        };
+        if root.canonicalize()? != root {
+            return Err(StorageError::UnsafePath(root.into()));
+        }
+        match fs::symlink_metadata(parent) {
+            Ok(meta) if !meta.is_dir() => return Err(StorageError::UnsafePath(parent.into())),
+            Ok(_) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if create {
+                    fs::create_dir(parent)?;
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(parent.into())
+    }
+
     pub(crate) fn export_path(&self, target: &Path, replace: bool) -> Result<PathBuf> {
         let name = target
             .file_name()
@@ -102,8 +135,8 @@ impl ProjectFiles {
         let parent = target
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .canonicalize()?;
+            .unwrap_or(Path::new("."));
+        let parent = self.export_parent(parent, false)?;
         let destination = parent.join(name);
         let under_assets = |root: &Path| {
             destination

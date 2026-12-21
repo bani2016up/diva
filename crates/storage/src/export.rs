@@ -32,6 +32,21 @@ impl ExportOptions {
             normalize: false,
         }
     }
+
+    /// Validate the requested stereo duration and RIFF capacity without preparing a sampler.
+    pub fn frames(&self, project: &Project) -> Result<u64> {
+        self.layout(project).map(|(frames, _)| frames)
+    }
+
+    fn layout(&self, project: &Project) -> Result<(u64, Vec<u8>)> {
+        let frames = frames_for_range(project, self.rate, self.start, self.end, self.tail_seconds)?;
+        if frames == 0 {
+            return Err(StorageError::Invalid(
+                "Choose a range of at least one sample frame",
+            ));
+        }
+        Ok((frames, self.format.header(frames, self.rate)?))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
@@ -77,8 +92,7 @@ impl ProjectFiles {
             tail_seconds,
             normalize,
         } = *options;
-        let frames = frames_for_range(project, rate, start, end, tail_seconds)?;
-        let header = format.header(frames, rate)?;
+        let (frames, header) = options.layout(project)?;
         let target = self.export_path(target, consent.replace)?;
         let parent = target.parent().expect("absolute export destination");
         update(&mut progress, 0.)?;
@@ -87,6 +101,9 @@ impl ProjectFiles {
             return Err(StorageError::Unresolved(issues));
         }
         let mut renderer = Offline::new(project, &paths, rate, start, end, tail_seconds)?;
+        if self.export_parent(parent, true)? != parent {
+            return Err(StorageError::UnsafePath(parent.into()));
+        }
         let mut output = NamedTempFile::new_in(parent)?;
         output.write_all(&header)?;
         let mut spool = if normalize {

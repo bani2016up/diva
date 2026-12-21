@@ -57,3 +57,10 @@ An integration test first failed on the missing adapter method, then cancelled a
 A temporary directory under the destination contains all new banks until publication.
 The chosen folder remained empty after cancellation, and retrying the same name created a complete portable project.
 All 26 storage checks and strict adapter Clippy passed after the change.
+
+The export dialog also needs frame and destination previews.
+Tests first failed on absent `suggested_wav` and `ExportOptions::frames`.
+The frame preview and actual export now share range, minimum frame and RIFF capacity checks.
+The suggested filename cannot add path components, and a linked Exports directory is rejected.
+The worker creates Exports only after validating the snapshot, dependencies and render plan.
+All 28 storage tests passed with these two checks.
