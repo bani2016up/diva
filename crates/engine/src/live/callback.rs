@@ -64,6 +64,9 @@ impl Callback {
 
     fn activate(&mut self, slot: &mut Option<Box<Graph>>) {
         if let (Some(active), Some(next)) = (&mut self.graph, &mut *slot) {
+            if active.player.same_project(&next.player) {
+                next.levels.adopt(&active.levels);
+            }
             active.player.replace(&mut next.player);
             std::mem::swap(&mut active.levels, &mut next.levels);
         } else {

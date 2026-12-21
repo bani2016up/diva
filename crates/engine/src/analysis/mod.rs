@@ -85,7 +85,7 @@ impl Published {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Peak {
     values: [f32; 2],
     until: [u64; 2],
@@ -160,6 +160,17 @@ impl Levels {
 
     pub fn published(&self) -> Arc<Published> {
         Arc::clone(&self.published)
+    }
+
+    pub fn adopt(&mut self, old: &Self) {
+        self.now = old.now;
+        self.master = old.master;
+        for (id, meter) in &mut self.signals {
+            if let Some(previous) = old.signals.get(id) {
+                *meter = *previous;
+            }
+        }
+        self.idle(0);
     }
 
     pub fn reset_clip(&mut self) {

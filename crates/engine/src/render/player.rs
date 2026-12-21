@@ -100,13 +100,18 @@ impl Player {
 
     /// Hand the entire retired graph back to the control thread, including all voices.
     pub fn replace(&mut self, next: &mut Self) {
-        if self.plan.score.topology.project == next.plan.score.topology.project {
+        if self.same_project(next) {
             let at = (self.position() * next.plan.score.clock.frames_per_bar()).round() as u64;
             next.cursor = at.min(next.plan.score.end);
             next.since = next.cursor;
         }
         self.pause();
+        next.plan.activate(&mut self.plan);
         std::mem::swap(self, next);
+    }
+
+    pub fn same_project(&self, other: &Self) -> bool {
+        self.plan.score.topology.project == other.plan.score.topology.project
     }
 
     pub fn audition(&mut self, id: Id, pitch: u8, velocity: u8) {

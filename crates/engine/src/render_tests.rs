@@ -443,3 +443,50 @@ fn fractional_intersection_must_not_retrigger_after_rounding_the_overlap_to_one_
         assert_eq!(out[64][0], attacks, "{onset:?}");
     }
 }
+
+#[test]
+fn prepared_instruments_move_by_identity_on_rewire_with_no_second_construction() {
+    use crate::render::Player;
+    let (mut p, _, inst) = reference();
+    let mut fx = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    fx.controls.insert(Param::Time, 40.);
+    p.connections.pop();
+    p.connections.extend([
+        Connection::new(p.node(inst).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, p.master(), 0),
+    ]);
+    let echo = fx.id;
+    p.nodes.push(fx);
+    let graph = plan(&p);
+    let previous = graph.slots();
+    assert!(previous.contains_key(&inst) && previous.contains_key(&echo));
+    let mut running = Player::new(graph);
+    running.play();
+    let mut out = [[0.; 2]; 2048];
+    running.render(&mut out, &mut ()).unwrap();
+    assert_eq!(out[1920][0], 1.);
+    p.connections.push(Connection::new(
+        p.node(inst).unwrap(),
+        Port::Out,
+        p.master(),
+        0,
+    ));
+    p.nodes.reverse();
+    let next = Plan::with_slots(&p, 48_000, None, &previous, |_| {
+        panic!("reloaded compatible source")
+    })
+    .unwrap();
+    let mut prepared = Player::new(next);
+    running.replace(&mut prepared);
+    assert!(!running.playing);
+    running.play();
+    running.render(&mut out, &mut ()).unwrap();
+    assert_eq!(
+        out, [[0.; 2]; 2048],
+        "processor retained an old gate or echo"
+    );
+    running.seek(Time::ZERO);
+    running.render(&mut out, &mut ()).unwrap();
+    assert_eq!(out[0][0], 1.);
+    assert_eq!(out[1920][0], 2.);
+}

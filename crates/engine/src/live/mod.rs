@@ -3,6 +3,7 @@
 mod callback;
 mod control;
 mod edits;
+mod sources;
 pub(crate) use callback::Callback;
 pub(crate) use control::Controller;
 pub(crate) use edits::Edit;

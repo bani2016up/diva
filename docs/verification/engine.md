@@ -271,3 +271,58 @@ Mono is the arithmetic mean of L and R. The level change compares its mean squar
 | First Light | 3,912,000 | −3.571 / −1.000 | −21.290 / −20.310 | 0.7768 | −0.526 dB |
 
 Both files retain stereo difference energy. Neither showed a silent channel, full-scale clipping or negative overall correlation.
+
+## Stable processor transfer and rewiring
+
+Three probes exposed absent processor transfer slots, stale same-path sample data and structural pauses clearing a clip latch.
+The compiler now identifies reusable processors by project, node, configuration and source versions.
+The callback resets voices and histories, then transfers ownership by a prepared index.
+An Instrument factory that panics on a second load was never called on a rewire.
+The rerouted signal included the direct path and a fresh echo at 1,920 frames.
+
+For reused SFZ trees the control side checks file identity, size and nanosecond modification and change times.
+Storage still owns checksums and manifest validation. In-place damage rejected activation while the previous voice kept sounding.
+A repaired WAV and a subsequent same-size replacement produced 0.1 and 0.5 of the original peak.
+Structural pauses now retain clip latches for Master and surviving cable IDs. Stop clears them.
+All 59 library tests and strict Clippy passed.
+
+### Virtual device trials
+
+Run `target/debug/examples/device_probe 'target/Examples/Night Drive' 'BlackHole 2ch' --full` and repeat for First Light.
+Each run used stereo F32 at 48,000 Hz, with 512-frame callbacks and a 10.667 ms budget. These are virtual Core Audio output results.
+The editing probe sent changes roughly every 33 ms and requested a routing change roughly every 160 ms.
+Each rewire row checked seven pause-and-clear transitions followed by explicit Play.
+The control column is the worst synchronous update time, including preparation. Other timing columns measure callback work.
+All 2,634 callbacks met the duration budget. CPAL reported zero xruns and the worker skipped zero packets.
+A deadline comparison alone cannot establish uninterrupted audible playback.
+
+| Song | Trial | Analysis | ms | Callbacks | p50 µs | p95 µs | Worst µs | Control ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Night Drive | Playing | off | 1164 | 109 | 912.29 | 1039.50 | 2061.42 | 0.000 |
+| Night Drive | Playing | one | 1161 | 109 | 954.83 | 1904.08 | 2149.33 | 0.000 |
+| Night Drive | Playing | all | 1181 | 111 | 916.58 | 1594.75 | 2135.46 | 0.000 |
+| Night Drive | Notes | off | 1187 | 112 | 898.12 | 1984.79 | 2300.25 | 13.104 |
+| Night Drive | Notes | one | 1184 | 111 | 973.12 | 2112.58 | 2343.88 | 18.318 |
+| Night Drive | Notes | all | 1158 | 108 | 1083.50 | 2245.25 | 2513.08 | 14.956 |
+| Night Drive | Panning | off | 1178 | 111 | 1122.92 | 2187.46 | 2338.96 | 13.022 |
+| Night Drive | Panning | one | 1175 | 110 | 915.12 | 1589.00 | 2063.08 | 13.741 |
+| Night Drive | Panning | all | 1162 | 109 | 918.62 | 2209.46 | 2393.50 | 9.661 |
+| Night Drive | Rewire | off | 1161 | 109 | 867.71 | 1846.38 | 2134.00 | 17.164 |
+| Night Drive | Rewire | one | 1160 | 109 | 873.71 | 1481.00 | 1984.42 | 16.506 |
+| Night Drive | Rewire | all | 1166 | 109 | 890.42 | 1915.08 | 1978.83 | 17.799 |
+| First Light | Playing | off | 1170 | 110 | 1499.25 | 2194.12 | 2978.62 | 0.000 |
+| First Light | Playing | one | 1181 | 111 | 1884.50 | 2407.50 | 2603.12 | 0.000 |
+| First Light | Playing | all | 1158 | 109 | 1776.58 | 2343.50 | 2461.38 | 0.000 |
+| First Light | Notes | off | 1161 | 109 | 1399.50 | 2241.71 | 2589.71 | 24.511 |
+| First Light | Notes | one | 1180 | 111 | 1374.25 | 2130.96 | 2687.38 | 23.647 |
+| First Light | Notes | all | 1157 | 108 | 1245.83 | 2340.42 | 2462.33 | 14.863 |
+| First Light | Panning | off | 1185 | 111 | 1176.33 | 1758.42 | 2613.67 | 10.969 |
+| First Light | Panning | one | 1185 | 111 | 1197.96 | 1481.67 | 2472.62 | 11.902 |
+| First Light | Panning | all | 1177 | 110 | 1317.17 | 2464.25 | 2726.88 | 14.227 |
+| First Light | Rewire | off | 1173 | 110 | 1228.79 | 1970.54 | 2375.12 | 24.032 |
+| First Light | Rewire | one | 1153 | 108 | 1121.00 | 1656.75 | 1859.88 | 126.887 |
+| First Light | Rewire | all | 1158 | 109 | 1221.83 | 1880.38 | 2148.17 | 29.228 |
+
+Night Drive's longest observed rewire preparation fell from 342.795 to 17.799 ms under the same debug profile.
+First Light had one 126.887 ms control-side stall. Its largest observed audio callback remained under 3 ms.
+USB output, physical reconnect and changing the system default were not tried on this Mac.

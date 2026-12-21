@@ -1,10 +1,11 @@
+use super::sources::Sources;
 use super::{
     Action, AudioStatus, CAPACITY, CLEAR, Callback, Edit, FLUSH, Graph, Message, Progress, STOP,
 };
 use crate::{
     EngineError, Fault, PatchPaths,
     analysis::{Feed, Levels, Published, SpectrumReader},
-    render::{MidiScreen, Plan, Player, Score},
+    render::{MidiScreen, Plan, Player, Score, Slots},
 };
 use diva_domain::Project;
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -15,6 +16,8 @@ struct Revision {
     patches: PatchPaths,
     levels: Arc<Published>,
     midi: Arc<MidiScreen>,
+    slots: Arc<Slots>,
+    sources: Sources,
 }
 
 pub(crate) struct Controller {
@@ -75,25 +78,41 @@ impl Controller {
 
     pub fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<Edit, EngineError> {
         project.validate()?;
+        let sources = Sources::inspect(patches, self.current.as_ref().map(|old| &old.sources))?;
         let edit = self.current.as_ref().map_or(Edit::Plan, |old| {
-            Edit::classify(&old.project, project, &old.patches, patches)
+            if old.sources != sources {
+                Edit::Plan
+            } else {
+                Edit::classify(&old.project, project, &old.patches, patches)
+            }
         });
-        let (levels, midi) = match edit {
+        let (levels, midi, slots) = match edit {
             Edit::Visual => return Ok(edit),
             Edit::Plan => {
-                let player = Player::new(Plan::new(project, patches, self.rate, None)?);
+                let reusable = self
+                    .current
+                    .as_ref()
+                    .map(|old| sources.compatible(project, &old.sources, &old.project, &old.slots))
+                    .unwrap_or_default();
+                let plan = Plan::prepare(project, patches, self.rate, None, &reusable)?;
+                let slots = Arc::new(plan.slots());
+                let player = Player::new(plan);
                 let levels = Levels::new(project, self.rate);
                 let published = levels.published();
                 let midi = player.midi();
                 self.send(Message::Graph(Some(Box::new(Graph { player, levels }))))?;
-                (published, midi)
+                (published, midi, slots)
             }
             Edit::Gain | Edit::Score => {
                 let score = Box::new(Score::new(project, self.rate, None)?);
                 let midi = score.midi();
                 self.send(Message::Score(score, edit))?;
                 let published = Arc::clone(&self.current.as_ref().unwrap().levels);
-                (published, midi)
+                (
+                    published,
+                    midi,
+                    Arc::clone(&self.current.as_ref().unwrap().slots),
+                )
             }
         };
         self.current = Some(Revision {
@@ -101,6 +120,8 @@ impl Controller {
             patches: patches.clone(),
             levels,
             midi,
+            slots,
+            sources,
         });
         Ok(edit)
     }

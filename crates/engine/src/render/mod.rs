@@ -72,6 +72,7 @@ impl Window {
 }
 
 enum Stage {
+    Transfer(Slot),
     Instrument(Option<Box<dyn Instrument>>),
     Effect(Effect, EffectUnit),
     Splitter(Box<Splitter>),
@@ -81,6 +82,7 @@ enum Stage {
 impl Stage {
     fn latency(&self) -> usize {
         match self {
+            Self::Transfer(slot) => slot.latency,
             Self::Effect(_, fx) => fx.latency(),
             Self::Splitter(s) => s.latency(),
             _ => 0,
@@ -111,12 +113,30 @@ pub(crate) struct Plan {
     states: Vec<Processing>,
 }
 
+/// Identity to live processing slot. The compiler never borrows the live processor.
+#[derive(Clone, Copy)]
+pub(crate) struct Slot {
+    index: usize,
+    latency: usize,
+}
+pub(crate) type Slots = BTreeMap<Id, Slot>;
+
 impl Plan {
     pub fn new(
         project: &Project,
         patches: &PatchPaths,
         rate: u32,
         range: Option<(Time, Time)>,
+    ) -> Result<Self, EngineError> {
+        Self::prepare(project, patches, rate, range, &Slots::new())
+    }
+
+    pub fn prepare(
+        project: &Project,
+        patches: &PatchPaths,
+        rate: u32,
+        range: Option<(Time, Time)>,
+        reusable: &Slots,
     ) -> Result<Self, EngineError> {
         for node in &project.nodes {
             if let Some(patch) = &node.patch
@@ -125,7 +145,7 @@ impl Plan {
                 return Err(EngineError::Dependency(patch.bank.clone()));
             }
         }
-        Self::with_factory(project, rate, range, |node| {
+        Self::with_slots(project, rate, range, reusable, |node| {
             if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
                 Ok(Some(Box::new(sampler)))
@@ -135,23 +155,38 @@ impl Plan {
         })
     }
 
+    #[cfg(test)]
     pub fn with_factory(
         project: &Project,
         rate: u32,
         range: Option<(Time, Time)>,
+        factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
+    ) -> Result<Self, EngineError> {
+        Self::with_slots(project, rate, range, &Slots::new(), factory)
+    }
+
+    pub fn with_slots(
+        project: &Project,
+        rate: u32,
+        range: Option<(Time, Time)>,
+        reusable: &Slots,
         mut factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
     ) -> Result<Self, EngineError> {
         let score = Score::new(project, rate, range)?;
         let mut states: Vec<Processing> = Vec::with_capacity(score.ops.len());
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
-            let stage = match node.kind {
-                NodeKind::Instrument => Stage::Instrument(factory(node)?),
-                NodeKind::Effect(kind) => Stage::Effect(kind, EffectUnit::new(kind, rate)),
-                NodeKind::Splitter => Stage::Splitter(Box::new(Splitter::new(rate))),
-                NodeKind::Blender => Stage::Blender,
-                NodeKind::Master => Stage::Master,
-                _ => unreachable!("MIDI nodes compile into Instrument schedules"),
+            let stage = if let Some(&slot) = reusable.get(&node.id) {
+                Stage::Transfer(slot)
+            } else {
+                match node.kind {
+                    NodeKind::Instrument => Stage::Instrument(factory(node)?),
+                    NodeKind::Effect(kind) => Stage::Effect(kind, EffectUnit::new(kind, rate)),
+                    NodeKind::Splitter => Stage::Splitter(Box::new(Splitter::new(rate))),
+                    NodeKind::Blender => Stage::Blender,
+                    NodeKind::Master => Stage::Master,
+                    _ => unreachable!("MIDI nodes compile into Instrument schedules"),
+                }
             };
             let paths: Vec<_> = op
                 .incoming
@@ -168,6 +203,32 @@ impl Plan {
             });
         }
         Ok(Self { score, states })
+    }
+
+    pub fn slots(&self) -> Slots {
+        self.score
+            .ops
+            .iter()
+            .zip(&self.states)
+            .enumerate()
+            .map(|(index, (op, state))| {
+                (
+                    op.id,
+                    Slot {
+                        index,
+                        latency: state.stage.latency(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn activate(&mut self, old: &mut Self) {
+        for state in &mut self.states {
+            if let Stage::Transfer(slot) = state.stage {
+                std::mem::swap(&mut state.stage, &mut old.states[slot.index].stage);
+            }
+        }
     }
 
     pub fn reset(&mut self) {
@@ -277,6 +338,7 @@ impl Processing {
         let frames = &mut self.main[..len];
         let controls = &op.controls;
         match &mut self.stage {
+            Stage::Transfer(_) => return Err(Fault::Topology),
             Stage::Instrument(Some(synth)) => {
                 op.part
                     .as_mut()

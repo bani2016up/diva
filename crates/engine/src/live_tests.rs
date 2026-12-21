@@ -191,3 +191,76 @@ fn default_device_settings_follow_system_and_round_trip_locally() {
     );
     let _: EngineError = Fault::Overflow.into();
 }
+
+#[test]
+fn same_path_damage_and_repair_never_reuse_stale_native_sample_data() {
+    let dir = tempdir().unwrap();
+    let (mut p, _, inst) = reference();
+    let path = collected(&mut p, inst, dir.path());
+    let samples = path.with_file_name("tone.wav");
+    let paths = PatchPaths::from([(inst, path)]);
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&p, &paths).unwrap();
+    ui.action(Action::Play);
+    let mut out = [[0.; 2]; 127];
+    audio.render(&mut out);
+    let peak = |block: &[[f32; 2]]| block.iter().map(|f| f[0].abs()).fold(0., f32::max);
+    let original = peak(&out);
+    std::fs::write(&samples, b"damaged").unwrap();
+    assert!(
+        ui.update(&p, &paths).is_err(),
+        "an invalidated sample stayed current"
+    );
+    audio.render(&mut out);
+    assert!(
+        peak(&out) > original * 0.9,
+        "a failed repair interrupted the working plan"
+    );
+    wave(&samples, 2, 440., 0.06);
+    assert_eq!(ui.update(&p, &paths).unwrap(), Edit::Plan);
+    ui.action(Action::Stop);
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut out));
+    assert!((peak(&out) / original - 0.1).abs() < 0.01);
+    wave(&samples, 2, 440., 0.3);
+    assert_eq!(ui.update(&p, &paths).unwrap(), Edit::Plan);
+    ui.action(Action::Stop);
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut out));
+    assert!((peak(&out) / original - 0.5).abs() < 0.01);
+}
+
+#[test]
+fn graph_replacement_preserves_same_project_clip_latches_until_stop() {
+    let dir = tempdir().unwrap();
+    let (mut p, _, inst) = reference();
+    let path = collected(&mut p, inst, dir.path());
+    p.patterns[0].notes[0].velocity = 127;
+    wave(&path.with_file_name("tone.wav"), 2, 440., 0.99);
+    let paths = PatchPaths::from([(inst, path)]);
+    node_mut(&mut p, inst).controls.insert(Param::Volume, 6.);
+    p.connections[1].controls.insert(Param::Send, 12.);
+    let cable = p.connections[1].id;
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&p, &paths).unwrap();
+    ui.action(Action::Play);
+    let mut out = [[0.; 2]; 128];
+    audio.render(&mut out);
+    let mut status = AudioStatus::default();
+    ui.poll(&mut status);
+    assert!(status.master.clip[0] && status.signals[&cable].clip[0]);
+    p.nodes
+        .push(Node::new(NodeKind::Effect(Effect::Delay), "Unused", 0., 0.));
+    ui.update(&p, &paths).unwrap();
+    no_heap(|| audio.render(&mut out));
+    ui.poll(&mut status);
+    assert!(
+        status.master.clip[0] && status.signals[&cable].clip[0],
+        "structural pause lost the clip latch"
+    );
+    ui.action(Action::Stop);
+    audio.render(&mut out);
+    ui.poll(&mut status);
+    assert_eq!(status.master.clip, [false; 2]);
+    assert_eq!(status.signals[&cable].clip, [false; 2]);
+}

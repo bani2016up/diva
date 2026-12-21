@@ -37,6 +37,14 @@ pub struct Sampler {
     info: PatchInfo,
 }
 
+pub(crate) fn read_bank(path: &Path) -> Result<Bank, EngineError> {
+    let root = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Ok(diva_sfz::open(root, path)?)
+}
+
 impl Sampler {
     pub fn load(path: &Path, rate: u32) -> Result<Self, EngineError> {
         let invalid = |reason: &str| EngineError::Patch {
@@ -46,11 +54,7 @@ impl Sampler {
         if !(8000..=384_000).contains(&rate) {
             return Err(invalid("unsupported sample rate"));
         }
-        let root = path
-            .parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let bank = diva_sfz::open(root, path)?;
+        let bank = read_bank(path)?;
         let info = inspect_files(&bank)?;
         let controls = envelope_controls(&bank.playback)
             .ok_or_else(|| invalid("no two spare controllers for Attack and Release"))?;
