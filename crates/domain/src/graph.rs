@@ -1,4 +1,4 @@
-use crate::{Id, Param, Patch, Target};
+use crate::{Division, Id, Param, Patch, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -209,6 +209,9 @@ pub struct Node {
     pub recordings: Vec<Id>,
     #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
+    /// A missing entry selects the original physical control, including every legacy project.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sync: BTreeMap<Param, Division>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bands: Vec<EqBand>,
     pub x: f64,
@@ -228,13 +231,19 @@ impl Node {
     }
 
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
+        let controls = kind.controls();
+        let sync = controls
+            .keys()
+            .filter_map(|&key| Some((key, key.timing()?.default)))
+            .collect();
         Self {
             id: Id::new(),
             name: name.into(),
             kind,
             patch: None,
             recordings: Vec::new(),
-            controls: kind.controls(),
+            controls,
+            sync,
             bands: Vec::new(),
             x,
             y,

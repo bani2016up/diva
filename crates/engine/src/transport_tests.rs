@@ -75,6 +75,7 @@ fn pause_seek_stop_and_loop_clear_stale_events_and_tails() {
 fn seek_resets_echo_buffers_and_only_the_new_onset_plays() {
     let (mut p, _, inst) = reference();
     let mut fx = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    fx.sync.remove(&Param::Time);
     fx.controls.insert(Param::Time, 40.);
     p.connections.pop();
     p.connections.extend([

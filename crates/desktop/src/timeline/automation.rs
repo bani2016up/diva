@@ -3,12 +3,7 @@
 mod menu;
 
 use super::{Axis, CURVE as HEIGHT};
-use crate::{
-    Workspace,
-    controls::{normalized, parameter_value, scaled},
-    transport::bar_number,
-    ui::*,
-};
+use crate::{Workspace, controls::ControlScale, transport::bar_number, ui::*};
 use diva_domain::{Command, Curve, Effect, Id, NodeKind, Param, Point, Target, Time};
 use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
@@ -18,7 +13,8 @@ const PLOT: f32 = 48.;
 fn point_handle(axis: Axis, curve: &Curve, index: usize) -> (f32, f32, &'static str) {
     let point = &curve.points[index];
     let x = axis.x(point.time);
-    let at = |p: &Point| (1. - normalized(curve.target.param().spec(), p.value)) * PLOT;
+    let scale = ControlScale::new(curve.target.param(), curve.synced);
+    let at = |p: &Point| (1. - scale.normalized(p.value)) * PLOT;
     let y = at(point);
     let (other, side, offset) =
         if let Some(next) = curve.points.get(index + 1).filter(|p| p.time == point.time) {
@@ -106,6 +102,7 @@ impl Workspace {
         let tint = self.target_tint(target);
         let id = curve.id;
         let key = target.param();
+        let scale = ControlScale::new(key, curve.synced);
         let inactive = curve.override_value.is_some();
         let unused = self.unused(target);
         let mut controls = el()
@@ -149,7 +146,7 @@ impl Workspace {
                     .font(TextStyle::new(11., 500.)),
             )
             .child(
-                self.reading(target)
+                self.timing_reading("curve", target, 66.)
                     .absolute(axis.sidebar - 69., 25.)
                     .w(66.),
             )
@@ -197,7 +194,7 @@ impl Workspace {
         for (point, &(x, y, side)) in curve.points.iter().zip(&handles) {
             let source = [
                 axis.x(point.time),
-                (1. - normalized(key.spec(), point.value)) * PLOT,
+                (1. - scale.normalized(point.value)) * PLOT,
             ];
             if !side.is_empty() && [x, y] != source {
                 guides = guides.stroke(vec![source, [x, y]], 1., ink.alpha(0.7));
@@ -214,7 +211,7 @@ impl Workspace {
             let description = format!(
                 "{side}Bar {} · {}",
                 bar_number(point.time),
-                parameter_value(key, point.value)
+                self.control_description(key, point.value, curve.synced)
             );
             plot = plot.child(
                 el().key(format!("point-{location}"))
@@ -244,11 +241,11 @@ impl Workspace {
     }
 
     pub(super) fn curve_shape(&self, axis: Axis, curve: &Curve, height: f32) -> El {
-        let key = curve.target.param();
+        let scale = ControlScale::new(curve.target.param(), curve.synced);
         let at = |point: &Point| {
             [
                 axis.x(point.time),
-                (1. - normalized(key.spec(), point.value)) * height,
+                (1. - scale.normalized(point.value)) * height,
             ]
         };
         let mut line = Vec::new();
@@ -257,7 +254,7 @@ impl Workspace {
             line.push([0., last]);
             for point in &curve.points {
                 let [x, y] = at(point);
-                if key.stepped() {
+                if curve.stepped() {
                     line.push([x, last]);
                 }
                 line.push([x, y]);
@@ -289,14 +286,12 @@ impl Workspace {
     ) {
         tx.instant();
         self.selected.clear();
-        let spec = target.param().spec();
+        let Some(curve) = self.session.project().curve(target) else {
+            return;
+        };
+        let scale = ControlScale::new(target.param(), curve.synced);
         let command = if let Some(id) = point {
-            let Some(original) = self
-                .session
-                .project()
-                .curve(target)
-                .and_then(|c| c.points.iter().find(|p| p.id == id))
-            else {
+            let Some(original) = curve.points.iter().find(|p| p.id == id) else {
                 return;
             };
             if d.dx.hypot(d.dy) < 1. {
@@ -334,16 +329,16 @@ impl Workspace {
             let value = if d.dy == 0. {
                 original.value
             } else {
-                scaled(spec, normalized(spec, original.value) - d.dy / PLOT)
+                scale.scaled(scale.normalized(original.value) - d.dy / PLOT)
             };
-            if d.press_mods().alt && !target.param().stepped() {
+            if d.press_mods().alt && !curve.stepped() {
                 Command::InsertPoint(target, time, value)
             } else {
                 Command::MovePoint(target, id, time, value)
             }
         } else {
             let time = axis.snapped(d.x).clamp(Time::ZERO, axis.length);
-            let value = scaled(spec, 1. - d.y / PLOT);
+            let value = scale.scaled(1. - d.y / PLOT);
             if time == Time::ZERO {
                 // There is no preceding ramp before the first frame. Keep the
                 // initial base handle directly editable by clicking its grid line.

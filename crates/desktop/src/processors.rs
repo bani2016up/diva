@@ -105,7 +105,7 @@ impl Workspace {
             let x = 8. + i as f32 * 62.;
             body = body
                 .child(self.parameter_label(target, 60.).absolute(x, 126.))
-                .child(self.reading(target).absolute(x, 140.))
+                .child(self.timing_reading("node", target, 56.).absolute(x, 140.))
                 .child(self.fader("node", target, 56.).absolute(x, 154.));
         }
         body

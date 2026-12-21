@@ -116,7 +116,7 @@ A 3,000-note sparse track passes. A 3,000-note burst fails preparation.
 `cargo test --offline -p diva-engine --lib dsp_tests` first reported unresolved DSP and Splitter preview modules.
 The DSP tests cover mono pan, stereo balance, EQ bands, linked compression, saturator mix, stereo reverb decay and delay cancellation.
 They include a two-stage Splitter chain, bypass, reset on selection, a simulated 240-frame lookahead and a 1,920-frame intentional echo.
-The 8 kHz, 1.5-second synthetic display checks the actual float32 sum against 10⁻⁶ and the double-precision reference against 10⁻¹⁰.
+The 8 kHz synthetic display uses at least 1.5 seconds. It checks the actual float32 sum against 10⁻⁶ and the double-precision reference against 10⁻¹⁰.
 Live and offline signals use stereo 32-bit floating-point frames.
 
 Diva's five processors have zero technical latency. EQ uses a second-order Butterworth low cut and a high shelf that defaults to 5 kHz at delivery rates.
@@ -124,6 +124,70 @@ The compressor links stereo peaks with 2 ms attack and 80 ms recovery. Saturator
 Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
 Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
 The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.
+
+### Tempo Sync
+
+Before the change, Delay returned the first sample at frame 15,552 for its 324 ms default.
+The explicit quarter-note fixture expects frame 22,500 at 128 BPM. An attempted three-second SFZ Attack reached nearly full level after just 300 ms.
+
+Run the following checks after [preparing sfizz](#native-dependencies).
+
+```sh
+cargo test --locked -p diva-domain --test tempo_sync
+cargo test --locked -p diva-engine -p diva-storage -p diva-desktop -p diva-library tempo_sync
+```
+
+The [player](../../crates/engine/src/tempo_sync_tests.rs) uses a one-frame gate, 7/8 meter and 31- and 511-frame requests.
+The [Float32 WAV check](../../crates/storage/tests/export.rs) compares each delayed stereo sample with the dry recording in 4/4.
+Both run at 128 BPM and 48 kHz.
+
+| Whole-note fraction | Milliseconds | First echo frame |
+| --- | ---: | ---: |
+| 1/2 | 937.5 | 45,000 |
+| 1/4 | 468.75 | 22,500 |
+| 1/6 | 312.5 | 15,000 |
+| 1/8 | 234.375 | 11,250 |
+| 1/12 | 156.25 | 7,500 |
+| 1/16 | 117.1875 | 5,625 |
+
+A quarter-note delay initially left stopped keyboard audition silent at the starter tempo.
+For both Delay and Splitter output A, the 1/6 default produces its first sample at frame 15,484 at 124 BPM and frame 15,000 at 128 BPM.
+The preview clears at frame 18,240. Normal playback still renders a selected quarter note at frame 22,500.
+A native sfizz tone through the default Attack and Delay also reaches Master before the preview ends at 124 BPM.
+The audio callback processes 127-frame blocks without Rust heap allocations.
+
+At 44.1 kHz and 112 BPM an eighth lands on frame 11,813. Direct rounding through milliseconds previously produced 11,812.
+Switching to Free on frame 11,813 then lost the only echo. The player now produces that echo exactly once, including on an overridden Splitter.
+A saved Free value of 267.85714285714283 ms still yields frame 11,812. The tests also check the opposite rounding direction at 51.2 BPM and 48 kHz.
+A slow whole note fills all 288,000 frames of the 48 kHz line. The Splitter preview extends past the first echo at 8 kHz.
+The player checks tempo changes during an echo and counts Rust heap operations during rendering.
+One Free Delay ramp jumps from 875 to 468.75 ms at the first quarter note in 7/8.
+After a 1/8 Sync override ends, the outgoing tap produces the first echo at frame 22,500 for both block sizes.
+The [timeline tests](../../crates/desktop/src/tests/automation.rs) verify Option-drag under both opposite-mode overrides.
+The [menu tests](../../crates/desktop/src/tests/processors.rs) advance the playhead from 1/4 to 1/2 while the menu stays open.
+Both node and automation menus move the checkmark to 1/2. Seeking back restores 1/4. The checkmark also follows Free overrides and resumed automation.
+At 128 BPM, choosing Free or opening the numeric prompt reads 937.5 ms. Both previously captured 468.75 ms when the menu opened.
+A Free ramp from 300 to 600 ms kept moving after choosing Free at its midpoint.
+The [automation test](../../crates/desktop/src/tests/automation.rs) verifies a 450 ms hold at 128 BPM, Undo, Redo and a return to 600 ms on resume.
+At 124 BPM, frame 46,452 of 92,903 gives about 450.001615 ms. Free holds that exact interpolated value.
+
+At 124 BPM in 4/4, a 512-frame loop at 48 kHz starts at frame 92,903 and ends just before 93,415.
+After each block the controller reports about 0.999997569 bars. The 1/2 step at one bar already applies throughout that loop.
+The [Rune test](../../crates/desktop/src/audio/tests/replay.rs) previously showed 1/4 there. Both menus now show 1/2 and Free holds about 967.742 ms.
+A paused edit at the same fractional position still selects 1/4.
+
+The same loop tests a Free jump from 2 to 8 ms and a linear ramp that reaches 8 ms in one frame.
+Previously the menu held 2 ms and the numeric prompt showed 6.5414 ms. A native sfizz render moved the first echo to frames 96 and 314 respectively.
+Both paths now keep the 8 ms value and the first echo at frame 384.
+Delay Time, Reverb Decay, Attack and Release also match the renderer on both sides of a shared frame.
+Three points round to frame 92,903. The seven successive values across both ramps are 2, 3, 4, 8, 6, 4 and 2.
+
+In 7/8 at 143 BPM, the [Splitter and Blender](../../crates/desktop/src/tests/splitter.rs) follow frame 64,762 at 44.1 kHz.
+Checking that position at 48 kHz would select the previous step.
+The [domain checks](../../crates/domain/tests/tempo_sync.rs) cover both override directions, legacy curves, history and one cycle per period in Hz.
+The Hz check exercises the shared rate conversion. It uses no LFO node or device output.
+Both starter songs were saved, reopened and rendered using `render_songs`.
+Their complete PCM24 WAVs matched the [published release hashes](release.md#portable-projects-and-application).
 
 ### Effect parameters
 

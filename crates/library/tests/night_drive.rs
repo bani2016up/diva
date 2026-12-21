@@ -164,3 +164,28 @@ fn the_three_parts_share_the_main_phrase_without_masking_each_other() {
     assert!((keys - bass).abs() < 5., "keys {keys}, bass {bass}");
     assert!((drums - bass).abs() < 8., "drums {drums}, bass {bass}");
 }
+
+#[test]
+fn tempo_sync_keeps_both_authored_songs_in_their_original_physical_units() {
+    let library = Library::bundled().unwrap();
+    for night in [true, false] {
+        let mut files = ProjectFiles::scratch();
+        let project = if night {
+            library.night_drive(&mut files)
+        } else {
+            library.showcase(&mut files)
+        }
+        .unwrap();
+        for node in &project.nodes {
+            assert!(node.sync.is_empty(), "{}", node.name);
+            for (&key, &value) in &node.controls {
+                if key.timing().is_some() {
+                    assert_eq!(
+                        project.value(Target::Node(node.id, key), Time::ZERO),
+                        Some(value)
+                    );
+                }
+            }
+        }
+    }
+}

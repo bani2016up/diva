@@ -792,3 +792,41 @@ fn a_revealed_manual_offset_fits_the_whole_song_at_fractional_tempo() {
         );
     }
 }
+
+#[test]
+fn synced_delay_tracks_bpm_while_audio_placement_keeps_its_source_time() {
+    let (mut session, id, a, _) = player();
+    let source = session.project().node(id).unwrap().clone();
+    let echo = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    let target = Target::Node(echo.id, Param::Time);
+    let clip = AudioPlacement::new(id, a, Time::ZERO, Time::bars(2));
+    session
+        .execute(Compound(vec![
+            AddNode(echo.clone()),
+            SetDivision(target, Division::try_from([1, 4]).unwrap()),
+            Connect(Connection::new(&source, Port::Out, &echo, 0)),
+            Connect(Connection::new(
+                &echo,
+                Port::Out,
+                session.project().master(),
+                0,
+            )),
+            AddAudioPlacement(clip.clone()),
+            Trim(clip.id, Time::new(1, 4), clip.end()),
+        ]))
+        .unwrap();
+
+    let document = serde_json::to_value(session.project()).unwrap();
+    let mut reopened = Session::new(serde_json::from_value(document).unwrap()).unwrap();
+    let check = |project: &Project, delay_ms, start_limit| {
+        assert_eq!(project.value(target, Time::ZERO), Some(delay_ms));
+        let take = project.audio_placement(clip.id).unwrap();
+        assert_eq!(take.offset_nanos, 500_000_000);
+        assert_eq!(project.audio_start_limit(take), start_limit);
+    };
+    check(reopened.project(), 500., Time::ZERO);
+    reopened.execute(SetTempo(60.)).unwrap();
+    check(reopened.project(), 1_000., Time::new(1, 8));
+    assert!(reopened.undo());
+    check(reopened.project(), 500., Time::ZERO);
+}

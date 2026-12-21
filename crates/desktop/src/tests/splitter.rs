@@ -457,3 +457,42 @@ fn short_diagonals_do_not_overprint_the_peak_and_retain_a_clickable_inspector() 
         click(&mut rt, "close-inspector");
     }
 }
+
+#[test]
+fn tempo_sync_splitter_and_blender_show_the_step_at_the_active_output_rate() {
+    use diva_domain::{Meter, Time};
+    let (mut rt, split, _, _, _) = direct_pair();
+    let target = Target::Node(split, Param::Time);
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetTempo(143.),
+            Command::SetMeter(Meter {
+                beats: 7,
+                denominator: 8
+            }),
+            Command::SetValue(Target::Node(split, Param::Effect), 2.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ONE, 1.),
+        ])));
+        s.status.device = Some(diva_engine::DeviceInfo {
+            rate: 44_100,
+            ..Default::default()
+        });
+        s.status.playing = true;
+        // Frame 64,762 at 44.1 kHz. At 48 kHz this would be one frame early.
+        s.seek(Time::new(999_996_329, 1_000_000_000));
+        tx.instant();
+    });
+    rt.frame(0.);
+    let view = rt.a11y_json();
+    for channel in ["A", "B", "Sum"] {
+        assert!(
+            view.contains(&format!("{channel} comparison · 2178 ms")),
+            "{channel}"
+        );
+    }
+    assert_eq!(rt.state.value(target), 240_000. / 143.);
+    click(&mut rt, &format!("node-timing-{split}-Time"));
+    click(&mut rt, "timing-entry");
+    assert_eq!(rt.state.input.text, (240_000f64 / 143.).to_string());
+}

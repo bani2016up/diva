@@ -42,15 +42,21 @@ impl Preflight {
 }
 
 impl Workspace {
-    pub fn schedule_error(&mut self, project: Arc<Project>) -> Option<String> {
-        let rate = self
-            .status
+    fn output_rate(&self) -> u32 {
+        self.status
             .device
             .as_ref()
             .map(|d| d.rate)
             .filter(|r| *r != 0)
-            .unwrap_or(48_000);
-        self.preflight.check(project, rate)
+            .unwrap_or(48_000)
+    }
+
+    pub(crate) fn playback_rate(&self) -> Option<u32> {
+        self.status.playing.then(|| self.output_rate())
+    }
+
+    pub fn schedule_error(&mut self, project: Arc<Project>) -> Option<String> {
+        self.preflight.check(project, self.output_rate())
     }
 
     pub(super) fn active_snapshot(&self) -> Arc<Project> {

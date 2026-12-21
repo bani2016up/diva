@@ -25,7 +25,10 @@ impl<'a> Song<'a> {
     }
 
     pub fn node(&mut self, kind: NodeKind, name: &str, x: f64, y: f64) -> Node {
-        let node = Node::new(kind, name, x, y);
+        let mut node = Node::new(kind, name, x, y);
+        // Keep the authored sound of both starter arrangements, including
+        // Night Drive's original 324 ms Delay and 2.4 s Reverb.
+        node.sync.clear();
         self.edits.push(Command::AddNode(node.clone()));
         node
     }

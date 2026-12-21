@@ -1,6 +1,6 @@
 use crate::{
-    AudioPlacement, Connection, Curve, Error, Group, LoopRange, Meter, Metronome, Mode, Node,
-    NodeKind, Pattern, Placement, PlacementWindow, Rhythm, Scale, Target, Time,
+    AudioPlacement, Connection, Curve, Division, Error, Group, LoopRange, Meter, Metronome, Mode,
+    Node, NodeKind, Pattern, Placement, PlacementWindow, Rhythm, Scale, Target, Time,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -219,9 +219,23 @@ impl Project {
         self.curves.iter().find(|curve| curve.target == target)
     }
 
+    pub fn base_division(&self, target: Target) -> Option<Division> {
+        let Target::Node(id, key) = target else {
+            return None;
+        };
+        self.node(id)?.sync.get(&key).copied()
+    }
+
+    /// The pre-automation value in the curve's units.
     pub fn base(&self, target: Target) -> Option<f64> {
         let controls = match target {
-            Target::Node(id, _) => &self.node(id)?.controls,
+            Target::Node(id, key) => {
+                let node = self.node(id)?;
+                if let Some(division) = node.sync.get(&key) {
+                    return Some(division.fraction());
+                }
+                &node.controls
+            }
             Target::Connection(id, _) => &self.connection(id)?.controls,
             Target::Band(id, band, _) => {
                 &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls
@@ -230,10 +244,35 @@ impl Project {
         controls.get(&target.param()).copied()
     }
 
-    pub fn value(&self, target: Target, time: Time) -> Option<f64> {
+    pub fn synced(&self, target: Target) -> bool {
+        if target.param().timing().is_none() {
+            return false;
+        }
+        match self.curve(target) {
+            Some(curve) if curve.override_value.is_some() => curve.override_synced,
+            Some(curve) => curve.synced,
+            None => self.base_division(target).is_some(),
+        }
+    }
+
+    pub fn division(&self, target: Target, time: Time) -> Option<Division> {
+        if !self.synced(target) {
+            return None;
+        }
+        Division::from_fraction(self.control_value(target, time)?)
+    }
+
+    /// The editor reads whole-note fractions in Sync, physical units otherwise.
+    pub fn control_value(&self, target: Target, time: Time) -> Option<f64> {
         self.curve(target)
             .map(|curve| curve.value(time))
             .or_else(|| self.base(target))
+    }
+
+    /// Always return processor units, including for tempo-synced controls.
+    pub fn value(&self, target: Target, time: Time) -> Option<f64> {
+        let raw = self.control_value(target, time)?;
+        target.param().physical(raw, self.synced(target), self.bpm)
     }
 
     pub fn active_placement(&self, oscillator: Id, time: Time) -> Option<&Placement> {

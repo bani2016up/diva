@@ -201,6 +201,8 @@ fn audio_player_mute_solo_pre_post_and_downstream_delay_keep_existing_tails() {
     assert_eq!(at_start(&project), [0.; 2]);
     project.nodes[1].controls.insert(Param::Mute, 0.);
     let mut delay = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    let delay_id = delay.id;
+    delay.sync.remove(&Param::Time);
     delay.controls.insert(Param::Time, 40.);
     delay.controls.insert(Param::Feedback, 0.);
     project.connections[0].to = delay.id;
@@ -213,21 +215,32 @@ fn audio_player_mute_solo_pre_post_and_downstream_delay_keep_existing_tails() {
         Target::Node(id, Param::Mute),
         &[(Time::ZERO, 0.), (Time::new(1, 200), 1.)],
     );
-    let mut offline = Offline::new(
-        &project,
-        &paths,
-        48_000,
-        Time::ZERO,
-        Time::new(1, 100),
-        0.06,
-    )
-    .unwrap();
-    let mut out = vec![[0.; 2]; offline.frames() as usize];
-    offline.read(&mut out).unwrap();
-    assert_eq!(out[1920], expected(1));
-    assert_eq!(out[1920 + 478], expected(240));
-    assert_eq!(out[1920 + 480], [0.; 2]);
-    assert!(out[2400..].iter().all(|f| *f == [0.; 2]));
+    let check_tail = |project: &Project, delay_frames: usize, active_frames: usize| {
+        let mut offline = Offline::new(
+            project,
+            &paths,
+            48_000,
+            Time::ZERO,
+            Time::new(1, 100),
+            delay_frames as f64 / 48_000. + 0.02,
+        )
+        .unwrap();
+        let mut out = vec![[0.; 2]; offline.frames() as usize];
+        offline.read(&mut out).unwrap();
+        let end = delay_frames + active_frames;
+        assert_eq!(out[delay_frames - 1], [0.; 2]);
+        assert_eq!(out[delay_frames], expected(1));
+        assert_eq!(out[end - 2], expected(active_frames as i32 / 2));
+        assert!(out[end..].iter().all(|f| *f == [0.; 2]));
+    };
+    check_tail(&project, 1_920, 480);
+
+    crate::fixtures::node_mut(&mut project, delay_id)
+        .sync
+        .insert(Param::Time, Division::try_from([1, 4]).unwrap());
+    check_tail(&project, 24_000, 480);
+    project.bpm = 60.;
+    check_tail(&project, 48_000, 960);
 }
 
 #[test]

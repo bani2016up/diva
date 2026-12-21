@@ -60,7 +60,8 @@ ReplacePattern(Id, Id)                       // Keep any slice that fits the rep
 Trim(Id, Time, Time)                         // New start and exclusive end in song time. Grow the pattern if required.
 SetRate(Id, Time)                            // 1/2, 1 or 2.
 
-SetValue(Target, f64)
+SetValue(Target, f64)                       // Physical value. Selects Free on a timing control.
+SetDivision(Target, Division)               // Musical duration. Selects Sync on a timing control.
 AddCurve(Target)
 SetPoint(Target, Time, f64)                  // Update the outgoing value at that time or insert.
 InsertPoint(Target, Time, f64)               // Add an outgoing endpoint. Stepped targets use SetPoint.
@@ -81,7 +82,10 @@ An Instrument receives its next palette color on addition. Combine `SetColor` wi
 `Project.metronome` is `Metronome { enabled: bool, rhythm: Rhythm }`. `Rhythm` has `Auto, Eighths, Sixteenths`.
 
 Use `Project.node(id)`, `.connection(id)`, `.placement(id)`, `.pattern(id)`, `.curve(target)` and `.group(id)` for optional references.
-`Project.master()` returns a reference in a validated project. `Project.value(target, time)` resolves the effective value.
+`Project.master()` returns a reference in a validated project. `Project.value(target, time)` resolves the effective value in processor units.
+`Project.control_value(target, time)` returns a whole-note fraction in Sync and a physical value in Free.
+Use `Project.division(target, time)` for the effective Sync choice. `Division::try_from([1, 12])` constructs an eighth-note triplet.
+Point commands take `division.fraction()` on [Sync curves](../project.md#musical-timing). Free points use the original physical units.
 `Project.branch_color(node_id)` returns a palette index for a single source. Shared paths and Master return `None`.
 `Project.branch_instruments(node_id)` returns each Instrument once in project order. MIDI traversal follows outputs, and audio traversal follows inputs.
 `Project.active_placement(oscillator_id, time)` returns the scheduled slice. `Placement.source_time(time)` maps it to the pattern.
@@ -95,6 +99,7 @@ Use `Project.node(id)`, `.connection(id)`, `.placement(id)`, `.pattern(id)`, `.c
 - A new Instrument can remain unassigned while the musician wires it. The patch selector controls its first sound.
 - A curve stores its original base and one initial point at bar 1. A manual override is present only while automation is inactive.
   A continuous curve keeps two points at a shared time in incoming, outgoing order. The dragged point keeps its ID. Stepped targets replace the destination.
+  `Curve::stepped()` includes every Sync curve. An override in the other mode leaves the stored interpolation rule intact.
 - A single dispatcher validates compound commands against the final candidate. Its reversible command records retain changed spans and previous settings.
   A placement may precede its pattern within a compound edit. A pending trim extends the source when that pattern arrives.
   The [history tests](../../crates/domain/tests/history.rs) cover both a shortened slice and a longer shared source in nested edits.

@@ -57,14 +57,21 @@ impl Edit {
         }
         let mut edit = Self::Visual;
         for (a, b) in old.curves.iter().zip(&new.curves) {
-            if a.target != b.target || a.points != b.points || a.base != b.base {
+            if a.target != b.target
+                || a.points != b.points
+                || a.base != b.base
+                || a.synced != b.synced
+            {
                 return Self::Score;
             }
-            if a.override_value != b.override_value {
+            if a.override_value != b.override_value || a.override_synced != b.override_synced {
                 edit.control_changed(a.target.param());
             }
         }
         for (a, b) in old.nodes.iter().zip(&new.nodes) {
+            if a.sync != b.sync {
+                return Self::Score;
+            }
             edit.controls(&a.controls, &b.controls);
             for (old_band, new_band) in a.bands.iter().zip(&b.bands) {
                 edit.controls(&old_band.controls, &new_band.controls);
