@@ -90,6 +90,15 @@ impl Workspace {
         self.canvas.members.clear();
     }
 
+    pub fn focused_frame(&self, tx: &Tx) -> Option<Id> {
+        let key = tx.focused()?.strip_prefix("node-")?;
+        self.project()
+            .nodes
+            .iter()
+            .find(|node| node.id.to_string() == key)
+            .map(|node| node.id)
+    }
+
     pub fn delete_node_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if !matches!(event.key, Key::Backspace | Key::Delete) {
             return false;
@@ -112,22 +121,14 @@ impl Workspace {
         {
             return true;
         }
-        let Some(key) = tx.focused().and_then(|key| key.strip_prefix("node-")) else {
+        let Some(active) = self.focused_frame(tx) else {
             return true;
         };
-        let Some(active) = self
-            .project()
-            .nodes
-            .iter()
-            .find(|node| node.id.to_string() == key)
-        else {
-            return true;
-        };
-        let ids = if self.canvas.members.contains(&active.id) {
+        let ids = if self.canvas.members.contains(&active) {
             self.canvas.members.as_slice()
         } else {
             // Keyboard focus after a Library insertion or Tab navigation.
-            std::slice::from_ref(&active.id)
+            std::slice::from_ref(&active)
         };
         let master = self.project().master().id;
         let edits: Vec<_> = ids

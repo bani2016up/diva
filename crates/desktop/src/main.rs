@@ -232,7 +232,7 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     tx.instant();
     // Escape may close a route, clear a group, or leave a fitted view. None of
     // these paths may leave an invisible keyboard target behind.
-    if event.key == rune::Key::Escape && tx.focused().is_some_and(|key| key.starts_with("node-")) {
+    if event.key == rune::Key::Escape && s.focused_frame(tx).is_some() {
         tx.blur();
     }
     if s.close_route(&event.key) || s.group_key(event, tx) || s.add_node_key(event, tx) {

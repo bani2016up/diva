@@ -27,6 +27,7 @@ Press **⌘3** in the library to browse Instruments. Use the star to pin a sound
 
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
+Shift-click more headers and press **⌘Delete** to remove the selection. Master always stays. **⌘Z** restores the edit.
 
 Nodes move in 12-unit steps, halfway between dots on the [24-unit grid](docs/workspace.md#canvas-grid-and-node-alignment).
 **View → Snap to nodes** aligns edges, centers and equal gaps. Hold **Control** during a drag to use only the grid.
@@ -95,8 +96,7 @@ It uses a demo synth, illustrative meters and a separate file format. Save befor
 ![Desktop mockup with three instrument branches and a 32-bar timeline](mockup/workspace.png)
 
 - Use **Project** to create, open or save a song. Use **⌘Z** and **⇧⌘Z** across editors.
-- Pinch over a node or use **⌘ + scroll**. Click a small node or double-click its header to center it. **Esc** returns to the previous view.
-- Click a header to select a node. Shift-click more headers and press **⌘Delete** to remove the selection. Master always stays. **⌘Z** restores the edit.
+- Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
 - Zoom into **Chords**. Draw a note, stretch its right edge, change octave or snap and audition the result. Pick a root and scale in the [timeline transport](docs/workspace.md#transport) to highlight the matching pitches.
 - Click **Tap** on each quarter note. Turn on the visual metronome and press **Space**. Drag the top of the timeline to resize it.
 - Select **Bridge** at bar 28 and click **Selection**. Leave **Follow** on to watch the piano roll advance through four bars. Press **L** to leave the loop.

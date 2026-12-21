@@ -440,3 +440,19 @@ fn command_delete_owns_the_highlighted_node_after_dragging_its_header() {
     click(&mut rt, "undo");
     assert_eq!(rt.state.project(), &moved);
 }
+
+#[test]
+fn command_delete_escape_releases_only_frame_focus_and_keeps_a_fader_editable() {
+    use diva_domain::{Param, Target};
+    use rune::{Key, Mods};
+    let (mut rt, id) = super::processors::processor(NodeKind::Instrument);
+    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("node-{id}-Pan"));
+    let target = Target::Node(id, Param::Pan);
+    let initial = rt.state.value(target);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    key(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(rt.state.value(target), initial + 1.);
+    key(&mut rt, Key::Backspace, Mods::CMD | Mods::LOGO);
+    assert!(rt.state.project().node(id).is_some());
+}
