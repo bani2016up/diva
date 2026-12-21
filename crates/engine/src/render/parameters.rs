@@ -7,6 +7,11 @@ use crate::{
 };
 use diva_domain::{Connection, Controls, Id, Node, Param, Project, Target};
 
+/// Use the same keys for pending edit coalescing and audible gain ramps.
+pub(crate) fn is_ramped_gain(key: Param) -> bool {
+    matches!(key, Param::Volume | Param::Send | Param::Gain)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
     Manual,
@@ -58,9 +63,10 @@ impl Lane {
             stepped: target.param().stepped(),
             source,
             base,
-            static_gain: match target.param() {
-                Param::Volume | Param::Send | Param::Gain => amplitude(base),
-                _ => 1.,
+            static_gain: if is_ramped_gain(target.param()) {
+                amplitude(base)
+            } else {
+                1.
             },
             points,
             ramp: None,
@@ -206,7 +212,7 @@ impl Parameters {
 
     pub fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         for lane in &mut self.lanes {
-            if matches!(lane.key, Param::Volume | Param::Send | Param::Gain) {
+            if is_ramped_gain(lane.key) {
                 lane.transition(old.get(lane.key), from, window, rate);
             }
         }

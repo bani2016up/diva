@@ -105,7 +105,10 @@ Each EQ band has its own prepared stereo filter history. The effect node and Spl
 No parameter discovery, band allocation or disposal occurs inside the callback.
 
 The compiler also prepares band slots in ID order for live Gain changes. The filter chain keeps its signal order.
-Turning a band's Gain dial or releasing an override starts a 5 ms linear amplitude ramp from the current level.
+Consecutive pending Volume, Send and band Gain edits reuse the schedule. The renderer activates only the latest score at the block boundary.
+This includes overrides and returns to automation. Releasing a pending override before activation leaves the original curve uninterrupted.
+
+When a band Gain edit or override release takes effect, a 5 ms linear amplitude ramp starts from the current level.
 The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.
 At the endpoint the shelf reads the exact scheduled dB value. Frequency and the original High shelf control keep their existing timing.
 

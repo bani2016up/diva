@@ -1,6 +1,9 @@
 //! Classify revisions using musical state. Neither camera nor group state can
 //! invalidate the active voices or require another pass through the scheduler.
-use crate::{PatchPaths, render::Topology};
+use crate::{
+    PatchPaths,
+    render::{Topology, is_ramped_gain},
+};
 use diva_domain::{Controls, Param, Project};
 
 /// At a fixed sample rate, these changes preserve all scheduled transitions.
@@ -81,7 +84,7 @@ impl Edit {
     }
 
     fn control_changed(&mut self, key: Param) {
-        if !matches!(key, Param::Volume | Param::Send) {
+        if !is_ramped_gain(key) {
             *self = Self::Score;
         } else if *self == Self::Visual {
             *self = Self::Gain;

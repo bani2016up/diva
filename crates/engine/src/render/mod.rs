@@ -11,7 +11,7 @@ mod score;
 mod short_loop;
 mod voices;
 pub use offline::Offline;
-pub(crate) use parameters::Parameters;
+pub(crate) use parameters::{Parameters, is_ramped_gain};
 pub(crate) use player::Player;
 pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};

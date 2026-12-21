@@ -484,6 +484,12 @@ At 48 kHz, both stereo channels match a sample-by-sample reference ramp over 240
 The test changes tempo after 80 ramp frames and checks for Rust heap activity during both refresh and rendering.
 Other checks cover frozen audition, retargeting, reset, reordered band IDs and joining a moving curve at 44.1, 48 and 96 kHz.
 
+The [live EQ and Splitter tests](../../crates/engine/src/live_tests.rs) queue three consecutive band Gain edits, then repeat with overrides and a release.
+Each batch skips two pending scores and reuses the schedule. A simultaneous frequency or curve point edit prevents reuse.
+At 48 kHz, the test curve reaches 0, +9 and 0 dB at frames 16, 136 and 256.
+Applying a −3 dB override and releasing it between callbacks used to flatten the peak.
+Both channels now match the untouched offline render within 10⁻⁶ at every frame with identical block boundaries.
+
 ## Preview and source audibility
 
 Two `transport_tests::muted_` regressions reproduced a stale audition after source mute.

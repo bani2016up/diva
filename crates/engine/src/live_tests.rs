@@ -353,11 +353,23 @@ fn live_effect_lanes_match_offline_audio_without_callback_allocation() {
                 );
             }
             let mut edited = p.clone();
-            node_mut(&mut edited, id).bands[0]
-                .controls
-                .insert(Param::Gain, 6.);
-            assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Score);
+            for db in [1., 3., 6.] {
+                node_mut(&mut edited, id).bands[0]
+                    .controls
+                    .insert(Param::Gain, db);
+                assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Gain);
+                assert!(crate::same_schedule(&p, &edited));
+            }
             no_heap(|| audio.render(&mut output[..block]));
+            assert_eq!(audio.coalesced(), 2);
+            for value in [Some(-3.), Some(4.), None] {
+                let previous = edited.clone();
+                edited.curves[0].override_value = value;
+                assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Gain);
+                assert!(crate::same_schedule(&previous, &edited));
+            }
+            no_heap(|| audio.render(&mut output[..block]));
+            assert_eq!(audio.coalesced(), 4);
             let mut status = AudioStatus::default();
             ui.poll(&mut status);
             assert!(status.playing && status.error.is_none());
@@ -367,5 +379,81 @@ fn live_effect_lanes_match_offline_audio_without_callback_allocation() {
             no_heap(|| audio.render(&mut output[..block]));
             assert_eq!(output[..block], render(&edited, block)[..block]);
         }
+    }
+}
+
+fn check_pending_band_override(kind: NodeKind) {
+    let dir = tempdir().unwrap();
+    let (mut project, instrument, frequency) =
+        crate::render_tests::shelf_project(kind, true, 20., 0.);
+    let paths = PatchPaths::from([(instrument, collected(&mut project, instrument, dir.path()))]);
+    let fx = project.node(frequency.owner()).unwrap();
+    let gain = Target::Band(fx.id, fx.bands[0].id, Param::Gain);
+    let at = |frame| Time::new(frame, 96_000);
+    automation(
+        &mut project,
+        gain,
+        &[(at(16), 0.), (at(136), 9.), (at(256), 0.)],
+    );
+
+    // Give the sampler identical block boundaries in the untouched reference.
+    let mut reference =
+        crate::Offline::new(&project, &paths, 48_000, Time::ZERO, at(257), 0.).unwrap();
+    let mut expected = [[0.; 2]; 257];
+    assert_eq!(reference.read(&mut expected[..16]).unwrap(), 16);
+    assert_eq!(reference.read(&mut expected[16..]).unwrap(), 241);
+    assert!(reference.peak() > 0.1);
+
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&project, &paths).unwrap();
+    ui.action(Action::Play);
+    let mut actual = [[0.; 2]; 257];
+    no_heap(|| audio.render(&mut actual[..16]));
+    for value in [Some(-3.), None] {
+        project.curves[0].override_value = value;
+        ui.update(&project, &paths).unwrap();
+    }
+    no_heap(|| audio.render(&mut actual[16..]));
+    for (frame, (live, offline)) in actual.iter().zip(&expected).enumerate() {
+        for (a, b) in live.iter().zip(offline) {
+            assert!((a - b).abs() < 1e-6, "{kind:?} frame {frame}: {a} vs {b}");
+        }
+    }
+    assert_eq!(audio.coalesced(), 1);
+}
+
+#[test]
+fn pending_eq_band_override_and_resume_preserve_the_scheduled_peak() {
+    check_pending_band_override(NodeKind::Effect(Effect::Eq));
+}
+
+#[test]
+fn pending_splitter_band_override_and_resume_preserve_the_scheduled_peak() {
+    check_pending_band_override(NodeKind::Splitter);
+}
+
+#[test]
+fn band_gain_reuses_the_schedule_but_frequency_and_point_edits_do_not() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        let (mut original, _, frequency) = crate::render_tests::shelf_project(kind, true, 20., 0.);
+        let id = frequency.owner();
+        let gain = Target::Band(id, original.node(id).unwrap().bands[0].id, Param::Gain);
+        automation(
+            &mut original,
+            gain,
+            &[(Time::ZERO, 0.), (Time::new(1, 2), 9.)],
+        );
+        let mut pending = original.clone();
+        pending.curves[0].override_value = Some(-3.);
+        assert!(crate::same_schedule(&original, &pending));
+        assert!(crate::same_schedule(&pending, &original));
+
+        let mut frequency_edit = pending.clone();
+        node_mut(&mut frequency_edit, id).bands[0]
+            .controls
+            .insert(Param::Frequency, 1000.);
+        assert!(!crate::same_schedule(&original, &frequency_edit));
+        pending.curves[0].points[1].value = 6.;
+        assert!(!crate::same_schedule(&original, &pending));
     }
 }

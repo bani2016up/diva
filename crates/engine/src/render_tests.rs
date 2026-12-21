@@ -741,7 +741,7 @@ fn effect_samples_are_block_independent_with_an_identical_input() {
     }
 }
 
-fn shelf_project(kind: NodeKind, band: bool, hz: f64, db: f64) -> (Project, Id, Target) {
+pub(super) fn shelf_project(kind: NodeKind, band: bool, hz: f64, db: f64) -> (Project, Id, Target) {
     let (mut project, _, instrument) = reference();
     let mut fx = Node::new(kind, "Shelves", 0., 0.);
     let target = if band {

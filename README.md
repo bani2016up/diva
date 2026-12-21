@@ -31,7 +31,8 @@ Press **⌘3** in the library to browse Instruments. Use the star to pin a sound
 In an EQ node or a Splitter set to EQ, open **Main** beside the response plot.
 Choose **Page 2** for the shelf frequency or **Add high shelf band** for a separate Frequency and Gain.
 Right-click a dial or use **+ Parameter** to [automate a band](docs/workspace.md#effect-controls).
-Moving a band keeps its curves attached. Live Gain edits and returns to automation take 5 ms.
+Moving a band keeps its curves attached. If you move Gain several times between audio blocks, only the last edit takes effect.
+Live Gain changes and returns to automation take 5 ms.
 The [EQ tuning rules](docs/audio-engine.md#eq-shelf-frequencies) distinguish device playback from the 8 kHz Splitter preview.
 If the [Splitter preview](docs/workspace.md#splitter-and-blender) reports **Precision loss**, reduce the EQ boost and check the sum again.
 
