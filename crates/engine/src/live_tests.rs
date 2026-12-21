@@ -264,3 +264,109 @@ fn graph_replacement_preserves_same_project_clip_latches_until_stop() {
     assert_eq!(status.master.clip, [false; 2]);
     assert_eq!(status.signals[&cable].clip, [false; 2]);
 }
+
+#[test]
+fn master_meter_follows_the_audible_master_independent_of_cable_visibility_and_reset() {
+    let dir = tempdir().unwrap();
+    let (mut p, _, inst) = reference();
+    let master = p.master().id;
+    node_mut(&mut p, master).controls.insert(Param::Volume, -9.);
+    let paths = PatchPaths::from([(inst, collected(&mut p, inst, dir.path()))]);
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&p, &paths).unwrap();
+    ui.action(Action::Analysis(Analysis::Off));
+    ui.action(Action::Play);
+    let mut out = vec![[0.; 2]; 24000];
+    no_heap(|| audio.render(&mut out));
+    let mut status = AudioStatus::default();
+    ui.poll(&mut status);
+    let mut check = crate::MasterMeter::new(48000);
+    check.push(&out);
+    assert_eq!(status.programme, check.reading());
+    assert!(status.programme.integrated.is_some());
+    ui.action(Action::Pause);
+    no_heap(|| audio.render(&mut out[..111]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme, check.finish());
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut out[..111]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 24111);
+    ui.action(Action::ResetMeter);
+    no_heap(|| audio.render(&mut out[..3000]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 3000);
+    assert_eq!(status.programme.integrated, None);
+    ui.action(Action::Seek(Time::ONE));
+    no_heap(|| audio.render(&mut out[..123]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 123);
+    ui.action(Action::Stop);
+    no_heap(|| audio.render(&mut out[..123]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 123);
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut out[..512]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 512);
+}
+
+#[test]
+fn master_meter_does_not_count_preview_click_or_mixed_preview_tails() {
+    let dir = tempdir().unwrap();
+    let (mut p, osc, inst) = reference();
+    let paths = PatchPaths::from([(inst, collected(&mut p, inst, dir.path()))]);
+    p.metronome.enabled = true;
+    p.patterns[0].notes.clear();
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&p, &paths).unwrap();
+    let mut status = AudioStatus::default();
+    let mut out = vec![[0.; 2]; 24000];
+    ui.action(Action::Audition(osc, 60, 125));
+    no_heap(|| audio.render(&mut out));
+    assert!(out.iter().any(|f| f[0].abs() > 0.01));
+    ui.poll(&mut status);
+    assert_eq!(status.programme, crate::MasterReading::default());
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut out));
+    assert!(out.iter().any(|f| f[0].abs() > 0.001));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 24000);
+    assert_eq!(status.programme.sample_peak_db, [f32::NEG_INFINITY; 2]);
+    assert!(status.programme.integrated.is_none());
+    ui.action(Action::Audition(osc, 60, 120));
+    no_heap(|| audio.render(&mut out));
+    assert!(out.iter().any(|f| f[0].abs() > 0.01));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 24000);
+    assert!(status.programme_held);
+    ui.action(Action::PlayFrom(Time::ONE));
+    no_heap(|| audio.render(&mut out));
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 24000);
+    assert!(!status.programme_held);
+    assert_eq!(status.programme.true_peak_db, [f32::NEG_INFINITY; 2]);
+}
+
+#[test]
+fn master_meter_counts_loop_passes_and_never_changes_the_audio() {
+    let dir = tempdir().unwrap();
+    let (mut p, _, inst) = reference();
+    let paths = PatchPaths::from([(inst, collected(&mut p, inst, dir.path()))]);
+    p.loop_range.enabled = true;
+    p.loop_range.end = Time::new(1, 8);
+    let run = |analysis| {
+        let (mut ui, mut audio) = Controller::channel(48000).unwrap();
+        ui.update(&p, &paths).unwrap();
+        ui.action(Action::Analysis(analysis));
+        ui.action(Action::PlayFrom(Time::ZERO));
+        let mut out = vec![[0.; 2]; 36017];
+        no_heap(|| audio.render(&mut out));
+        let mut status = AudioStatus::default();
+        ui.poll(&mut status);
+        assert!(status.programme.integrated.is_some());
+        assert_eq!(status.programme.frames, 36017);
+        (out, status.programme)
+    };
+    assert_eq!(run(Analysis::Off), run(Analysis::All));
+}

@@ -269,6 +269,9 @@ impl AudioEngine {
     pub fn set_analysis(&mut self, mode: Analysis) {
         self.host.action(Action::Analysis(mode))
     }
+    pub fn reset_meter(&mut self) {
+        self.host.action(Action::ResetMeter)
+    }
     pub fn reset_clip(&mut self) {
         self.host.action(Action::ResetClip)
     }

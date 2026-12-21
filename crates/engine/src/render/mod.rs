@@ -41,6 +41,7 @@ pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn master(&mut self, _frames: &[Frame]) {}
+    fn programme(&mut self, _frames: &[Frame]) {}
 }
 impl Observer for () {}
 

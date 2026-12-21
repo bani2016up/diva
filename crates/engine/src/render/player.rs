@@ -14,6 +14,9 @@ pub(crate) struct Player {
     pub since: u64,
     pub playing: bool,
     preview: Option<Preview>,
+    /// Audition and playback share instruments and nonlinear effect state.
+    /// Ignore the contaminated pass until that state is reset.
+    pub programme_held: bool,
 }
 
 impl Player {
@@ -24,6 +27,7 @@ impl Player {
             since: 0,
             playing: false,
             preview: None,
+            programme_held: false,
         }
     }
 
@@ -72,6 +76,7 @@ impl Player {
         self.plan.release();
         self.plan.reset();
         self.preview = None;
+        self.programme_held = false;
         self.cursor = frame;
         self.since = frame;
     }
@@ -210,6 +215,12 @@ impl Player {
                 self.pause();
                 out.fill([0.; 2]);
                 return Err(fault);
+            }
+            if self.playing {
+                self.programme_held |= self.preview.is_some();
+                if !self.programme_held {
+                    observer.programme(&out[offset..offset + size]);
+                }
             }
             if self.playing
                 && let Some(click) = &self.plan.score.click

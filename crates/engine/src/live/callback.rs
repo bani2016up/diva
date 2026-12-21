@@ -45,6 +45,9 @@ impl Callback {
             Action::Play | Action::PlayFrom(_) => {
                 if let Action::PlayFrom(at) = action {
                     player.seek(at);
+                    graph.levels.reset_meter();
+                } else {
+                    graph.levels.start_meter();
                 }
                 self.progress.report(None);
                 player.play();
@@ -53,8 +56,13 @@ impl Callback {
             Action::Stop => {
                 player.stop();
                 graph.levels.reset_clip();
+                graph.levels.finish_meter();
             }
-            Action::Seek(at) => player.seek(at),
+            Action::Seek(at) => {
+                player.seek(at);
+                graph.levels.reset_meter();
+            }
+            Action::ResetMeter => graph.levels.reset_meter(),
             Action::Audition(source, pitch, velocity) => player.audition(source, pitch, velocity),
             Action::Release => player.release(),
             Action::ResetClip => graph.levels.reset_clip(),
@@ -72,7 +80,7 @@ impl Callback {
     fn activate(&mut self, slot: &mut Option<Box<Graph>>) {
         if let (Some(active), Some(next)) = (&mut self.graph, &mut *slot) {
             if active.player.same_project(&next.player) {
-                next.levels.adopt(&active.levels);
+                next.levels.adopt(&mut active.levels);
             }
             active.player.replace(&mut next.player);
             std::mem::swap(&mut active.levels, &mut next.levels);
@@ -138,6 +146,7 @@ impl Callback {
         if let Some(graph) = &mut self.graph {
             let before = graph.levels.now();
             let active = graph.player.active();
+            let playing = graph.player.playing;
             if failure.is_none() {
                 let mut observer = graph.levels.observe(&mut self.feed);
                 failure = graph.player.render(out, &mut observer).err();
@@ -146,6 +155,12 @@ impl Callback {
                 graph.player.pause();
                 out.fill([0.; 2]);
             }
+            if playing && !graph.player.playing && failure.is_none() {
+                graph.levels.finish_meter();
+            }
+            graph
+                .levels
+                .publish_meter(graph.player.playing, graph.player.programme_held);
             if !graph.player.active() {
                 if active {
                     self.feed.invalidate()

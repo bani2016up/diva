@@ -142,8 +142,16 @@ impl Controller {
         status.signals.clear();
         status.midi.clear();
         status.voices.clear();
-        let Some(current) = &self.current else { return };
+        let Some(current) = &self.current else {
+            status.programme = crate::MasterReading::default();
+            status.programme_held = false;
+            return;
+        };
         let levels = &current.levels;
+        if let Some((meter, held)) = levels.programme() {
+            status.programme = meter;
+            status.programme_held = held;
+        }
         status.master = levels.master();
         status
             .signals

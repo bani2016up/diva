@@ -1,6 +1,7 @@
 //! Passive stereo programme meter shared by the live Master and final WAV bytes.
 mod filter;
 mod gate;
+pub(super) mod snapshot;
 use crate::dsp::Frame;
 use filter::{Filter, Interpolator};
 use gate::Gate;

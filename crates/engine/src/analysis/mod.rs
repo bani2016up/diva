@@ -65,11 +65,16 @@ impl Readout {
 #[derive(Default)]
 pub(crate) struct Published {
     master: Readout,
+    programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
     voices: BTreeMap<Id, AtomicU32>,
 }
 
 impl Published {
+    pub fn programme(&self) -> Option<(MasterReading, bool)> {
+        self.programme.read()
+    }
+
     pub fn master(&self) -> MeterReading {
         self.master.read()
     }
@@ -127,6 +132,11 @@ impl Peak {
 pub(crate) struct Levels {
     published: Arc<Published>,
     master: Peak,
+    programme: MasterMeter,
+    dirty: bool,
+    held: bool,
+    end_of_run: bool,
+    monitoring: bool,
     signals: BTreeMap<Id, Peak>,
     rate: u64,
     now: u64,
@@ -154,6 +164,11 @@ impl Levels {
         Self {
             published: Arc::new(published),
             master: Peak::default(),
+            programme: MasterMeter::new(rate),
+            dirty: false,
+            held: false,
+            end_of_run: false,
+            monitoring: false,
             signals,
             rate: u64::from(rate),
             now: 0,
@@ -164,7 +179,41 @@ impl Levels {
         Arc::clone(&self.published)
     }
 
-    pub fn adopt(&mut self, old: &Self) {
+    pub fn reset_meter(&mut self) {
+        self.programme.reset();
+        self.dirty = true;
+        self.end_of_run = false;
+    }
+
+    pub fn start_meter(&mut self) {
+        if self.end_of_run {
+            self.reset_meter();
+        }
+    }
+
+    pub fn finish_meter(&mut self) {
+        self.end_of_run = true;
+        self.dirty = true;
+    }
+
+    pub fn publish_meter(&mut self, playing: bool, held: bool) {
+        if self.dirty || self.held != held || self.monitoring != playing {
+            self.monitoring = playing;
+            let reading = if playing && !held {
+                self.programme.reading()
+            } else {
+                self.programme.finish()
+            };
+            self.published.programme.publish(&reading, held);
+            self.dirty = false;
+            self.held = held;
+        }
+    }
+
+    pub fn adopt(&mut self, old: &mut Self) {
+        std::mem::swap(&mut self.programme, &mut old.programme);
+        self.dirty = true;
+        self.end_of_run = old.end_of_run;
         self.now = old.now;
         self.master = old.master;
         for (id, meter) in &mut self.signals {
@@ -218,6 +267,10 @@ impl Observer for Taps<'_> {
     }
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);
+    }
+    fn programme(&mut self, frames: &[Frame]) {
+        self.levels.programme.push(frames);
+        self.levels.dirty = true;
     }
     fn master(&mut self, frames: &[Frame]) {
         let l = &mut self.levels;

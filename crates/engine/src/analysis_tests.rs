@@ -137,3 +137,18 @@ fn worker_publishes_only_requested_connections_and_ignores_old_epochs() {
         }
     }
 }
+
+#[test]
+fn master_meter_reports_final_intersample_peak_on_pause_without_an_extra_audio_frame() {
+    let (p, _, _) = reference();
+    let (mut feed, _reader) = Feed::channel(1);
+    let mut levels = Levels::new(&p, 48000);
+    let view = levels.published();
+    levels.observe(&mut feed).programme(&[[0.8, 0.], [0.8, 0.]]);
+    levels.publish_meter(true, false);
+    let during = view.programme().unwrap().0;
+    levels.publish_meter(false, false);
+    let paused = view.programme().unwrap().0;
+    assert_eq!(paused.frames, during.frames);
+    assert!(paused.true_peak_db[0] > during.true_peak_db[0] + 1.);
+}
