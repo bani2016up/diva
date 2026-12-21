@@ -141,7 +141,7 @@ impl Workspace {
                 },
             ),
             Action::Demo(name) => self.change(Change::Demo(name), tx),
-            Action::Dependencies => self.files.dialog = Some(super::Dialog::Dependencies),
+            Action::Dependencies => self.files.dialog = Some(super::Dialog::Dependencies(None)),
         }
     }
 }

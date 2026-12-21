@@ -1,14 +1,14 @@
 //! Every failure stays visible and actionable, including repeated uses of one patch.
 use super::{
-    Task, Workspace,
-    dialogs::{action, panel},
+    Dialog, Task, Workspace,
+    dialogs::{action, panel, with_error},
 };
 use crate::{layout::Layout, ui::*};
 use diva_domain::Id;
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, el};
 
 impl Workspace {
-    pub(super) fn dependency_panel(&self, layout: Layout) -> El {
+    pub(super) fn dependency_panel(&self, layout: Layout, error: Option<&str>) -> El {
         let issues = &self.files.dependencies.issues;
         let height = (148. + 95. * issues.len().max(1) as f32).min(layout.height - 40.);
         let title = if issues.is_empty() {
@@ -76,7 +76,8 @@ impl Workspace {
             }
             list = list.child(row);
         }
-        panel(layout, "file-dependencies", &title, 760., height)
+        let panel = panel(layout, "file-dependencies", &title, 760., height);
+        with_error(panel, error, 508., height - 39.)
             .child(label(explanation).absolute(16., 43.).color(rgb(MUTED)))
             .child(list)
             .child(
@@ -113,13 +114,15 @@ impl Workspace {
                         move |s, reply, _| match reply {
                             Ok(report) => s.verified(base, report, true),
                             Err(error) => {
-                                s.notice = Some(format!("Could not restore file. {error}"))
+                                s.files.dialog = Some(Dialog::Dependencies(Some(format!(
+                                    "Could not restore file. {error}"
+                                ))))
                             }
                         },
                     );
                 }
                 Ok(None) => (),
-                Err(error) => s.notice = Some(error.to_string()),
+                Err(error) => s.files.dialog = Some(Dialog::Dependencies(Some(error.to_string()))),
             },
         )
     }

@@ -1,6 +1,6 @@
 use super::{Range, Wave, Workspace};
 use crate::{
-    files::dialogs::{action, cancel, panel},
+    files::dialogs::{action, cancel, panel, with_error},
     layout::Layout,
     ui::*,
 };
@@ -65,7 +65,8 @@ impl Wave {
             Ok(info) => mono(info).key("wave-info").color(rgb(MUTED)),
             Err(error) => label(error).key("wave-invalid").color(rgb(ACCENT)),
         };
-        form.child(label("Destination").absolute(16., 314.).color(rgb(MUTED)))
+        with_error(form, self.error.as_deref(), 330., 419.)
+            .child(label("Destination").absolute(16., 314.).color(rgb(MUTED)))
             .child(label(&path).absolute(16., 340.).w(426.).help(path))
             .child(
                 action("wave-choose", "Choose…", 466., 333., false)

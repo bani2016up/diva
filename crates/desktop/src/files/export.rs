@@ -24,6 +24,7 @@ pub(super) struct Wave {
     rate: u32,
     normalize: bool,
     target: PathBuf,
+    error: Option<String>,
     warning: Option<String>,
     consent: ExportConsent,
 }
@@ -54,6 +55,7 @@ impl Wave {
             format: options.format,
             normalize: options.normalize,
             target: s.files.project.suggested_wav(project),
+            error: None,
             warning: None,
             consent: ExportConsent::default(),
         }
@@ -83,9 +85,14 @@ impl Wave {
         })
     }
 
-    fn estimate(&self, project: &Project) -> Result<String, String> {
+    fn validated(&self, project: &Project) -> Result<(ExportOptions, u64), String> {
         let options = self.options()?;
         let frames = options.frames(project).map_err(|error| error.to_string())?;
+        Ok((options, frames))
+    }
+
+    fn estimate(&self, project: &Project) -> Result<String, String> {
+        let (_, frames) = self.validated(project)?;
         let seconds = frames as f64 / f64::from(self.rate);
         let mb = frames as f64 * f64::from(self.format.bits()) / 4_000_000.;
         Ok(format!("{seconds:.3} s · {frames} frames · {mb:.1} MB"))
@@ -116,7 +123,7 @@ impl Wave {
 impl Workspace {
     pub(super) fn open_export(&mut self) {
         if !self.files.ready() {
-            self.files.dialog = Some(Dialog::Dependencies);
+            self.files.dialog = Some(Dialog::Dependencies(None));
             return;
         }
         self.pause();
@@ -155,22 +162,27 @@ impl Workspace {
                 Ok(Some(path)) => {
                     if let Some(editor) = s.wave_mut() {
                         editor.target = path;
+                        editor.error = None;
                         if render {
                             s.start_export(tx);
                         }
                     }
                 }
                 Ok(None) => (),
-                Err(error) => s.notice = Some(error.to_string()),
+                Err(error) => {
+                    if let Some(editor) = s.wave_mut() {
+                        editor.error = Some(error.to_string());
+                    }
+                }
             },
         );
     }
 
     fn start_export(&mut self, tx: &mut Tx) {
-        let Some(editor) = self.wave_mut() else {
+        let Some(Dialog::Export(editor)) = &self.files.dialog else {
             return;
         };
-        let Ok(options) = editor.options() else {
+        let Ok((options, _)) = editor.validated(self.session.project()) else {
             return;
         };
         tx.blur();

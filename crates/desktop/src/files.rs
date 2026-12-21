@@ -115,7 +115,7 @@ impl Workspace {
         self.files.project = loaded.files;
         self.files.dependencies = loaded.dependencies;
         self.files.pending_check = None;
-        self.files.dialog = (!self.files.ready()).then_some(Dialog::Dependencies);
+        self.files.dialog = (!self.files.ready()).then_some(Dialog::Dependencies(None));
         self.replace_project(loaded.project, loaded.position);
         self.files.verified = Some(self.session.snapshot());
     }

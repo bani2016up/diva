@@ -273,3 +273,35 @@ fn portable_examples_open_from_disk_and_render_the_complete_stereo_master() {
         }
     }
 }
+
+#[test]
+fn failed_wav_picker_is_reported_in_the_dialog_and_retry_clears_the_error() {
+    let dir = tempdir().unwrap();
+    let mut rt = silent_project(dir.path());
+    shortcut(&mut rt, 'e');
+    click(&mut rt, "wave-choose");
+    rt.refuse_file_dialog("No picker");
+    rt.frame(0.);
+    assert!(rt.find("file-error").is_some());
+    assert!(rt.find("file-export").is_some());
+    click(&mut rt, "wave-choose");
+    rt.resolve_file_dialog(Some(dir.path().join("Take.wav")))
+        .unwrap();
+    rt.frame(0.);
+    assert!(rt.find("file-error").is_none());
+    assert!(rt.find("file-export").is_some());
+}
+
+#[test]
+fn enter_cannot_bypass_the_frame_count_validation() {
+    let dir = tempdir().unwrap();
+    let mut rt = silent_project(dir.path());
+    shortcut(&mut rt, 'e');
+    click(&mut rt, "wave-full");
+    enter(&mut rt, "wave-end", "1.00000001");
+    assert!(rt.find("wave-invalid").is_some());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.state.files.worker.is_none());
+    assert!(rt.find("file-export").is_some());
+    assert!(rt.find("wave-invalid").is_some());
+}

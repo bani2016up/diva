@@ -82,7 +82,7 @@ impl Workspace {
         self.files.dependencies = report;
         self.files.pending_check = None;
         if !self.files.dependencies.is_ready() {
-            self.files.dialog = Some(Dialog::Dependencies);
+            self.files.dialog = Some(Dialog::Dependencies(None));
         } else if explicit {
             self.files.dialog = None;
             self.notice = Some("All project resources are available".into());
@@ -153,7 +153,7 @@ impl Workspace {
                         s.files.dependencies = old_report;
                         s.files.verified = old_bindings;
                     } else if !s.files.ready() {
-                        s.files.dialog = Some(Dialog::Dependencies);
+                        s.files.dialog = Some(Dialog::Dependencies(None));
                     }
                 }
                 Ok(_) => (),

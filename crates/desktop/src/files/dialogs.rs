@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 pub(super) enum Dialog {
     Unsaved(Change),
-    Dependencies,
+    Dependencies(Option<String>),
     Export(Box<super::export::Wave>),
     Folder(PathBuf, Folder),
 }
@@ -42,6 +42,22 @@ pub(super) fn cancel(x: f32, y: f32) -> El {
     action("file-cancel", "Cancel", x, y, false).on_press(Workspace::cancel_file)
 }
 
+pub(super) fn with_error(panel: El, error: Option<&str>, width: f32, y: f32) -> El {
+    let Some(message) = error else {
+        return panel;
+    };
+    panel.child(
+        label(message)
+            .key("file-error")
+            .role("alert")
+            .label(message.to_owned())
+            .absolute(16., y)
+            .w(width)
+            .color(rgb(ACCENT))
+            .help(message.to_owned()),
+    )
+}
+
 impl Workspace {
     pub(crate) fn file_overlay(&self, layout: Layout) -> Option<El> {
         if let Some(worker) = &self.files.worker {
@@ -72,7 +88,7 @@ impl Workspace {
             });
         }
         let panel = match self.files.dialog.as_ref()? {
-            Dialog::Dependencies => self.dependency_panel(layout),
+            Dialog::Dependencies(error) => self.dependency_panel(layout, error.as_deref()),
             Dialog::Export(editor) => editor.view(layout, self.session.project()),
             Dialog::Unsaved(_) => {
                 let title = format!("Save changes to “{}”?", self.session.project().name);
@@ -175,7 +191,7 @@ impl Workspace {
                     Folder::Save(next) => self.save_snapshot(Some((parent, name)), next),
                 }
             }
-            None | Some(Dialog::Dependencies | Dialog::Export(_)) => (),
+            None | Some(Dialog::Dependencies(_) | Dialog::Export(_)) => (),
         }
     }
 }

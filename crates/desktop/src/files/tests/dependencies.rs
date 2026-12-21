@@ -120,6 +120,11 @@ fn missing_and_corrupt_assets_are_visible_and_locate_rechecks_each_copy() {
     assert!(!rt.state.files.ready());
     assert_eq!(rt.state.files.dependencies.issues.len(), 2);
     assert!(rt.find("file-dependencies").is_some());
+    click(&mut rt, &format!("locate-{}", p.assets[0].id));
+    rt.resolve_file_dialog(Some(source)).unwrap();
+    drain(&mut rt);
+    assert!(rt.find("file-error").is_some());
+    assert_eq!(rt.state.files.dependencies.issues.len(), 2);
     for asset in &p.assets {
         let button = format!("locate-{}", asset.id);
         click(&mut rt, &button);
@@ -127,6 +132,7 @@ fn missing_and_corrupt_assets_are_visible_and_locate_rechecks_each_copy() {
             .unwrap();
         drain(&mut rt);
         assert!(rt.find(&button).is_none());
+        assert!(rt.find("file-error").is_none());
     }
     assert!(
         rt.state.files.ready(),
