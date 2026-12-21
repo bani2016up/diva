@@ -99,6 +99,7 @@ Point commands take `division.fraction()` on [Sync curves](../project.md#musical
 - A new Instrument can remain unassigned while the musician wires it. The patch selector controls its first sound.
 - A curve stores its original base and one initial point at bar 1. A manual override is present only while automation is inactive.
   A continuous curve keeps two points at a shared time in incoming, outgoing order. The dragged point keeps its ID. Stepped targets replace the destination.
+  `BendSegment` edits the outgoing span by point ID. Validation rejects malformed bends, terminal bends and nonzero shapes on vertical or stepped segments.
   `Curve::stepped()` includes every Sync curve. An override in the other mode leaves the stored interpolation rule intact.
 - A single dispatcher validates compound commands against the final candidate. Its reversible command records retain changed spans and previous settings.
   A placement may precede its pattern within a compound edit. A pending trim extends the source when that pattern arrives.

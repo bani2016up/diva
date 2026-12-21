@@ -696,3 +696,13 @@ The timing queue now carries the existing callback entry timestamp and a digital
 A four-channel I16 test placed the onset 130 frames into a 256-frame callback. Seek, Play and Stop yielded false, true and false.
 The timestamp was inside the measured interval, and the callback used no Rust heap operations.
 The device probe tests and strict Clippy passed. These timestamps cannot measure hardware output latency.
+
+### Continuous automation bends
+
+Run `cargo test --locked --workspace bend_segment` for the domain, editor, live and WAV regressions.
+[Renderer tests](../../crates/engine/src/render_tests.rs) check every sample of a curved fall, an immediate jump and a curved rise with 31, 128 and 511 frame requests.
+They seek to both midpoints and each boundary and count Rust heap operations during rendering.
+An overridden timing parameter is checked against the stopped cursor and the running readout.
+[Partial export](../../crates/storage/tests/export.rs) starts halfway down a ramp after save and reopen. It compares all 960 frames with an unautomated render scaled in dB.
+[Editor tests](../../crates/desktop/src/tests/automation.rs) verify Rune's macOS Control-click hit policy and the primary drag path.
+The [Live reference](https://www.ableton.com/en/live-manual/12/automation-and-editing-envelopes/) uses Option on Mac. Diva reserves Option-drag on a point for jump creation.

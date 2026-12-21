@@ -86,8 +86,28 @@ impl Curve {
             self.set_point(time, value);
         } else {
             let end = self.points.partition_point(|p| p.time <= time);
-            self.points.insert(end, Point::new(time, value));
+            let mut point = Point::new(time, value);
+            if let Some(previous) = self.points[..end].last_mut().filter(|p| p.time == time) {
+                point.bend = std::mem::take(&mut previous.bend);
+            }
+            self.points.insert(end, point);
         }
+    }
+
+    pub(super) fn bend_segment(&mut self, id: Id, bend: f64) -> Result<(), Error> {
+        let index = self.point_index(id)?;
+        if self.stepped()
+            || self
+                .points
+                .get(index + 1)
+                .is_none_or(|next| next.time <= self.points[index].time)
+        {
+            return Err(Error::Invalid(
+                "Choose a continuous segment between two different times",
+            ));
+        }
+        self.points[index].bend = bend;
+        Ok(())
     }
 
     pub(super) fn move_point(&mut self, id: Id, time: Time, value: f64) -> Result<(), Error> {
@@ -110,6 +130,20 @@ impl Curve {
         } else {
             self.points.insert(slot, point);
         }
+        // The arriving point owns its outgoing span. A collapsed span
+        // or a point moved to the end no longer owns a curve.
+        if slot > 0 && self.points[slot - 1].time == time {
+            self.points[slot - 1].bend = 0.;
+        }
+        if self
+            .points
+            .get(slot + 1)
+            .is_none_or(|next| next.time == time)
+        {
+            self.points[slot].bend = 0.;
+        }
+        // Moving the last handle left can strand the old penultimate bend.
+        self.points.last_mut().expect("point inserted").bend = 0.;
         Ok(())
     }
 
@@ -121,7 +155,15 @@ impl Curve {
     }
 
     pub(super) fn delete_point(&mut self, id: Id) -> Result<(), Error> {
-        self.points.remove(self.point_index(id)?);
+        let index = self.point_index(id)?;
+        let removed = self.points.remove(index);
+        if index > 0 {
+            if index == self.points.len() {
+                self.points[index - 1].bend = 0.;
+            } else if self.points[index - 1].time == removed.time {
+                self.points[index - 1].bend = removed.bend;
+            }
+        }
         Ok(())
     }
 }

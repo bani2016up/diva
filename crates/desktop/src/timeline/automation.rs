@@ -9,6 +9,122 @@ use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
 
+fn bend_steps(width: f32, bend: f64, height: f32) -> usize {
+    // Linear interpolation error is at most max(|y''|) / (8 * steps²).
+    // For the rational bend this keeps even a full-height rise within 0.5 px.
+    let k = 0.8 * bend.abs();
+    let steps = (f64::from(height) * k * (1. + k)).sqrt() / (1. - k);
+    (width / 3.).max(steps as f32).ceil().clamp(4., 128.) as usize
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Bend {
+    revision: u64,
+    point: Id,
+    original: f64,
+    slope: f64,
+}
+
+fn pressed_bend(
+    curve: &Curve,
+    axis: Axis,
+    point: Option<Id>,
+    d: &Drag,
+    revision: u64,
+) -> Option<Bend> {
+    if curve.stepped() {
+        return None;
+    }
+    // A short segment may sit entirely under the hit boxes of its endpoints.
+    // Normalize the press to plot coordinates even for offset jump handles.
+    let (x, y) = if let Some(id) = point {
+        let i = curve.points.iter().position(|p| p.id == id)?;
+        let (cx, cy, _) = point_handles(axis, curve)[i];
+        (cx - 6. + d.start_x, cy - 6. + d.start_y)
+    } else {
+        (d.start_x, d.start_y)
+    };
+    // One screen pixel may contain several segments. Search both sides of
+    // the pointer, including a steep rise drawn on the first or last column.
+    const RADIUS: f32 = 6.;
+    let start = curve
+        .points
+        .partition_point(|p| axis.x(p.time) < x - RADIUS);
+    let scale = ControlScale::new(curve.target.param(), false);
+    let mut nearest = None;
+    let mut best = RADIUS;
+    // The line also extends horizontally before and after the defined points.
+    // These visible holds own their stroke, just like interior flat segments.
+    for (p, right) in [(curve.points.first()?, false), (curve.points.last()?, true)] {
+        let edge = axis.x(p.time);
+        if (right && x >= edge) || (!right && x <= edge) {
+            best = best.min((y - PLOT * (1. - scale.normalized(p.value))).abs());
+        }
+    }
+    for pair in curve.points[start.saturating_sub(1)..].windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        let (left, right) = (axis.x(a.time), axis.x(b.time));
+        if left > x + RADIUS {
+            break;
+        }
+        let steps = if a.bend == 0. {
+            1
+        } else {
+            bend_steps(right - left, a.bend, PLOT)
+        };
+        let position = |i: usize| {
+            let u = i as f64 / steps as f64;
+            let v = Point::interpolate(a.value, b.value, a.bend, u);
+            (
+                left + (right - left) * u as f32,
+                PLOT * (1. - scale.normalized(v)),
+            )
+        };
+        let mut previous = position(0);
+        for i in 1..=steps {
+            let next = position(i);
+            let (sx, sy) = previous;
+            previous = next;
+            let (dx, dy) = (next.0 - sx, next.1 - sy);
+            let (rx, ry) = (x - sx, y - sy);
+            let projected =
+                ((dx * rx + dy * ry) / (dx * dx + dy * dy).max(f32::MIN_POSITIVE)).clamp(0., 1.);
+            let distance = (rx - projected * dx).hypot(ry - projected * dy);
+            // Give jumps and constant spans their own hit area. A press on
+            // either must not grab the neighbouring ramp through its handle.
+            let eligible = a.time < b.time && a.value != b.value;
+            if distance < best || (distance == best && !eligible) {
+                best = distance;
+                nearest = eligible.then_some(Bend {
+                    revision,
+                    point: a.id,
+                    original: a.bend,
+                    slope: (b.value - a.value).signum(),
+                });
+            }
+        }
+    }
+    nearest
+}
+
+fn bend_command(target: Target, press: Bend, d: &mut Drag) -> Option<Command> {
+    // A click straightens the segment. Returning a drag to the starting
+    // position restores the previous shape, including a nonzero bend.
+    if d.dx.hypot(d.dy) >= 1. {
+        d.data = 1.;
+    }
+    let bend = if d.data == 0. {
+        if d.phase != Phase::Up {
+            return None;
+        }
+        0.
+    } else {
+        let amount = 2. * f64::from(d.dy / PLOT) * press.slope;
+        (press.original - amount).clamp(-1., 1.)
+    };
+    Some(Command::BendSegment(target, press.point, bend))
+}
+
 /// Separate close handles without moving the vertical line or either musical time.
 fn point_handle(axis: Axis, curve: &Curve, index: usize) -> (f32, f32, &'static str) {
     let point = &curve.points[index];
@@ -186,6 +302,7 @@ impl Workspace {
             .absolute(axis.sidebar, 7.)
             .size(axis.width, PLOT)
             .cursor(Cursor::Crosshair)
+            .control_click_presses()
             .child(self.curve_shape(axis, curve, PLOT))
             .on_drag(move |s: &mut Workspace, d, tx| s.draw_point(axis, target, None, d, tx));
         let handles = point_handles(axis, curve);
@@ -252,10 +369,23 @@ impl Workspace {
         if let Some(first) = curve.points.first() {
             let mut last = at(first)[1];
             line.push([0., last]);
-            for point in &curve.points {
+            for (index, point) in curve.points.iter().enumerate() {
                 let [x, y] = at(point);
                 if curve.stepped() {
                     line.push([x, last]);
+                } else if index > 0 && curve.points[index - 1].bend != 0. {
+                    let a = &curve.points[index - 1];
+                    let left = axis.x(a.time);
+                    let width = x - left;
+                    let steps = bend_steps(width, a.bend, height);
+                    for i in 1..steps {
+                        let u = i as f64 / steps as f64;
+                        let value = Point::interpolate(a.value, point.value, a.bend, u);
+                        line.push([
+                            left + width * u as f32,
+                            (1. - scale.normalized(value)) * height,
+                        ]);
+                    }
                 }
                 line.push([x, y]);
                 last = y;
@@ -285,10 +415,29 @@ impl Workspace {
         tx: &mut Tx,
     ) {
         tx.instant();
-        self.selected.clear();
         let Some(curve) = self.session.project().curve(target) else {
             return;
         };
+        if d.press_mods().ctrl {
+            if d.phase == Phase::Down {
+                self.timeline.bend = pressed_bend(curve, axis, point, d, self.session.revision());
+                return;
+            }
+            // Press belongs to the original curve even after a window resize.
+            let press = self.timeline.bend;
+            if d.phase == Phase::Up {
+                self.timeline.bend = None;
+            }
+            if let Some(press) = press.filter(|p| p.revision == self.session.revision())
+                && let Some(command) = bend_command(target, press, d)
+            {
+                self.gesture(command, d);
+            } else if self.preview.take().is_some() {
+                self.refresh_audio();
+            }
+            return;
+        }
+        self.selected.clear();
         let scale = ControlScale::new(target.param(), curve.synced);
         let command = if let Some(id) = point {
             let Some(original) = curve.points.iter().find(|p| p.id == id) else {
@@ -360,6 +509,26 @@ impl Workspace {
             self.row_menu(target, tx);
         } else {
             self.apply(Command::DeletePoint(target, id));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bend_segment_short_ramps_draw_within_half_a_pixel_of_the_hit_test() {
+        for bend in [-1., -0.5, 0.2, 0.75, 1.] {
+            let count = bend_steps(10.16, bend, PLOT) as f64;
+            let sample = |u| Point::interpolate(0., 1., bend, u) * f64::from(PLOT);
+            for i in 0..1000 {
+                let u = i as f64 / 1000.;
+                let start = (u * count).floor();
+                let a = sample(start / count);
+                let b = sample((start + 1.) / count);
+                let drawn = a + (b - a) * (u * count - start);
+                assert!((sample(u) - drawn).abs() <= 0.5, "{bend} at {u}");
+            }
         }
     }
 }

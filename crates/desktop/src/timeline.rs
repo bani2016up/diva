@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 pub struct Timeline {
     snap: u8,
+    bend: Option<automation::Bend>,
     pub(crate) recording: HashMap<Id, Id>,
     seek_origin: Option<TransportPosition>,
     range: Option<edit::Range>,
@@ -22,6 +23,7 @@ impl Default for Timeline {
     fn default() -> Self {
         Self {
             snap: 4,
+            bend: None,
             recording: HashMap::new(),
             seek_origin: None,
             range: None,

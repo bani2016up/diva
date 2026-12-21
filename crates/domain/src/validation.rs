@@ -115,7 +115,17 @@ impl Project {
         }
         for curve in &self.curves {
             add(curve.id)?;
-            for point in &curve.points {
+            for (index, point) in curve.points.iter().enumerate() {
+                require(
+                    point.bend == 0.
+                        || ((-1.0..=1.0).contains(&point.bend)
+                            && !curve.stepped()
+                            && curve
+                                .points
+                                .get(index + 1)
+                                .is_some_and(|next| next.time > point.time)),
+                    "Use a bend between −1 and 1 on a continuous segment with positive duration",
+                )?;
                 add(point.id)?;
             }
         }

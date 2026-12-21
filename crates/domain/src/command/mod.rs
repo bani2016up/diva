@@ -67,6 +67,7 @@ pub enum Command {
     InsertPoint(Target, Time, f64),
     MovePoint(Target, Id, Time, f64),
     DeletePoint(Target, Id),
+    BendSegment(Target, Id, f64),
     SetCurveVisible(Target, bool),
     RemoveCurve(Target),
     ResumeAutomation(Option<Target>),
@@ -245,6 +246,7 @@ impl Command {
                 p.curve_mut(target)?.move_point(id, time, value)?
             }
             Self::DeletePoint(target, id) => p.curve_mut(target)?.delete_point(id)?,
+            Self::BendSegment(target, id, bend) => p.curve_mut(target)?.bend_segment(id, bend)?,
             Self::SetCurveVisible(target, visible) => p.curve_mut(target)?.visible = visible,
             Self::RemoveCurve(target) => {
                 p.curve_mut(target)?;

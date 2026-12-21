@@ -18,7 +18,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
 
-**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
+**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Direction and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
 
 ```mermaid
 flowchart LR
@@ -252,7 +252,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 
 The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
-EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate linearly before display rounding.
+EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate in parameter units before display rounding.
 The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
 
 ```text
@@ -264,7 +264,12 @@ EQ or Splitter
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, placement settings, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 
-Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values in their own units at full precision. The default shape is linear. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+
+Each point owns the shape leading to the next time. Use a normalized position `u` between 0 and 1.
+For a bend in [−1, 1], set `k = 0.8 × bend` and interpolate with `u × (1 + k) / (1 + k × (2 × u − 1))`.
+This keeps endpoints fixed, preserves monotonicity and gives a 10% or 90% midpoint at the extremes.
+A positive bend advances a transition. A negative bend delays it. On a falling segment, dragging upward therefore makes the bend negative.
 
 A continuous curve can have two points at one time. Their order in the project is significant.
 The preceding segment ends at the incoming value. At the shared time, the outgoing value takes effect and starts the next segment.

@@ -1473,3 +1473,205 @@ fn returning_at_two_distinct_times_that_round_to_one_frame_still_ramps() {
         assert!((automatic.gain(Param::Volume, window, i) - want).abs() < 1e-6);
     }
 }
+
+#[test]
+fn bend_segment_live_seek_and_jump_use_identical_sample_time_in_each_callback_size() {
+    let (mut p, _, _) = reference();
+    // Seeking clears held notes. Put a fresh onset on every tested seek target.
+    p.patterns[0].notes = (0..5)
+        .map(|step| Note::new(60, Time::new(step, 200), Time::new(1, 200), 100))
+        .collect();
+    let t = Target::Node(p.master().id, Param::Volume);
+    let at = Time::new(1, 100);
+    automation(
+        &mut p,
+        t,
+        &[
+            (Time::ZERO, 0.),
+            (at, -10.),
+            (at, -30.),
+            (Time::new(1, 50), 0.),
+        ],
+    );
+    p.curves[0].points[0].bend = -0.5;
+    p.curves[0].points[2].bend = 0.5;
+    p.validate().unwrap();
+    for size in [31, 128, 511] {
+        let mut player = crate::render::Player::new(plan(&p));
+        player.play();
+        let mut out = vec![[0.; 2]; 1921];
+        for block in out.chunks_mut(size) {
+            crate::live_tests::no_heap(|| player.render(block, &mut ()).unwrap());
+        }
+        for (frame, x) in out.iter().enumerate() {
+            let time = Time::new(frame as i64, 96000);
+            let expected = p.value(t, time).unwrap();
+            assert!(
+                (x[0] - amplitude(expected)).abs() < 1e-6,
+                "{frame}: {}",
+                x[0]
+            );
+        }
+        for (frame, db) in [(0, 0.), (480, -3.), (960, -30.), (1440, -9.), (1920, 0.)] {
+            player.seek(Time::new(frame, 96000));
+            player.render(&mut out[..size], &mut ()).unwrap();
+            assert!((out[0][0] - amplitude(db)).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn bend_segment_timing_readout_matches_the_render_lane_and_override() {
+    let (mut p, _, inst) = reference();
+    let t = Target::Node(inst, Param::Release);
+    node_mut(&mut p, inst).sync.remove(&Param::Release);
+    let initial = p.base(t).unwrap();
+    automation(&mut p, t, &[(Time::ZERO, initial), (Time::ONE, 100.)]);
+    p.curves[0].points[0].bend = 1.;
+    let cursor = Time::new(1, 2);
+    for o in [None, Some(300.)] {
+        p.curves[0].override_value = o;
+        p.validate().unwrap();
+        let expected = o.unwrap_or(initial + (100. - initial) * 0.9);
+        let params =
+            Parameters::node(&p, p.node(inst).unwrap(), Clock::new(&p, 48_000).unwrap()).unwrap();
+        for v in [
+            crate::control_value_at(&p, t, cursor, None).unwrap(),
+            crate::control_value_at(&p, t, cursor, Some(48_000)).unwrap(),
+            params.at(Param::Release, 48_000),
+        ] {
+            assert!((v - expected).abs() < 1e-9, "{v} vs {expected}");
+        }
+    }
+}
+
+#[test]
+fn bend_segment_pan_readout_uses_exact_rounded_frames_during_playback() {
+    let (mut p, _, inst) = reference();
+    p.bpm = 124.;
+    let t = Target::Node(inst, Param::Pan);
+    automation(&mut p, t, &[(Time::new(7, 8), -100.), (Time::ONE, 100.)]);
+    p.curves[0].points[0].bend = 1.;
+    p.validate().unwrap();
+    let clock = Clock::new(&p, 48000).unwrap();
+    let params = Parameters::node(&p, p.node(inst).unwrap(), clock).unwrap();
+    for frame in [81289, 81290, 81291, 90001, 92902, 92903] {
+        let tm = Time::new((clock.bars(frame) * 1e9).round() as i64, 1_000_000_000);
+        let value = crate::control_value_at(&p, t, tm, Some(48000));
+        assert_eq!(value, Some(params.at(Param::Pan, frame)));
+        assert_eq!(
+            crate::control_value_at(&p, t, tm, None),
+            p.control_value(t, tm)
+        );
+    }
+}
+
+#[test]
+fn bend_segment_frame_on_a_linear_successor_reads_the_exact_endpoint() {
+    for jump in [false, true] {
+        let (mut p, _, _) = reference();
+        p.bpm = 240.;
+        let fx = Node::new(NodeKind::Effect(Effect::Eq), "Shelf", 0., 0.);
+        let t = Target::Node(fx.id, Param::ShelfFrequency);
+        p.nodes.push(fx);
+        let point = Time::new(1, 8);
+        let mut values = vec![
+            (Time::ZERO, 10_000.),
+            (point, 20.),
+            (Time::new(1, 4), 10_000.),
+        ];
+        if jump {
+            values.insert(1, (point, 500.));
+        }
+        automation(&mut p, t, &values);
+        p.curves[0].points[0].bend = 1.;
+        p.validate().unwrap();
+        let tm = Time::new(125011338, 1000000000);
+        let clock = Clock::new(&p, 44100).unwrap();
+        assert_eq!(clock.at(tm).unwrap(), 5513);
+        let params = Parameters::node(&p, p.nodes.last().unwrap(), clock).unwrap();
+        let actual = params.at(Param::ShelfFrequency, 5513);
+        assert_eq!(actual, 20.);
+        assert_eq!(
+            crate::control_value_at(&p, t, tm, Some(44100)),
+            Some(actual)
+        );
+        assert_eq!(
+            crate::control_value_at(&p, t, tm, None),
+            p.control_value(t, tm)
+        );
+    }
+}
+
+#[test]
+fn bend_segment_scheduled_midi_uses_the_same_velocity_as_audition_at_a_fractional_frame() {
+    let (mut p, osc, _) = reference();
+    p.bpm = 240.;
+    p.patterns[0].notes[0].start = Time::new(1, 16);
+    let t = Target::Node(osc, Param::VelocityScale);
+    automation(&mut p, t, &[(Time::ZERO, 5.), (Time::new(1, 8), 120.)]);
+    p.curves[0].points[0].bend = 0.5;
+    p.validate().unwrap();
+    let clock = Clock::new(&p, 44100).unwrap();
+    let params = Parameters::node(&p, p.node(osc).unwrap(), clock).unwrap();
+    let preview = crate::schedule::scale_velocity(100, params.at(Param::VelocityScale, 2756));
+    assert_eq!(preview, 85);
+    let mut player = crate::render::Player::new(plan_at_rate(&p, 44100));
+    player.play();
+    player.render(&mut [[0.; 2]; 2757], &mut ()).unwrap();
+    assert_eq!(player.midi().snapshot()[&osc][0].velocity, preview);
+}
+
+#[test]
+fn bend_segment_elsewhere_does_not_move_a_velocity_jump_across_an_earlier_attack() {
+    let (mut p, osc, _) = reference();
+    p.bpm = 240.;
+    p.patterns[0].notes[0].start = Time::new(1, 4);
+    let t = Target::Node(osc, Param::VelocityScale);
+    let at = Time::new(48001, 192000);
+    automation(
+        &mut p,
+        t,
+        &[
+            (Time::ZERO, 20.),
+            (at, 20.),
+            (at, 120.),
+            (Time::new(1, 2), 120.),
+            (Time::new(3, 4), 30.),
+        ],
+    );
+    for (bend, hidden) in [(0., 0.), (0.7, 0.), (0., 0.7)] {
+        p.curves[0].points[0].bend = hidden;
+        p.curves[0].points[3].bend = bend;
+        p.validate().unwrap();
+        let mut player = crate::render::Player::new(plan_at_rate(&p, 48000));
+        player.play();
+        let mut output = vec![[0.; 2]; 12001];
+        for chunk in output.chunks_mut(128) {
+            player.render(chunk, &mut ()).unwrap();
+        }
+        assert_eq!(
+            player.midi().snapshot()[&osc][0].velocity,
+            20,
+            "later bend {bend}, hidden bend {hidden}"
+        );
+    }
+}
+
+#[test]
+fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attack() {
+    let (mut p, osc, _) = reference();
+    p.bpm = 240.;
+    let t = Target::Node(osc, Param::VelocityScale);
+    let at = Time::new(48001, 192000);
+    automation(&mut p, t, &[(Time::ZERO, 20.), (at, 20.), (at, 120.)]);
+    for bend in [0., 0.7] {
+        p.curves[0].points[0].bend = bend;
+        p.validate().unwrap();
+        assert_eq!(
+            crate::control_value_at(&p, t, Time::new(1, 4), Some(48000)),
+            Some(20.)
+        );
+        assert_eq!(crate::control_value_at(&p, t, at, Some(48000)), Some(120.));
+    }
+}

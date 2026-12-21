@@ -765,3 +765,252 @@ fn tempo_sync_free_menu_freezes_a_running_free_curve_until_resumed() {
         assert_eq!(rt.state.project(), &before);
     }
 }
+
+fn bend_fixture() -> (Runtime<Workspace>, Target, String) {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Rise and fall");
+    let fx = Node::new(NodeKind::Effect(Effect::Reverb), "Room", 0., 0.);
+    let target = Target::Node(fx.id, Param::ReverbMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, p.base(target).unwrap());
+    lane.points = vec![
+        Point::new(Time::ZERO, 10.),
+        Point::new(Time::bars(16), 90.),
+        Point::new(Time::bars(16), 70.),
+        Point::new(Time::bars(32), 10.),
+    ];
+    let plot = format!("curve-{}", lane.id);
+    p.curves.push(lane);
+    (project_window(p), target, plot)
+}
+fn control_bend(rt: &mut Runtime<Workspace>) {
+    modifiers(
+        rt,
+        rune::Mods {
+            ctrl: true,
+            ..rune::Mods::NONE
+        },
+    );
+}
+
+#[test]
+fn bend_segment_mac_primary_modifiers_target_the_plot_without_deleting_handles() {
+    let (mut rt, _, plot) = bend_fixture();
+    let [x, y, w, h] = rt.presented(&plot).unwrap().0;
+    assert!(
+        rt.core()
+            .control_click_presses_at(x + w * 0.25, y + h * 0.5)
+    );
+    let before = rt.state.project().clone();
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (0.25, 0.92), (0., -0.4), false);
+    assert_eq!(rt.state.project(), &before);
+    modifiers(&mut rt, rune::Mods::NONE);
+    secondary(&mut rt, &format!("point-{}", before.curves[0].points[0].id));
+    assert_eq!(rt.state.project().curves[0].points.len(), 3);
+}
+
+#[test]
+fn bend_segment_control_drag_previews_both_slopes_cancels_and_commits_one_undo() {
+    let (mut rt, t, plot) = bend_fixture();
+    let before = rt.state.project().clone();
+    let [x, y, w, h] = rt.presented(&plot).unwrap().0;
+    let left = x + w * 0.25;
+    control_bend(&mut rt);
+    rt.pointer_down(left, y + h * 0.5);
+    for m in [0.45, 0.35, 0.25] {
+        rt.pointer_move(left, y + h * m);
+        rt.frame(0.);
+        assert_eq!(rt.state.session.project(), &before);
+        assert!(rt.state.project().value(t, Time::bars(8)).unwrap() > 50.);
+    }
+    rt.pointer_up(left, y + h * 0.25);
+    rt.frame(0.);
+    let bent = rt.state.project().clone();
+    assert_eq!(bent.curves[0].points.len(), 4);
+    for (a, b) in bent.curves[0].points.iter().zip(&before.curves[0].points) {
+        assert_eq!((a.id, a.time, a.value), (b.id, b.time, b.value));
+    }
+    assert_eq!(bent.value(t, Time::bars(16)), Some(70.));
+    assert!(bent.curves[0].points[0].bend > 0.);
+    at(&mut rt, &plot, (0.75, 0.6), (0., -0.2), true);
+    assert_eq!(rt.state.project(), &bent);
+    assert!(rt.state.preview.is_none());
+    rt.update(|s, _| s.history(false));
+    rt.frame(0.);
+    assert_eq!(rt.state.project(), &before);
+    assert!(!rt.state.session.can_undo());
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (0.75, 0.6), (0., -0.25), false);
+    let midpoint = rt.state.project().value(t, Time::bars(24)).unwrap();
+    assert!(midpoint > 50.);
+    assert!(rt.state.project().curves[0].points[2].bend < 0.);
+    at(
+        &mut rt,
+        &plot,
+        (0.75, 1. - midpoint as f32 / 100.),
+        (0., 0.),
+        false,
+    );
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn bend_segment_cannot_insert_a_step_or_curve_a_vertical_jump() {
+    let (mut rt, _, plot) = bend_fixture();
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (0.5, 0.5), (0., -0.2), false);
+    assert!(!rt.state.session.can_undo());
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    for param in [Param::Time, Param::Bypass] {
+        let cid = add(&mut rt, id, param);
+        let before = rt.state.project().clone();
+        assert!(before.curves.last().unwrap().stepped());
+        control_bend(&mut rt);
+        at(
+            &mut rt,
+            &format!("curve-{cid}"),
+            (0.35, 0.45),
+            (0., 0.3),
+            false,
+        );
+        assert_eq!(rt.state.project(), &before);
+        modifiers(&mut rt, rune::Mods::NONE);
+    }
+}
+
+#[test]
+fn bend_segment_control_drag_inside_tightly_spaced_handles_never_moves_endpoints() {
+    use diva_domain::Point;
+    let (rt, _, plot) = bend_fixture();
+    let mut before = rt.state.project().clone();
+    before.curves[0].points = vec![
+        Point::new(Time::bars(8), 40.),
+        Point::new(Time::new(33, 4), 60.),
+    ];
+    let mut rt = project_window(before.clone());
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (8.125 / 32., 0.5), (0., -0.25), false);
+    let next = &rt.state.project().curves[0].points;
+    for (a, b) in next.iter().zip(&before.curves[0].points) {
+        assert_eq!((a.id, a.time, a.value), (b.id, b.time, b.value));
+    }
+    assert!(next[0].bend > 0.);
+}
+
+#[test]
+fn bend_segment_keeps_its_pressed_target_when_the_window_resizes() {
+    for cancel in [true, false] {
+        let (mut rt, _, plot) = bend_fixture();
+        let before = rt.state.project().clone();
+        let [x, y, w, h] = rt.presented(&plot).unwrap().0;
+        control_bend(&mut rt);
+        rt.pointer_down(x + w * 0.25, y + h * 0.5);
+        rt.pointer_move(x + w * 0.25, y + h * 0.25);
+        rt.frame(0.);
+        let bent = rt.state.project().clone();
+        assert_ne!(before, bent);
+        rt.set_viewport((960., 982.), 2.);
+        rt.frame(0.);
+        if cancel {
+            key_event_escape(&mut rt);
+        }
+        rt.pointer_up(x + w * 0.25, y + h * 0.25);
+        rt.frame(0.);
+        assert!(rt.state.preview.is_none());
+        assert_eq!(rt.state.project(), if cancel { &before } else { &bent });
+        assert_eq!(rt.state.session.can_undo(), !cancel);
+    }
+}
+
+#[test]
+fn bend_segment_steep_center_hits_the_drawn_stroke() {
+    use diva_domain::Point;
+    let (rt, _, plot) = bend_fixture();
+    let mut p = rt.state.project().clone();
+    p.curves[0].points = vec![
+        Point::new(Time::bars(8), 0.),
+        Point::new(Time::new(65, 8), 100.),
+    ];
+    p.curves[0].points[0].bend = 1.;
+    let mut rt = project_window(p);
+    rt.set_viewport((960., 982.), 2.);
+    rt.frame(0.);
+    let [_, _, w, _] = rt.presented(&plot).unwrap().0;
+    control_bend(&mut rt);
+    at(&mut rt, &plot, ((w * 0.25 + 0.5) / w, 0.5), (0., 0.), false);
+    assert_eq!(rt.state.project().curves[0].points[0].bend, 0.);
+}
+
+#[test]
+fn bend_segment_control_miss_and_cancel_do_not_clear_a_placement() {
+    use diva_domain::{Pattern, Placement};
+    let (rt, _, plot) = bend_fixture();
+    let mut p = rt.state.project().clone();
+    let osc = Node::new(NodeKind::Oscillator, "Line", 0., 0.);
+    let pattern = Pattern::new("Take", Time::ONE);
+    let clip = Placement::new(osc.id, &pattern, Time::ZERO);
+    let id = clip.id;
+    p.nodes.push(osc);
+    p.patterns.push(pattern);
+    p.placements.push(clip);
+    let mut rt = project_window(p);
+    rt.state.selected.push(id);
+    rt.frame(0.);
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (0.25, 0.96), (0., 0.), false);
+    assert_eq!(rt.state.selected, [id]);
+    at(&mut rt, &plot, (0.25, 0.5), (0., 0.4), true);
+    assert_eq!(rt.state.selected, [id]);
+}
+
+#[test]
+fn bend_segment_accepts_the_visible_pixel_at_the_first_column() {
+    use diva_domain::Point;
+    for bars in [32, 256] {
+        let (rt, _, plot) = bend_fixture();
+        let mut p = rt.state.project().clone();
+        p.length = Time::bars(bars);
+        p.curves[0].points = vec![
+            Point::new(Time::bars(bars / 4), 0.),
+            Point::new(Time::new(2 * bars + 1, 8), 100.),
+        ];
+        p.curves[0].points[0].bend = 1.;
+        let mut rt = project_window(p);
+        rt.set_viewport((960., 982.), 2.);
+        rt.frame(0.);
+        control_bend(&mut rt);
+        at(&mut rt, &plot, (0.25, 0.5), (0., 0.), false);
+        assert_eq!(
+            rt.state.project().curves[0].points[0].bend,
+            0.,
+            "{bars} bars"
+        );
+    }
+}
+
+#[test]
+fn bend_segment_outer_holds_are_not_part_of_the_adjacent_slope() {
+    use diva_domain::Point;
+    for (bar, offset, value) in [(8., -5., 0.8), (16., 5., 0.2)] {
+        let (rt, _, plot) = bend_fixture();
+        let mut p = rt.state.project().clone();
+        p.curves[0].points = vec![
+            Point::new(Time::bars(8), 20.),
+            Point::new(Time::bars(16), 80.),
+        ];
+        p.curves[0].points[0].bend = 0.5;
+        let mut rt = project_window(p.clone());
+        let [_, _, w, _] = rt.presented(&plot).unwrap().0;
+        control_bend(&mut rt);
+        at(
+            &mut rt,
+            &plot,
+            (bar / 32. + offset / w, value),
+            (0., 0.),
+            false,
+        );
+        assert_eq!(rt.state.project().curves[0].points, p.curves[0].points);
+        assert!(!rt.state.session.can_undo());
+    }
+}

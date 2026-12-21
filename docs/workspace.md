@@ -346,6 +346,12 @@ Trim the second placement from the left. Only this placement starts later. Press
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
+During playback, bent ramps and point transitions follow the audio frame. At rest they use the exact musical cursor.
+Hold **Control** and drag the line between two points vertically to bend a rise or fall.
+Drag upward to raise the middle of the line or downward to lower it. The endpoints stay fixed.
+Preview the shape during playback. Resizing the window keeps the pressed segment. Escape cancels the gesture. A completed drag takes one Undo.
+**Control-click** the curved line to straighten it. Near a handle, Control keeps the point fixed and targets the nearest visible line, including ramps narrower than one pixel. Plain clicks still add points. Stepped controls and vertical jumps cannot bend.
+
 To draw a drop, set Mix to 100% at bar 1 and 50% at bar 2.
 Click lower on the same grid line at bar 2 or Option-drag the existing handle down to 0%.
 The ramp reaches 50% from the left. The output switches to 0% exactly at bar 2.

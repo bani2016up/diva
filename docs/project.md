@@ -57,7 +57,7 @@ The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. 
 | Project | ID, name, song length, tempo, meter, scale guide, metronome settings, loop state and bounds |
 | Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, ordered Oscillator and Audio Player rows, MIDI and audio placements |
 | Graph | Typed nodes, implementation and patch IDs, ports, positions, color assignments, groups, connections, controls and parameter bindings |
-| Curves | Target, base, ordered points, visibility, active state and manual override value if inactive |
+| Curves | Target, base, ordered points with optional outgoing bends, visibility, active state and manual override value if inactive |
 | Assets | ID, type, project-relative path, byte length, SHA-256 checksum and patch IDs for SFZ resources |
 | Requirements | External kind, stable product ID, display name, vendor, required version and affected node IDs. Include state references where applicable. |
 
@@ -144,6 +144,10 @@ Absent entries select Free. Older projects and the authored Night Drive and Firs
 `SetDivision` selects Sync. `SetValue` selects a physical value. Each command is one Undo step.
 Adding a curve captures the current mode in `synced`. Its base and points use numeric whole-note fractions in Sync, with full-precision round trips.
 Free curves keep their physical values, interpolation and ordered jump endpoints.
+An optional point field `bend` stores a finite number from −1 to 1 for the [outgoing shape](signal-model.md#parameter-curves).
+Diva omits zero and reads a missing value as zero, preserving existing linear projects.
+Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
+Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
 Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.

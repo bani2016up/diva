@@ -142,14 +142,35 @@ pub struct Point {
     pub id: Id,
     pub time: Time,
     pub value: f64,
+    /// Shape of the segment from this point to the next. Zero means linear.
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub bend: f64,
+}
+
+fn is_linear(bend: &f64) -> bool {
+    *bend == 0.
 }
 
 impl Point {
+    /// A bounded rational easing in parameter units. Both extremes retain
+    /// finite slope and have a midpoint at 10% or 90% of the transition.
+    pub fn interpolate(a: f64, b: f64, bend: f64, fraction: f64) -> f64 {
+        let u = fraction.clamp(0., 1.);
+        let t = if bend == 0. {
+            u
+        } else {
+            let k = 0.8 * bend;
+            u * (1. + k) / (1. + k * (2. * u - 1.))
+        };
+        a + (b - a) * t
+    }
+
     pub fn new(time: Time, value: f64) -> Self {
         Self {
             id: Id::new(),
             time,
             value,
+            bend: 0.,
         }
     }
 }
@@ -212,7 +233,7 @@ impl Curve {
                         - a.time.num() as i128 * t.den() as i128;
                     n as f64 / t.den() as f64
                 };
-                a.value + (b.value - a.value) * (delta(time) / delta(b.time))
+                Point::interpolate(a.value, b.value, a.bend, delta(time) / delta(b.time))
             }
         }
     }
