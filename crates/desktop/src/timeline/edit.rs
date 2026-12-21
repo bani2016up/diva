@@ -63,7 +63,8 @@ impl Workspace {
     pub(super) fn edit_controls(&self, id: Id, rate: Time, x: f32, wide: bool) -> El {
         let w = if wide { 164. } else { 105. };
         let rate_name = |value: Time| format!("{}×", value.as_f64());
-        el().absolute(x, 0.)
+        el().key("placement-actions")
+            .absolute(x, 0.)
             .size(w + 140., 36.)
             .child(label("Rate").absolute(0., 10.).color(rgb(MUTED)))
             .child(

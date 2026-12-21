@@ -325,3 +325,70 @@ fn shift_selection_spans_multiple_rows_preserves_gaps_and_rejects_the_whole_move
     click(&mut rt, "undo");
     assert_eq!(rt.state.project().placements.len(), 3);
 }
+
+fn focus_timeline_control(rt: &mut Runtime<Workspace>, key: &'static str) {
+    rt.update(|_, tx| {
+        tx.instant();
+        tx.focus(key, true);
+    });
+    rt.frame(0.);
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some(key)));
+}
+
+fn advance_ruler(rt: &mut Runtime<Workspace>) {
+    let before = rt.state.transport.cursor;
+    key(rt, Key::Right, Mods::NONE);
+    assert_eq!(rt.state.transport.cursor, before + Time::new(1, 16));
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some("ruler")));
+}
+
+#[test]
+fn timeline_focus_survives_deleting_a_separate_placement_selection() {
+    let (mut rt, _, verse, _, _) = arrangement();
+    click(&mut rt, &format!("clip-{verse}"));
+    focus_timeline_control(&mut rt, "ruler");
+    advance_ruler(&mut rt);
+    key(&mut rt, Key::Backspace, Mods::NONE);
+    assert!(rt.state.project().placement(verse).is_none());
+    assert!(rt.state.selected.is_empty());
+    assert!(rt.find("ruler").is_some());
+    advance_ruler(&mut rt);
+}
+
+#[test]
+fn timeline_focus_keeps_the_ruler_active_when_switching_to_compact_controls() {
+    let (mut rt, _, verse, _, _) = arrangement();
+    click(&mut rt, &format!("clip-{verse}"));
+    focus_timeline_control(&mut rt, "ruler");
+    advance_ruler(&mut rt);
+    rt.set_viewport((960., 520.), 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.selected, [verse]);
+    assert!(!rt.state.session.can_undo());
+    advance_ruler(&mut rt);
+}
+
+#[test]
+fn timeline_focus_preserves_the_rate_dropdown_across_compact_layouts() {
+    let (mut rt, _, verse, _, _) = arrangement();
+    click(&mut rt, &format!("clip-{verse}"));
+    focus_timeline_control(&mut rt, "rate");
+    rt.set_viewport((960., 520.), 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.selected, [verse]);
+    assert!(!rt.state.session.can_undo());
+    assert!(rt.find("rate").is_some());
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some("rate")));
+}
+
+#[test]
+fn timeline_focus_changes_do_not_reassign_interactive_wrappers() {
+    let (mut rt, _, verse, _, _) = arrangement();
+    rt.enable_key_warnings();
+    click(&mut rt, &format!("clip-{verse}"));
+    rt.set_viewport((960., 520.), 2.);
+    rt.frame(0.);
+    for warning in rt.key_warnings().unwrap() {
+        assert!(!warning.contains("under \"#0/timeline\""), "{warning}");
+    }
+}

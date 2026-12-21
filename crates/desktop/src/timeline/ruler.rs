@@ -21,7 +21,8 @@ fn division_label(snap: u8) -> String {
 impl Workspace {
     pub(super) fn snap_control(&self, width: f32) -> El {
         let snap = self.timeline.snap;
-        el().absolute(width - 104., 4.)
+        el().key("snap-controls")
+            .absolute(width - 104., 4.)
             .size(96., 28.)
             .child(icon(MAGNET, 15., rgb(MUTED)).absolute(6., 6.))
             .child(
@@ -166,7 +167,8 @@ impl Workspace {
         if self.project().loop_range.enabled {
             ticks = ticks.child(self.loop_strip(axis));
         }
-        el().absolute(0., TOOLS)
+        el().key("ruler-bar")
+            .absolute(0., TOOLS)
             .size(axis.sidebar + axis.width, RULER)
             .fill(rgb(SURFACE))
             .child(icon(OSC, 15., rgb(MUTED)).absolute(13., 4.))
