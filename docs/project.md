@@ -65,7 +65,7 @@ For a valid project with missing, corrupt or incompatible dependencies, show **a
 
 ### Canvas positions
 
-The planned [canvas grid](workspace.md#canvas-grid-and-node-alignment) keeps schema version 1.
+The [canvas grid](workspace.md#canvas-grid-and-node-alignment) keeps schema version 1.
 Store the top-left corner in the existing `x` and `y` fields in canvas units. Derive frame dimensions from node kind and input count.
 The **Snap to nodes** preference stays on the Mac. Guides belong only to the current gesture.
 

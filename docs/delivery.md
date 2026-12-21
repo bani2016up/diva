@@ -51,48 +51,54 @@ D4, D5 and D6 can proceed in parallel once D3a passes. D7 integrates all three. 
 
 ## Native canvas grid
 
-**Planned change.** The [workspace](workspace.md#canvas-grid-and-node-alignment) defines the interaction.
-The [project contract](project.md#canvas-positions) defines how existing positions enter the editor.
-Keep the HTML study and previously recorded release evidence intact.
+The [workspace](workspace.md#canvas-grid-and-node-alignment) defines the interaction.
+The [project contract](project.md#canvas-positions) covers existing positions. The HTML study still allows free placement.
 
-### Implementation order
+### Implementation
 
-1. **Share the grid between painting and geometry.** In [canvas.rs](../crates/desktop/src/canvas.rs), center dots on transformed grid points.
-   Keep the cached dot pattern and hide alternate rows and columns at distant zoom. Remove the loop that halves spacing above 42 screen points.
-   In [geometry.rs](../crates/desktop/src/canvas/geometry.rs), round each required extent up to a whole cell after counting inputs.
-   Use the same cell size for positions and dimensions. Keep ports, cables, hit testing, group bounds and Fit on the resulting rectangles.
-2. **Prepare the initial layout.** Normalize positions once in [Workspace::for_project](../crates/desktop/src/main.rs) before creating the session.
-   Cover blank projects, both examples and Open. Check the [Night Drive layout](../crates/library/src/night_drive.rs) explicitly.
-   Rounding puts Delay at y = 48 and Reverb at y = 192. Two 168-unit frames then overlap by 24.
-   Place them at y = 24 and y = 216 in the example for a one-cell gap. Keep user projects in their original order.
-3. **Snap every insertion path.** For right-click and Shift+A, use the canvas point captured by `Insertion` in `canvas/insert.rs`.
-   Subtract half the final size. Round viewport limits inward and obstacle offsets outward to whole cells.
-   Recheck clearance at each candidate. Keep the title reachable when the frame exceeds the viewport.
-   In [automatic placement](../crates/desktop/src/canvas/nodes.rs), snap before checking clearance. Round upward after each obstacle and check again.
-   Cover toolbar actions, first-node shortcuts and [Arpeggiator insertion](../crates/desktop/src/canvas/routing/inspector.rs).
-4. **Snap movement once per gesture update.** In [node_drag](../crates/desktop/src/canvas/graph.rs) and [drag_group](../crates/desktop/src/canvas/groups.rs), use total pointer travel and the initial zoom.
-   Start from the committed geometry on every update. Preserve click selection, the drag threshold and group padding controls.
-   Send the resolved `MoveNode` or `MoveGroup` command through [Workspace::gesture](../crates/desktop/src/editor.rs) for preview and release.
-5. **Add magnetic alignment and guides.** Compare the moving bounds with stationary node frames independently on each axis.
-   Consider matching edges, centers and equal gaps only at legal grid positions.
-   Near the midpoint between dots, favor the aligned position within a small screen-space tolerance. Otherwise use the nearest cell.
-   Resolve competing matches by distance, then stable node ID. Draw only matches satisfied by the final rectangle in a non-interactive canvas overlay.
-   Read live Control state with `Tx::mods`. Expose the toggle in View and preserve it across project changes.
-   Reuse [local preferences](../crates/desktop/src/audio/output.rs) and default the new field to enabled for existing settings files.
+1. **Grid and frames.** [Geometry](../crates/desktop/src/canvas/geometry.rs) rounds each frame up to whole cells after counting inputs.
+   Ports, cables, hit testing, group bounds and Fit share these rectangles.
+   The [canvas](../crates/desktop/src/canvas.rs) centers dots on transformed grid points and caches the pattern across pans.
+   When dots would fall less than 15 screen points apart, the canvas doubles the visible spacing until the dots are legible.
+2. **Initial layout.** [Workspace::for_project](../crates/desktop/src/main.rs) rounds coordinates before creating the session for a blank project, an example or an opened file.
+   In [Night Drive](../crates/library/src/night_drive.rs), Delay at y = 24 and Reverb at y = 216 leave one cell between their 168-unit frames.
+3. **Insertion.** [Pointer placement](../crates/desktop/src/canvas/insert.rs) searches for a free grid position near the captured point.
+   [Automatic placement](../crates/desktop/src/canvas/nodes.rs) checks clearance after rounding and again after each obstacle.
+   This also covers [Arpeggiator insertion](../crates/desktop/src/canvas/routing/inspector.rs) on a cable.
+4. **Drag.** [Node](../crates/desktop/src/canvas/graph.rs) and [group](../crates/desktop/src/canvas/groups.rs) drags use total pointer travel and the initial zoom.
+   [Movement](../crates/desktop/src/canvas/alignment.rs) captures the committed frames once and excludes moving nodes.
+   [Workspace::gesture](../crates/desktop/src/editor.rs) previews and commits the same resolved command.
+5. **Alignment.** The solver considers the nearest cell and at most one neighbor per axis.
+   It favors matches on both axes, then the shorter move from the pointer target, then the lower target ID.
+   The overlay draws only matches satisfied by the preview. Control changes take effect even with the pointer still.
+   [Local preferences](../crates/desktop/src/audio/output.rs) default to enabled when an older settings file omits `snapToNodes`.
 
-### Acceptance checks
+### Reference and tolerance
 
-| Check | Expected evidence |
+The interaction follows Figma Design's [Snap to objects](https://help.figma.com/hc/en-us/articles/360039956914-Adjust-alignment-rotation-position-and-dimensions)
+and [equal spacing guides](https://www.figma.com/blog/figmatip-roundup-5-0/).
+[FigCraft's independent measurements](https://github.com/storytold/figcraft/blob/main/docs/ui-parity.md) place Figma's object threshold between 4.4 and 4.6 screen pixels at 100% and 200%.
+
+Diva always keeps the frame on the grid. An aligned cell can attract a drag up to **4.5 screen points beyond the midpoint** between cells.
+The extension is capped at one quarter of a cell so each neighboring position remains reachable at Fit.
+This is Diva's adaptation of the measured tolerance. Direct side-by-side testing of Figma's tie-breaking and guide appearance remains open.
+
+![Rune preview of Delay aligned with EQ and Reverb. Each gap measures 72 canvas units.](screenshots/node-alignment.png)
+
+### Regression checks
+
+| Check | Coverage |
 | --- | --- |
-| Frame geometry | Every node kind has four grid corners. Master with up to three inputs measures 192 × 288. With four it measures 192 × 312. Blender heights for two, three and four inputs are 216, 240 and 288. |
-| Camera and rendering | Check Fit, 100%, 200% and 240% after panning across the origin. Verify dot centers, port targets and labels. Keep [pan cache tests](../crates/desktop/src/tests/retained.rs) green. |
-| Creation and history | Exercise pointer placement near a viewport edge, automatic placement and insertion on a cable. Check negative coordinates and half steps. A move creates one undo step. Cancel and no-op preserve both stacks. Redo restores the preview and relative group positions. |
-| Magnetic alignment | Compare equivalent drags in Figma Design and Diva at two zoom levels. Record capture and release distances, competing targets, simultaneous axes, equal gaps and Control changes mid-drag. Test incompatible centers separately. |
-| Project lifecycle | Open an off-grid fixture without a write or dirty flag. Save and reopen twice. Check positions, IDs, routes and musical data. Verify both bundled examples have no overlapping nodes. |
-| Independence | Toggle alignment and reopen another song. Check that the preference survives, grid movement stays active and timeline snap, piano roll snap and playback remain unchanged. |
+| [Frame geometry and painting](../crates/desktop/src/canvas/geometry.rs) | Master grows from 192 × 288 to 192 × 312 at four inputs. Blender heights for two, three and four inputs are 216, 240 and 288. Both examples fit without overlaps. |
+| [Camera](../crates/desktop/src/tests/retained.rs) | Pixel checks cover panned origins at 100%, 200% and 240%. Pan reuses the dot pattern. |
+| [Creation](../crates/desktop/src/canvas/insert/tests.rs) and [history](../crates/desktop/src/tests/graph/movement.rs) | Check viewport edges, automatic placement, group offsets, cancellation, no-op movement and redo. |
+| [Magnetic alignment](../crates/desktop/src/canvas/alignment/tests.rs) | Check both sides of the midpoint band at two zooms, competing targets, simultaneous axes, equal gaps, incompatible centers and live Control changes. |
+| [Project lifecycle](../crates/desktop/src/files/tests/lifecycle.rs) | Opening an off-grid fixture leaves the file and history untouched. Two saves and reopens preserve the rounded layout. |
+| [Preferences](../crates/desktop/src/audio/tests/output.rs) | Toggle alignment, replace the project, reload settings and open a settings file without the new field. |
 
-Figma's [published behavior](https://help.figma.com/hc/en-us/articles/360039956914-Adjust-alignment-rotation-position-and-dimensions) leaves the magnetic tolerance and tie-breaking unspecified.
-Calibrate them against the reference before claiming parity. Run the [workspace checks](../README.md#verify-the-build) and capture native screenshots after implementation.
+For a packaged check, drag **EQ 2** in Night Drive from (945, 540) to (953, 512) at 1512 × 982 and Fit.
+The center guide passes through Delay and Reverb. With **View → Snap to nodes** off, EQ 2 lands one column farther right.
+Re-enabling alignment reproduces the first preview.
 
 ## Reference event log
 

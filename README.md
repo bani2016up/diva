@@ -1,7 +1,7 @@
 # Diva
 
 Diva is a native macOS digital audio workstation for writing music with MIDI patterns and local SFZ Instruments.
-Connect nodes on a free canvas, arrange patterns on a timeline and follow the signal to Master.
+Connect nodes on a dotted canvas, arrange patterns on a timeline and follow the signal to Master.
 Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback and stereo WAV export use the same Diva renderer.
 
 ![Night Drive playing at bar 13 in the native Rune editor](docs/screenshots/night-drive.png)
@@ -21,6 +21,9 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 To add a node, right-click an empty spot on the canvas or press **Shift+A**. Choose a type with the arrow keys and **Return**.
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
+
+Node positions and sizes follow a [24-unit grid](docs/workspace.md#canvas-grid-and-node-alignment) at every zoom.
+**View → Snap to nodes** aligns edges, centers and equal gaps. Hold **Control** during a drag to use only the grid.
 
 For a fuller arrangement, choose **First Light** from the Project menu.
 Its [32 bars](docs/verification/library.md) layer piano, nylon guitar, hang, strings, bass and two percussion parts.

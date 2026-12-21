@@ -51,8 +51,8 @@ Press **Esc** to cancel a move. A completed move is one **⌘Z** step.
 
 ## Canvas grid and node alignment
 
-**Planned for the native editor.** The current build and the HTML study allow free placement.
-The [implementation plan](delivery.md#native-canvas-grid) covers the transition.
+The native editor always snaps to the dots. You can turn alignment with other nodes on or off.
+See the [implementation and checks](delivery.md#native-canvas-grid) for the snapping rules.
 
 ### Fixed grid
 
@@ -76,18 +76,17 @@ See [opening existing projects](project.md#canvas-positions) for older layouts.
 
 ### Snap to nodes
 
-Use Figma Design's [Snap to objects](https://help.figma.com/hc/en-us/articles/360039956914-Adjust-alignment-rotation-position-and-dimensions)
-and [equal spacing guides](https://www.figma.com/blog/figmatip-roundup-5-0/) as the interaction reference.
 **View → Snap to nodes** is on by default and applies across projects.
 Hold **Control** during a drag to suspend alignment. Release it to resume. The fixed grid stays active throughout.
+Near the midpoint between dots, the editor favors a position that aligns with another node.
 
 ![Delay snaps between EQ and Reverb. The red line joins their centers. Each gap is three cells, or 72 canvas units.](canvas-grid.svg)
 
-- Match left, center and right on the horizontal axis. Match top, center and bottom independently on the vertical axis.
-- Snap between two neighbors or continue an existing row or column with the same gap. Measure between facing edges.
-- Show thin red guides through matched points. Mark equal gaps with the same distance in canvas units.
-  Remove guides when the match breaks, snapping is suspended or the gesture ends.
-- Use the combined bounds of moving group members. Exclude every moving node from the targets. Leave stationary nodes in place.
+- Align the left edge, center or right edge horizontally. Align the top, center or bottom independently on the vertical axis.
+- Place a node midway between two neighbors or extend a row or column with the same gap.
+- Red guides show matching points. Numbers show equal distances between facing edges in canvas units.
+  The guides disappear when the match breaks, you hold Control or the drag ends.
+- A moving group aligns by the combined bounds of its members. Only stationary nodes serve as targets.
 
 **The grid takes precedence.** A seven-cell frame and an eight-cell frame need a half-cell offset to share a center on that axis.
 Skip that match and its guide. Their edges can still align. Two seven-cell frames can share a center between dots.
