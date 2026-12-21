@@ -1206,3 +1206,130 @@ fn linking_a_populated_band_curve_keeps_scheduled_points_at_their_frames() {
     linked.transition(&manual, 16, window, 48_000);
     assert_eq!(linked.effect_values(window, 1).band(0, Param::Gain), -9.);
 }
+
+fn check_points_after_linking_gain(kind: NodeKind, release: bool) {
+    use crate::{dsp::EffectValues, live_tests::no_heap};
+    let (project, _, frequency) = shelf_project(kind, true, 20., 0.);
+    let id = frequency.owner();
+    let gain = Target::Band(id, project.node(id).unwrap().bands[0].id, Param::Gain);
+    let clock = Clock::new(&project, 48_000).unwrap();
+    let compile =
+        |s: &Session| Parameters::node(s.project(), s.project().node(id).unwrap(), clock).unwrap();
+    let at = |i| Time::new(i, 96_000);
+    let mut session = Session::new(project).unwrap();
+    if release {
+        session.execute(Command::SetValue(gain, 9.)).unwrap();
+        session.execute(Command::AddCurve(gain)).unwrap();
+        session.execute(Command::SetValue(gain, 0.)).unwrap();
+    }
+    let old = compile(&session);
+    let command = if release {
+        Command::ResumeAutomation(Some(gain))
+    } else {
+        Command::SetValue(gain, 9.)
+    };
+    session.execute(command).unwrap();
+    let mut ramp = compile(&session);
+    ramp.transition(&old, 0, Window::running(0, 0), 48_000);
+
+    // From frame 16 both projects have the same curve and audible level.
+    // Only the reason for the transition differs.
+    if !release {
+        session.execute(Command::AddCurve(gain)).unwrap();
+    }
+    let mut linked = compile(&session);
+    linked.transition(&ramp, 16, Window::running(16, 0), 48_000);
+    let mut refreshed = compile(&session);
+    refreshed.transition(&linked, 24, Window::running(24, 0), 48_000);
+    session
+        .execute(Command::SetPoint(gain, at(33), -9.))
+        .unwrap();
+    session
+        .execute(Command::SetPoint(gain, at(34), 9.))
+        .unwrap();
+    if release {
+        session
+            .execute(Command::SetPoint(gain, at(240), -3.))
+            .unwrap();
+    }
+    let window = Window::running(32, 0);
+    for previous in [&linked, &refreshed] {
+        let mut edited = compile(&session);
+        no_heap(|| edited.transition(previous, 32, window, 48_000));
+        let db = |i| edited.effect_values(window, i).band(0, Param::Gain);
+        if release {
+            let from = 1. + (amplitude(9.) - 1.) * (32. / 240.);
+            for i in 0..208 {
+                let expected = from + (amplitude(-3.) - from) * (i as f32 / 208.);
+                assert!(
+                    (amplitude(db(i)) - expected).abs() < 1e-6,
+                    "{kind:?} frame {}: {} vs {expected}",
+                    i + 32,
+                    amplitude(db(i))
+                );
+            }
+            assert_eq!(db(208), -3.);
+        } else {
+            assert_eq!([db(1), db(2)], [-9., 9.], "{kind:?}");
+            let mut combined = compile(&session);
+            combined.transition(&ramp, 32, window, 48_000);
+            for i in 0..=208 {
+                assert_eq!(
+                    db(i),
+                    combined.effect_values(window, i).band(0, Param::Gain)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn populated_eq_curve_takes_over_from_the_linked_manual_ramp() {
+    check_points_after_linking_gain(NodeKind::Effect(Effect::Eq), false);
+}
+
+#[test]
+fn populated_splitter_curve_takes_over_from_the_linked_manual_ramp() {
+    check_points_after_linking_gain(NodeKind::Splitter, false);
+}
+
+#[test]
+fn populated_curve_preserves_a_return_from_an_actual_override() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        check_points_after_linking_gain(kind, true);
+    }
+}
+
+#[test]
+fn moving_the_initial_point_off_time_zero_takes_effect_even_if_it_rounds_to_frame_zero() {
+    use crate::dsp::EffectValues;
+    let (project, _, frequency) = shelf_project(NodeKind::Effect(Effect::Eq), true, 20., 0.);
+    let id = frequency.owner();
+    let gain = Target::Band(id, project.node(id).unwrap().bands[0].id, Param::Gain);
+    let time = Time::new(1, 300_000);
+    for (rate, frame) in [(96_000, 1), (48_000, 0)] {
+        let clock = Clock::new(&project, rate).unwrap();
+        assert_eq!(clock.at(time).unwrap(), frame);
+        let compile = |s: &Session| {
+            Parameters::node(s.project(), s.project().node(id).unwrap(), clock).unwrap()
+        };
+        let mut session = Session::new(project.clone()).unwrap();
+        let initial = compile(&session);
+        session.execute(Command::SetValue(gain, 9.)).unwrap();
+        session.execute(Command::AddCurve(gain)).unwrap();
+        let mut linked = compile(&session);
+        linked.transition(&initial, 0, Window::running(0, 0), rate);
+        let point = session.project().curves[0].points[0].id;
+        session
+            .execute(Command::MovePoint(gain, point, time, 9.))
+            .unwrap();
+        let mut moved = compile(&session);
+        let window = Window::running(16, 0);
+        moved.transition(&linked, 16, window, rate);
+        assert_eq!(
+            moved.effect_values(window, 0).band(0, Param::Gain),
+            9.,
+            "{rate} Hz"
+        );
+    }
+}

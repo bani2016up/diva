@@ -486,6 +486,11 @@ Other checks cover frozen audition, retargeting, reset, reordered band IDs and j
 
 In EQ and Splitter, adding a curve 16 frames into a +9 dB edit preserves the remaining 224 frames of the original ramp.
 A populated curve still reaches its second point at frame 17.
+When the curve starts with the manual value alone, subsequent edits take effect on schedule.
+After adding points at frame 32, the band reaches −9 dB at frame 33 and +9 dB at frame 34.
+Both processors match a single combined edit through frame 240, including after an extra score refresh at frame 24.
+Editing the same curve during a return from override preserves the remaining 208 frames and reaches the updated −3 dB endpoint.
+Moving the first point to 1/300,000 of a bar ends the manual ramp at both 48 and 96 kHz, despite different frame rounding.
 
 During audition in EQ and Splitter, releasing a 0 dB override starts a ramp toward −9 dB at the stationary playhead.
 Playback resumes after 80 frames. The remaining 160 frames reach +9 dB on the moving curve.
@@ -509,6 +514,7 @@ A point edit followed by an override before the next block still starts the ramp
 During audition, undoing an unheard edit after 80 ramp frames preserves the remaining 160 frames and the frozen playhead.
 Playback resumes after 0, 80 or 239 ramp frames. Each return to automation ends at the correct moving curve value.
 Adding a curve after 0 or 16 frames and undoing the link after 80 frames preserves the original 240-frame direct edit.
+Replacing the first point with −6 dB immediately takes over from the manual Volume or Send ramp.
 
 ## Preview and source audibility
 

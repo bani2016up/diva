@@ -5,7 +5,7 @@ use crate::{
     clock::Clock,
     dsp::{EffectValues, amplitude},
 };
-use diva_domain::{Connection, Controls, Id, Node, Param, Project, Target};
+use diva_domain::{Connection, Controls, Id, Node, Param, Project, Target, Time};
 
 /// Use the same keys for pending edit coalescing and audible gain ramps.
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
@@ -31,6 +31,8 @@ struct GainOrigin {
 struct GainTransition {
     start: u64,
     origin: GainOrigin,
+    // A manual ramp can outlive the creation of its automation lane.
+    target_source: Source,
     // Zero retains the boundary state without smoothing scheduled points.
     duration: u64,
     to: f32,
@@ -40,6 +42,7 @@ struct Lane {
     key: Param,
     stepped: bool,
     source: Source,
+    base_curve: bool,
     base: f64,
     static_gain: f32,
     points: Vec<(u64, f64)>,
@@ -54,16 +57,20 @@ impl Lane {
         clock: Clock,
     ) -> Result<Self, EngineError> {
         let mut points = Vec::new();
-        let (source, base) = match project.curve(target) {
-            None => (Source::Manual, base),
+        let (source, base, base_curve) = match project.curve(target) {
+            None => (Source::Manual, base, false),
             Some(curve) => {
                 if let Some(value) = curve.override_value {
-                    (Source::Override, value)
+                    (Source::Override, value, false)
                 } else {
+                    // Recognize AddCurve's initial point before rounding musical
+                    // time to frames. A moved point can still land on frame zero.
+                    let base_curve = matches!(curve.points.as_slice(), [point]
+                        if point.time == Time::ZERO && point.value == base);
                     for point in &curve.points {
                         points.push((clock.at(point.time)?, point.value));
                     }
-                    (Source::Automated, base)
+                    (Source::Automated, base, base_curve)
                 }
             }
         };
@@ -71,6 +78,7 @@ impl Lane {
             key: target.param(),
             stepped: target.param().stepped(),
             source,
+            base_curve,
             base,
             static_gain: if is_ramped_gain(target.param()) {
                 amplitude(base)
@@ -119,24 +127,24 @@ impl Lane {
             .unwrap_or_else(|| self.scheduled_gain(frame))
     }
 
-    // AddCurve creates a single point at time zero with the manual value.
-    fn is_base_curve(&self) -> bool {
-        self.points.as_slice() == [(0, self.base)]
-    }
-
     fn origin_at(&self, frame: u64, rendered: u64) -> GainOrigin {
         // Several scores can arrive before another sample is rendered. Every
         // change at this boundary must start from the same audible state.
-        let remaining = match &self.transition {
+        let (source, remaining) = match &self.transition {
             Some(change) if change.start == rendered => return change.origin,
-            Some(change) => change
-                .duration
-                .saturating_sub(rendered.saturating_sub(change.start)),
-            None => 0,
+            Some(change) => {
+                let elapsed = rendered.saturating_sub(change.start);
+                if elapsed < change.duration {
+                    (change.target_source, change.duration - elapsed)
+                } else {
+                    (self.source, 0)
+                }
+            }
+            None => (self.source, 0),
         };
         GainOrigin {
-            source: self.source,
-            base_curve: self.is_base_curve(),
+            source,
+            base_curve: self.base_curve,
             base: self.base,
             level: self.gain(frame, rendered),
             remaining,
@@ -144,15 +152,18 @@ impl Lane {
     }
 
     fn transition_from(&mut self, origin: GainOrigin, window: Window, rate: u32) {
-        // Linking the dial at its current value or undoing that link keeps
-        // the direct edit's original deadline. Other points stay scheduled.
-        let linked = origin.source == Source::Manual && self.is_base_curve();
+        // The initial point carries a direct edit until the user supplies
+        // actual automation. A return from an override already targets the
+        // curve, so editing its points only retargets the remaining ramp.
+        let target_source = if origin.source == Source::Manual && self.base_curve {
+            Source::Manual
+        } else {
+            self.source
+        };
         let unlinked = origin.base_curve && self.source == Source::Manual;
-        let duration = if self.base == origin.base
-            && (self.source == origin.source || linked || unlinked)
-        {
+        let duration = if self.base == origin.base && (target_source == origin.source || unlinked) {
             origin.remaining
-        } else if self.source != Source::Automated || origin.source == Source::Override || linked {
+        } else if target_source != Source::Automated || origin.source == Source::Override {
             (u64::from(rate) * 5 + 500) / 1000
         } else {
             0
@@ -160,6 +171,7 @@ impl Lane {
         self.transition = Some(GainTransition {
             start: window.rendered,
             origin,
+            target_source,
             duration,
             to: if duration == 0 {
                 origin.level

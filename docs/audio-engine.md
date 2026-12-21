@@ -119,8 +119,13 @@ Undo followed by Redo between blocks can therefore restore an uninterrupted curv
 
 When a band Gain edit or override release takes effect, a 5 ms linear amplitude ramp starts from the current level.
 The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.
-Adding a curve creates one point at time zero with the manual value. Adding or removing that link preserves the ramp's original end frame.
-A curve with independently scheduled points keeps their timing.
+Adding a curve creates one point at time zero with the manual value.
+The compiler recognizes this initial point in musical time before rounding to device frames.
+Linking or unlinking that initial curve preserves a manual ramp's original end frame.
+
+A manual ramp stays manual while the initial point stands alone.
+Editing that point or adding another point makes the renderer follow the scheduled curve immediately.
+A return from an override already targets automation. Editing a continuous curve during that return updates its destination and preserves the remaining duration.
 
 During paused audition a return to automation targets the curve value at the stationary playhead.
 Resuming playback without seeking retargets the remaining ramp to the curve value at its end frame in the moving song.

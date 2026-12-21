@@ -621,3 +621,34 @@ fn adding_a_curve_and_undoing_it_preserves_direct_volume_and_send_edits() {
         }
     }
 }
+
+#[test]
+fn editing_the_initial_curve_point_ends_the_manual_volume_or_send_ramp() {
+    let (project, _, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        let mut session = Session::new(project.clone()).unwrap();
+        let mut player = Player::new(plan(&project));
+        player.play();
+        session.execute(Command::SetValue(target, -20.)).unwrap();
+        publish(&mut player, session.project());
+        frames(&mut player, 16);
+        session.execute(Command::AddCurve(target)).unwrap();
+        publish(&mut player, session.project());
+        frames(&mut player, 16);
+        session
+            .execute(Command::SetPoint(target, Time::ZERO, -6.))
+            .unwrap();
+        publish(&mut player, session.project());
+        let expected = crate::dsp::amplitude(-6.);
+        for [level, _] in frames(&mut player, 209) {
+            assert!(
+                (level - expected).abs() < 1e-6,
+                "{target:?}: {level} vs {expected}"
+            );
+        }
+    }
+}

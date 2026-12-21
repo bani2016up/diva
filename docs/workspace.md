@@ -305,7 +305,9 @@ Right-click Gain or choose **+ Parameter → EQ → Band 1 · Gain**.
 Moving a band updates its row label while keeping its curve. Hover a dial or menu item for its range, default, step and interpolation.
 A manual edit overrides the curve until **Re-enable automation**.
 During playback, band Gain moves to the edited level or back to its curve over 5 ms.
-Adding a curve at the current value keeps that transition on time.
+Adding a curve at the current value keeps the manual transition on time.
+Edit the first point or add another point to start following the curve immediately.
+During a return from an override, editing the curve updates the destination for the remaining transition.
 If you resume playback with **Shift+Space** during an audition, Gain follows the moving curve when the transition ends.
 If you re-enable automation before the next audio block, the pending Gain override leaves its curve uninterrupted.
 The same applies when you re-enable all automation or use Undo and Redo to restore the curve between blocks.
