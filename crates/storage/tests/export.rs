@@ -678,6 +678,45 @@ fn legacy_eq_reopens_with_its_curves_and_new_bands_export_to_float_wav() {
 }
 
 #[test]
+fn vertical_jump_reopens_and_starts_a_partial_wav_on_the_outgoing_value() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    let target = Target::Node(project.master().id, Param::Volume);
+    project.placements[1].start = Time::ONE;
+    let mut lane = Curve::new(target, 0.);
+    lane.points
+        .extend([Point::new(Time::ONE, -6.), Point::new(Time::ONE, -24.)]);
+    project.curves.push(lane);
+    let dir = tempdir().unwrap();
+    files.save_as(&project, dir.path(), "Jump").unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(project, reopened);
+    let export = |project: &Project, name: &str| {
+        let options = ExportOptions {
+            start: Time::ONE,
+            end: Time::bars(2),
+            format: WaveFormat::Float32,
+            ..two_bars(project)
+        };
+        let path = dir.path().join(name);
+        files
+            .export(project, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        fs::read(path).unwrap()
+    };
+    let jumped = export(&reopened, "jump.wav");
+    project.curves.clear();
+    let mut s = Session::new(project).unwrap();
+    s.execute(Command::SetValue(target, -24.)).unwrap();
+    let constant = export(s.project(), "reference.wav");
+    assert!(payload(&constant).iter().any(|b| *b != 0));
+    assert!(payload(&jumped) == payload(&constant));
+}
+
+#[test]
 fn extending_a_shared_pattern_preserves_independent_lengths_on_disk_and_in_wav() {
     let Phrase {
         mut files,

@@ -62,7 +62,8 @@ SetRate(Id, Time)                            // 1/2, 1 or 2.
 
 SetValue(Target, f64)
 AddCurve(Target)
-SetPoint(Target, Time, f64)                  // Replace a point at the same time or insert.
+SetPoint(Target, Time, f64)                  // Update the outgoing value at that time or insert.
+InsertPoint(Target, Time, f64)               // Add an outgoing endpoint. Stepped targets use SetPoint.
 MovePoint(Target, Id, Time, f64)
 DeletePoint(Target, Id)
 SetCurveVisible(Target, bool)
@@ -93,7 +94,7 @@ Use `Project.node(id)`, `.connection(id)`, `.placement(id)`, `.pattern(id)`, `.c
   Incoming ports are zero-based. MIDI Combiner has inputs 0 and 1. Audio summing nodes retain connection order at input 0.
 - A new Instrument can remain unassigned while the musician wires it. The patch selector controls its first sound.
 - A curve stores its original base and one initial point at bar 1. A manual override is present only while automation is inactive.
-  Moving a point onto another replaces the destination and retains the dragged point ID.
+  A continuous curve keeps two points at a shared time in incoming, outgoing order. The dragged point keeps its ID. Stepped targets replace the destination.
 - A single dispatcher validates compound commands against the final candidate. Its reversible command records retain changed spans and previous settings.
   A placement may precede its pattern within a compound edit. A pending trim extends the source when that pattern arrives.
   The [history tests](../../crates/domain/tests/history.rs) cover both a shortened slice and a longer shared source in nested edits.

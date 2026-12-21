@@ -269,13 +269,20 @@ impl Project {
                 "Hide the row or remove the curve instead of deleting its last point",
             )?;
             let mut last = None;
+            let mut paired = false;
             for point in &curve.points {
                 require(
                     point.time >= Time::ZERO
                         && point.time <= self.length
-                        && last.is_none_or(|time| time < point.time),
-                    "Curve points must have unique, increasing times inside the song",
+                        && last.is_none_or(|time| time <= point.time),
+                    "Keep curve points in time order inside the song",
                 )?;
+                let same_time = last == Some(point.time);
+                require(
+                    !same_time || (!paired && !curve.target.param().stepped()),
+                    "Only continuous parameters allow two points at one time. Move or remove an endpoint first.",
+                )?;
+                paired = same_time;
                 require(
                     spec.accepts(point.value),
                     "The point is outside the parameter range",
