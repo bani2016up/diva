@@ -391,3 +391,43 @@ fn vertical_jump_option_drag_preserves_the_first_endpoint_and_rejects_a_third() 
     secondary(&mut rt, &first);
     assert_eq!(rt.state.project().curves[0].points, [points[1].clone()]);
 }
+
+#[test]
+fn vertical_jump_keeps_close_endpoints_editable_beside_an_ordinary_point() {
+    use diva_domain::{Curve, Point, Project};
+    let mut p = Project::new("Close points");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    lane.points.extend([
+        Point::new(Time::ONE, 50.),
+        Point::new(Time::ONE, 40.),
+        Point::new(Time::new(5, 4), 40.),
+    ]);
+    let ids: Vec<_> = lane.points.iter().map(|p| p.id).collect();
+    p.curves.push(lane);
+    let mut rt = crate::application_for(Workspace::for_project(p)).headless_runtime(
+        (964., 670.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for id in &ids[1..] {
+        let handle = format!("point-{id}");
+        secondary(&mut rt, &handle);
+        let actual: Vec<_> = rt.state.project().curves[0]
+            .points
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(
+            actual,
+            ids.iter().copied().filter(|x| x != id).collect::<Vec<_>>(),
+            "handle {id} hit the wrong neighbor"
+        );
+        click(&mut rt, "undo");
+    }
+}

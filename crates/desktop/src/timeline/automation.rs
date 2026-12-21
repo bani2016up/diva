@@ -35,6 +35,53 @@ fn point_handle(axis: Axis, curve: &Curve, index: usize) -> (f32, f32, &'static 
     (center, y, side)
 }
 
+/// Keep ordinary points fixed. A displaced jump handle has a leader to the
+/// actual time/value so dragging continues to edit the original endpoint.
+fn point_handles(axis: Axis, curve: &Curve) -> Vec<(f32, f32, &'static str)> {
+    let mut handles: Vec<_> = (0..curve.points.len())
+        .map(|index| point_handle(axis, curve, index))
+        .collect();
+    if handles.iter().all(|handle| handle.2.is_empty()) {
+        return handles;
+    }
+    // Bin centers by horizontal hit area. Dense automation elsewhere on the
+    // timeline must not slow down a single jump.
+    let mut occupied = std::collections::BTreeMap::<i32, Vec<(f32, f32)>>::new();
+    let bin = |x: f32| (x / 12.).floor() as i32;
+    for &(x, y, side) in &handles {
+        if side.is_empty() {
+            occupied.entry(bin(x)).or_default().push((x, y));
+        }
+    }
+    for (x, y, side) in &mut handles {
+        if side.is_empty() {
+            continue;
+        }
+        let clear = |a: f32, b: f32| {
+            occupied
+                .range(bin(a) - 1..=bin(a) + 1)
+                .flat_map(|(_, points)| points)
+                .all(|&(other_x, other_y)| (a - other_x).abs() >= 12. || (b - other_y).abs() >= 12.)
+        };
+        // Prefer moving vertically, so the two sides remain in order.
+        'place: for dx in [0., -12., 12., -24., 24., -36., 36.] {
+            let a = *x + dx;
+            if a < 0. || a > axis.width {
+                continue;
+            }
+            for dy in [0., -12., 12., -24., 24., -36., 36., -48., 48.] {
+                let b = (*y + dy).clamp(0., PLOT);
+                if clear(a, b) {
+                    (*x, *y) = (a, b);
+                    break 'place;
+                }
+            }
+        }
+        occupied.entry(bin(*x)).or_default().push((*x, *y));
+    }
+    handles
+}
+
 impl Workspace {
     fn unused(&self, target: Target) -> bool {
         if !self
@@ -139,15 +186,26 @@ impl Workspace {
             .cursor(Cursor::Crosshair)
             .child(self.curve_shape(axis, curve, PLOT))
             .on_drag(move |s: &mut Workspace, d, tx| s.draw_point(axis, target, None, d, tx));
-        for (index, point) in curve.points.iter().enumerate() {
+        let handles = point_handles(axis, curve);
+        let mut guides = Shape::new();
+        let ink = if inactive || unused { rgb(MUTED) } else { tint };
+        for (point, &(x, y, side)) in curve.points.iter().zip(&handles) {
+            let source = [
+                axis.x(point.time),
+                (1. - normalized(key.spec(), point.value)) * PLOT,
+            ];
+            if !side.is_empty() && [x, y] != source {
+                guides = guides.stroke(vec![source, [x, y]], 1., ink.alpha(0.7));
+            }
+        }
+        plot = plot.child(canvas(guides).absolute(0., 0.).size(axis.width, PLOT));
+        for (point, (x, y, side)) in curve.points.iter().zip(handles) {
             let location = point.id;
-            let (x, y, side) = point_handle(axis, curve, index);
             let description = format!(
                 "{side}Bar {} · {}",
                 crate::transport::decimal(point.time + Time::ONE),
                 parameter_value(key, point.value)
             );
-            let ink = if inactive || unused { rgb(MUTED) } else { tint };
             plot = plot.child(
                 el().key(format!("point-{location}"))
                     .absolute(x - 6., y - 6.)
@@ -232,7 +290,9 @@ impl Workspace {
                 return;
             };
             if d.dx.hypot(d.dy) < 1. {
-                self.preview = None;
+                if self.preview.take().is_some() {
+                    self.refresh_audio();
+                }
                 return;
             }
             let delta = axis.snapped(d.dx);

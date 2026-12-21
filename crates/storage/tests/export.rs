@@ -589,11 +589,10 @@ fn vertical_jump_reopens_and_starts_a_partial_wav_on_the_outgoing_value() {
         ..
     } = phrase();
     let target = Target::Node(project.master().id, Param::Volume);
+    project.placements[1].start = Time::ONE;
     let mut lane = Curve::new(target, 0.);
-    lane.points.extend([
-        Point::new(Time::bars(2), -6.),
-        Point::new(Time::bars(2), -24.),
-    ]);
+    lane.points
+        .extend([Point::new(Time::ONE, -6.), Point::new(Time::ONE, -24.)]);
     project.curves.push(lane);
     let dir = tempdir().unwrap();
     files.save_as(&project, dir.path(), "Jump").unwrap();
@@ -601,8 +600,8 @@ fn vertical_jump_reopens_and_starts_a_partial_wav_on_the_outgoing_value() {
     assert_eq!(project, reopened);
     let export = |project: &Project, name: &str| {
         let options = ExportOptions {
-            start: Time::bars(2),
-            end: Time::bars(3),
+            start: Time::ONE,
+            end: Time::bars(2),
             format: WaveFormat::Float32,
             ..two_bars(project)
         };

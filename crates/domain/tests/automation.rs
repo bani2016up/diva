@@ -136,6 +136,12 @@ fn vertical_jump_keeps_ids_on_edit_and_never_introduces_a_third_value() {
     s.execute(DeletePoint(target, incoming)).unwrap();
     assert_eq!(s.project().value(target, Time::new(1, 2)), Some(-15.));
     assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    assert!(s.redo());
+    assert_eq!(s.project().curves[0].points[1].id, outgoing);
+    assert_eq!(s.project().value(target, Time::new(1, 2)), Some(-15.));
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
     s.execute(SetValue(target, 1.)).unwrap();
     assert_eq!(s.project().value(target, Time::ONE), Some(1.));
     s.execute(ResumeAutomation(None)).unwrap();
