@@ -1127,3 +1127,75 @@ fn audio_player_import_progress_identifies_the_recording() {
     drain(&mut rt);
     assert!(rt.state.project().node(instrument).unwrap().patch.is_some());
 }
+
+fn last_peak_clip(rate: u32, frames: u32) -> (Runtime<Workspace>, Id) {
+    let (mut rt, player) = draft();
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("Last peak.wav");
+    let size = frames * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((size + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 2).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    wav.resize(44 + size as usize - 2, 0);
+    wav.extend(i16::MAX.to_le_bytes());
+    fs::write(&path, wav).unwrap();
+    import(&mut rt, player, &path);
+    let take = rt.state.project().assets[0].id;
+    let clip = draw(&mut rt, player, take, 1., 1.);
+    (rt, clip)
+}
+
+fn clip_has_waveform_pixels(rt: &mut Runtime<Workspace>, id: Id) -> bool {
+    let pixels = rt
+        .capture_subtree_pixels(&format!("clip-wave-{id}"))
+        .unwrap();
+    let bytes = pixels.rgba();
+    let (rgba, _) = bytes.as_chunks::<4>();
+    rgba.iter().any(|pixel| pixel[3] != 0)
+}
+
+#[test]
+fn audio_player_clip_waveform_ends_at_the_last_frame_of_a_partial_bin() {
+    let (mut rt, clip) = last_peak_clip(44_100, 44_100);
+    at(
+        &mut rt,
+        &format!("clip-{clip}"),
+        (0.02, 0.5),
+        (0.5, 0.),
+        false,
+    );
+    let p = rt.state.project().audio_placement(clip).unwrap();
+    assert_eq!(p.offset_nanos, 1_000_000_000);
+    assert_eq!(p.duration, Time::new(1, 2));
+    let wave = &rt.state.files.dependencies.waveforms[&p.recording];
+    assert_ne!(wave.info.frames % wave.frames_per_bin, 0);
+    assert!(wave.peaks.last().unwrap()[1] > 0.99);
+    let exact = clip_has_waveform_pixels(&mut rt, clip);
+    let mut visible = |nanos| {
+        rt.update(|s, _| assert!(s.apply(Command::SetRecordingOffset(clip, nanos))));
+        rt.frame(0.);
+        clip_has_waveform_pixels(&mut rt, clip)
+    };
+    assert_eq!(
+        [
+            visible(999_977_324),
+            exact,
+            visible(1_000_000_001),
+            visible(2_000_000_000)
+        ],
+        [true, false, false, false],
+        "last source frame, exclusive end, one nanosecond past, far past"
+    );
+}
+
+#[test]
+fn audio_player_clip_waveform_is_blank_at_file_end_when_frame_conversion_rounds_down() {
+    let (mut rt, clip) = last_peak_clip(24_000, 216);
+    rt.update(|s, _| assert!(s.apply(Command::SetRecordingOffset(clip, 9_000_000))));
+    rt.frame(0.);
+    assert!(!clip_has_waveform_pixels(&mut rt, clip));
+}

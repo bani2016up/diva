@@ -32,17 +32,24 @@ impl Workspace {
             || {
                 let rate = f64::from(wave.info.sample_rate);
                 let bin = wave.frames_per_bin as f64;
-                let offset = seconds.start * rate;
-                let length = (seconds.end - seconds.start) * rate;
-                let x = |frame: f64| (((frame - offset) / length).clamp(0., 1.) as f32) * w;
+                let first = (seconds.start * rate / bin) as usize;
+                let length = seconds.end - seconds.start;
+                let x = |time: f64| (((time - seconds.start) / length).clamp(0., 1.) as f32) * w;
                 let y = |sample: f32| h * 0.5 - sample.clamp(-1., 1.) * (h * 0.46);
                 let mut shape = Shape::new();
-                for (i, &[lo, hi]) in wave.peaks.iter().enumerate().skip((offset / bin) as usize) {
-                    let left = x(i as f64 * bin);
-                    if left >= w {
+                for (i, &[lo, hi]) in wave.peaks.iter().enumerate().skip(first) {
+                    let start = (i as f64 * bin / rate).max(seconds.start);
+                    if start >= seconds.end {
                         break;
                     }
-                    let right = x(((i + 1) as f64 * bin).min(wave.info.frames as f64));
+                    // Compare in seconds before giving a visible bin its minimum width.
+                    // Converting an exact EOF offset to frames can round down.
+                    let end = ((i + 1) as f64 * bin).min(wave.info.frames as f64) / rate;
+                    if end <= start {
+                        continue;
+                    }
+                    let left = x(start);
+                    let right = x(end);
                     shape = shape.rect(
                         [left, y(hi), (right - left).max(1.), (y(lo) - y(hi)).max(1.)],
                         tint(color),

@@ -295,6 +295,7 @@ Select a placement and click **Edit** to center the Oscillator. Its piano roll s
 Confirming **Offset** or **Window** without changing the displayed text preserves the exact value and leaves Undo history untouched.
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
 Each verified recording shows its portion of the waveform. The empty remainder of a short file stays silent.
+A placement starting at or beyond the file end has a blank timeline waveform.
 If a recording is missing or damaged, select its placement to see the stored **Offset** and edit **Window** in bars.
 You can import another recording into the same Audio Player. The original issue stays in **Dependencies** until repaired.
 Direct offset entry requires the verified file duration. Use **Project → Dependencies → Locate** or restore the original copy and choose **Recheck**.
