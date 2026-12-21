@@ -349,3 +349,25 @@ fn equal_swatch_colors_never_hide_distinct_instruments_feeding_a_shared_processo
     assert!(rt.a11y_json().contains("Room · Copper Keys + Muted Bass"));
     assert!(rt.find(&format!("shared-sources-{id}")).is_some());
 }
+
+#[test]
+fn short_diagonals_do_not_overprint_the_peak_and_retain_a_clickable_inspector() {
+    let mut p = Project::new("Short bends");
+    let eq = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 1022., 121.);
+    let delay = Node::new(NodeKind::Effect(Effect::Delay), "Delay", 1262., 39.);
+    let room = Node::new(NodeKind::Effect(Effect::Reverb), "Room", 1262., 203.);
+    p.connections.extend([
+        Connection::new(&eq, Port::Out, &delay, 0),
+        Connection::new(&eq, Port::Out, &room, 0),
+    ]);
+    let edges: Vec<_> = p.connections.iter().map(|e| e.id).collect();
+    p.nodes.extend([eq, delay, room]);
+    let mut rt = project_window(p);
+    for edge in edges {
+        assert!(rt.find(&format!("signal-spectrum-{edge}")).is_none());
+        assert!(rt.find(&format!("signal-peak-{edge}")).is_none());
+        click(&mut rt, &format!("wire-{edge}"));
+        assert!(rt.find("inspection-spectrum").is_some());
+        click(&mut rt, "close-inspector");
+    }
+}

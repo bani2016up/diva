@@ -20,6 +20,7 @@ fn cubic(out: &mut Vec<Point>, [ax, ay]: Point, [bx, by]: Point, [cx, cy]: Point
 pub struct Wire {
     pub points: Vec<Point>,
     pub middle: Point,
+    pub can_display: bool,
 }
 
 impl Wire {
@@ -47,7 +48,7 @@ impl Wire {
             .map(|r| r.y + r.h + 24.)
             .reduce(f32::max);
         let mut points = vec![start];
-        let middle = if let Some(lane) = lane {
+        let (middle, can_display) = if let Some(lane) = lane {
             let turn = 82_f32.min(dx * 0.24);
             cubic(
                 &mut points,
@@ -64,7 +65,7 @@ impl Wire {
                 [u - turn * 0.6, v],
                 end,
             );
-            [x + dx / 2., lane]
+            ([x + dx / 2., lane], dx - 2. * turn >= 64.)
         } else if fan_out && dx > 190. && dy.abs() > 80. {
             let turn = 100_f32.min(dx * 0.32);
             cubic(
@@ -75,10 +76,23 @@ impl Wire {
                 [x + turn, v],
             );
             points.push(end);
-            [x + (dx + turn) / 2., v]
+            ([x + (dx + turn) / 2., v], true)
         } else {
-            let pad = if dx > 180. && !fan_out { 85. } else { 0. };
-            let bend = 32_f32.max((dx - pad) * 0.48);
+            // A 54-point plot needs a level lead-in. Leave short bends free for the inspector.
+            let pad = if fan_out {
+                0.
+            } else if dx > 180. {
+                85.
+            } else if dx >= 104. && dy.abs() > 0.5 {
+                68.
+            } else {
+                0.
+            };
+            let bend = if pad > 0. {
+                (dx - pad - 12.) * 0.48
+            } else {
+                32_f32.max(dx * 0.48)
+            };
             points.push([x + pad, y]);
             cubic(
                 &mut points,
@@ -88,11 +102,16 @@ impl Wire {
                 [u - 12., v],
             );
             points.push(end);
-            if pad > 0. { [x + 45., y] } else { points[15] }
+            if pad > 0. {
+                ([x + (pad - 30.).min(48.), y], true)
+            } else {
+                (points[15], dx >= 82. && dy.abs() <= 0.5)
+            }
         };
         Self {
             points: points.into_iter().map(|p| camera.screen(p)).collect(),
             middle: camera.screen(middle),
+            can_display,
         }
     }
 
@@ -163,5 +182,29 @@ impl Wire {
             ],
             color,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn both_splitter_outputs_have_a_flat_span_for_telemetry() {
+        let geometry = Geometry::new(&diva_domain::Project::new("Pair"));
+        let camera = Camera {
+            x: 0.,
+            y: 0.,
+            zoom: 1.,
+        };
+        for (start, end) in [(485., 514.), (583., 554.)] {
+            let path = Wire::route([1346., start], [1490., end], &geometry, camera, false);
+            let [x, y] = path.middle;
+            for step in -27..=27 {
+                assert!(
+                    path.distance([x + step as f32, y]) < 0.5,
+                    "meter crosses sloped wire at {x},{y}"
+                );
+            }
+        }
     }
 }

@@ -255,8 +255,7 @@ impl Routes {
             );
         }
         for (id, wire, signal) in &self.wires {
-            let delta = wire.points.last().unwrap()[0] - wire.points[0][0];
-            if delta >= 82. * camera.zoom {
+            if wire.can_display {
                 graph = graph.child(s.cable_display(*id, *signal, wire.middle, camera.zoom));
             }
         }
