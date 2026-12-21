@@ -281,8 +281,13 @@ impl Workspace {
             "Opening output…".into()
         } else {
             format!(
-                "{} underruns   ·   {} skipped analyses",
-                self.status.xruns, self.status.skipped_analysis
+                "{}   ·   {}",
+                count_label(self.status.xruns, "underrun", "underruns"),
+                count_label(
+                    self.status.skipped_analysis,
+                    "skipped analysis",
+                    "skipped analyses"
+                )
             )
         };
         Some(

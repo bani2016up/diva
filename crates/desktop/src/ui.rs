@@ -14,6 +14,15 @@ pub fn rgb(hex: u32) -> Color {
     Color::srgb(hex)
 }
 
+pub fn count_label<N: std::fmt::Display + PartialEq + From<u8>>(
+    count: N,
+    one: &str,
+    many: &str,
+) -> String {
+    let noun = if count == N::from(1) { one } else { many };
+    format!("{count} {noun}")
+}
+
 pub fn label(value: impl Into<String>) -> El {
     text(value.into())
         .font(TextStyle::new(12., 550.))

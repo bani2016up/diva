@@ -261,3 +261,33 @@ fn the_hardware_defaults_hint_remains_fully_visible_at_minimum_size() {
         .unwrap();
     assert!(!hint.text_cut, "{:?}", hint.text);
 }
+
+#[test]
+fn device_diagnostics_count_underruns_and_skipped_analyses_independently() {
+    let mut rt = run_workspace();
+    click(&mut rt, "output-status");
+    let mut actual = vec![];
+    for (xruns, skipped) in [(0, 0), (1, 2), (2, 1)] {
+        rt.update(|s, tx| {
+            s.status.xruns = xruns;
+            s.status.skipped_analysis = skipped;
+            tx.instant();
+        });
+        rt.frame(0.);
+        actual.push(
+            rt.elements()
+                .into_iter()
+                .filter_map(|e| e.text)
+                .find(|text| text.contains("underrun"))
+                .unwrap(),
+        );
+    }
+    assert_eq!(
+        actual,
+        [
+            "0 underruns   ·   0 skipped analyses",
+            "1 underrun   ·   2 skipped analyses",
+            "2 underruns   ·   1 skipped analysis"
+        ]
+    );
+}

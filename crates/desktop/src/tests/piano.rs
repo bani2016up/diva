@@ -269,3 +269,16 @@ fn audition_mode_stays_local_to_the_oscillator() {
     assert!(rt.state.project().patterns[0].notes.is_empty());
     assert!(!rt.state.session.can_undo());
 }
+
+#[test]
+fn the_stopped_roll_names_zero_one_and_multiple_notes() {
+    for (count, label) in [(0, "0 notes"), (2, "2 notes"), (1, "1 note")] {
+        let (rt, _, _) = keyboard((0..count).map(|step| c4(step, 1)).collect(), 1);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(label)),
+            "missing {label}"
+        );
+    }
+}

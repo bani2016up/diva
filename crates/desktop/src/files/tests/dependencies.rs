@@ -166,6 +166,11 @@ fn unsupported_hosts_remain_editable_but_block_export_until_removed() {
     assert!(!rt.state.files.ready());
     assert_eq!(rt.state.files.dependencies.issues.len(), 1);
     assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("1 resource issue"))
+    );
+    assert!(
         rt.state.files.dependencies.issues[0]
             .expected
             .contains("test.audio")

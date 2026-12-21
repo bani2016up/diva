@@ -74,7 +74,7 @@ impl Workspace {
             .timeline(self.dock)
             .child(el().absolute(103., 8.).size(1., 20.).fill(rgb(LINE)))
             .child(
-                label(format!("{} bars", axis.length.floor()))
+                label(count_label(axis.length.floor(), "bar", "bars"))
                     .absolute(115., 10.)
                     .color(rgb(MUTED)),
             )

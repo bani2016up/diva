@@ -3,7 +3,7 @@ mod range;
 mod view;
 
 use super::{Dialog, Task, Workspace};
-use crate::ui::field;
+use crate::ui::{count_label, field};
 use diva_domain::{Project, Time};
 use diva_storage::{
     DependencyReport, ExportConsent, ExportOptions, ExportReport, StorageError, WaveFormat,
@@ -95,7 +95,10 @@ impl Wave {
         let (_, frames) = self.validated(project)?;
         let seconds = frames as f64 / f64::from(self.rate);
         let mb = frames as f64 * f64::from(self.format.bits()) / 4_000_000.;
-        Ok(format!("{seconds:.3} s · {frames} frames · {mb:.1} MB"))
+        Ok(format!(
+            "{seconds:.3} s · {} · {mb:.1} MB",
+            count_label(frames, "frame", "frames")
+        ))
     }
 
     fn ask_consent(&mut self, reason: &StorageError) {
@@ -228,8 +231,8 @@ impl Workspace {
                     )
                 };
                 self.notice = Some(format!(
-                    "Exported {} frames · Master peak {peak} dBFS{gain}",
-                    report.frames
+                    "Exported {} · Master peak {peak} dBFS{gain}",
+                    count_label(report.frames, "frame", "frames")
                 ));
             }
             Err(

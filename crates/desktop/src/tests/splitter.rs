@@ -209,6 +209,11 @@ fn live_instrument_inspector_distinguishes_a_held_midi_gate_from_the_release_tai
     });
     rt.frame(0.);
     assert!(rt.find("analysis-sounding").is_some());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Sounding    ·    1 active voice"))
+    );
     rt.update(|s, tx| {
         s.status.midi.clear();
         tx.instant();

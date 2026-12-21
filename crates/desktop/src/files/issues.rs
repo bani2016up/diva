@@ -14,7 +14,7 @@ impl Workspace {
         let title = if issues.is_empty() {
             "All project resources are available".into()
         } else {
-            format!("{} resource issues", issues.len())
+            count_label(issues.len(), "resource issue", "resource issues")
         };
         let explanation = if issues.is_empty() {
             format!(

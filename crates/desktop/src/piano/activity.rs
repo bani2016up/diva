@@ -57,7 +57,7 @@ impl Workspace {
 
     pub(super) fn roll_status(&self, id: Id, note_count: usize) -> El {
         if !self.status.playing {
-            return tiny(format!("{note_count} notes")).color(rgb(MUTED));
+            return tiny(count_label(note_count, "note", "notes")).color(rgb(MUTED));
         }
         let count = self.status.midi.get(&id).map_or(0, Vec::len);
         let (key, label, color) = if !self.project().audible(id, self.transport.cursor) {

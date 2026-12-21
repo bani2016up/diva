@@ -369,3 +369,30 @@ fn an_unsaved_project_always_prompts_for_a_target_and_for_clipping_before_public
     assert!(rt.state.files.project.root().is_none());
     assert!(!rt.state.session.is_dirty() && !rt.state.session.can_undo());
 }
+
+#[test]
+fn a_single_frame_wav_estimate_and_result_use_the_same_unit() {
+    let dir = tempdir().unwrap();
+    let mut rt = silent_project(dir.path());
+    shortcut(&mut rt, 'e');
+    click(&mut rt, "wave-custom");
+    enter(&mut rt, "wave-start", "1");
+    enter(&mut rt, "wave-end", "96001/96000");
+    let estimate = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.text)
+        .find(|text| text.contains(" MB"))
+        .expect("WAV estimate");
+    click(&mut rt, "wave-render");
+    drain(&mut rt);
+    click(&mut rt, "wave-continue");
+    drain(&mut rt);
+    let wave = dir.path().join("Demo/Exports/Demo.wav");
+    assert_eq!(fs::metadata(wave).unwrap().len(), 44 + 6);
+    let notice = rt.state.notice.as_deref().unwrap();
+    assert!(
+        estimate.contains(" · 1 frame · ") && notice.starts_with("Exported 1 frame · "),
+        "{estimate} / {notice}"
+    );
+}

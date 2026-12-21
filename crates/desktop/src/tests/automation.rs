@@ -107,6 +107,12 @@ fn row_fader_overrides_without_writing_points_and_global_resume_includes_hidden_
     click(&mut rt, &menu);
     click(&mut rt, "hide-curve");
     assert!(rt.find(&name).is_none());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("resume-all")
+                && e.label.as_deref() == Some("Re-enable automation · 1 override"))
+    );
     click(&mut rt, "resume-all");
     assert!((rt.state.value(target) - old).abs() < 1e-8);
     assert_eq!(rt.state.project().curve(target).unwrap().points, points);

@@ -11,7 +11,7 @@ use diva_domain::{Command, Id, NodeKind, Pattern, Placement, Project, Time};
 use rune::{El, Tx};
 
 fn usage_count(uses: usize) -> String {
-    format!("{uses} {}", if uses == 1 { "use" } else { "uses" })
+    count_label(uses, "use", "uses")
 }
 
 fn bar_count(length: Time) -> String {

@@ -93,7 +93,12 @@ impl Workspace {
             Some(_) => ("analysis-ready", "Signal"),
         };
         let count = voices
-            .map(|v| format!("    ·    {v} active voices"))
+            .map(|v| {
+                format!(
+                    "    ·    {}",
+                    count_label(v, "active voice", "active voices")
+                )
+            })
             .unwrap_or_default();
         panel.child(
             label(format!("{state}{count}"))

@@ -392,3 +392,16 @@ fn timeline_focus_changes_do_not_reassign_interactive_wrappers() {
         assert!(!warning.contains("under \"#0/timeline\""), "{warning}");
     }
 }
+
+#[test]
+fn the_timeline_names_a_one_bar_song() {
+    let mut p = Project::new("One bar");
+    p.length = Time::ONE;
+    p.loop_range.end = Time::ONE;
+    let rt = project_window(p);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.contains("/timeline/") && e.text.as_deref() == Some("1 bar"))
+    );
+}

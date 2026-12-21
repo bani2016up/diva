@@ -137,7 +137,10 @@ impl Workspace {
         let w = if extended { 186. } else { 44. };
         let mut resume = button(
             "resume-all",
-            format!("Re-enable automation · {count} overrides"),
+            format!(
+                "Re-enable automation · {}",
+                count_label(count, "override", "overrides")
+            ),
         )
         .absolute(width - 292. - w, 6.)
         .size(w, 28.)
