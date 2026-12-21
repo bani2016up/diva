@@ -1,4 +1,5 @@
-use diva_vst3::{Direction, Media, Role, Scan, scan};
+use diva_domain::Id;
+use diva_vst3::{Direction, Fault, Media, Mode, Note, Role, Scan, Setup, Tail, Transport, scan};
 use std::{fs, path::Path, time::Duration};
 
 fn bundle(root: &Path, name: &str) {
@@ -146,5 +147,208 @@ fn main() -> std::process::ExitCode {
     discovery(&found);
     eprintln!("Verified five classes and all four bus directions");
     isolation();
+    processing(&found);
     std::process::ExitCode::SUCCESS
+}
+
+const TIME: Transport = Transport {
+    position: 48_000,
+    tempo: 120.,
+    numerator: 4,
+    denominator: 4,
+    playing: true,
+};
+
+const LIVE: Setup = Setup {
+    role: Role::Instrument,
+    sample_rate: 48_000,
+    max_frames: 128,
+    mode: Mode::Live,
+};
+
+fn note(offset: usize, pitch: u8, velocity: u8) -> Note {
+    Note {
+        offset,
+        pitch,
+        velocity,
+    }
+}
+
+fn processing(scan: &Scan) {
+    let pulse = &scan.classes[0];
+    let id = Id::new();
+    let library =
+        unsafe { libloading::Library::new(pulse.module.join("Contents/MacOS/Test")) }.unwrap();
+    let active =
+        unsafe { library.get::<extern "system" fn() -> u32>(b"DivaFixtureActive") }.unwrap();
+    assert_eq!(active(), 0);
+    {
+        let mut live = pulse.prepare(id, LIVE).expect("prepare a live Instrument");
+        let mut offline = pulse
+            .prepare(
+                id,
+                Setup {
+                    mode: Mode::Offline,
+                    max_frames: 256,
+                    sample_rate: 44_100,
+                    ..LIVE
+                },
+            )
+            .unwrap();
+        assert!(active() >= 2);
+        let mut changed = pulse.clone();
+        changed.class.buses[0].name.push('!');
+        assert!(changed.prepare(id, LIVE).is_err(), "reject a stale scan");
+        assert!(
+            pulse
+                .prepare(
+                    id,
+                    Setup {
+                        max_frames: 0,
+                        ..LIVE
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            pulse
+                .prepare(
+                    id,
+                    Setup {
+                        role: Role::Effect,
+                        ..LIVE
+                    }
+                )
+                .is_err()
+        );
+        assert!(std::thread::scope(|s| s
+            .spawn(|| pulse.prepare(id, LIVE).is_err())
+            .join()
+            .unwrap()));
+        std::thread::scope(|s| {
+            let play = s.spawn(|| {
+                live.process(TIME, 128, None, &[note(46, 60, 127)]).unwrap();
+                let out = live.output(0).unwrap();
+                assert_eq!(&out[..46], &[[0.; 2]; 46]);
+                assert_eq!(&out[46..], &[[0.5; 2]; 82]);
+                live.process(TIME, 5, None, &[note(2, 60, 0)]).unwrap();
+                assert_eq!(
+                    live.output(0).unwrap(),
+                    &[[0.5; 2], [0.5; 2], [0.; 2], [0.; 2], [0.; 2]]
+                );
+                live.process(TIME, 1, None, &[note(0, 60, 127)]).unwrap();
+                live.reset().unwrap();
+                live.process(TIME, 3, None, &[]).unwrap();
+                assert_eq!(live.output(0).unwrap(), &[[0.; 2]; 3]);
+            });
+            offline.process(TIME, 256, None, &[]).unwrap();
+            assert_eq!(offline.output(0).unwrap(), &[[0.; 2]; 256]);
+            play.join().unwrap();
+        });
+        assert_eq!(
+            live.process(TIME, 1, None, &[note(1, 60, 127)]),
+            Err(Fault::Event)
+        );
+        assert_eq!(
+            live.process(TIME, 8, None, &[note(4, 60, 127), note(3, 60, 0)]),
+            Err(Fault::Event)
+        );
+        assert_eq!(
+            live.process(TIME, 1, None, &[note(0, 60, 100); 4097]),
+            Err(Fault::Event)
+        );
+        assert_eq!(live.process(TIME, 129, None, &[]), Err(Fault::Block));
+        assert_eq!(
+            live.process(
+                Transport {
+                    tempo: f64::NAN,
+                    ..TIME
+                },
+                1,
+                None,
+                &[]
+            ),
+            Err(Fault::Block)
+        );
+        assert!(live.output(0).is_none());
+    }
+    assert_eq!(active(), 0);
+    {
+        let mut drums = scan.classes[1].prepare(Id::new(), LIVE).unwrap();
+        drums
+            .process(
+                TIME,
+                4,
+                None,
+                &[note(1, 60, 127), note(2, 61, 64), note(3, 62, 32)],
+            )
+            .unwrap();
+        for bus in 0..3 {
+            let out = drums.output(bus).unwrap();
+            assert_eq!(out.iter().position(|f| f[0] != 0.), Some(bus + 1));
+            assert_eq!(out[3][0], 0.5 * [127., 64., 32.][bus] / 127.);
+        }
+        let mut echo = scan.classes[2]
+            .prepare(
+                Id::new(),
+                Setup {
+                    role: Role::Effect,
+                    ..LIVE
+                },
+            )
+            .unwrap();
+        assert_eq!(echo.latency(), 3);
+        assert_eq!(echo.tail(), Tail::Frames(4));
+        echo.process(TIME, 1, Some(&[[1., -1.]]), &[]).unwrap();
+        echo.process(TIME, 9, Some(&[[0.; 2]; 9]), &[]).unwrap();
+        let mut expected = [[0.; 2]; 9];
+        expected[2] = [0.5, -0.5];
+        expected[6] = [0.25, -0.25];
+        assert_eq!(echo.output(0).unwrap(), &expected);
+        echo.process(TIME, 1, Some(&[[1., 1.]]), &[]).unwrap();
+        echo.reset().unwrap();
+        echo.process(TIME, 8, Some(&[[0.; 2]; 8]), &[]).unwrap();
+        assert_eq!(echo.output(0).unwrap(), &[[0.; 2]; 8]);
+        assert_eq!(
+            echo.process(TIME, 3, Some(&[[0.; 2]; 1]), &[]),
+            Err(Fault::Block)
+        );
+        assert_eq!(
+            echo.process(TIME, 1, Some(&[[0.; 2]]), &[note(0, 60, 127)]),
+            Err(Fault::Event)
+        );
+    }
+    assert_eq!(active(), 0);
+    for mode in [Mode::Live, Mode::Offline] {
+        let mut hybrid = scan.classes[3]
+            .prepare(
+                Id::new(),
+                Setup {
+                    mode,
+                    role: Role::Effect,
+                    ..LIVE
+                },
+            )
+            .unwrap();
+        assert_eq!(hybrid.tail(), Tail::Infinite);
+        let time = Transport {
+            position: 96_000,
+            tempo: 90.,
+            numerator: 3,
+            denominator: 8,
+            ..TIME
+        };
+        hybrid
+            .process(time, 2, Some(&[[0.25; 2]; 2]), &[note(1, 60, 127)])
+            .unwrap();
+        let transport = if mode == Mode::Live { 93. } else { 95. };
+        assert_eq!(
+            hybrid.output(0).unwrap(),
+            &[[0.25, transport], [0.75, transport]]
+        );
+    }
+    assert_eq!(active(), 0);
+    eprintln!(
+        "Verified lifecycle, independent live/offline processors, context, multi-output events, latency and tails"
+    );
 }

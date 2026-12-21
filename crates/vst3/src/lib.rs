@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use vst3::Steinberg::Vst::{BusDirections_, MediaTypes_};
 
+mod activation;
+mod events;
+mod render;
+pub use render::{Fault, Instance, Mode, Note, Setup, Tail, Transport};
 mod bundle;
 mod module;
 mod scan;
