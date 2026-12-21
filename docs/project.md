@@ -67,7 +67,8 @@ For a valid project with missing, corrupt or incompatible dependencies, show **a
 
 ### Standalone recordings
 
-The native import API accepts mono or stereo WAV and FLAC. Each import receives a fresh asset ID.
+The native import API accepts mono or stereo WAV and [FLAC formats supported by Claxon](audio-engine.md#preparing-recordings).
+Use WAV for 32-bit recordings. Each import receives a fresh asset ID.
 Two files called `take.wav` occupy different directories. A second consumer of an existing take shares its ID and bytes.
 
 ```mermaid

@@ -384,3 +384,55 @@ fn flac_streaminfo_cannot_claim_smaller_blocks_than_the_encoded_audio() {
         bytes[10..12].copy_from_slice(&2048_u16.to_be_bytes());
     });
 }
+
+// Two 4,096-sample mono frames. Each second-frame variant has its own valid
+// CRC, but only the original matches the PCM digest in STREAMINFO.
+fn two_frame_flac(replace_second: bool) -> Vec<u8> {
+    let mut bytes = b"fLaC\x80\0\0\x22\x10\0\x10\0\0\0\x0b\0\0\x0b".to_vec();
+    bytes.extend(b"\x0a\xc4\x40\xf0\0\0\x20\0");
+    bytes.extend(b"\xf8\x50\xeb\x39\x98\x34\xc4\x52\x9a\xe2\x12\xae\x2e\x33\x0f\xac");
+    bytes.extend(b"\xff\xf8\xc9\x08\0\x95\x01\0\x09\xa1\x9c");
+    bytes.extend(if replace_second {
+        b"\xff\xf8\xc9\x08\x01\x92\x01\0\x0f\xcd\xf0"
+    } else {
+        b"\xff\xf8\xc9\x08\x01\x92\x01\0\x09\xcd\xe4"
+    });
+    bytes
+}
+
+#[test]
+fn flac_collection_and_decoding_reject_changed_pcm_despite_valid_frame_checksums() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("take.flac");
+    fs::write(&path, two_frame_flac(true)).unwrap();
+    let imported = ProjectFiles::scratch().collect_recording(&path);
+    let inspected = diva_engine::inspect_recording(&path);
+    let decoded = diva_engine::decode_recording(&path, |_| {});
+    assert!(
+        imported.is_err() && inspected.is_err() && decoded.is_err(),
+        "imported={}, inspected={inspected:?}, decoded={decoded:?}",
+        imported.is_ok()
+    );
+}
+
+#[test]
+fn flac_accepts_matching_and_omitted_pcm_checksums() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("take.flac");
+    for omitted in [false, true] {
+        let mut bytes = two_frame_flac(omitted);
+        if omitted {
+            bytes[26..42].fill(0);
+        }
+        fs::write(&path, bytes).unwrap();
+        ProjectFiles::scratch().collect_recording(&path).unwrap();
+        let mut output = Vec::new();
+        let info =
+            diva_engine::decode_recording(&path, |data| output.extend_from_slice(data)).unwrap();
+        assert_eq!(info.frames, 8192);
+        assert_eq!(output.len(), 8192);
+        assert_eq!(output[0], [0.25; 2]);
+        let last = if omitted { -0.25 } else { 0.25 };
+        assert_eq!(output[8191], [last; 2]);
+    }
+}

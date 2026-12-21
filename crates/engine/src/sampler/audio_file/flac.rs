@@ -7,10 +7,12 @@ use claxon::{
     input::{BufferedReader, ReadBytes},
     metadata::StreamInfo,
 };
+use md5::{Digest, Md5};
 
 pub(super) struct Frames<'a> {
     input: &'a mut BufferedReader<File>,
     info: StreamInfo,
+    pcm_digest: Option<Md5>,
     index: u64,
     pub samples: u64,
     short: bool,
@@ -18,8 +20,10 @@ pub(super) struct Frames<'a> {
 
 impl<'a> Frames<'a> {
     pub fn new(decoder: &'a mut FlacReader<File>) -> Self {
+        let info = decoder.streaminfo();
         Self {
-            info: decoder.streaminfo(),
+            pcm_digest: (info.md5sum != [0; 16]).then(Md5::new),
+            info,
             input: decoder.blocks().into_inner(),
             index: 0,
             samples: 0,
@@ -40,6 +44,10 @@ impl<'a> Frames<'a> {
             if frame.bytes != 0
                 || self.samples == 0
                 || self.info.samples.is_some_and(|n| n != self.samples)
+                || self
+                    .pcm_digest
+                    .take()
+                    .is_some_and(|md5| md5.finalize()[..] != self.info.md5sum)
             {
                 return Err(invalid());
             }
@@ -71,11 +79,34 @@ impl<'a> Frames<'a> {
         {
             return Err(invalid());
         }
+        if let Some(md5) = &mut self.pcm_digest {
+            update_pcm_digest(md5, &block, info.bits_per_sample);
+        }
         self.short = block.duration() < u32::from(info.min_block_size);
         self.index += 1;
         self.samples += u64::from(block.duration());
         Ok(Some(block))
     }
+}
+
+// RFC 9639 §8.2 hashes the original signed samples before scaling or mono
+// duplication. Interleave channels and sign-extend to the next whole byte.
+fn update_pcm_digest(digest: &mut Md5, block: &Block, bits: u32) {
+    let width = bits.div_ceil(8) as usize;
+    let mut bytes = [0; 4096];
+    let mut used = 0;
+    for frame in 0..block.duration() {
+        for channel in 0..block.channels() {
+            if used + width > bytes.len() {
+                digest.update(&bytes[..used]);
+                used = 0;
+            }
+            let sample = block.sample(channel, frame).to_le_bytes();
+            bytes[used..used + width].copy_from_slice(&sample[..width]);
+            used += width;
+        }
+    }
+    digest.update(&bytes[..used]);
 }
 
 struct Frame<'a> {

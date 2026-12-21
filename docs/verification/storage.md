@@ -45,6 +45,14 @@ Changing only `STREAMINFO` could produce a peak of 255.93 or change the reported
 Swapping entire frames also passed their individual checksums. Both paths now reject those files.
 The [frame checks](../audio-engine.md#preparing-recordings) cover changes after the first frame and valid short tails with both blocking strategies.
 
+A second review replaced one FLAC frame with another of the same size, number and format, with its own valid CRC.
+Collection, inspection and decoding accepted changed audio despite the original PCM checksum.
+All three now reject the mismatch. Matching and all-zero `STREAMINFO` digests pass.
+Bundled 16-bit mono and 24-bit stereo recordings also pass with their original digests.
+A separate local check used `flac` 1.5.0 with `--verify` to encode 64 stereo frames at each tested bit depth.
+Inspection and decoding preserved the expected rate, layout and values at 8, 12, 16, 20 and 24 bits.
+Claxon rejected the valid 32-bit file.
+
 | Check | Coverage |
 | --- | --- |
 | [Domain](../../crates/domain/tests/recordings.rs) | Shared assets, independent controls, immutable IDs, atomic edits, patch replacement and history |
