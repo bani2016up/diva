@@ -3,6 +3,10 @@ use diva_vst3::{Direction, Fault, Media, Mode, Note, Role, Scan, Setup, Tail, Tr
 use std::{fs, path::Path, time::Duration};
 
 fn bundle(root: &Path, name: &str) {
+    build_bundle(root, name, &[]);
+}
+
+fn build_bundle(root: &Path, name: &str, args: &[&str]) {
     let path = root.join(format!("Nested/{name}.vst3/Contents"));
     fs::create_dir_all(path.join("MacOS")).unwrap();
     let output = std::process::Command::new(env!("CARGO"))
@@ -15,6 +19,7 @@ fn bundle(root: &Path, name: &str) {
             "--message-format",
             "json",
         ])
+        .args(args)
         .output()
         .unwrap();
     assert!(
@@ -300,6 +305,33 @@ fn diagnostics(root: &Path) {
     );
 }
 
+fn malformed_factory() {
+    let dir = tempfile::tempdir().unwrap();
+    build_bundle(dir.path(), "Faulty", &["--features", "malformed-factory"]);
+    let found = scan(&[dir.path().to_owned()], PROBE_TIMEOUT);
+    assert_eq!(
+        found.classes.len(),
+        CLASS_NAMES.len() - 1,
+        "an unreadable class must not hide healthy siblings: {:?}",
+        found.failures
+    );
+    assert_eq!(found.failures.len(), 1);
+    let issue = &found.failures[0];
+    assert!(issue.path.ends_with("Faulty.vst3"));
+    assert!(
+        issue.reason.contains("index 4") && issue.reason.contains("getClassInfo"),
+        "{issue:?}"
+    );
+    for name in ["Pulse", "Monitor"] {
+        let installed = found.classes.iter().find(|p| p.class.name == name).unwrap();
+        let mut good = installed
+            .prepare(Id::new(), LIVE)
+            .expect("a healthy class on either side of a bad index still loads");
+        good.process(TIME, 1, None, &[note(0, 60, 127)]).unwrap();
+        assert_eq!(good.output(0).unwrap()[0][0], 0.5);
+    }
+}
+
 fn bundle_aliases(found: &Scan) {
     let target = &found.classes[0].module;
     let dir = tempfile::tempdir().unwrap();
@@ -463,6 +495,7 @@ fn main() -> std::process::ExitCode {
         "Verified {} classes and all four bus directions",
         CLASS_NAMES.len()
     );
+    malformed_factory();
     control_voltage(&found);
     processing_modes(&found);
     diagnostics(dir.path());

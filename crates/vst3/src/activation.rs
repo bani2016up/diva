@@ -92,6 +92,7 @@ impl Active {
         let module = Module::open(&installed.module, main)?;
         let product = module
             .products()?
+            .classes
             .into_iter()
             .find(|p| p.id() == class.id)
             .ok_or("VST3 class is no longer installed")?;

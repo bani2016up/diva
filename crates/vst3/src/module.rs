@@ -50,6 +50,13 @@ pub(super) struct Module {
     _bundle: Bundle,
 }
 
+/// A factory can contain usable products alongside unreadable entries.
+#[derive(Default)]
+pub(super) struct Products {
+    pub classes: Vec<Product>,
+    pub failures: Vec<String>,
+}
+
 pub(super) struct Product {
     pub cid: TUID,
     pub name: String,
@@ -95,7 +102,7 @@ impl Module {
         Ok(module)
     }
 
-    pub fn products(&self) -> Result<Vec<Product>, String> {
+    pub fn products(&self) -> Result<Products, String> {
         let mut vendor: PFactoryInfo = unsafe { std::mem::zeroed() };
         check(
             unsafe { self.factory.getFactoryInfo(&mut vendor) },
@@ -105,7 +112,7 @@ impl Module {
         if !(0..=4096).contains(&count) {
             return Err(format!("Invalid VST3 class count {count}"));
         }
-        let mut products = Vec::new();
+        let mut products = Products::default();
         let unicode = self.factory.cast::<IPluginFactory3>();
         let detailed = self.factory.cast::<IPluginFactory2>();
         for index in 0..count {
@@ -141,10 +148,15 @@ impl Module {
                 )
             } else {
                 let mut info: PClassInfo = unsafe { std::mem::zeroed() };
-                check(
+                if let Err(error) = check(
                     unsafe { self.factory.getClassInfo(index, &mut info) },
                     "getClassInfo",
-                )?;
+                ) {
+                    products
+                        .failures
+                        .push(format!("Class index {index} · {error}"));
+                    continue;
+                }
                 (
                     info.category,
                     Product {
@@ -165,9 +177,9 @@ impl Module {
             if product.version.is_empty() {
                 product.version = "unknown".into();
             }
-            products.push(product);
+            products.classes.push(product);
         }
-        if products.is_empty() {
+        if products.classes.is_empty() && products.failures.is_empty() {
             return Err("No VST3 audio classes in this bundle".into());
         }
         Ok(products)

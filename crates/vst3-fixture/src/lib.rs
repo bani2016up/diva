@@ -78,6 +78,9 @@ impl IPluginFactoryTrait for Factory {
 
     unsafe fn getClassInfo(&self, index: i32, out: *mut PClassInfo) -> tresult {
         let index = index as usize;
+        if cfg!(feature = "malformed-factory") && index == SURROUND {
+            return kResultFalse;
+        }
         if matches!(index, HYBRID | SCORE) {
             return kNotImplemented;
         }

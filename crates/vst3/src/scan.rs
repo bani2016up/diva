@@ -90,7 +90,13 @@ fn inspect(path: &Path) -> Result<Scan, String> {
         MainThreadMarker::new().ok_or("Expected the macOS main thread")?,
     )?;
     let mut scan = Scan::default();
-    for product in module.products()? {
+    let products = module.products()?;
+    scan.failures
+        .extend(products.failures.into_iter().map(|reason| Failure {
+            path: path.into(),
+            reason,
+        }));
+    for product in products.classes {
         match Component::open(module.clone(), &product)
             .and_then(|component| component.inspect(&product))
         {
