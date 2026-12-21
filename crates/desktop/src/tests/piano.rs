@@ -325,3 +325,38 @@ fn keyboard_fills_only_the_remaining_time_at_a_fractional_pattern_extension() {
             .is_empty()
     );
 }
+
+fn long_pattern_window() -> (Runtime<Workspace>, Id) {
+    let mut p = Project::new("Long source");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let id = osc.id;
+    let mut pattern = Pattern::new("Verse", Time::ONE);
+    p.placements.push(Placement::new(id, &pattern, Time::ZERO));
+    pattern.length = Time::bars(i64::MAX);
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    (rt, id)
+}
+
+#[test]
+fn drawing_fills_a_cell_with_a_long_source_and_short_placement() {
+    let (mut rt, id) = long_pattern_window();
+    gesture(&mut rt, id, (0.07, C4), (0., 0.), false);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!(note.start, Time::new(1, 16));
+    assert_eq!(note.duration, Time::new(1, 16));
+}
+
+#[test]
+fn keyboard_fills_a_step_when_the_whole_unplayed_source_would_overflow() {
+    let (mut rt, id) = long_pattern_window();
+    rt.update(|_, tx| tx.focus(format!("roll-{id}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!(note.start, Time::new(1, 16));
+    assert_eq!(note.duration, Time::new(1, 16));
+}

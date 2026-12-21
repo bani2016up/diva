@@ -19,6 +19,20 @@ pub(super) struct NoteEdit {
     mode: Mode,
 }
 
+/// Clip only the final grid cell. A long source minus a fractional onset
+/// can overflow even when the complete next step fits exactly.
+fn grid_gate(start: Time, wanted: Time, end: Time) -> Option<Time> {
+    if start >= end {
+        return None;
+    }
+    if start.checked_add(wanted).is_ok_and(|at| at <= end) {
+        return Some(wanted);
+    }
+    end.checked_sub(start)
+        .ok()
+        .filter(|&remaining| remaining <= wanted)
+}
+
 impl NoteEdit {
     fn start(oscillator: Id, roll: Roll, pattern: &Pattern, steps: i64, d: &Drag) -> Option<Self> {
         let pitch = roll.pitch_at(d)?;
@@ -35,10 +49,7 @@ impl NoteEdit {
         } else {
             let step = roll.step_at(d, steps);
             let start = roll.page_start() + Time::new(step, steps);
-            if start >= pattern.length {
-                return None;
-            }
-            let duration = Time::new(1, steps).min(pattern.length - start);
+            let duration = grid_gate(start, Time::new(1, steps), pattern.length)?;
             (Mode::Draw, Note::new(pitch, start, duration, 100))
         };
         Some(Self {
@@ -64,7 +75,11 @@ impl NoteEdit {
         }
         match self.mode {
             Mode::Draw | Mode::Resize => {
-                n.duration = (n.duration + delta).max(step).min(length - n.start);
+                if let Ok(wanted) = n.duration.checked_add(delta)
+                    && let Some(gate) = grid_gate(n.start, wanted.max(step), length)
+                {
+                    n.duration = gate;
+                }
             }
             Mode::Move => {
                 let cell = (n.start.as_f64() * self.steps as f64).round() as i64;
@@ -159,11 +174,12 @@ impl Workspace {
             Key::Enter => {
                 let edit = match onset {
                     Some(n) => Command::DeleteNote(pattern.id, n.id),
-                    None if start >= pattern.length => return true,
-                    None => Command::AddNote(
-                        pattern.id,
-                        Note::new(pitch, start, duration.min(pattern.length - start), 100),
-                    ),
+                    None => {
+                        let Some(gate) = grid_gate(start, duration, pattern.length) else {
+                            return true;
+                        };
+                        Command::AddNote(pattern.id, Note::new(pitch, start, gate, 100))
+                    }
                 };
                 let audition = roll.audition && onset.is_none();
                 if self.apply(edit) && audition {
@@ -178,10 +194,13 @@ impl Workspace {
                     } else {
                         duration
                     };
-                    note.duration = (note.duration + delta)
-                        .max(duration)
-                        .min(pattern.length - note.start);
-                    self.apply(Command::EditNote(pattern.id, note));
+                    if let Ok(wanted) = note.duration.checked_add(delta)
+                        && let Some(gate) =
+                            grid_gate(note.start, wanted.max(duration), pattern.length)
+                    {
+                        note.duration = gate;
+                        self.apply(Command::EditNote(pattern.id, note));
+                    }
                 }
             }
             Key::Left | Key::Right | Key::Up | Key::Down => {
