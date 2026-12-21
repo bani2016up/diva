@@ -31,6 +31,7 @@ The first experiment can run the entire active plan on one audio thread. An offl
 ### Preparing recordings
 
 Run `inspect_recording` and `decode_recording` on a worker against a [project-owned copy](project.md#standalone-recordings).
+These checks apply to standalone recordings. [SFZ patches](instruments.md#first-personal-library) retain their existing sample checks before sfizz loads them.
 The [shared reader](../crates/engine/src/sampler/audio_file.rs) returns the native sample rate, frame count and mono or stereo layout.
 It accepts RIFF/WAVE PCM at 8, 16, 24 or 32 bits and IEEE float at 32 or 64 bits.
 It checks frame alignment and rejects nonfinite output, including values that overflow during conversion to `f32`.

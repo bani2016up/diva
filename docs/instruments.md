@@ -74,6 +74,10 @@ Start with [sfizz](https://github.com/sfztools/sfizz) behind the Instrument cont
 
 Prepare definitions, sample paths and initial data outside the audio callback. Check each patch against [sfizz's supported opcodes](https://sfztools.github.io/sfizz/). Report missing files before activating an Instrument. Preserve the playing graph if preparation fails. This applies when replacing a patch in an open project. Opening a project with missing dependencies instead blocks playback and export under the [project contract](project.md#manual-projects).
 
+For SFZ samples, validate WAV metadata and whole audio frames. A trailing fragment shorter than a RIFF chunk header is tolerated after complete audio.
+For FLAC, decode every block with Claxon and check the declared sample count when present.
+Keep these checks separate from the [standalone recording checks](audio-engine.md#preparing-recordings). Existing patches can play FLAC samples whose first frame number is nonzero.
+
 Collect SFZ definitions, nested includes and samples under the project root. Resolve the saved patch from its collected copy. Keep the original bank name and version for diagnosis. Two nodes can share the asset tree while retaining independent voice state. In V1 the Instrument owns Attack and Release. The pattern supplies note duration and velocity. Apply the [mixing rules](signal-model.md#stereo-mixing) to its output.
 
 ### Starter selection

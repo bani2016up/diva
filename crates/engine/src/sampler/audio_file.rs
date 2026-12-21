@@ -34,7 +34,7 @@ pub fn decode_recording(
 fn read_recording(path: &Path, output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
     let ext = path.extension().ok_or_else(invalid)?;
     if ext.eq_ignore_ascii_case("wav") {
-        wave(File::open(path)?)?.read(output)
+        wave(File::open(path)?, WaveUse::Recording)?.read(output)
     } else if ext.eq_ignore_ascii_case("flac") {
         flac(File::open(path)?, output)
     } else {
@@ -48,12 +48,9 @@ pub(super) fn channels(path: &Path) -> io::Result<u16> {
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
     {
-        Ok(match flac(file, None)?.layout {
-            Layout::Mono => 1,
-            Layout::Stereo => 2,
-        })
+        flac::sfz_channels(file)
     } else {
-        Ok(wave(file)?.format.channels)
+        Ok(wave(file, WaveUse::Sfz)?.format.channels)
     }
 }
 
@@ -173,7 +170,12 @@ impl WaveFormat {
     }
 }
 
-fn wave(file: File) -> io::Result<Wave> {
+enum WaveUse {
+    Sfz,
+    Recording,
+}
+
+fn wave(file: File, usage: WaveUse) -> io::Result<Wave> {
     let file_len = file.metadata()?.len();
     let mut reader = BufReader::new(file);
     let mut header = [0; 12];
@@ -185,7 +187,7 @@ fn wave(file: File) -> io::Result<Wave> {
     let mut format = None;
     let mut data_start = 0;
     let mut data_len = 0;
-    while reader.stream_position()? < end {
+    while reader.stream_position()? + 8 <= end {
         let mut chunk = [0; 8];
         reader.read_exact(&mut chunk)?;
         let len = u64::from(u32::from_le_bytes(chunk[4..].try_into().unwrap()));
@@ -205,6 +207,10 @@ fn wave(file: File) -> io::Result<Wave> {
             _ => (),
         }
         reader.seek(SeekFrom::Start(next + len % 2))?;
+    }
+    // SFZ preflight historically ignores a tail shorter than a chunk header.
+    if matches!(usage, WaveUse::Recording) && reader.stream_position()? < end {
+        return Err(invalid());
     }
     let format = format.ok_or_else(invalid)?;
     let stride = u64::from(format.block);

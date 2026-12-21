@@ -9,6 +9,24 @@ use claxon::{
 };
 use md5::{Digest, Md5};
 
+// Keep the SFZ preflight contract. sfizz plays the sample independently and
+// accepts some streams that cannot satisfy the standalone recording checks.
+pub(super) fn sfz_channels(file: File) -> io::Result<u16> {
+    let mut decoder = FlacReader::new(file).map_err(|_| invalid())?;
+    let info = decoder.streaminfo();
+    let mut frames = decoder.blocks();
+    let mut data = Vec::new();
+    let mut decoded = 0u64;
+    while let Some(block) = frames.read_next_or_eof(data).map_err(|_| invalid())? {
+        decoded += u64::from(block.duration());
+        data = block.into_buffer();
+    }
+    if decoded == 0 || info.samples.is_some_and(|n| n != decoded) {
+        return Err(invalid());
+    }
+    Ok(info.channels as u16)
+}
+
 pub(super) struct Frames<'a> {
     input: &'a mut BufferedReader<File>,
     info: StreamInfo,
