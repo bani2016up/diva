@@ -42,6 +42,8 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                 Request::ResetClip => engine.reset_clip(),
                 Request::Audition(id, pitch, velocity) => engine.audition(id, pitch, velocity),
                 Request::Release => engine.release(),
+                #[cfg(test)]
+                Request::Analysis(mode) => engine.set_analysis(mode),
             }
         }
         // Give the callback one hardware block to apply transport actions before reporting its position.
@@ -59,6 +61,11 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
             mail.lock()
                 .expect("audio mailbox")
                 .publish(generation, status.clone());
+            #[cfg(test)]
+            mail.lock()
+                .expect("audio mailbox")
+                .timings
+                .extend(engine.take_timings());
             next = Instant::now() + Duration::from_millis(30);
         }
         drop(mail);

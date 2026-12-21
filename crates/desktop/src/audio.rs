@@ -22,6 +22,8 @@ pub(crate) enum Request {
     ResetClip,
     Audition(diva_domain::Id, u8, u8),
     Release,
+    #[cfg(test)]
+    Analysis(diva_engine::Analysis),
 }
 
 #[derive(Default)]
@@ -31,6 +33,8 @@ struct Mailbox {
     status: Option<AudioStatus>,
     error: Option<String>,
     overflow: bool,
+    #[cfg(test)]
+    timings: Vec<diva_engine::CallbackTiming>,
 }
 
 impl Mailbox {
@@ -189,3 +193,6 @@ impl Workspace {
         changed
     }
 }
+
+#[cfg(test)]
+mod trial;
