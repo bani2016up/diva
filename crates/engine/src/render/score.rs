@@ -124,7 +124,7 @@ impl RoutedMidi {
         } else {
             None
         };
-        let mut sequence = Sequence::compile(project)?;
+        let mut sequence = Sequence::compile_at(project, Some(rate))?;
         if let Some((start, end)) = range {
             for notes in sequence.gates.values_mut() {
                 notes.retain(|n| n.start >= start && n.start < end);

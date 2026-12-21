@@ -1565,3 +1565,59 @@ fn bend_segment_pan_readout_uses_exact_rounded_frames_during_playback() {
         );
     }
 }
+
+#[test]
+fn bend_segment_frame_on_a_linear_successor_reads_the_exact_endpoint() {
+    for jump in [false, true] {
+        let (mut p, _, _) = reference();
+        p.bpm = 240.;
+        let fx = Node::new(NodeKind::Effect(Effect::Eq), "Shelf", 0., 0.);
+        let t = Target::Node(fx.id, Param::ShelfFrequency);
+        p.nodes.push(fx);
+        let point = Time::new(1, 8);
+        let mut values = vec![
+            (Time::ZERO, 10_000.),
+            (point, 20.),
+            (Time::new(1, 4), 10_000.),
+        ];
+        if jump {
+            values.insert(1, (point, 500.));
+        }
+        automation(&mut p, t, &values);
+        p.curves[0].points[0].bend = 1.;
+        p.validate().unwrap();
+        let tm = Time::new(125011338, 1000000000);
+        let clock = Clock::new(&p, 44100).unwrap();
+        assert_eq!(clock.at(tm).unwrap(), 5513);
+        let params = Parameters::node(&p, p.nodes.last().unwrap(), clock).unwrap();
+        let actual = params.at(Param::ShelfFrequency, 5513);
+        assert_eq!(actual, 20.);
+        assert_eq!(
+            crate::control_value_at(&p, t, tm, Some(44100)),
+            Some(actual)
+        );
+        assert_eq!(
+            crate::control_value_at(&p, t, tm, None),
+            p.control_value(t, tm)
+        );
+    }
+}
+
+#[test]
+fn bend_segment_scheduled_midi_uses_the_same_velocity_as_audition_at_a_fractional_frame() {
+    let (mut p, osc, _) = reference();
+    p.bpm = 240.;
+    p.patterns[0].notes[0].start = Time::new(1, 16);
+    let t = Target::Node(osc, Param::VelocityScale);
+    automation(&mut p, t, &[(Time::ZERO, 5.), (Time::new(1, 8), 120.)]);
+    p.curves[0].points[0].bend = 0.5;
+    p.validate().unwrap();
+    let clock = Clock::new(&p, 44100).unwrap();
+    let params = Parameters::node(&p, p.node(osc).unwrap(), clock).unwrap();
+    let preview = crate::schedule::scale_velocity(100, params.at(Param::VelocityScale, 2756));
+    assert_eq!(preview, 85);
+    let mut player = crate::render::Player::new(plan_at_rate(&p, 44100));
+    player.play();
+    player.render(&mut [[0.; 2]; 2757], &mut ()).unwrap();
+    assert_eq!(player.midi().snapshot()[&osc][0].velocity, preview);
+}

@@ -33,7 +33,7 @@ pub fn control_value_at(
             let at = curve.points.partition_point(|p| p.time <= cursor);
             if curve.points[..at]
                 .last()
-                .is_none_or(|p| p.bend == 0. && clock.at(p.time).is_ok_and(|f| f <= frame))
+                .is_none_or(|p| p.bend == 0. && clock.at(p.time).is_ok_and(|f| f < frame))
                 && curve
                     .points
                     .get(at)

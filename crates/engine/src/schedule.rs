@@ -60,6 +60,10 @@ pub(crate) struct Sequence {
 
 impl Sequence {
     pub fn compile(project: &Project) -> Result<Self, EngineError> {
+        Self::compile_at(project, None)
+    }
+
+    pub fn compile_at(project: &Project, rate: Option<u32>) -> Result<Self, EngineError> {
         project.validate()?;
         let mut gates: BTreeMap<Id, Vec<Gate>> = BTreeMap::new();
         let mut switches: Vec<Time> = project
@@ -76,7 +80,7 @@ impl Sequence {
         for id in project.topological_order()? {
             let inputs = || project.connections.iter().filter(|c| c.to == id);
             let mut notes = match project.node(id).unwrap().kind {
-                NodeKind::Oscillator => oscillator(project, id, &switches)?,
+                NodeKind::Oscillator => oscillator(project, id, &switches, rate)?,
                 NodeKind::MidiCombiner => {
                     let mut feeds = inputs()
                         .flat_map(|c| gates[&c.from].iter().cloned().map(move |g| (c.input, g)))
@@ -111,7 +115,19 @@ impl Sequence {
     }
 }
 
-fn oscillator(p: &Project, id: Id, switches: &[Time]) -> Result<Vec<Gate>, EngineError> {
+fn oscillator(
+    p: &Project,
+    id: Id,
+    switches: &[Time],
+    rate: Option<u32>,
+) -> Result<Vec<Gate>, EngineError> {
+    let target = Target::Node(id, Param::VelocityScale);
+    // Straight legacy timing stays musical. Curved velocities follow the
+    // rounded attack frame shared by the device, audition and WAV export.
+    let rate = rate.filter(|_| {
+        p.curve(target)
+            .is_some_and(|lane| lane.points.iter().any(|point| point.bend != 0.))
+    });
     let mut notes = Vec::new();
     for placement in p.placements.iter().filter(|pl| pl.oscillator == id) {
         let pattern = p.pattern(placement.pattern).unwrap();
@@ -143,9 +159,7 @@ fn oscillator(p: &Project, id: Id, switches: &[Time]) -> Result<Vec<Gate>, Engin
                     break;
                 }
             }
-            let scale = p
-                .value(Target::Node(id, Param::VelocityScale), start)
-                .unwrap();
+            let scale = crate::control_value_at(p, target, start, rate).unwrap();
             let velocity = scale_velocity(note.velocity, scale);
             let key = NoteKey {
                 placement: placement.id,
