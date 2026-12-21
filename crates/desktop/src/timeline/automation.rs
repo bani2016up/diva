@@ -44,49 +44,59 @@ fn pressed_bend(
     } else {
         (d.start_x, d.start_y)
     };
-    // Hit the original line throughout a drag, even when the preview has moved.
-    let index = curve.points.partition_point(|p| axis.x(p.time) < x);
-    let a = curve.points.get(index.checked_sub(1)?)?;
-    let b = curve.points.get(index)?;
-    let (left, right) = (axis.x(a.time), axis.x(b.time));
-    if x >= right || left >= right || a.value == b.value {
-        return None;
-    }
+    // One screen pixel may contain several segments. Search both sides of
+    // the pointer, including a steep rise drawn on the first or last column.
+    const RADIUS: f32 = 6.;
+    let start = curve
+        .points
+        .partition_point(|p| axis.x(p.time) < x - RADIUS);
     let scale = ControlScale::new(curve.target.param(), false);
-    let steps = if a.bend == 0. {
-        1
-    } else {
-        bend_steps(right - left, a.bend, PLOT)
-    };
-    let position = |i: usize| {
-        let u = i as f64 / steps as f64;
-        let v = Point::interpolate(a.value, b.value, a.bend, u);
-        (
-            left + (right - left) * u as f32,
-            PLOT * (1. - scale.normalized(v)),
-        )
-    };
-    // Use distance to the same polyline that Rune draws. A near-vertical
-    // ramp can cross a full pixel column over most of the plot height.
-    let mut previous = position(0);
-    if !(1..=steps).any(|i| {
-        let next = position(i);
-        let (sx, sy) = previous;
-        previous = next;
-        let (dx, dy) = (next.0 - sx, next.1 - sy);
-        let (rx, ry) = (x - sx, y - sy);
-        let projected =
-            ((dx * rx + dy * ry) / (dx * dx + dy * dy).max(f32::MIN_POSITIVE)).clamp(0., 1.);
-        (rx - projected * dx).hypot(ry - projected * dy) <= 6.
-    }) {
-        return None;
+    let mut nearest = None;
+    let mut best = RADIUS;
+    for pair in curve.points[start.saturating_sub(1)..].windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        let (left, right) = (axis.x(a.time), axis.x(b.time));
+        if left > x + RADIUS {
+            break;
+        }
+        let steps = if a.bend == 0. {
+            1
+        } else {
+            bend_steps(right - left, a.bend, PLOT)
+        };
+        let position = |i: usize| {
+            let u = i as f64 / steps as f64;
+            let v = Point::interpolate(a.value, b.value, a.bend, u);
+            (
+                left + (right - left) * u as f32,
+                PLOT * (1. - scale.normalized(v)),
+            )
+        };
+        let mut previous = position(0);
+        for i in 1..=steps {
+            let next = position(i);
+            let (sx, sy) = previous;
+            previous = next;
+            let (dx, dy) = (next.0 - sx, next.1 - sy);
+            let (rx, ry) = (x - sx, y - sy);
+            let projected =
+                ((dx * rx + dy * ry) / (dx * dx + dy * dy).max(f32::MIN_POSITIVE)).clamp(0., 1.);
+            let distance = (rx - projected * dx).hypot(ry - projected * dy);
+            // Give jumps and constant spans their own hit area. A press on
+            // either must not grab the neighbouring ramp through its handle.
+            let eligible = a.time < b.time && a.value != b.value;
+            if distance < best || (distance == best && !eligible) {
+                best = distance;
+                nearest = eligible.then_some(Bend {
+                    revision,
+                    point: a.id,
+                    original: a.bend,
+                    slope: (b.value - a.value).signum(),
+                });
+            }
+        }
     }
-    Some(Bend {
-        revision,
-        point: a.id,
-        original: a.bend,
-        slope: (b.value - a.value).signum(),
-    })
+    nearest
 }
 
 fn bend_command(target: Target, press: Bend, d: &mut Drag) -> Option<Command> {

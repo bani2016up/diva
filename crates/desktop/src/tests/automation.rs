@@ -963,3 +963,28 @@ fn bend_segment_control_miss_and_cancel_do_not_clear_a_placement() {
     at(&mut rt, &plot, (0.25, 0.5), (0., 0.4), true);
     assert_eq!(rt.state.selected, [id]);
 }
+
+#[test]
+fn bend_segment_accepts_the_visible_pixel_at_the_first_column() {
+    use diva_domain::Point;
+    for bars in [32, 256] {
+        let (rt, _, plot) = bend_fixture();
+        let mut p = rt.state.project().clone();
+        p.length = Time::bars(bars);
+        p.curves[0].points = vec![
+            Point::new(Time::bars(bars / 4), 0.),
+            Point::new(Time::new(2 * bars + 1, 8), 100.),
+        ];
+        p.curves[0].points[0].bend = 1.;
+        let mut rt = project_window(p);
+        rt.set_viewport((960., 982.), 2.);
+        rt.frame(0.);
+        control_bend(&mut rt);
+        at(&mut rt, &plot, (0.25, 0.5), (0., 0.), false);
+        assert_eq!(
+            rt.state.project().curves[0].points[0].bend,
+            0.,
+            "{bars} bars"
+        );
+    }
+}
