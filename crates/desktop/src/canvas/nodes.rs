@@ -3,7 +3,7 @@
 use super::{Geometry, Layout, Rect, insert::Insertion};
 use crate::{Workspace, menu::Menu, ui::*};
 use diva_domain::{Command, Id, Node, NodeKind, Pattern, Placement, Project, Time};
-use rune::{El, Key, KeyEvent, Mods, TextStyle, Tx, el};
+use rune::{El, Key, KeyEvent, TextStyle, Tx, el};
 
 fn named_node(project: &Project, kind: NodeKind, base: &str) -> Node {
     let mut name = base.to_owned();
@@ -91,13 +91,20 @@ impl Workspace {
     }
 
     pub fn delete_node_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if !event.mods.cmd || !matches!(event.key, Key::Backspace | Key::Delete) {
+        if !matches!(event.key, Key::Backspace | Key::Delete) {
             return false;
         }
-        // A selected timeline placement may outlive canvas focus. Never let this
-        // shortcut fall through to the unmodified placement deletion command.
-        if event.mods != Mods::CMD
-            || tx.key_repeat()
+        // Releasing Command first must not send a held key into timeline deletion.
+        if tx.key_repeat() {
+            return true;
+        }
+        if !event.mods.cmd {
+            return false;
+        }
+        // Native Mac events set both cmd and logo for the same key.
+        if event.mods.alt
+            || event.mods.ctrl
+            || event.mods.shift
             || self.pointer_held.get()
             || self.preview.is_some()
             || self.canvas.routing.connecting()

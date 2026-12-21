@@ -363,3 +363,48 @@ fn command_delete_leaves_piano_focus_and_modified_shortcuts_alone() {
     key(&mut rt, Key::Backspace, Mods::CMD);
     assert_eq!(rt.state.project(), &before);
 }
+
+#[test]
+fn command_delete_treats_the_mac_logo_flag_as_command_for_both_keys() {
+    use rune::{Key, Mods};
+    for k in [Key::Backspace, Key::Delete] {
+        let mut rt = run_workspace();
+        let id = add_at(&mut rt, "osc", 350., 320.);
+        key(&mut rt, k, Mods::CMD | Mods::LOGO);
+        assert!(rt.state.project().node(id).is_none());
+    }
+}
+
+#[test]
+fn command_delete_never_repeats_into_a_retained_placement_after_command_is_released() {
+    use rune::{Key, Mods};
+    let mut rt = run_workspace();
+    add_at(&mut rt, "osc", 350., 320.);
+    let clip = rt.state.project().placements[0].id;
+    let inst = add_at(&mut rt, "inst", 810., 320.);
+    click(&mut rt, &format!("clip-{clip}"));
+    click(&mut rt, &format!("header-{inst}"));
+    assert_eq!(rt.state.selected, vec![clip]);
+    let before = rt.state.project().clone();
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert!(rt.state.project().node(inst).is_none());
+    rt.physical_key_input(
+        rune::PhysicalInput::Key {
+            key: rune::PhysicalKeyCode::Backspace,
+            mods: Mods::NONE,
+            pressed: true,
+            repeat: true,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        rune::KeyEvent {
+            key: Key::Backspace,
+            mods: Mods::NONE,
+        },
+        None,
+    );
+    rt.frame(0.);
+    assert!(rt.state.project().placement(clip).is_some());
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+}

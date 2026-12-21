@@ -230,7 +230,7 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
-    if s.close_route(&event.key) || s.group_key(event, tx) || s.add_node_key(event, tx) {
+    if s.close_route(&event.key, tx) || s.group_key(event, tx) || s.add_node_key(event, tx) {
         return true;
     }
     if s.delete_node_key(event, tx) || s.placement_key(event) {
