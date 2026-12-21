@@ -107,11 +107,9 @@ fn transport_orders_reach_the_worker_and_old_playback_frames_cannot_cancel_seeks
     assert_eq!(rt.state.transport.cursor, Time::new(7, 4));
     assert!(rt.state.status.playing);
     click(&mut rt, "stop");
-    assert!(
-        pending(&rt.state)
-            .iter()
-            .any(|r| matches!(r, Request::Stop))
-    );
+    assert!(matches!(pending(&rt.state).as_slice(), [Request::Stop]));
+    assert_eq!(rt.state.transport.cursor, Time::ZERO);
+    assert_eq!(rt.state.transport.start_marker, Time::ZERO);
 }
 
 #[test]

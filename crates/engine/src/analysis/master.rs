@@ -183,6 +183,14 @@ impl MasterMeter {
         }
         out
     }
+    /// A pause or preview hold ends the contiguous peak waveform. Do not
+    /// interpolate across the gap, or lose a peak that was already shown.
+    pub(super) fn pause(&mut self) {
+        let peak = self.tp.finish();
+        self.tp = Interpolator::default();
+        self.tp.peak = peak;
+    }
+
     /// Drain the interpolator on a copy. Padding never enters the time windows.
     pub fn finish(&self) -> MasterReading {
         MasterReading {

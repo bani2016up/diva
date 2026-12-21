@@ -40,11 +40,19 @@ impl Part {
         self.reset();
     }
 
-    pub fn preview(&mut self, synth: &mut dyn Instrument, pitch: u8, velocity: u8, attack: f32) {
-        if !self.notes.contains(pitch) {
-            self.preview = Some(pitch);
-            synth.note_on(pitch, velocity, attack, 0.);
+    pub fn preview(
+        &mut self,
+        synth: &mut dyn Instrument,
+        pitch: u8,
+        velocity: u8,
+        attack: f32,
+    ) -> bool {
+        if self.notes.contains(pitch) {
+            return false;
         }
+        self.preview = Some(pitch);
+        synth.note_on(pitch, velocity, attack, 0.);
+        true
     }
 
     pub fn end_preview(&mut self, synth: &mut dyn Instrument) {

@@ -49,6 +49,9 @@ impl Player {
         }
         self.follow_loop();
         if !self.playing && self.preview.is_some() {
+            // Release can arrive in the same batch, but processors may
+            // still contain this preview when playback resumes.
+            self.programme_held = true;
             // An audition ramp was targeting the frozen cursor. Its endpoint
             // now advances with the song for the remaining audio frames.
             self.plan
@@ -155,10 +158,15 @@ impl Player {
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
             {
                 let attack = op.controls.at(Param::Attack, self.cursor) as f32;
-                op.part
+                if !op
+                    .part
                     .as_mut()
                     .unwrap()
-                    .preview(synth.as_mut(), pitch, scaled, attack);
+                    .preview(synth.as_mut(), pitch, scaled, attack)
+                {
+                    continue;
+                }
+                self.programme_held |= self.playing;
                 self.preview = Some(Preview {
                     source: id,
                     remaining: (u64::from(self.plan.score.rate) * 380 + 500) / 1000,
@@ -222,11 +230,8 @@ impl Player {
                 out.fill([0.; 2]);
                 return Err(fault);
             }
-            if self.playing {
-                self.programme_held |= self.preview.is_some();
-                if !self.programme_held {
-                    observer.programme(&out[offset..offset + size]);
-                }
+            if self.playing && !self.programme_held {
+                observer.programme(&out[offset..offset + size]);
             }
             if self.playing
                 && let Some(click) = &self.plan.score.click

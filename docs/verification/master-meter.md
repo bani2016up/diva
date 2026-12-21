@@ -13,7 +13,8 @@ All channels below are stereo. These comparisons cover the listed signals only. 
 2. Exclude incomplete windows. Reject blocks at or below −70 LUFS. Compute a second threshold 10 LU below the surviving programme level.
 3. The [bounded gate](../../crates/engine/src/analysis/master/gate.rs) stores actual energy and count. Relative membership uses 0.01 LU bins between −70 and +93.83. The last bin collects larger values.
 4. Only the relative threshold bin is approximate. Programme material concentrated exactly at that boundary can give a different gated result.
-5. The peak detector checks raw samples and the four interpolated phases. It drains its finite impulse response at completion without extending the loudness measurement.
+5. The peak detector checks raw samples and the four interpolated phases. It drains its finite impulse response at completion, pause or preview hold without extending the loudness measurement.
+   Resume starts with an empty interpolation history and preserves the previous maximum.
 6. Stereo statistics cover the latest four 100 ms slices plus the current partial slice. Balance uses the RMS difference divided by the RMS sum. Correlation uses the normalized L/R dot product.
 7. The vectorscope shows 96 recent decimated samples with display-only gain. Vertical measures sum, horizontal measures difference. Use correlation alongside the plot for periodic material.
 
@@ -50,8 +51,20 @@ cargo test --locked -p diva-desktop -- master_meter the_toolbar_matches
 
 - [Live tests](../../crates/engine/src/live_tests.rs) compare the actual post-gain samples with a separate meter and count heap events during callback processing.
   They cover manual reset, pause, Stop, seek, loop, disabled cable analysis, preview during playback and metronome exclusion.
+  A preview refused because the note already sounds must not hold measurement. An existing delayed preview holds it even when Play and Release arrive together.
 - [WAV tests](../../crates/storage/tests/export.rs) read the final file independently after writing a selected range and a half-second tail.
   All three normalized encodings and an unnormalized PCM render match measured sample peak, true peak and integrated loudness exactly.
 - [Rune input](../../crates/desktop/src/audio/tests.rs) opens the panel by both routes, checks the values and sends Reset.
   Hiding the monitor sends no audio request. The session revision stays unchanged.
 - The [export notice](../../crates/desktop/src/files/tests/export.rs) distinguishes the final WAV from Live Master and identifies normalized output.
+
+### Live callback timing
+
+Run `cargo test --locked -p diva-engine --lib master_meter_callback_budget -- --nocapture`.
+The native monitor sends no audio command when opened or hidden. Cable analysis switches between **Off** and **All**.
+The check compares 65,536 samples per channel and the complete Master reading for identical input.
+It also counts Rust heap operations inside each callback and reports the 128-frame wall times.
+
+In a local run at 48 kHz, the 512 blocks per mode had no Rust heap operations and no missed 2.67 ms deadlines.
+Off measured 34 µs median and 57 µs at p99. All measured 34 µs median and 50 µs at p99.
+These are in-process measurements on one instrument without a hardware output. Machine load affects wall times.

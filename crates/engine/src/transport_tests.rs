@@ -748,3 +748,39 @@ fn return_ramp_uses_the_first_and_last_levels_of_a_frame_that_contains_a_jump() 
             .all(|v| (v[0] - crate::dsp::amplitude(-10.)).abs() < 1e-6)
     );
 }
+
+#[test]
+fn master_meter_keeps_measuring_when_audition_did_not_start_a_voice() {
+    let (p, osc, _) = reference();
+    let mut player = Player::new(plan(&p));
+    player.play();
+    frames(&mut player, 511);
+    player.audition(osc, 60, 100);
+    assert!(frames(&mut player, 511).iter().all(|v| *v == [1., -0.5]));
+    player.release();
+    assert!(!player.programme_held);
+}
+
+#[test]
+fn master_meter_holds_after_resume_and_immediate_release_with_delayed_preview_tails() {
+    let (mut p, osc, inst) = reference();
+    p.placements.clear();
+    let mut fx = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    fx.controls.insert(Param::Time, 40.);
+    p.connections.pop();
+    p.connections.extend([
+        Connection::new(p.node(inst).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, p.master(), 0),
+    ]);
+    p.nodes.push(fx);
+    let mut player = Player::new(plan(&p));
+    player.audition(osc, 61, 100);
+    frames(&mut player, 511);
+    player.play();
+    player.release();
+    let out = frames(&mut player, 2200);
+    assert!(out.iter().any(|v| v[0] > 0.));
+    assert!(player.programme_held);
+    player.seek(Time::ZERO);
+    assert!(!player.programme_held);
+}

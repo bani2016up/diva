@@ -199,11 +199,10 @@ impl Levels {
     pub fn publish_meter(&mut self, playing: bool, held: bool) {
         if self.dirty || self.held != held || self.monitoring != playing {
             self.monitoring = playing;
-            let reading = if playing && !held {
-                self.programme.reading()
-            } else {
-                self.programme.finish()
-            };
+            if !playing || held {
+                self.programme.pause();
+            }
+            let reading = self.programme.reading();
             self.published.programme.publish(&reading, held);
             self.dirty = false;
             self.held = held;

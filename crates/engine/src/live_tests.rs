@@ -685,3 +685,41 @@ fn master_meter_counts_loop_passes_and_never_changes_the_audio() {
     };
     assert_eq!(run(Analysis::Off), run(Analysis::All));
 }
+
+#[test]
+fn master_meter_callback_budget_and_hidden_panel_sample_parity() {
+    // Diagnostic wall times, not a deadline assertion on shared CI runners.
+    let dir = tempdir().unwrap();
+    let (mut p, _, inst) = reference();
+    let paths = PatchPaths::from([(inst, collected(&mut p, inst, dir.path()))]);
+    let run = |analysis| {
+        let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+        ui.update(&p, &paths).unwrap();
+        ui.action(Action::Analysis(analysis));
+        ui.action(Action::Play);
+        let mut output = vec![[0.; 2]; 512 * 128];
+        let mut times = [0_u128; 512];
+        for (samples, ns) in output.as_chunks_mut::<128>().0.iter_mut().zip(&mut times) {
+            let start = std::time::Instant::now();
+            no_heap(|| audio.render(samples));
+            *ns = start.elapsed().as_nanos();
+        }
+        let mut status = AudioStatus::default();
+        ui.poll(&mut status);
+        assert_eq!(status.programme.frames, output.len() as u64);
+        times.sort_unstable();
+        let missed = times
+            .iter()
+            .filter(|ns| **ns * 48_000 > 128_000_000_000)
+            .count();
+        eprintln!(
+            "Master {analysis:?}, 48 kHz, 128 frames, 512 blocks. p50 {} ns, p99 {} ns, max {} ns, over budget {missed}",
+            times[255], times[506], times[511]
+        );
+        (output, status.programme)
+    };
+    let (off, meter) = run(Analysis::Off);
+    let (all, other) = run(Analysis::All);
+    assert_eq!(meter, other);
+    assert!(off == all);
+}
