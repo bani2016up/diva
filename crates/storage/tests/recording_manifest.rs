@@ -20,7 +20,7 @@ fn legacy_sfz_only_project_opens_plays_and_saves_without_new_fields() {
         .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
     fs::copy(sample, patch.with_file_name("hat.wav")).unwrap();
     fs::write(root.join(MANIFEST), LEGACY).unwrap();
-    let (files, project) = ProjectFiles::open(root).unwrap();
+    let (mut files, project) = ProjectFiles::open(root).unwrap();
     let report = files.check(&project);
     assert!(report.is_ready(), "{:?}", report.issues);
     assert_eq!(
@@ -30,6 +30,13 @@ fn legacy_sfz_only_project_opens_plays_and_saves_without_new_fields() {
     let mut voice = Sampler::load(&patch, 48_000).unwrap();
     voice.note_on(60, 120, 0., 40.);
     let mut out = [[0.; 2]; 128];
+    voice.render(&mut out);
+    assert!(out.iter().flatten().any(|&v| v != 0.));
+    let corrupt = root.join("broken.wav");
+    fs::write(&corrupt, b"not a recording").unwrap();
+    assert!(files.collect_recording(&corrupt).is_err());
+    assert_eq!(files.check(&project).paths, report.paths);
+    out.fill([0.; 2]);
     voice.render(&mut out);
     assert!(out.iter().flatten().any(|&v| v != 0.));
     files.save(&project).unwrap();

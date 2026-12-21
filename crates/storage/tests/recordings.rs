@@ -16,7 +16,13 @@ fn wave(stereo: bool) -> Vec<u8> {
     wav.extend((96_000 * u32::from(channels)).to_le_bytes());
     wav.extend((2 * channels).to_le_bytes());
     wav.extend(16_u16.to_le_bytes());
-    wav.extend(b"data\x04\0\0\0\0\x40\0\xc0");
+    wav.extend(b"data\x04\0\0\0");
+    let samples = if stereo {
+        [-8192_i16, 24576]
+    } else {
+        [16384, -16384]
+    };
+    wav.extend(samples.into_iter().flat_map(i16::to_le_bytes));
     wav
 }
 
@@ -74,7 +80,7 @@ fn assert_pair(files: &ProjectFiles, project: &Project) {
         let mut frames = vec![];
         diva_engine::decode_recording(copy, |chunk| frames.extend_from_slice(chunk)).unwrap();
         if stereo {
-            assert_eq!(frames, [[0.5, -0.5]]);
+            assert_eq!(frames, [[-0.25, 0.75]]);
         } else {
             assert_eq!(frames, [[0.5; 2], [-0.5; 2]]);
         }
