@@ -88,6 +88,11 @@ fn discovery(found: &Scan) {
             .any(|b| b.name == "Sidechain" && b.auxiliary && b.direction == Direction::Input)
     );
     let hybrid = &found.classes[3].class;
+    assert_eq!(
+        hybrid.vendor, "Diva Tests 音",
+        "Unicode-only factory metadata"
+    );
+    assert_eq!(hybrid.version, "0.1.0");
     assert!(hybrid.supports(Role::Instrument).is_ok());
     assert!(hybrid.supports(Role::Effect).is_ok());
     assert!(
@@ -97,6 +102,8 @@ fn discovery(found: &Scan) {
             .any(|b| b.media == Media::Event && b.direction == Direction::Output)
     );
     let surround = &found.classes[4].class;
+    assert_eq!(surround.version, "unknown", "legacy factory fallback");
+    assert_eq!(surround.vendor, "Diva Tests");
     assert_eq!(surround.buses[0].channels, 6);
     assert!(
         surround

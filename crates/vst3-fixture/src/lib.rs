@@ -31,7 +31,7 @@ fn ascii(dest: &mut [char8], value: &str) {
     }
 }
 
-fn wide(dest: &mut String128, value: &str) {
+fn wide(dest: &mut [TChar], value: &str) {
     dest.fill(0);
     for (out, unit) in dest.iter_mut().zip(value.encode_utf16()) {
         *out = unit;
@@ -40,7 +40,7 @@ fn wide(dest: &mut String128, value: &str) {
 
 struct Factory;
 impl Class for Factory {
-    type Interfaces = (IPluginFactory2,);
+    type Interfaces = (IPluginFactory3,);
 }
 
 impl IPluginFactoryTrait for Factory {
@@ -55,6 +55,9 @@ impl IPluginFactoryTrait for Factory {
 
     unsafe fn getClassInfo(&self, index: i32, out: *mut PClassInfo) -> tresult {
         let index = index as usize;
+        if index == HYBRID {
+            return kNotImplemented;
+        }
         let Some(name) = NAMES.get(index) else {
             return kInvalidArgument;
         };
@@ -96,6 +99,9 @@ impl IPluginFactoryTrait for Factory {
 
 impl IPluginFactory2Trait for Factory {
     unsafe fn getClassInfo2(&self, index: i32, out: *mut PClassInfo2) -> tresult {
+        if index as usize == SURROUND {
+            return kNotImplemented;
+        }
         let mut info = unsafe { std::mem::zeroed() };
         if unsafe { self.getClassInfo(index, &mut info) } != kResultOk {
             return kInvalidArgument;
@@ -107,6 +113,26 @@ impl IPluginFactory2Trait for Factory {
         out.name = info.name;
         ascii(&mut out.vendor, "Diva Tests");
         ascii(&mut out.version, env!("CARGO_PKG_VERSION"));
+        kResultOk
+    }
+}
+
+impl IPluginFactory3Trait for Factory {
+    unsafe fn getClassInfoUnicode(&self, index: i32, out: *mut PClassInfoW) -> tresult {
+        if index as usize != HYBRID {
+            return kNotImplemented;
+        }
+        let out = unsafe { &mut *out };
+        out.cid = id(HYBRID);
+        out.cardinality = i32::MAX;
+        ascii(&mut out.category, "Audio Module Class");
+        wide(&mut out.name, NAMES[HYBRID]);
+        wide(&mut out.vendor, "Diva Tests 音");
+        wide(&mut out.version, env!("CARGO_PKG_VERSION"));
+        kResultOk
+    }
+
+    unsafe fn setHostContext(&self, _: *mut FUnknown) -> tresult {
         kResultOk
     }
 }

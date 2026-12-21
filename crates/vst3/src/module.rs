@@ -127,35 +127,61 @@ impl Module {
             return Err(format!("Invalid VST3 class count {count}"));
         }
         let mut products = Vec::new();
+        let unicode = self.factory.cast::<IPluginFactory3>();
         let detailed = self.factory.cast::<IPluginFactory2>();
         for index in 0..count {
-            let mut info: PClassInfo = unsafe { std::mem::zeroed() };
-            check(
-                unsafe { self.factory.getClassInfo(index, &mut info) },
-                "getClassInfo",
-            )?;
-            if ascii(&info.category) != "Audio Module Class" {
-                continue;
-            }
-            let mut product = Product {
-                cid: info.cid,
-                name: ascii(&info.name),
-                vendor: ascii(&vendor.vendor),
-                version: "unknown".into(),
-            };
+            // Each class can use a different factory revision. A Unicode-only
+            // plugin need not return anything through either older method.
+            let mut modern: PClassInfoW = unsafe { std::mem::zeroed() };
             let mut extra: PClassInfo2 = unsafe { std::mem::zeroed() };
-            if let Some(factory) = &detailed
+            let (category, mut product) = if let Some(factory) = &unicode
+                && unsafe { factory.getClassInfoUnicode(index, &mut modern) } == kResultOk
+            {
+                (
+                    modern.category,
+                    Product {
+                        cid: modern.cid,
+                        name: wide(&modern.name),
+                        vendor: wide(&modern.vendor),
+                        version: wide(&modern.version),
+                    },
+                )
+            } else if let Some(factory) = &detailed
                 && unsafe { factory.getClassInfo2(index, &mut extra) } == kResultOk
             {
-                if extra.cid != info.cid {
-                    return Err("Inconsistent VST3 class IDs".into());
-                }
-                if extra.vendor[0] != 0 {
-                    product.vendor = ascii(&extra.vendor);
-                }
-                if extra.version[0] != 0 {
-                    product.version = ascii(&extra.version);
-                }
+                (
+                    extra.category,
+                    Product {
+                        cid: extra.cid,
+                        name: ascii(&extra.name),
+                        vendor: ascii(&extra.vendor),
+                        version: ascii(&extra.version),
+                    },
+                )
+            } else {
+                let mut info: PClassInfo = unsafe { std::mem::zeroed() };
+                check(
+                    unsafe { self.factory.getClassInfo(index, &mut info) },
+                    "getClassInfo",
+                )?;
+                (
+                    info.category,
+                    Product {
+                        cid: info.cid,
+                        name: ascii(&info.name),
+                        vendor: String::new(),
+                        version: String::new(),
+                    },
+                )
+            };
+            if ascii(&category) != "Audio Module Class" {
+                continue;
+            }
+            if product.vendor.is_empty() {
+                product.vendor = ascii(&vendor.vendor);
+            }
+            if product.version.is_empty() {
+                product.version = "unknown".into();
             }
             products.push(product);
         }
