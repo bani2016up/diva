@@ -83,9 +83,11 @@ fn transport_orders_reach_the_worker_and_old_playback_frames_cannot_cancel_seeks
     rt.state.seek(Time::ONE);
     rt.state.seek(Time::bars(3));
     rt.state.clear_clip();
-    assert!(
-        matches!(pending(&rt.state).as_slice(),[Request::Play,Request::Pause,Request::Seek(t),Request::ResetClip] if *t==Time::bars(3))
-    );
+    assert!(matches!(
+        pending(&rt.state).as_slice(),
+        [Request::PlayFrom(start), Request::Pause, Request::Seek(t), Request::ResetClip]
+            if *start == Time::ZERO && *t == Time::bars(3)
+    ));
     let audio = rt.state.audio.as_ref().unwrap();
     let frame = AudioStatus {
         playing: true,
@@ -260,6 +262,7 @@ fn valid_new_entries_audition_when_enabled_and_deletions_are_silent() {
 }
 
 mod output;
+mod replay;
 
 #[test]
 fn a_device_rate_change_blocks_an_invalid_loop_and_reinstalls_a_valid_plan() {
@@ -335,9 +338,11 @@ fn the_next_explicit_play_republishes_the_latest_revision_and_manual_seek_after_
     assert!(!rt.state.status.playing);
     click(&mut rt, "play");
     let requests = pending(&rt.state);
-    assert!(
-        matches!(requests.as_slice(),[Request::Update(p,_),Request::Seek(t),Request::Play] if p.bpm==200. && *t==Time::bars(5))
-    );
+    assert!(matches!(
+        requests.as_slice(),
+        [Request::Update(p, _), Request::Seek(t), Request::PlayFrom(start)]
+            if p.bpm == 200. && *t == Time::bars(5) && t == start
+    ));
     assert!(rt.state.status.playing);
 }
 

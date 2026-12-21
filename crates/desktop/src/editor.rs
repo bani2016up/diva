@@ -106,9 +106,9 @@ impl Workspace {
         let cursor = self.transport.cursor.min(project.length);
         let range = project.loop_range;
         if range != previous && range.enabled && !(range.start..range.end).contains(&cursor) {
-            self.seek(range.start);
+            self.seek_cursor(range.start);
         } else if cursor != self.transport.cursor {
-            self.seek(cursor);
+            self.seek_cursor(cursor);
         }
     }
 

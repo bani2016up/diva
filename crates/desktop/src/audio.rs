@@ -22,6 +22,7 @@ pub(crate) enum Request {
     Update(Arc<Project>, PatchPaths),
     Clear,
     Play,
+    PlayFrom(Time),
     Pause,
     Stop,
     Seek(Time),

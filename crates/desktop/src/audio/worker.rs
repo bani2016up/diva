@@ -26,7 +26,12 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
         for request in commands {
             changed_transport |= matches!(
                 request,
-                Request::Play | Request::Stop | Request::Pause | Request::Seek(_) | Request::Clear
+                Request::Play
+                    | Request::PlayFrom(_)
+                    | Request::Stop
+                    | Request::Pause
+                    | Request::Seek(_)
+                    | Request::Clear
             );
             match request {
                 Request::Update(project, paths) => {
@@ -43,6 +48,7 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                 }
                 Request::Clear => engine.clear(),
                 Request::Play => engine.play(),
+                Request::PlayFrom(at) => engine.play_from(at),
                 Request::Pause => engine.pause(),
                 Request::Stop => engine.stop(),
                 Request::Seek(at) => engine.seek(at),

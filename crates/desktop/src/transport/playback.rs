@@ -2,6 +2,11 @@ use super::*;
 use crate::audio::Request;
 use rune::el;
 
+pub(super) enum PlaybackOrigin {
+    Marker,
+    Resume,
+}
+
 impl Workspace {
     pub fn pause(&mut self) {
         self.send_audio(Request::Pause);
@@ -16,7 +21,24 @@ impl Workspace {
         self.send_audio(Request::Stop);
     }
 
-    pub(super) fn play_pause(&mut self) {
+    /// Loop constraints affect playback without moving the user's start marker.
+    pub fn playback_start(&self) -> Time {
+        self.bounded_start(self.transport.start_marker)
+    }
+
+    fn bounded_start(&self, at: Time) -> Time {
+        let song = self.project();
+        let region = song.loop_range;
+        if region.enabled && !(region.start..region.end).contains(&at) {
+            region.start
+        } else if at >= song.length {
+            Time::ZERO
+        } else {
+            at
+        }
+    }
+
+    pub(super) fn play_pause(&mut self, origin: PlaybackOrigin) {
         if self.status.playing {
             self.pause();
             return;
@@ -36,21 +58,25 @@ impl Workspace {
             self.notice = self.status.error.clone();
             return;
         }
-        let song = self.project();
-        let cursor = self.transport.cursor;
-        let region = song.loop_range;
-        if region.enabled && !(region.start..region.end).contains(&cursor) {
-            self.seek(region.start);
-        } else if cursor >= song.length {
-            self.seek(Time::ZERO);
+        if !self.recover_audio() {
+            return;
         }
-        if self.transport.follow {
-            self.piano
-                .reveal(self.session.project(), self.transport.cursor);
-        }
-        if self.recover_audio() {
-            self.status.playing = true;
-            self.send_audio(Request::Play);
+        let (start, request) = match origin {
+            PlaybackOrigin::Marker => {
+                let start = self.playback_start();
+                (start, Request::PlayFrom(start))
+            }
+            // The engine owns the exact paused frame. The displayed cursor can lag one report.
+            PlaybackOrigin::Resume => (self.bounded_start(self.transport.cursor), Request::Play),
+        };
+        self.status.playing = true;
+        self.send_audio(request);
+        if self.status.playing {
+            self.transport.cursor = start;
+            self.flush_activity();
+            if self.transport.follow {
+                self.piano.reveal(self.session.project(), start);
+            }
         }
     }
 
@@ -70,7 +96,11 @@ impl Workspace {
         let (key, title, glyph) = if self.status.playing {
             ("pause", "Pause (Space)", PAUSE)
         } else {
-            ("play", "Play (Space)", PLAY)
+            (
+                "play",
+                "Play from marker (Space) · Resume (Shift+Space)",
+                PLAY,
+            )
         };
         el().size(80., 28.)
             .child(tool("stop", "Stop and rewind", STOP, false).on_press(
@@ -86,7 +116,7 @@ impl Workspace {
                     .child(icon(glyph, 18., rgb(WELL)))
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
-                        s.play_pause()
+                        s.play_pause(PlaybackOrigin::Marker)
                     }),
             )
     }

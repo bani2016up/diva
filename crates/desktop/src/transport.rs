@@ -7,13 +7,16 @@ use diva_domain::{Command, LoopRange, Meter, Rhythm, Time};
 
 mod music;
 mod playback;
-use rune::{El, Key, KeyEvent, TextStyle, Tx};
+use playback::PlaybackOrigin;
+use rune::{El, Key, KeyEvent, Mods, TextStyle, Tx};
 use std::collections::VecDeque;
 
 pub struct Transport {
     pub cursor: Time,
+    /// Only explicit navigation changes this. Audio clock updates advance the cursor.
+    pub start_marker: Time,
     pub follow: bool,
-    editing: Option<Field>,
+    editing: Option<FieldEdit>,
     taps: TapTempo,
 }
 
@@ -21,9 +24,26 @@ impl Default for Transport {
     fn default() -> Self {
         Self {
             cursor: Time::ZERO,
+            start_marker: Time::ZERO,
             follow: true,
             editing: None,
             taps: TapTempo::default(),
+        }
+    }
+}
+
+/// A scrub can start with the live playhead far away from its next restart point.
+#[derive(Clone, Copy)]
+pub struct TransportPosition {
+    cursor: Time,
+    start_marker: Time,
+}
+
+impl Transport {
+    pub fn position(&self) -> TransportPosition {
+        TransportPosition {
+            cursor: self.cursor,
+            start_marker: self.start_marker,
         }
     }
 }
@@ -105,6 +125,16 @@ enum Field {
     LoopLength,
 }
 
+struct FieldEdit {
+    field: Field,
+    initial: String,
+}
+
+enum Completion {
+    Submit,
+    Blur,
+}
+
 impl Field {
     fn label(self) -> (&'static str, &'static str) {
         match self {
@@ -127,7 +157,11 @@ impl Field {
     fn show(self, s: &Workspace, width: f32) -> El {
         let (key, title) = self.label();
         let style = TextStyle::new(13., 500.).mono();
-        if s.transport.editing == Some(self) {
+        if s.transport
+            .editing
+            .as_ref()
+            .is_some_and(|e| e.field == self)
+        {
             field_view(&s.input, style)
                 .key("transport-input")
                 .label(title)
@@ -136,13 +170,13 @@ impl Field {
                 .autofocus()
                 .on_edit(|s: &mut Workspace| &mut s.input)
                 .on_submit(move |s: &mut Workspace, tx| {
-                    self.finish(s);
+                    self.finish(s, Completion::Submit);
                     tx.blur();
                     tx.instant();
                 })
                 .on_focus_change(move |s: &mut Workspace, focused, _| {
                     if !focused {
-                        self.finish(s);
+                        self.finish(s, Completion::Blur);
                     }
                 })
         } else {
@@ -151,8 +185,12 @@ impl Field {
                 .fill(rgb(WELL))
                 .child(mono(self.value(s)).font(style))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                    s.transport.editing = Some(self);
-                    s.input = field(self.value(s));
+                    let initial = self.value(s);
+                    s.input = field(initial.clone());
+                    s.transport.editing = Some(FieldEdit {
+                        field: self,
+                        initial,
+                    });
                     s.input.set_selection(0, s.input.text.len());
                     tx.focus("transport-input", false);
                     tx.instant();
@@ -160,12 +198,14 @@ impl Field {
         }
     }
 
-    fn finish(self, s: &mut Workspace) {
-        if s.transport.editing != Some(self) {
+    fn finish(self, s: &mut Workspace, completion: Completion) {
+        let Some(edit) = s.transport.editing.take_if(|e| e.field == self) else {
             return;
-        }
-        s.transport.editing = None;
-        if self.value(s) == s.input.text {
+        };
+        // The playhead can advance while this field has focus. Only Return confirms
+        // an unchanged position as the next start marker.
+        let confirmed_position = matches!((self, completion), (Self::Position, Completion::Submit));
+        if edit.initial == s.input.text && !confirmed_position {
             return;
         }
         match self {
@@ -254,7 +294,23 @@ impl Workspace {
     }
 
     pub fn seek(&mut self, time: Time) {
-        self.transport.cursor = time.clamp(Time::ZERO, self.project().length);
+        self.restore_position(TransportPosition {
+            cursor: time,
+            start_marker: time,
+        });
+    }
+
+    pub(crate) fn seek_cursor(&mut self, time: Time) {
+        self.restore_position(TransportPosition {
+            cursor: time,
+            ..self.transport.position()
+        });
+    }
+
+    pub fn restore_position(&mut self, position: TransportPosition) {
+        let length = self.project().length;
+        self.transport.cursor = position.cursor.clamp(Time::ZERO, length);
+        self.transport.start_marker = position.start_marker.clamp(Time::ZERO, length);
         if self.audio_attached() {
             self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
         }
@@ -278,9 +334,16 @@ impl Workspace {
         if tx.text_focused() {
             return false;
         }
-        if matches!(&event.key,Key::Text(c) if c==" ") {
-            tx.instant();
-            self.play_pause();
+        if matches!(&event.key, Key::Text(c) if c == " ") {
+            let origin = match event.mods {
+                Mods::NONE => PlaybackOrigin::Marker,
+                Mods::SHIFT => PlaybackOrigin::Resume,
+                _ => return false,
+            };
+            if !tx.key_repeat() {
+                tx.instant();
+                self.play_pause(origin);
+            }
             return true;
         }
         if event.is_command('l') {

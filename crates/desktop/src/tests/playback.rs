@@ -2,6 +2,8 @@ use super::*;
 use diva_domain::{Command, Time};
 use rune::{Key, Mods};
 
+mod marker;
+
 #[test]
 fn play_pause_stop_and_space_keep_the_selection_and_project_clean() {
     let mut rt = run_workspace();
