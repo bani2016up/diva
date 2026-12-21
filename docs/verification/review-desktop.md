@@ -1,6 +1,7 @@
 # Independent editor review
 
 Twenty additional Rune scenarios passed at `d18568e`. A follow-up keyboard probe and all twenty original scenarios passed after `eaac769`.
+All 23 scenarios passed at `9666751` after adding two rendered-label checks.
 The review used a temporary copy of the desktop source and its test helpers, separate from the author's test suite.
 The [desktop regressions](desktop.md#red-and-green-evidence) retain the fixes.
 
@@ -35,6 +36,7 @@ Switching among five output rates changed the preflight result without modifying
 | macOS traffic lights obscured Project in the first packaged window. | A separate title bar keeps Project visible. | Offscreen renders omitted the native caption area. |
 | Resizing or deleting the selected placement could drop keyboard focus. | Right Arrow still advanced the ruler through selection deletion, Undo, Redo and seven width changes. | Stable wrapper IDs keep focus on the intended control. |
 | Hover obscured Add Oscillator, and a long audio hint was cut off. | The packaged window showed a dark label and complete Settings guidance. | Both are visible in the compact layout. |
+| The roll displayed “1 uses” and “1 notes”. A one-bar timeline showed “1 bars”. | The button and menu agree across Make Independent, Undo and Redo. Singular note and bar counts also passed. | The editor now uses one rule for integer counts. |
 
 ## Visual and shortcut checks
 
