@@ -27,12 +27,14 @@ pub fn control_value_at(
         && let Ok(clock) = Clock::new(project, rate)
         && let Ok(frame) = clock.at(cursor)
     {
-        // The arpeggiator samples switches at the exact group onset before
-        // converting its resulting gates to frames.
-        if let Target::Node(id, Param::Direction | Param::Bypass) = target
+        // The MIDI scheduler applies source switches and chord processing
+        // before converting gates to frames. Audio switches use frame time.
+        if curve.stepped()
+            && let Target::Node(id, _) = target
             && project
                 .node(id)
-                .is_some_and(|node| node.kind == diva_domain::NodeKind::Arpeggiator)
+                .and_then(|node| node.kind.output(diva_domain::Port::Out))
+                == Some(diva_domain::Signal::Midi)
         {
             return Some(curve.automated_value(cursor));
         }

@@ -347,3 +347,31 @@ fn bend_segment_arpeggiator_switches_match_the_musical_chord_onset() {
         );
     }
 }
+
+#[test]
+fn bend_segment_midi_mute_and_solo_readouts_match_the_exact_gate_time() {
+    for key in [Param::Mute, Param::Solo] {
+        let (mut p, osc, _) = reference();
+        p.bpm = 240.;
+        p.placements.truncate(1);
+        let at = Time::new(1, 4);
+        let change = Time::new(48001, 192000);
+        p.patterns[0].notes = vec![Note::new(60, at, Time::new(1, 4), 92)];
+        let other = Node::new(NodeKind::Oscillator, "Second", 0., 0.);
+        let id = if key == Param::Mute { osc } else { other.id };
+        p.nodes.push(other);
+        let target = Target::Node(id, key);
+        automation(&mut p, target, &[(Time::ZERO, 1.), (change, 0.)]);
+        let seq = Sequence::compile(&p).unwrap();
+        assert!(seq.gates[&osc].is_empty());
+        assert_eq!(
+            crate::control_value_at(&p, target, at, Some(48000)),
+            Some(1.),
+            "{key:?}"
+        );
+        assert_eq!(
+            crate::control_value_at(&p, target, change, Some(48000)),
+            Some(0.)
+        );
+    }
+}
