@@ -104,6 +104,14 @@ impl Workspace {
             self.target_name(target),
             self.full_parameter_name(target)
         ));
+        if curve.points.windows(2).any(|p| p[0].time == p[1].time) {
+            menu = menu.item(
+                "jump-endpoints",
+                "Jump endpoints…",
+                false,
+                move |s, tx| s.jump_endpoints(target, tx),
+            );
+        }
         if curve.override_value.is_some() {
             menu = menu.item(
                 "resume-curve",
@@ -121,6 +129,59 @@ impl Workspace {
             s.apply(Command::RemoveCurve(target));
         })
         .show(self, tx);
+    }
+
+    /// On a dense row individual endpoints can be smaller than the hit area.
+    fn jump_endpoints(&mut self, target: Target, tx: &mut Tx) {
+        let Some(curve) = self.project().curve(target) else {
+            return;
+        };
+        let mut menu = Menu::new("Jump endpoints");
+        let mut count = 0;
+        for pair in curve.points.windows(2).filter(|p| p[0].time == p[1].time) {
+            count += 1;
+            for (p, side) in pair.iter().zip(["Incoming", "Outgoing"]) {
+                let (id, at, value) = (p.id, p.time, p.value);
+                let title = format!(
+                    "{count} · {side} · {} · {}",
+                    super::bar_number(at),
+                    crate::controls::parameter_value(target.param(), value)
+                );
+                menu = menu.item(
+                    format!("endpoint-{id}"),
+                    title.clone(),
+                    false,
+                    move |s, tx| {
+                        Menu::new(&title)
+                            .item("set-endpoint", "Set value…", false, move |s, tx| {
+                                let spec = target.param().spec();
+                                let prompt =
+                                    format!("{side} · {} to {} {}", spec.min, spec.max, spec.units);
+                                s.ask(&prompt, value.to_string(), tx, move |s, raw, _| {
+                                    if let Ok(v) = raw.parse::<f64>()
+                                        && (spec.min..=spec.max).contains(&v)
+                                    {
+                                        s.apply(Command::MovePoint(target, id, at, v));
+                                    } else {
+                                        s.notice = Some(format!(
+                                            "Enter a number between {} and {}.",
+                                            spec.min, spec.max
+                                        ));
+                                    }
+                                });
+                            })
+                            .item("remove-endpoint", "Remove endpoint", false, move |s, tx| {
+                                s.remove_point(target, id, tx)
+                            })
+                            .show(s, tx);
+                    },
+                );
+            }
+        }
+        if count > 6 {
+            menu = menu.searchable();
+        }
+        menu.show(self, tx);
     }
 
     pub fn automation_button(&self, bar: El, width: f32) -> El {

@@ -295,6 +295,8 @@ Dragging an earlier point onto another makes it the incoming value. A later poin
 Drag either handle to edit it, or right-click it to remove only that side.
 Close values have separate handles on the left and right of the vertical line. The line marks their shared time.
 Near a neighboring point, a thin guide connects a displaced handle to its exact position.
+In a crowded row, open **Automation options → Jump endpoints…**. Choose the numbered jump and side to edit a precise value or remove that endpoint.
+The numbers follow chronological order. Search long lists by side, bar or value.
 Returning a drag to its starting point restores the original sound without adding a history entry.
 At the start of the song, clicking the first grid line sets the initial value directly.
 Only continuous parameters support pairs. Diva rejects a third point at the same time.

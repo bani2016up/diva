@@ -431,3 +431,85 @@ fn vertical_jump_keeps_close_endpoints_editable_beside_an_ordinary_point() {
         click(&mut rt, "undo");
     }
 }
+
+#[test]
+fn vertical_jump_prefers_a_free_column_in_a_crowded_first_bar() {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Dense first bar");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    lane.points[0].value = 100.;
+    lane.points.extend(
+        [
+            (1, 60.),
+            (1, 50.),
+            (2, 60.),
+            (3, 80.),
+            (5, 20.),
+            (11, 80.),
+            (13, 20.),
+        ]
+        .map(|(i, v)| Point::new(Time::new(i, 8), v)),
+    );
+    let ids: Vec<_> = lane.points.iter().map(|p| p.id).collect();
+    p.curves.push(lane);
+    let mut rt = crate::application_for(Workspace::for_project(p)).headless_runtime(
+        (964., 670.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for id in &ids[1..3] {
+        secondary(&mut rt, &format!("point-{id}"));
+        let actual: Vec<_> = rt.state.project().curves[0]
+            .points
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(
+            actual,
+            ids.iter().copied().filter(|x| x != id).collect::<Vec<_>>(),
+            "hit the wrong point"
+        );
+        click(&mut rt, "undo");
+    }
+}
+
+#[test]
+fn vertical_jump_lets_the_user_choose_an_endpoint_when_the_whole_lane_is_full() {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Packed lane");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    for i in 1..=192 {
+        let t = Time::new(i, 32);
+        lane.points.extend([Point::new(t, 60.), Point::new(t, 50.)]);
+    }
+    let menu = format!("curve-menu-{}", lane.id);
+    let first = lane.points[1].id;
+    let second = lane.points[2].id;
+    p.curves.push(lane);
+    let mut rt = project_window(p);
+    click(&mut rt, &menu);
+    click(&mut rt, "jump-endpoints");
+    click(&mut rt, &format!("endpoint-{first}"));
+    click(&mut rt, "set-endpoint");
+    enter(&mut rt, "42");
+    let points = &rt.state.project().curves[0].points;
+    assert_eq!((points[1].value, points[2].value), (42., 50.));
+    click(&mut rt, &menu);
+    click(&mut rt, "jump-endpoints");
+    click(&mut rt, &format!("endpoint-{second}"));
+    click(&mut rt, "remove-endpoint");
+    let points = &rt.state.project().curves[0].points;
+    assert_eq!(points[1].id, first);
+    assert!(points.iter().all(|p| p.id != second));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().curves[0].points[2].id, second);
+}

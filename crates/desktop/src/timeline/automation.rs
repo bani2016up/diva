@@ -13,6 +13,12 @@ use rune::{Cursor, Drag, El, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
 
+fn bar_number(time: Time) -> String {
+    time.checked_add(Time::ONE)
+        .map(crate::transport::decimal)
+        .unwrap_or_else(|_| format!("{:.6}", time.as_f64() + 1.))
+}
+
 /// Separate close handles without moving the vertical line or either musical time.
 fn point_handle(axis: Axis, curve: &Curve, index: usize) -> (f32, f32, &'static str) {
     let point = &curve.points[index];
@@ -64,7 +70,11 @@ fn point_handles(axis: Axis, curve: &Curve) -> Vec<(f32, f32, &'static str)> {
                 .all(|&(other_x, other_y)| (a - other_x).abs() >= 12. || (b - other_y).abs() >= 12.)
         };
         // Prefer moving vertically, so the two sides remain in order.
-        'place: for dx in [0., -12., 12., -24., 24., -36., 36.] {
+        // Keep leaders local, even on a packed lane. The endpoint menu
+        // gives exact access once the viewport has no room for distinct hits.
+        'place: for dx in
+            std::iter::once(0.).chain((1..=8).flat_map(|i| [-12. * i as f32, 12. * i as f32]))
+        {
             let a = *x + dx;
             if a < 0. || a > axis.width {
                 continue;
@@ -203,7 +213,7 @@ impl Workspace {
             let location = point.id;
             let description = format!(
                 "{side}Bar {} · {}",
-                crate::transport::decimal(point.time + Time::ONE),
+                bar_number(point.time),
                 parameter_value(key, point.value)
             );
             plot = plot.child(
