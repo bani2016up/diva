@@ -149,7 +149,7 @@ impl Field {
         match self {
             Self::Position => position(s.transport.cursor, s.project().meter),
             Self::Tempo => s.project().bpm.to_string(),
-            Self::LoopStart => decimal(s.project().loop_range.start + Time::ONE),
+            Self::LoopStart => bar_number(s.project().loop_range.start),
             Self::LoopLength => decimal(s.project().loop_range.end - s.project().loop_range.start),
         }
     }
@@ -237,6 +237,13 @@ impl Field {
             }
         }
     }
+}
+
+// Adding one for display can exceed the manifest's fraction range.
+pub(crate) fn bar_number(time: Time) -> String {
+    time.checked_add(Time::ONE)
+        .map(decimal)
+        .unwrap_or_else(|_| format!("{:.6}", time.as_f64() + 1.))
 }
 
 pub fn decimal(time: Time) -> String {

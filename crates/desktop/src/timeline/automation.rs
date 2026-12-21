@@ -6,18 +6,13 @@ use super::{Axis, CURVE as HEIGHT};
 use crate::{
     Workspace,
     controls::{normalized, parameter_value, scaled},
+    transport::bar_number,
     ui::*,
 };
 use diva_domain::{Command, Curve, Effect, Id, NodeKind, Param, Point, Target, Time};
 use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
-
-fn bar_number(time: Time) -> String {
-    time.checked_add(Time::ONE)
-        .map(crate::transport::decimal)
-        .unwrap_or_else(|_| format!("{:.6}", time.as_f64() + 1.))
-}
 
 /// Separate close handles without moving the vertical line or either musical time.
 fn point_handle(axis: Axis, curve: &Curve, index: usize) -> (f32, f32, &'static str) {

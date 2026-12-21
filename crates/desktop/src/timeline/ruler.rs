@@ -1,6 +1,6 @@
 use super::{Axis, RULER, TOOLS};
 use crate::{Workspace, menu::Menu, transport::position, ui::*};
-use diva_domain::{Command, Param, Time};
+use diva_domain::{Command, LoopRange, Param, Time, TimeError};
 use rune::{Cursor, Drag, El, Key, Phase, Shape, TextStyle, Tx, canvas, el};
 
 #[derive(Clone, Copy)]
@@ -8,6 +8,61 @@ enum Brace {
     Start,
     Move,
     End,
+}
+
+impl Brace {
+    fn adjust(self, mut range: LoopRange, axis: Axis, delta: Time) -> Result<LoopRange, TimeError> {
+        use std::cmp::Ordering::*;
+        let duration = range.end.checked_sub(range.start)?;
+        let step = axis.step().min(duration);
+        // Clamp a shrinking loop before adding a potentially huge overshoot.
+        // On moves, only the leading edge needs a clamp against the song.
+        match (self, delta.cmp(&Time::ZERO)) {
+            (Self::Start, Greater) => {
+                range.start = if step == duration
+                    || delta >= duration
+                    || step.checked_add(delta)? >= duration
+                {
+                    range.end.checked_sub(step)?
+                } else {
+                    range.start.checked_add(delta)?
+                };
+            }
+            (Self::End, Less) => {
+                range.end = if step == duration
+                    || delta <= Time::ZERO.checked_sub(duration)?
+                    || step.checked_sub(delta)? >= duration
+                {
+                    range.start.checked_add(step)?
+                } else {
+                    range.end.checked_add(delta)?
+                };
+            }
+            (_, Less) => {
+                range.start = if delta <= Time::ZERO.checked_sub(range.start)? {
+                    Time::ZERO
+                } else {
+                    range.start.checked_add(delta)?
+                };
+                if matches!(self, Self::Move) {
+                    range.end = range.start.checked_add(duration)?;
+                }
+            }
+            (_, Greater) => {
+                range.end =
+                    if delta >= axis.length || range.end >= axis.length.checked_sub(delta)? {
+                        axis.length
+                    } else {
+                        range.end.checked_add(delta)?
+                    };
+                if matches!(self, Self::Move) {
+                    range.start = range.end.checked_sub(duration)?;
+                }
+            }
+            (_, Equal) => {}
+        }
+        Ok(range)
+    }
 }
 
 fn division_label(snap: u8) -> String {
@@ -286,18 +341,21 @@ impl Workspace {
 
     fn loop_drag(&mut self, axis: Axis, kind: Brace, d: &mut Drag, tx: &mut Tx) {
         tx.instant();
-        let delta = axis.snapped(d.dx);
-        let mut range = self.session.project().loop_range;
-        let duration = range.end - range.start;
-        let step = axis.step().min(duration);
-        match kind {
-            Brace::Start => range.start = (range.start + delta).clamp(Time::ZERO, range.end - step),
-            Brace::End => range.end = (range.end + delta).clamp(range.start + step, axis.length),
-            Brace::Move => {
-                range.start = (range.start + delta).clamp(Time::ZERO, axis.length - duration);
-                range.end = range.start + duration;
-            }
+        if d.cancelled() {
+            self.preview = None;
+            return;
         }
+        let current = self.session.project().loop_range;
+        let range = match kind.adjust(current, axis, axis.snapped(d.dx)) {
+            Ok(range) => range,
+            Err(error) => {
+                self.preview = None;
+                if d.phase == Phase::Up {
+                    self.notice = Some(error.to_string());
+                }
+                return;
+            }
+        };
         self.gesture(Command::SetLoop(range), d);
     }
 }

@@ -187,6 +187,11 @@ Playback and musical settings sit on the top edge of the timeline. Folding the t
 | Loop | **L** toggles the range. Set Start and Length in bars. Drag the orange strip to move the range or either end to resize it. |
 | Selection or Full song | **⌘L** spans the earliest selected start to the latest selected end, including gaps. With no selection it spans the song. Use the button if the browser reserves the shortcut. |
 
+**⌘L** uses the exact placement edges, including a [restored recording](project.md#reversible-left-trims) between snap lines.
+The Start and Length fields show up to six decimal places. Confirming unchanged text preserves the exact range.
+Drag the strip to either song boundary without changing its duration. Dragging a grip inward stops at one snap step or the current length, whichever is shorter.
+If the new range exceeds the project’s time precision, the editor keeps the previous range and reports the error on release.
+
 Try **Bridge** at bar 28. Select its placement and click **Selection**. Start reads 28 and Length reads 4. With **Follow** enabled, the piano roll advances through pages 1–4 and returns to page 1 at the start of bar 32. The Volume curve follows the same clock.
 
 Start is inclusive. End is Start + Length and exclusive. Enabling a loop from outside moves to Start. A seek is immediate. See [transport boundaries](audio-engine.md#transport-boundaries). At 120 BPM a 4/4 bar lasts two seconds and a 3/4 bar lasts 1.5 seconds. Changing meter preserves musical positions as bar fractions. The scale guide is project-wide and leaves shared MIDI data unchanged.
