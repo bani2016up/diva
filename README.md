@@ -27,6 +27,7 @@ To rehearse a passage, click its first beat on the [timeline ruler](docs/workspa
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
 Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
+Control-drag a ramp to bend it. Control-click its line to restore linear interpolation.
 
 Right-click empty canvas space or press **Shift+A** to [open the node library](docs/workspace.md#adding-and-moving-nodes).
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.

@@ -32,6 +32,7 @@ impl Workspace {
                 | Command::SetPoint(..)
                 | Command::InsertPoint(..)
                 | Command::MovePoint(..)
+                | Command::BendSegment(..)
         );
         self.preview = None;
         if d.cancelled() {

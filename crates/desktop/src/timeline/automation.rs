@@ -9,6 +9,42 @@ use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
 
+fn bend_command(curve: &Curve, axis: Axis, d: &mut Drag) -> Option<Command> {
+    if curve.stepped() || d.phase == Phase::Down {
+        return None;
+    }
+    // Hit the original line throughout a drag, even when the preview has moved.
+    let index = curve.points.partition_point(|p| axis.x(p.time) < d.start_x);
+    let a = curve.points.get(index.checked_sub(1)?)?;
+    let b = curve.points.get(index)?;
+    let (left, right) = (axis.x(a.time), axis.x(b.time));
+    if d.start_x >= right || left >= right || a.value == b.value {
+        return None;
+    }
+    let fraction = f64::from((d.start_x - left) / (right - left));
+    let value = Point::interpolate(a.value, b.value, a.bend, fraction);
+    let scale = ControlScale::new(curve.target.param(), false);
+    let y = PLOT * (1. - scale.normalized(value));
+    if (y - d.start_y).abs() > 6. {
+        return None;
+    }
+    // A click straightens the segment. Returning a drag to the starting
+    // position restores the previous shape, including a nonzero bend.
+    if d.dx.hypot(d.dy) >= 1. {
+        d.data = 1.;
+    }
+    let bend = if d.data == 0. {
+        if d.phase != Phase::Up {
+            return None;
+        }
+        0.
+    } else {
+        let amount = 2. * f64::from(d.dy / PLOT) * (b.value - a.value).signum();
+        (a.bend - amount).clamp(-1., 1.)
+    };
+    Some(Command::BendSegment(curve.target, a.id, bend))
+}
+
 fn bar_number(time: Time) -> String {
     time.checked_add(Time::ONE)
         .map(crate::transport::decimal)
@@ -192,6 +228,7 @@ impl Workspace {
             .absolute(axis.sidebar, 7.)
             .size(axis.width, PLOT)
             .cursor(Cursor::Crosshair)
+            .control_click_presses()
             .child(self.curve_shape(axis, curve, PLOT))
             .on_drag(move |s: &mut Workspace, d, tx| s.draw_point(axis, target, None, d, tx));
         let handles = point_handles(axis, curve);
@@ -258,10 +295,23 @@ impl Workspace {
         if let Some(first) = curve.points.first() {
             let mut last = at(first)[1];
             line.push([0., last]);
-            for point in &curve.points {
+            for (index, point) in curve.points.iter().enumerate() {
                 let [x, y] = at(point);
                 if curve.stepped() {
                     line.push([x, last]);
+                } else if index > 0 && curve.points[index - 1].bend != 0. {
+                    let a = &curve.points[index - 1];
+                    let left = axis.x(a.time);
+                    let width = x - left;
+                    let steps = (width / 3.).ceil().clamp(4., 128.) as usize;
+                    for i in 1..steps {
+                        let u = i as f64 / steps as f64;
+                        let value = Point::interpolate(a.value, point.value, a.bend, u);
+                        line.push([
+                            left + width * u as f32,
+                            (1. - scale.normalized(value)) * height,
+                        ]);
+                    }
                 }
                 line.push([x, y]);
                 last = y;
@@ -295,6 +345,12 @@ impl Workspace {
         let Some(curve) = self.session.project().curve(target) else {
             return;
         };
+        if point.is_none() && d.press_mods().ctrl {
+            if let Some(command) = bend_command(curve, axis, d) {
+                self.gesture(command, d);
+            }
+            return;
+        }
         let scale = ControlScale::new(target.param(), curve.synced);
         let command = if let Some(id) = point {
             let Some(original) = curve.points.iter().find(|p| p.id == id) else {
