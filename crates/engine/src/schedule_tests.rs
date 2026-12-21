@@ -299,3 +299,51 @@ fn rejects_an_overfull_prepared_event_window_but_accepts_long_sparse_tracks() {
     let seq = Sequence::compile(&p).unwrap();
     assert!(Track::prepare(&seq.gates[&osc], clock).is_ok());
 }
+
+#[test]
+fn bend_segment_arpeggiator_switches_match_the_musical_chord_onset() {
+    let (mut p, _, instrument) = reference();
+    p.bpm = 240.;
+    p.placements.truncate(1);
+    let at = Time::new(1, 4);
+    let change = Time::new(48001, 192000);
+    p.patterns[0].notes = [60, 64, 67]
+        .into_iter()
+        .map(|pitch| Note::new(pitch, at, Time::new(1, 4), 92))
+        .collect();
+    let arp = Node::new(NodeKind::Arpeggiator, "Arpeggiator", 0., 0.);
+    let id = arp.id;
+    p.connections[0].to = id;
+    p.connections.push(Connection::new(
+        &arp,
+        Port::Out,
+        p.node(instrument).unwrap(),
+        0,
+    ));
+    p.nodes.push(arp);
+    for key in [Param::Direction, Param::Bypass] {
+        automation(
+            &mut p,
+            Target::Node(id, key),
+            &[(Time::ZERO, 0.), (change, 1.)],
+        );
+    }
+    let seq = Sequence::compile(&p).unwrap();
+    let out = &seq.gates[&id];
+    assert_eq!(out[0].pitch, 60);
+    assert!(out[1].start > at);
+    let clock = Clock::new(&p, 48_000).unwrap();
+    assert_eq!(clock.at(at).unwrap(), clock.at(change).unwrap());
+    for key in [Param::Direction, Param::Bypass] {
+        let target = Target::Node(id, key);
+        assert_eq!(
+            crate::control_value_at(&p, target, at, Some(48000)),
+            Some(0.),
+            "{key:?}"
+        );
+        assert_eq!(
+            crate::control_value_at(&p, target, change, Some(48000)),
+            Some(1.)
+        );
+    }
+}

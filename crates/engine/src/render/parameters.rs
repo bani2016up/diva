@@ -27,6 +27,15 @@ pub fn control_value_at(
         && let Ok(clock) = Clock::new(project, rate)
         && let Ok(frame) = clock.at(cursor)
     {
+        // The arpeggiator samples switches at the exact group onset before
+        // converting its resulting gates to frames.
+        if let Target::Node(id, Param::Direction | Param::Bypass) = target
+            && project
+                .node(id)
+                .is_some_and(|node| node.kind == diva_domain::NodeKind::Arpeggiator)
+        {
+            return Some(curve.automated_value(cursor));
+        }
         // Straight legacy controls preserve exact musical readouts inside
         // their spans. At a rounded boundary the rendered side wins.
         if target.param().timing().is_none() {
