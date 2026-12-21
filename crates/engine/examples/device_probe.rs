@@ -280,8 +280,10 @@ mod tests {
         let timings = (1..=100)
             .rev()
             .map(|i| CallbackTiming {
+                started: Instant::now(),
                 frames: if i == 100 { 1 } else { 128 },
                 nanos: i * 10_000,
+                signal: false,
             })
             .collect::<Vec<_>>();
         let stats = summarize(&timings, 48_000);

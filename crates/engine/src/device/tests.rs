@@ -241,6 +241,33 @@ fn actual_odd_sized_interleaved_buffers_map_only_the_selected_pair_and_report_ti
 }
 
 #[test]
+fn callback_observes_first_signal_even_after_a_silent_internal_block() {
+    let mut host = Host::new(Fake::new(), usb());
+    let temp = tempdir().unwrap();
+    let (mut p, _, instrument) = reference();
+    let path = collected(&mut p, instrument, temp.path());
+    host.update(&p, &PatchPaths::from([(instrument, path)]))
+        .unwrap();
+    let mut data = [i16::MIN; 256 * 4];
+    for (action, audible) in [
+        (Action::Seek(Time::new(47_870, 96_000)), false),
+        (Action::Play, true),
+        (Action::Stop, false),
+    ] {
+        host.action(action);
+        let output = &mut host.active.as_mut().unwrap().stream;
+        let before = Instant::now();
+        no_heap(|| output.render(&mut data));
+        let after = Instant::now();
+        assert!(data[..128 * 4].iter().all(|&v| v == 0));
+        assert_eq!(data.iter().any(|&v| v != 0), audible);
+        let measurement = host.timings()[0];
+        assert!((before..=after).contains(&measurement.started));
+        assert_eq!(measurement.signal, audible);
+    }
+}
+
+#[test]
 fn lost_stream_reopens_at_the_new_format_and_waits_for_play() {
     let mut host = Host::new(Fake::new(), DeviceSettings::default());
     host.update(&Project::new("Playback"), &PatchPaths::new())

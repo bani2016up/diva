@@ -444,3 +444,12 @@ At 124 BPM in 4/4, [0.000003, 0.000006) spans one frame. [0.000006, 0.000012) co
 The tests cover 8–384 kHz, tempo and meter changes, one-frame wrapping, first Play, edits and structural replacement.
 Failed preparation retained the working transport. Disabled bounds remain usable. Full-song and custom exports ignore the active loop.
 All three tests and strict Clippy passed. The one-frame transport test observed no Rust heap work.
+
+## Callback signal timing
+
+The D7 editor trial needed the first non-silent output block separately from later meter updates.
+`callback_observes_first_signal_even_after_a_silent_internal_block` initially reported missing timestamp and signal fields.
+The timing queue now carries the existing callback entry timestamp and a digital-signal flag accumulated during sample conversion.
+A four-channel I16 test placed the onset 130 frames into a 256-frame callback. Seek, Play and Stop yielded false, true and false.
+The timestamp was inside the measured interval, and the callback used no Rust heap operations.
+The device probe tests and strict Clippy passed. These timestamps cannot measure hardware output latency.
