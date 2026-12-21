@@ -5,7 +5,7 @@ The [project lifecycle](../project.md) defines the manifest, dependency and expo
 
 ## Automatic snapshots
 
-Run `cargo test --locked -p diva-storage -p diva-desktop autosave`.
+Run `cargo test --locked -p diva-storage -p diva-desktop autosave` and `cargo test --locked -p diva-storage --test recording_manifest`.
 The [legacy SFZ round trip](../../crates/storage/tests/recording_manifest.rs) checks that only the two publication fields appear after the first Save.
 The [storage suite](../../crates/storage/tests/autosave.rs) checks the 101st distinct save, restart, manual save ordering, cancellation, project identity and an unsafe directory.
 It replaces an SFZ patch, removes the original bank and opens the earlier snapshot after moving the folder.

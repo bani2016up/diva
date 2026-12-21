@@ -4,6 +4,12 @@ use super::*;
 const DIRECTORY: &str = "Autosave";
 const SUFFIX: &str = ".diva.json";
 
+pub(super) fn reserved_manifest(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes()
+        .to_ascii_lowercase()
+        .ends_with(SUFFIX.as_bytes())
+}
+
 /// The sequence orders successful publications even if the wall clock moves backwards.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Autosave {
@@ -331,8 +337,8 @@ impl ProjectFiles {
         } else {
             recent.map(|s| &s.path)
         };
-        if let Some(path) = latest
-            && read_manifest(path).is_ok_and(|copy| copy == *project)
+        if publication.opened_content.as_deref() == Some(project)
+            || latest.is_some_and(|path| read_manifest(path).is_ok_and(|copy| copy == *project))
         {
             VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
             rotate(older, project.id, keep, cancelled, |path| {
@@ -364,6 +370,7 @@ impl ProjectFiles {
             project.id
         ));
         temp.persist_noclobber(&path)?;
+        publication.opened_content = None;
         publication.last_order = sequence;
         publication
             .installed

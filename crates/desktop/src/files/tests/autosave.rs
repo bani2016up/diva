@@ -294,3 +294,43 @@ fn autosave_keep_change_does_not_promote_an_opened_old_snapshot() {
     let latest = files.autosaves(a.id).unwrap().remove(0);
     assert_eq!(ProjectFiles::open(&latest.path).unwrap().1.bpm, 147.);
 }
+
+#[test]
+fn autosave_does_not_promote_an_opened_snapshot_when_edits_cancel_out() {
+    for failed in [false, true] {
+        let (_dir, mut rt) = project();
+        let files = rt.state.files.project.clone();
+        let mut a = rt.state.project().clone();
+        a.bpm = 110.;
+        let mut b = a.clone();
+        b.bpm = 120.;
+        let first = files.autosave(&a, 2, || false).unwrap().unwrap();
+        let newest = files.autosave(&b, 2, || false).unwrap().unwrap();
+        rt.update(|s, tx| {
+            s.files.autosave.configure(AutosaveSettings {
+                minutes: 5,
+                keep: 1,
+            });
+            s.change(Change::Open(first.path.clone()), tx);
+        });
+        drain(&mut rt);
+        tick(&mut rt, 0.);
+        rt.update(|s, _| assert!(s.apply(Command::SetTempo(142.))));
+        if failed {
+            let folder = first.path.parent().unwrap();
+            let temp = folder.with_file_name("Unmounted");
+            fs::rename(folder, &temp).unwrap();
+            fs::write(folder, b"busy").unwrap();
+            tick(&mut rt, 300.);
+            fs::remove_file(folder).unwrap();
+            fs::rename(temp, folder).unwrap();
+            rt.update(|s, _| s.history(false));
+        } else {
+            rt.update(|s, _| assert!(s.apply(Command::SetTempo(110.))));
+        }
+        assert_eq!(rt.state.project(), &a);
+        tick(&mut rt, 600.);
+        assert_eq!(files.autosaves(b.id).unwrap()[0], newest);
+        assert!(rt.state.session.is_dirty());
+    }
+}

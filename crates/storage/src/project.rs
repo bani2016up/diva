@@ -69,6 +69,8 @@ struct Publication {
     exists: bool,
     last_order: u64,
     opened: Option<PathBuf>,
+    // An opened historical document is not necessarily the newest one on disk.
+    opened_content: Option<Box<Project>>,
 }
 
 fn destination(parent: &Path, name: &str, project_id: Id) -> Result<Location> {
@@ -188,7 +190,7 @@ impl ProjectFiles {
                 .and_then(|path| path.iter().next())
                 .is_some_and(|part| part.eq_ignore_ascii_case("Assets"))
         };
-        if name.eq_ignore_ascii_case(MANIFEST)
+        if autosave::reserved_manifest(name)
             || self.location.as_ref().is_some_and(|location| {
                 destination
                     .as_os_str()
@@ -201,7 +203,7 @@ impl ProjectFiles {
                 .any(|source| under_assets(source.path()))
         {
             return Err(StorageError::Invalid(
-                "Choose a destination outside the project manifest and Assets",
+                "Choose a destination outside project manifests, autosaves and Assets",
             ));
         }
         if destination.try_exists()? {
@@ -235,6 +237,7 @@ impl ProjectFiles {
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
             exists,
+            opened_content: (selected != manifest).then(|| Box::new(project.clone())),
             opened: (selected != manifest).then_some(selected),
             last_order: if exists {
                 selected_order.max(read_order(&manifest)?.save_sequence)
@@ -454,6 +457,7 @@ impl ProjectFiles {
             temporary.persist_noclobber(&location.manifest)?;
         }
         publication.exists = true;
+        publication.opened_content = None;
         publication.last_order = order.save_sequence;
         publication
             .installed
