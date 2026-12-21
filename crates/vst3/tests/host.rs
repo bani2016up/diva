@@ -106,7 +106,30 @@ fn discovery(found: &Scan) {
     );
 }
 
-fn isolation() {
+fn diagnostics(root: &Path) {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--scan-vst3")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let hybrid = &json["classes"][3]["roles"];
+    assert_eq!(hybrid["Instrument"]["supported"], true);
+    assert_eq!(hybrid["Effect"]["supported"], true);
+    let surround = &json["classes"][4]["roles"];
+    assert!(
+        surround["Effect"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("6 channels")
+    );
+}
+
+fn isolation(open: &Scan) {
+    let mut live = open.classes[0].prepare(Id::new(), LIVE).unwrap();
+    let state = live.requirement().unwrap();
+    live.process(TIME, 1, None, &[note(0, 60, 127)]).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let roots = [dir.path().to_owned()];
     assert!(scan(&roots, Duration::from_secs(2)).classes.is_empty());
@@ -116,7 +139,17 @@ fn isolation() {
     fs::create_dir(dir.path().join("Invalid.vst3")).unwrap();
     std::os::unix::fs::symlink(dir.path(), dir.path().join("Loop")).unwrap();
     let started = std::time::Instant::now();
-    let rescanned = scan(&roots, Duration::from_secs(1));
+    let rescanned = std::thread::scope(|s| {
+        let job = s.spawn(|| scan(&roots, Duration::from_secs(1)));
+        for _ in 0..50 {
+            live.process(TIME, 64, None, &[]).unwrap();
+            assert_eq!(live.output(0).unwrap(), &[[0.5; 2]; 64]);
+        }
+        job.join().unwrap()
+    });
+    assert_eq!(live.requirement().unwrap(), state);
+    live.process(TIME, 1, None, &[]).unwrap();
+    assert_eq!(live.output(0).unwrap(), &[[0.5; 2]]);
     eprintln!("Probe failure matrix took {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(6));
     assert_eq!(rescanned.classes.len(), 5);
@@ -146,9 +179,11 @@ fn main() -> std::process::ExitCode {
     let found = scan(&[dir.path().into()], Duration::from_secs(2));
     discovery(&found);
     eprintln!("Verified five classes and all four bus directions");
-    isolation();
+    diagnostics(dir.path());
+    isolation(&found);
     processing(&found);
     states(&found);
+    timing(&found);
     std::process::ExitCode::SUCCESS
 }
 
@@ -196,7 +231,7 @@ fn processing(scan: &Scan) {
                 },
             )
             .unwrap();
-        assert!(active() >= 2);
+        assert_eq!(active(), 4, "two components and two controllers");
         let mut changed = pulse.clone();
         changed.class.buses[0].name.push('!');
         assert!(changed.prepare(id, LIVE).is_err(), "reject a stale scan");
@@ -299,6 +334,21 @@ fn processing(scan: &Scan) {
             )
             .unwrap();
         assert_eq!(echo.latency(), 3);
+        let saved = echo.requirement().unwrap();
+        let mut offline = scan
+            .resolve(&saved)
+            .unwrap()
+            .restore(
+                echo.node(),
+                Setup {
+                    role: Role::Effect,
+                    mode: Mode::Offline,
+                    ..LIVE
+                },
+                &saved,
+            )
+            .unwrap();
+        assert_eq!(offline.requirement().unwrap(), saved);
         assert_eq!(echo.tail(), Tail::Frames(4));
         echo.process(TIME, 1, Some(&[[1., -1.]]), &[]).unwrap();
         echo.process(TIME, 9, Some(&[[0.; 2]; 9]), &[]).unwrap();
@@ -306,10 +356,19 @@ fn processing(scan: &Scan) {
         expected[2] = [0.5, -0.5];
         expected[6] = [0.25, -0.25];
         assert_eq!(echo.output(0).unwrap(), &expected);
+        offline.process(TIME, 9, Some(&[[0.; 2]; 9]), &[]).unwrap();
+        assert_eq!(offline.output(0).unwrap(), &[[0.; 2]; 9]);
         echo.process(TIME, 1, Some(&[[1., 1.]]), &[]).unwrap();
         echo.reset().unwrap();
         echo.process(TIME, 8, Some(&[[0.; 2]; 8]), &[]).unwrap();
         assert_eq!(echo.output(0).unwrap(), &[[0.; 2]; 8]);
+        let mut invalid = [[0.; 2]; 4];
+        invalid[0][0] = f32::NAN;
+        assert_eq!(
+            echo.process(TIME, 4, Some(&invalid), &[]),
+            Err(Fault::NonFinite)
+        );
+        assert!(echo.output(0).is_none());
         assert_eq!(
             echo.process(TIME, 3, Some(&[[0.; 2]; 1]), &[]),
             Err(Fault::Block)
@@ -444,4 +503,75 @@ fn states(scan: &Scan) {
     eprintln!(
         "Verified component/controller snapshots, portable Save As, relocation, resolution and restoration"
     );
+}
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+struct CountingAllocator;
+static HEAP_CALLS: AtomicUsize = AtomicUsize::new(0);
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+// Only count allocations made in this Rust executable. A separately linked
+// native plugin may have an allocator of its own.
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        HEAP_CALLS.fetch_add(1, Relaxed);
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        HEAP_CALLS.fetch_add(1, Relaxed);
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+fn timing(scan: &Scan) {
+    use std::time::Instant;
+    const BLOCKS: usize = 512;
+    for (mode, sample_rate, frames) in [
+        (Mode::Live, 48_000, 64),
+        (Mode::Live, 48_000, 128),
+        (Mode::Offline, 44_100, 256),
+    ] {
+        let setup = Setup {
+            mode,
+            sample_rate,
+            max_frames: frames,
+            ..LIVE
+        };
+        let mut synth = scan.classes[0].prepare(Id::new(), setup).unwrap();
+        let mut fx = scan.classes[2]
+            .prepare(
+                Id::new(),
+                Setup {
+                    role: Role::Effect,
+                    ..setup
+                },
+            )
+            .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+            let mut timings = [Duration::ZERO; BLOCKS];
+            let mut time = TIME;
+            let baseline = HEAP_CALLS.load(Relaxed);
+            for elapsed in &mut timings {
+                let started = Instant::now();
+                synth.process(time, frames, None, &[note(0, 60, 127), note(frames - 8, 60, 0)]).unwrap();
+                fx.process(time, frames, synth.output(0), &[]).unwrap();
+                *elapsed = started.elapsed();
+                assert_eq!(fx.output(0).unwrap()[3], [0.25; 2]);
+                time.position += frames as u64;
+            }
+            synth.reset().unwrap();
+            fx.reset().unwrap();
+            assert_eq!(HEAP_CALLS.load(Relaxed), baseline, "Rust host heap calls while processing");
+            timings.sort_unstable();
+            let budget = Duration::from_secs_f64(frames as f64 / f64::from(sample_rate));
+            let over = timings.iter().filter(|&&t| t > budget).count();
+            eprintln!("{mode:?} {sample_rate} Hz, {frames} frames, {BLOCKS} blocks, p50 {:?}, p99 {:?}, max {:?}, over block duration {over}, Rust host heap calls 0",
+                timings[BLOCKS / 2], timings[BLOCKS * 99 / 100], timings[BLOCKS - 1]);
+        }).join().unwrap()
+        });
+    }
 }

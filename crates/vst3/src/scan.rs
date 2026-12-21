@@ -1,5 +1,5 @@
 use crate::{
-    Failure, Installed, Scan,
+    Failure, Installed, Role, Scan,
     module::{Component, Module},
 };
 use objc2::MainThreadMarker;
@@ -21,7 +21,9 @@ pub fn command() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     let flag = args.next()?;
     if flag == PROBE {
-        let path = PathBuf::from(args.next()?);
+        let Some(path) = args.next().map(PathBuf::from) else {
+            return Some(ExitCode::FAILURE);
+        };
         let result = objc2::rc::autoreleasepool(|_| inspect(&path));
         let Ok(payload) = serde_json::to_string(&result) else {
             return Some(ExitCode::FAILURE);
@@ -39,7 +41,7 @@ pub fn command() -> Option<ExitCode> {
             roots = installed_roots();
         }
         let report = scan(&roots, Duration::from_secs(10));
-        let ok = serde_json::to_writer_pretty(io::stdout(), &report).is_ok();
+        let ok = diagnostics(&report).is_ok();
         return Some(if ok && report.failures.is_empty() {
             ExitCode::SUCCESS
         } else {
@@ -47,6 +49,19 @@ pub fn command() -> Option<ExitCode> {
         });
     }
     None
+}
+
+fn diagnostics(scan: &Scan) -> serde_json::Result<()> {
+    let mut report = serde_json::to_value(scan)?;
+    for (index, plugin) in scan.classes.iter().enumerate() {
+        for (key, role) in [("Instrument", Role::Instrument), ("Effect", Role::Effect)] {
+            let reason = plugin.class.supports(role).err();
+            report["classes"][index]["roles"][key] = serde_json::json!({
+                "supported": reason.is_none(), "reason": reason,
+            });
+        }
+    }
+    serde_json::to_writer_pretty(io::stdout(), &report)
 }
 
 pub fn installed_roots() -> Vec<PathBuf> {
