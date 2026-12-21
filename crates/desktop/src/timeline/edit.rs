@@ -19,6 +19,91 @@ pub(super) enum Edit {
     Move,
 }
 
+// Use the full gap when the pattern is longer. Otherwise try the requested
+// interval before evaluating an unneeded, potentially unrepresentable bound.
+fn fit_gap(
+    origin: Time,
+    length: Time,
+    left: Time,
+    right: Time,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    if right.checked_sub(left).is_ok_and(|space| space <= length) {
+        return Ok((left, right));
+    }
+    let start = origin.max(left);
+    if let Ok(end) = start.checked_add(length)
+        && end <= right
+    {
+        return Ok((start, end));
+    }
+    let latest = right.checked_sub(length)?;
+    if latest > start {
+        return Err(diva_domain::TimeError::Overflow);
+    }
+    let start = latest.max(left);
+    right.checked_sub(start)?;
+    Ok((start, right))
+}
+
+fn fit_selection(
+    start: Time,
+    end: Time,
+    step: Time,
+    left: Time,
+    right: Time,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    // At a fractional clip boundary one step may overflow even though
+    // both selected edges and their full distance are representable.
+    if end.checked_sub(start).is_ok_and(|width| width >= step) {
+        return Ok((start, end));
+    }
+    let (start, min_end) = fit_gap(start, step, left, right)?;
+    let end = end.max(min_end);
+    end.checked_sub(start)?;
+    Ok((start, end))
+}
+
+fn trim_edges(
+    p: &diva_domain::Placement,
+    edit: Edit,
+    delta: Time,
+    step: Time,
+) -> Result<Command, diva_domain::TimeError> {
+    // Compare the drag against the step before touching a fine-grained
+    // duration. Even a very large overshoot must clamp to the final cell.
+    let (start, end) = if edit == Edit::Start {
+        let start = if delta < Time::ZERO {
+            // Clamp the amount revealed, then subtract only that amount.
+            // The unclipped source can reach far before the song origin.
+            let reveal = Time::ZERO.checked_sub(delta)?.min(p.start);
+            let amount = if reveal
+                .checked_mul(p.rate)
+                .is_ok_and(|source| source <= p.offset)
+            {
+                reveal
+            } else {
+                p.offset.checked_div(p.rate)?.min(p.start)
+            };
+            p.start.checked_sub(amount)?
+        } else if step == p.duration || step.checked_add(delta)? >= p.duration {
+            p.end().checked_sub(step)?
+        } else {
+            p.start.checked_add(delta)?
+        };
+        (start, p.end())
+    } else {
+        let end = if delta < Time::ZERO
+            && (step == p.duration || step.checked_sub(delta)? >= p.duration)
+        {
+            p.start.checked_add(step)?
+        } else {
+            p.end().checked_add(delta)?
+        };
+        (p.start, end)
+    };
+    Ok(Command::Trim(p.id, start, end))
+}
+
 impl Workspace {
     pub fn placement_key(&mut self, event: &KeyEvent) -> bool {
         if self.selected.is_empty() {
@@ -138,7 +223,7 @@ impl Workspace {
             self.selected.clear();
             return;
         }
-        let step = axis.step().min(right - left);
+        let step = axis.step();
         if d.dx.abs() < 4. {
             if d.phase != Phase::Up {
                 return;
@@ -149,17 +234,20 @@ impl Workspace {
                 .pattern
                 .and_then(|pid| self.project().pattern(pid))
             else {
-                self.pattern_menu(
-                    id,
-                    None,
-                    Some((origin.clamp(left, right - step), right)),
-                    tx,
-                );
+                match fit_selection(origin.max(left), right, step, left, right) {
+                    Ok(range) => self.pattern_menu(id, None, Some(range), tx),
+                    Err(error) => self.notice = Some(error.to_string()),
+                }
                 return;
             };
-            let length = pattern.length.min(right - left);
-            let start = origin.clamp(left, right - length);
-            if self.apply(Command::PlaceRange(id, pattern.id, start, start + length))
+            let (start, end) = match fit_gap(origin, pattern.length, left, right) {
+                Ok(range) => range,
+                Err(error) => {
+                    self.notice = Some(error.to_string());
+                    return;
+                }
+            };
+            if self.apply(Command::PlaceRange(id, pattern.id, start, end))
                 && let Some(p) = self.project().active_placement(id, start)
             {
                 self.select_placement(p.id);
@@ -168,8 +256,16 @@ impl Workspace {
         }
         let origin = axis.snapped(d.start_x).clamp(left, right);
         let edge = axis.snapped(d.x).clamp(left, right);
-        let start = origin.min(edge).min(right - step);
-        let end = origin.max(edge).max(start + step);
+        let range = fit_selection(origin.min(edge), origin.max(edge), step, left, right);
+        let (start, end) = match range {
+            Ok(range) => range,
+            Err(error) => {
+                if d.phase == Phase::Up {
+                    self.notice = Some(error.to_string());
+                }
+                return;
+            }
+        };
         if d.phase == Phase::Up {
             self.pattern_menu(id, None, Some((start, end)), tx);
         } else {
@@ -244,17 +340,16 @@ impl Workspace {
         let command = match edit {
             Edit::Move => Command::MovePlacements(self.selected.clone(), delta),
             Edit::Copy => Command::CopyPlacements(self.selected.clone(), delta),
-            Edit::Start => {
-                let earliest = (p.start - p.offset / p.rate).max(Time::ZERO);
-                let start = (p.start + delta).clamp(earliest, p.end() - step);
-                Command::Trim(id, start, p.end())
-            }
-            Edit::End => {
-                let pattern = original.pattern(p.pattern).expect("validated placement");
-                let maximum = p.start + (pattern.length - p.offset) / p.rate;
-                let end = (p.end() + delta).clamp(p.start + step, maximum);
-                Command::Trim(id, p.start, end)
-            }
+            Edit::Start | Edit::End => match trim_edges(p, edit, delta, step) {
+                Ok(command) => command,
+                Err(error) => {
+                    self.preview = None;
+                    if d.phase == Phase::Up {
+                        self.notice = Some(error.to_string());
+                    }
+                    return;
+                }
+            },
         };
         if self.gesture(command, d) {
             if edit == Edit::Copy {

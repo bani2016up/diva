@@ -19,6 +19,8 @@ Choose **Autosave…** in the same window to change the [snapshot interval and r
 4. Choose **Project → Save As…** to keep an example in a folder of your own. For a new composition, use **Project → New Project…**.
 5. To move a project, copy its whole folder. To share the music, choose **Project → Export WAV…**.
 
+Extend a placement into a gap to [add empty bars](docs/signal-model.md#song-time) beyond its pattern. Other placements keep their lengths.
+
 The [native project format](docs/project.md#standalone-recordings) also supports standalone mono and stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings) recordings.
 The shared importer verifies project-owned copies. File pickers and playback belong to the separate Sampler and Audio Player features.
 
