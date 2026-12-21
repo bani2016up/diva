@@ -1,0 +1,149 @@
+//! Test-only native VST3 module. No SDK installation, device or license required.
+//! All pointers passed to these ABI methods belong to the calling VST3 host.
+#![allow(non_snake_case)]
+
+mod controller;
+mod processor;
+
+use controller::Controller;
+use processor::Processor;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering};
+use vst3::{Class, ComWrapper, Steinberg::Vst::*, Steinberg::*, uid};
+
+const PULSE: usize = 0;
+const DRUMS: usize = 1;
+const ECHO: usize = 2;
+const HYBRID: usize = 3;
+const SURROUND: usize = 4;
+const CONTROLLER: usize = 5;
+const NAMES: [&str; 6] = ["Pulse", "Drums", "Echo", "Hybrid", "Surround", "Editor"];
+static INITIALIZED: AtomicU32 = AtomicU32::new(0);
+
+fn id(index: usize) -> TUID {
+    uid(0x44495641, 0x56535433, 0x54455354, index as u32 + 1)
+}
+
+fn ascii(dest: &mut [char8], value: &str) {
+    dest.fill(0);
+    for (out, byte) in dest.iter_mut().zip(value.bytes()) {
+        *out = byte as char8;
+    }
+}
+
+fn wide(dest: &mut String128, value: &str) {
+    dest.fill(0);
+    for (out, unit) in dest.iter_mut().zip(value.encode_utf16()) {
+        *out = unit;
+    }
+}
+
+struct Factory;
+impl Class for Factory {
+    type Interfaces = (IPluginFactory2,);
+}
+
+impl IPluginFactoryTrait for Factory {
+    unsafe fn getFactoryInfo(&self, out: *mut PFactoryInfo) -> tresult {
+        unsafe { ascii(&mut (*out).vendor, "Diva Tests") };
+        kResultOk
+    }
+
+    unsafe fn countClasses(&self) -> i32 {
+        NAMES.len() as i32
+    }
+
+    unsafe fn getClassInfo(&self, index: i32, out: *mut PClassInfo) -> tresult {
+        let index = index as usize;
+        let Some(name) = NAMES.get(index) else {
+            return kInvalidArgument;
+        };
+        let out = unsafe { &mut *out };
+        out.cid = id(index);
+        out.cardinality = i32::MAX;
+        ascii(
+            &mut out.category,
+            if index == CONTROLLER {
+                "Component Controller Class"
+            } else {
+                "Audio Module Class"
+            },
+        );
+        ascii(&mut out.name, name);
+        kResultOk
+    }
+
+    unsafe fn createInstance(
+        &self,
+        cid: FIDString,
+        iid: FIDString,
+        out: *mut *mut c_void,
+    ) -> tresult {
+        let Some(index) = (0..NAMES.len()).find(|&n| id(n) == unsafe { *cid.cast::<TUID>() })
+        else {
+            return kNoInterface;
+        };
+        let object = if index == CONTROLLER {
+            ComWrapper::new(Controller::default()).to_com_ptr::<FUnknown>()
+        } else {
+            ComWrapper::new(Processor::new(index)).to_com_ptr::<FUnknown>()
+        }
+        .unwrap();
+        let ptr = object.as_ptr();
+        unsafe { ((*(*ptr).vtbl).queryInterface)(ptr, iid.cast(), out) }
+    }
+}
+
+impl IPluginFactory2Trait for Factory {
+    unsafe fn getClassInfo2(&self, index: i32, out: *mut PClassInfo2) -> tresult {
+        let mut info = unsafe { std::mem::zeroed() };
+        if unsafe { self.getClassInfo(index, &mut info) } != kResultOk {
+            return kInvalidArgument;
+        }
+        let out = unsafe { &mut *out };
+        out.cid = info.cid;
+        out.category = info.category;
+        out.cardinality = info.cardinality;
+        out.name = info.name;
+        ascii(&mut out.vendor, "Diva Tests");
+        ascii(&mut out.version, env!("CARGO_PKG_VERSION"));
+        kResultOk
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn bundleEntry(_: *mut c_void) -> bool {
+    // Fault injection is limited to the probe subprocess.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|s| s == "--diva-vst3-probe")
+        && let Some(path) = args.next()
+    {
+        match std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+        {
+            Some("Crash") => std::process::exit(42),
+            Some("Hang") => std::thread::sleep(std::time::Duration::from_secs(30)),
+            _ => {}
+        }
+    }
+    true
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn bundleExit() -> bool {
+    true
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn GetPluginFactory() -> *mut IPluginFactory {
+    ComWrapper::new(Factory)
+        .to_com_ptr::<IPluginFactory>()
+        .unwrap()
+        .into_raw()
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn DivaFixtureActive() -> u32 {
+    INITIALIZED.load(Ordering::Relaxed)
+}

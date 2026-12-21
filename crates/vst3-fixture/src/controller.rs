@@ -1,0 +1,93 @@
+use super::*;
+use std::cell::Cell;
+use vst3::ComRef;
+
+// Three bytes exercise embedded NULs, non-UTF8 state and a non-default gain.
+pub(super) fn write_state(stream: *mut IBStream, tag: u8, value: u8) -> tresult {
+    let Some(stream) = (unsafe { ComRef::from_raw(stream) }) else {
+        return kInvalidArgument;
+    };
+    let mut data = [tag, 0, value];
+    unsafe { stream.write(data.as_mut_ptr().cast(), 3, std::ptr::null_mut()) }
+}
+
+pub(super) fn read_state(stream: *mut IBStream, tag: u8, value: &Cell<u8>) -> tresult {
+    let Some(stream) = (unsafe { ComRef::from_raw(stream) }) else {
+        return kInvalidArgument;
+    };
+    let mut data = [0u8; 3];
+    let mut count = 0;
+    if unsafe { stream.read(data.as_mut_ptr().cast(), 3, &mut count) } != kResultOk
+        || count != 3
+        || data[0] != tag
+        || data[1] != 0
+    {
+        return kResultFalse;
+    }
+    value.set(data[2]);
+    kResultOk
+}
+
+#[derive(Default)]
+pub(super) struct Controller {
+    gain: Cell<u8>,
+    ui: Cell<u8>,
+}
+
+impl Class for Controller {
+    type Interfaces = (IEditController,);
+}
+
+impl IPluginBaseTrait for Controller {
+    unsafe fn initialize(&self, _: *mut FUnknown) -> tresult {
+        self.ui.set(77);
+        INITIALIZED.fetch_add(1, Ordering::Relaxed);
+        kResultOk
+    }
+    unsafe fn terminate(&self) -> tresult {
+        INITIALIZED.fetch_sub(1, Ordering::Relaxed);
+        kResultOk
+    }
+}
+
+impl IEditControllerTrait for Controller {
+    unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
+        read_state(stream, 0xff, &self.gain)
+    }
+    unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
+        read_state(stream, 0xfe, &self.ui)
+    }
+    unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
+        write_state(stream, 0xfe, self.ui.get())
+    }
+    unsafe fn getParameterCount(&self) -> i32 {
+        0
+    }
+    unsafe fn getParameterInfo(&self, _: i32, _: *mut ParameterInfo) -> tresult {
+        kInvalidArgument
+    }
+    unsafe fn getParamStringByValue(&self, _: u32, _: f64, _: *mut String128) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn getParamValueByString(&self, _: u32, _: *mut TChar, _: *mut f64) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn normalizedParamToPlain(&self, _: u32, value: f64) -> f64 {
+        value
+    }
+    unsafe fn plainParamToNormalized(&self, _: u32, value: f64) -> f64 {
+        value
+    }
+    unsafe fn getParamNormalized(&self, _: u32) -> f64 {
+        0.0
+    }
+    unsafe fn setParamNormalized(&self, _: u32, _: f64) -> tresult {
+        kInvalidArgument
+    }
+    unsafe fn setComponentHandler(&self, _: *mut IComponentHandler) -> tresult {
+        kResultOk
+    }
+    unsafe fn createView(&self, _: FIDString) -> *mut IPlugView {
+        std::ptr::null_mut()
+    }
+}

@@ -1,0 +1,311 @@
+//! COM object ownership and capability discovery on the macOS main thread.
+use crate::{Bus, Class, Direction, Media, Role, bundle::Bundle};
+use objc2::MainThreadMarker;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::ptr;
+use std::rc::{Rc, Weak};
+use vst3::{ComPtr, ComWrapper, Interface, Steinberg::Vst::*, Steinberg::*};
+
+pub(super) fn check(result: tresult, operation: &str) -> Result<(), String> {
+    if result == kResultOk {
+        Ok(())
+    } else {
+        Err(format!("VST3 {operation} failed ({result})"))
+    }
+}
+
+fn ascii(value: &[char8]) -> String {
+    let bytes = value
+        .iter()
+        .take_while(|&&ch| ch != 0)
+        .map(|&ch| ch as u8)
+        .collect::<Vec<_>>();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn wide(value: &[u16]) -> String {
+    String::from_utf16_lossy(&value[..value.iter().position(|&ch| ch == 0).unwrap_or(value.len())])
+}
+
+struct Host;
+
+impl vst3::Class for Host {
+    type Interfaces = (IHostApplication,);
+}
+
+impl IHostApplicationTrait for Host {
+    unsafe fn getName(&self, name: *mut String128) -> tresult {
+        let Some(name) = (unsafe { name.as_mut() }) else {
+            return kInvalidArgument;
+        };
+        name.fill(0);
+        for (out, ch) in name.iter_mut().zip("Diva".encode_utf16()) {
+            *out = ch;
+        }
+        kResultOk
+    }
+
+    unsafe fn createInstance(&self, _: *mut TUID, _: *mut TUID, out: *mut *mut c_void) -> tresult {
+        if let Some(out) = unsafe { out.as_mut() } {
+            *out = ptr::null_mut();
+        }
+        kNoInterface
+    }
+}
+
+thread_local! {
+    static MODULES: RefCell<BTreeMap<PathBuf, Weak<Module>>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+// Field order ensures bundleExit follows every COM release.
+pub(super) struct Module {
+    factory: ComPtr<IPluginFactory>,
+    host: ComPtr<FUnknown>,
+    _bundle: Bundle,
+}
+
+pub(super) struct Product {
+    pub cid: TUID,
+    pub name: String,
+    vendor: String,
+    version: String,
+}
+
+impl Product {
+    pub fn id(&self) -> String {
+        self.cid
+            .iter()
+            .map(|&ch| format!("{:02X}", ch as u8))
+            .collect()
+    }
+}
+
+impl Module {
+    pub fn open(path: &Path, _: MainThreadMarker) -> Result<Rc<Self>, String> {
+        let path = path.canonicalize().map_err(|e| e.to_string())?;
+        if let Some(module) =
+            MODULES.with(|cache| cache.borrow().get(&path).and_then(Weak::upgrade))
+        {
+            return Ok(module);
+        }
+        let (bundle, factory) = Bundle::load(&path)?;
+        let host = ComWrapper::new(Host).to_com_ptr::<FUnknown>().unwrap();
+        if let Some(factory) = factory.cast::<IPluginFactory3>() {
+            unsafe {
+                factory.setHostContext(host.as_ptr());
+            }
+        }
+        let module = Rc::new(Self {
+            factory,
+            host,
+            _bundle: bundle,
+        });
+        MODULES.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.retain(|_, entry| entry.strong_count() > 0);
+            cache.insert(path, Rc::downgrade(&module));
+        });
+        Ok(module)
+    }
+
+    pub fn products(&self) -> Result<Vec<Product>, String> {
+        let mut vendor: PFactoryInfo = unsafe { std::mem::zeroed() };
+        check(
+            unsafe { self.factory.getFactoryInfo(&mut vendor) },
+            "getFactoryInfo",
+        )?;
+        let count = unsafe { self.factory.countClasses() };
+        if !(0..=4096).contains(&count) {
+            return Err(format!("Invalid VST3 class count {count}"));
+        }
+        let mut products = Vec::new();
+        let detailed = self.factory.cast::<IPluginFactory2>();
+        for index in 0..count {
+            let mut info: PClassInfo = unsafe { std::mem::zeroed() };
+            check(
+                unsafe { self.factory.getClassInfo(index, &mut info) },
+                "getClassInfo",
+            )?;
+            if ascii(&info.category) != "Audio Module Class" {
+                continue;
+            }
+            let mut product = Product {
+                cid: info.cid,
+                name: ascii(&info.name),
+                vendor: ascii(&vendor.vendor),
+                version: "unknown".into(),
+            };
+            let mut extra: PClassInfo2 = unsafe { std::mem::zeroed() };
+            if let Some(factory) = &detailed
+                && unsafe { factory.getClassInfo2(index, &mut extra) } == kResultOk
+            {
+                if extra.cid != info.cid {
+                    return Err("Inconsistent VST3 class IDs".into());
+                }
+                if extra.vendor[0] != 0 {
+                    product.vendor = ascii(&extra.vendor);
+                }
+                if extra.version[0] != 0 {
+                    product.version = ascii(&extra.version);
+                }
+            }
+            products.push(product);
+        }
+        if products.is_empty() {
+            return Err("No VST3 audio classes in this bundle".into());
+        }
+        Ok(products)
+    }
+
+    fn create<I: Interface>(&self, cid: &TUID) -> Result<ComPtr<I>, String> {
+        let mut ptr = ptr::null_mut();
+        // createInstance returns an owned reference to the requested interface.
+        unsafe {
+            check(
+                self.factory
+                    .createInstance(cid.as_ptr(), I::IID.as_ptr().cast(), &mut ptr),
+                "createInstance",
+            )?;
+            ComPtr::from_raw(ptr.cast()).ok_or_else(|| "VST3 createInstance returned null".into())
+        }
+    }
+}
+
+pub(super) struct Component {
+    pub audio: ComPtr<IAudioProcessor>,
+    pub component: ComPtr<IComponent>,
+    _module: Rc<Module>,
+}
+
+impl Component {
+    pub fn open(module: Rc<Module>, product: &Product) -> Result<Self, String> {
+        let component = module.create::<IComponent>(&product.cid)?;
+        let audio = component
+            .cast::<IAudioProcessor>()
+            .ok_or("Missing VST3 IAudioProcessor")?;
+        check(
+            unsafe { component.initialize(module.host.as_ptr()) },
+            "initialize",
+        )?;
+        Ok(Self {
+            audio,
+            component,
+            _module: module,
+        })
+    }
+
+    pub fn inspect(&self, product: &Product) -> Result<Class, String> {
+        let mut buses = Vec::new();
+        for media in [Media::Audio, Media::Event] {
+            for direction in [Direction::Input, Direction::Output] {
+                let count = unsafe { self.component.getBusCount(media as i32, direction as i32) };
+                if !(0..=128).contains(&count) {
+                    return Err(format!(
+                        "Unsupported {direction:?} {media:?} bus count {count}"
+                    ));
+                }
+                for index in 0..count {
+                    let mut info: BusInfo = unsafe { std::mem::zeroed() };
+                    check(
+                        unsafe {
+                            self.component.getBusInfo(
+                                media as i32,
+                                direction as i32,
+                                index,
+                                &mut info,
+                            )
+                        },
+                        "getBusInfo",
+                    )?;
+                    if info.direction != direction as i32
+                        || info.mediaType != media as i32
+                        || info.channelCount <= 0
+                        || ![BusTypes_::kMain as i32, BusTypes_::kAux as i32]
+                            .contains(&info.busType)
+                    {
+                        return Err(format!("Invalid {direction:?} {media:?} bus {index}"));
+                    }
+                    let arrangement = if media == Media::Audio {
+                        let mut mask = 0;
+                        check(
+                            unsafe {
+                                self.audio
+                                    .getBusArrangement(direction as i32, index, &mut mask)
+                            },
+                            "getBusArrangement",
+                        )?;
+                        Some(mask)
+                    } else {
+                        None
+                    };
+                    buses.push(Bus {
+                        media,
+                        direction,
+                        index: index as u32,
+                        name: wide(&info.name),
+                        channels: info.channelCount as u32,
+                        auxiliary: info.busType == BusTypes_::kAux as i32,
+                        default_active: info.flags & BusInfo_::BusFlags_::kDefaultActive != 0,
+                        arrangement,
+                    });
+                }
+            }
+        }
+        Ok(Class {
+            id: product.id(),
+            name: product.name.clone(),
+            vendor: product.vendor.clone(),
+            version: product.version.clone(),
+            sample32: unsafe {
+                self.audio
+                    .canProcessSampleSize(SymbolicSampleSizes_::kSample32 as i32)
+            } == kResultOk,
+            buses,
+        })
+    }
+}
+
+impl Drop for Component {
+    fn drop(&mut self) {
+        unsafe {
+            self.component.terminate();
+        }
+    }
+}
+
+impl Class {
+    pub fn supports(&self, role: Role) -> Result<(), String> {
+        if !self.sample32 {
+            return Err("This VST3 class does not support 32-bit floating-point audio".into());
+        }
+        for bus in self.buses.iter().filter(|b| b.media == Media::Audio) {
+            if !matches!(
+                (bus.channels, bus.arrangement),
+                (1, Some(SpeakerArr::kMono)) | (2, Some(SpeakerArr::kStereo))
+            ) {
+                return Err(format!(
+                    "Unsupported VST3 bus {} with {} channels (layout {:?})",
+                    bus.name, bus.channels, bus.arrangement
+                ));
+            }
+        }
+        let mains = |media, direction| {
+            self.buses
+                .iter()
+                .filter(move |b| b.media == media && b.direction == direction && !b.auxiliary)
+        };
+        if mains(Media::Audio, Direction::Output).next().is_none() {
+            return Err("A VST3 processor needs a main audio output".into());
+        }
+        if role == Role::Instrument && mains(Media::Event, Direction::Input).next().is_none() {
+            return Err("A VST3 Instrument needs a main event input".into());
+        }
+        if role == Role::Effect && mains(Media::Audio, Direction::Input).count() != 1 {
+            return Err("A VST3 Effect needs exactly one main audio input".into());
+        }
+        Ok(())
+    }
+}

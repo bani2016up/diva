@@ -1,0 +1,314 @@
+use super::*;
+use controller::{read_state, write_state};
+use std::cell::{Cell, RefCell};
+use vst3::ComRef;
+
+const AUDIO: i32 = MediaTypes_::kAudio as i32;
+const EVENT: i32 = MediaTypes_::kEvent as i32;
+const IN: i32 = BusDirections_::kInput as i32;
+const OUT: i32 = BusDirections_::kOutput as i32;
+
+pub(super) struct Processor {
+    kind: usize,
+    gain: Cell<u8>,
+    setup: Cell<Option<ProcessSetup>>,
+    active: Cell<bool>,
+    buses: Cell<u32>,
+    running: Cell<bool>,
+    memory: RefCell<Memory>,
+}
+
+struct Memory {
+    voices: [f32; 128],
+    delay: [[f32; 2]; 7],
+    cursor: usize,
+}
+
+impl Memory {
+    fn new() -> Self {
+        Self {
+            voices: [0.; 128],
+            delay: [[0.; 2]; 7],
+            cursor: 0,
+        }
+    }
+}
+
+impl Processor {
+    pub(super) fn new(kind: usize) -> Self {
+        Self {
+            kind,
+            gain: Cell::new(50),
+            setup: Cell::new(None),
+            active: Cell::new(false),
+            buses: Cell::new(0),
+            running: Cell::new(false),
+            memory: RefCell::new(Memory::new()),
+        }
+    }
+
+    fn count(&self, media: i32, dir: i32) -> i32 {
+        match (media, dir, self.kind) {
+            (AUDIO, OUT, DRUMS) => 3,
+            (AUDIO, OUT, _) => 1,
+            (AUDIO, IN, ECHO) => 2,
+            (AUDIO, IN, HYBRID) => 1,
+            (EVENT, IN, PULSE | DRUMS | HYBRID) => 1,
+            (EVENT, OUT, HYBRID) => 1,
+            _ => 0,
+        }
+    }
+}
+
+impl Class for Processor {
+    type Interfaces = (IComponent, IAudioProcessor);
+}
+
+impl IPluginBaseTrait for Processor {
+    unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
+        if unsafe { ComRef::from_raw(context) }
+            .and_then(|host| host.cast::<IHostApplication>())
+            .is_none()
+        {
+            return kInvalidArgument;
+        }
+        INITIALIZED.fetch_add(1, Ordering::Relaxed);
+        kResultOk
+    }
+
+    unsafe fn terminate(&self) -> tresult {
+        if self.active.get() || self.running.get() || self.buses.get() != 0 {
+            return kResultFalse;
+        }
+        INITIALIZED.fetch_sub(1, Ordering::Relaxed);
+        kResultOk
+    }
+}
+
+impl IComponentTrait for Processor {
+    unsafe fn getControllerClassId(&self, result: *mut TUID) -> tresult {
+        unsafe { *result = id(CONTROLLER) };
+        kResultOk
+    }
+    unsafe fn setIoMode(&self, _: IoMode) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn getBusCount(&self, media: i32, dir: i32) -> i32 {
+        self.count(media, dir)
+    }
+    unsafe fn getBusInfo(&self, media: i32, dir: i32, index: i32, out: *mut BusInfo) -> tresult {
+        if !(0..self.count(media, dir)).contains(&index) {
+            return kInvalidArgument;
+        }
+        let out = unsafe { &mut *out };
+        out.mediaType = media;
+        out.direction = dir;
+        out.busType = if index == 0 {
+            BusTypes_::kMain
+        } else {
+            BusTypes_::kAux
+        } as i32;
+        out.flags = u32::from(index == 0);
+        out.channelCount = match (media, self.kind) {
+            (EVENT, _) => 16,
+            (AUDIO, SURROUND) => 6,
+            _ => 2,
+        };
+        let name = match (media, dir, self.kind, index) {
+            (EVENT, IN, _, _) => "Notes",
+            (EVENT, OUT, _, _) => "Events",
+            (AUDIO, OUT, DRUMS, n) => ["Kick", "Snare", "Overheads"][n as usize],
+            (AUDIO, IN, _, 0) => "Input",
+            (AUDIO, IN, _, _) => "Sidechain",
+            _ => "Main",
+        };
+        wide(&mut out.name, name);
+        kResultOk
+    }
+
+    unsafe fn getRoutingInfo(&self, _: *mut RoutingInfo, _: *mut RoutingInfo) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn activateBus(&self, media: i32, dir: i32, index: i32, active: TBool) -> tresult {
+        if !(0..self.count(media, dir)).contains(&index) {
+            return kInvalidArgument;
+        }
+        let bit = 1 << (media * 8 + dir * 4 + index);
+        self.buses.set(if active != 0 {
+            self.buses.get() | bit
+        } else {
+            self.buses.get() & !bit
+        });
+        kResultOk
+    }
+    unsafe fn setActive(&self, state: TBool) -> tresult {
+        if state != 0 && self.setup.get().is_none() {
+            return kResultFalse;
+        }
+        self.active.set(state != 0);
+        kResultOk
+    }
+    unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
+        read_state(stream, 0xff, &self.gain)
+    }
+    unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
+        write_state(stream, 0xff, self.gain.get())
+    }
+}
+
+impl IAudioProcessorTrait for Processor {
+    unsafe fn setBusArrangements(
+        &self,
+        inputs: *mut u64,
+        ins: i32,
+        outputs: *mut u64,
+        outs: i32,
+    ) -> tresult {
+        if ins != self.count(AUDIO, IN)
+            || outs != self.count(AUDIO, OUT)
+            || (0..ins).any(|n| unsafe { *inputs.add(n as usize) != SpeakerArr::kStereo })
+            || (0..outs).any(|n| unsafe { *outputs.add(n as usize) != SpeakerArr::kStereo })
+            || self.kind == SURROUND
+        {
+            return kResultFalse;
+        }
+        kResultOk
+    }
+    unsafe fn getBusArrangement(&self, dir: i32, index: i32, out: *mut u64) -> tresult {
+        if !(0..self.count(AUDIO, dir)).contains(&index) {
+            return kInvalidArgument;
+        }
+        unsafe {
+            *out = if self.kind == SURROUND {
+                SpeakerArr::k51
+            } else {
+                SpeakerArr::kStereo
+            }
+        };
+        kResultOk
+    }
+    unsafe fn canProcessSampleSize(&self, size: i32) -> tresult {
+        if size == SymbolicSampleSizes_::kSample32 as i32 {
+            kResultOk
+        } else {
+            kResultFalse
+        }
+    }
+    unsafe fn getLatencySamples(&self) -> u32 {
+        if self.kind == ECHO { 3 } else { 0 }
+    }
+    unsafe fn getTailSamples(&self) -> u32 {
+        match self.kind {
+            ECHO => 4,
+            HYBRID => kInfiniteTail,
+            _ => kNoTail,
+        }
+    }
+    unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
+        let setup = unsafe { *setup };
+        if self.active.get()
+            || setup.maxSamplesPerBlock < 1
+            || unsafe { self.canProcessSampleSize(setup.symbolicSampleSize) } != kResultOk
+        {
+            return kInvalidArgument;
+        }
+        self.setup.set(Some(setup));
+        kResultOk
+    }
+    unsafe fn setProcessing(&self, state: TBool) -> tresult {
+        if !self.active.get() {
+            return kResultFalse;
+        }
+        self.running.set(state != 0);
+        if state == 0 {
+            *self.memory.borrow_mut() = Memory::new();
+        }
+        kResultOk
+    }
+    unsafe fn process(&self, data: *mut ProcessData) -> tresult {
+        let data = unsafe { &*data };
+        let Some(setup) = self.setup.get() else {
+            return kResultFalse;
+        };
+        let Some(context) = (unsafe { data.processContext.as_ref() }) else {
+            return kInvalidArgument;
+        };
+        let required = match self.kind {
+            PULSE => 0x110,
+            DRUMS => 0x170,
+            ECHO => 0x11,
+            HYBRID => 0x111,
+            _ => 0,
+        };
+        if !self.running.get()
+            || self.buses.get() != required
+            || data.processMode != setup.processMode
+            || context.sampleRate != setup.sampleRate
+            || data.numSamples > setup.maxSamplesPerBlock
+            || data.numOutputs != self.count(AUDIO, OUT)
+            || data.numInputs != self.count(AUDIO, IN)
+        {
+            return kResultFalse;
+        }
+        let events = unsafe { ComRef::from_raw(data.inputEvents) };
+        let count = events.map_or(0, |list| unsafe { list.getEventCount() });
+        let mut next = 0;
+        let mut memory = self.memory.borrow_mut();
+        let gain = f32::from(self.gain.get()) / 100.;
+        for i in 0..data.numSamples as usize {
+            while next < count {
+                let mut event = unsafe { std::mem::zeroed() };
+                if unsafe { events.unwrap().getEvent(next, &mut event) } != kResultOk {
+                    return kResultFalse;
+                }
+                if event.sampleOffset != i as i32 {
+                    break;
+                }
+                if event.r#type == Event_::EventTypes_::kNoteOnEvent as u16 {
+                    let note = unsafe { event.__field0.noteOn };
+                    memory.voices[note.pitch as usize] = note.velocity;
+                } else {
+                    memory.voices[unsafe { event.__field0.noteOff.pitch } as usize] = 0.;
+                }
+                next += 1;
+            }
+            let mut mixed = [0.; 3];
+            for (note, &voice) in memory.voices.iter().enumerate() {
+                mixed[note % data.numOutputs as usize] += voice * gain;
+            }
+            let cursor = memory.cursor;
+            for channel in 0..2 {
+                let input = if data.numInputs == 0 {
+                    0.
+                } else {
+                    unsafe { *(*(*data.inputs).__field0.channelBuffers32.add(channel)).add(i) }
+                };
+                for (n, voice) in mixed.iter().enumerate().take(data.numOutputs as usize) {
+                    let value = match self.kind {
+                        ECHO => {
+                            let wet = memory.delay[(cursor + 4) % 7][channel]
+                                + memory.delay[cursor][channel] * 0.5;
+                            memory.delay[cursor][channel] = input * gain;
+                            wet
+                        }
+                        HYBRID if channel == 0 => input + voice,
+                        HYBRID => {
+                            context.projectTimeMusic as f32
+                                + context.tempo as f32
+                                + data.processMode as f32
+                        }
+                        _ => *voice,
+                    };
+                    let output = unsafe { (*data.outputs.add(n)).__field0.channelBuffers32 };
+                    unsafe { *(*output.add(channel)).add(i) = value };
+                }
+            }
+            memory.cursor = (cursor + 1) % 7;
+        }
+        if next == count {
+            kResultOk
+        } else {
+            kResultFalse
+        }
+    }
+}
