@@ -7,7 +7,7 @@ mod waveform;
 
 pub use assets::{DependencyIssue, DependencyReport};
 pub use export::{ExportConsent, ExportOptions, ExportReport};
-pub use project::{MANIFEST, ProjectFiles};
+pub use project::{Autosave, MANIFEST, ProjectFiles};
 pub use wave::WaveFormat;
 pub use waveform::RecordingWaveform;
 
@@ -32,6 +32,8 @@ pub enum StorageError {
     Asset(PathBuf, String),
     #[error("{0}")]
     Invalid(&'static str),
+    #[error("Could not finish autosave cleanup. {0}")]
+    Retention(std::io::Error),
     #[error("Cancelled")]
     Cancelled,
     #[error("Confirm replacement of the existing WAV file")]

@@ -495,3 +495,164 @@ fn flac_rejects_out_of_range_stereo_before_emitting_any_audio() {
         );
     }
 }
+
+#[test]
+fn autosave_keeps_incoming_recordings_portable_before_a_manual_save() {
+    let dir = tempdir().unwrap();
+    let (mut files, original) = ProjectFiles::create(dir.path(), "Unplugged").unwrap();
+    files.save(&original).unwrap();
+    let mut session = pair(&mut files, original.clone());
+    let first = files
+        .autosave(session.project(), 100, || false)
+        .unwrap()
+        .unwrap();
+    let root = files.root().unwrap().to_owned();
+    for asset in &session.project().assets {
+        assert!(root.join(&asset.path).is_file());
+    }
+    assert_eq!(ProjectFiles::open(&root).unwrap().1, original);
+    let consumer = session.project().nodes[1].id;
+    let retained = session.project().assets[0].id;
+    session
+        .execute(SetRecordings(consumer, vec![retained], vec![]))
+        .unwrap();
+    files
+        .autosave(session.project(), 100, || false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::read_dir(root.join("Assets")).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(root.join("Autosave")).unwrap().count(), 2);
+    drop(files);
+    let moved = dir.path().join("Moved");
+    fs::rename(&root, &moved).unwrap();
+    let (reopened, project) =
+        ProjectFiles::open(&moved.join(first.path.strip_prefix(root).unwrap())).unwrap();
+    assert_pair(&reopened, &project);
+    reopened.save(&project).unwrap();
+    assert_pair(&reopened, &ProjectFiles::open(&moved).unwrap().1);
+}
+
+#[test]
+fn autosave_refuses_to_change_an_installed_recording_in_place() {
+    let dir = tempdir().unwrap();
+    let (mut files, p) = ProjectFiles::create(dir.path(), "Pinned").unwrap();
+    let session = pair(&mut files, p);
+    files.save(session.project()).unwrap();
+    let mut altered = session.project().clone();
+    let take = &mut altered.assets[0];
+    // Even if someone replaces the copy and supplies a consistent new digest,
+    // a published ID cannot acquire different contents.
+    let bytes = wave(true);
+    take.checksum = format!("{:x}", Sha256::digest(&bytes));
+    take.bytes = bytes.len() as u64;
+    fs::write(files.root().unwrap().join(&take.path), bytes).unwrap();
+    assert!(matches!(
+        files.autosave(&altered, 100, || false),
+        Err(StorageError::Invalid("A recording cannot change in place"))
+    ));
+    assert!(files.autosaves(altered.id).unwrap().is_empty());
+}
+
+#[test]
+fn autosave_does_not_evict_a_usable_copy_for_one_with_an_invalid_recording_path() {
+    let dir = tempdir().unwrap();
+    let (mut files, p) = ProjectFiles::create(dir.path(), "Pinned").unwrap();
+    let mut session = pair(&mut files, p);
+    let a = files
+        .autosave(session.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    session.execute(RenameProject("Later".into())).unwrap();
+    let b = files
+        .autosave(session.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    let original = &session.project().assets[0].path;
+    let unsafe_copy = fs::read_to_string(&b.path)
+        .unwrap()
+        .replace(original, "../tone.wav");
+    fs::write(&b.path, &unsafe_copy).unwrap();
+    assert!(matches!(
+        ProjectFiles::open(&b.path),
+        Err(StorageError::UnsafePath(_))
+    ));
+    files.retry_retention(1).unwrap();
+    assert!(a.path.exists());
+    assert_eq!(fs::read_to_string(&b.path).unwrap(), unsafe_copy);
+}
+
+#[test]
+fn autosave_protects_the_manual_manifest_with_an_invalid_recording_path() {
+    let dir = tempdir().unwrap();
+    let (mut files, p) = ProjectFiles::create(dir.path(), "Pinned").unwrap();
+    let mut session = pair(&mut files, p);
+    files.save(session.project()).unwrap();
+    session.execute(RenameProject("Later".into())).unwrap();
+    let copy = files
+        .autosave(session.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    let original = &session.project().assets[0].path;
+    let manual = files.root().unwrap().join(MANIFEST);
+    let broken = fs::read_to_string(&manual)
+        .unwrap()
+        .replace(original, "../tone.wav");
+    fs::write(&manual, &broken).unwrap();
+    assert!(matches!(
+        ProjectFiles::open(&manual),
+        Err(StorageError::UnsafePath(_))
+    ));
+    let (from_copy, mut restored) = ProjectFiles::open(&copy.path).unwrap();
+    assert!(from_copy.needs_save_as());
+    assert!(from_copy.save(&restored).is_err());
+    restored.bpm = 135.;
+    assert!(
+        from_copy
+            .autosave(&restored, 5, || false)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(fs::read_to_string(manual).unwrap(), broken);
+}
+
+#[test]
+fn autosave_does_not_count_an_incomplete_recording_as_a_replacement_for_a_healthy_take() {
+    for missing in [true, false] {
+        let dir = tempdir().unwrap();
+        let (mut files, p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        let mut session = Session::new(p).unwrap();
+        let instrument = Node::new(NodeKind::Instrument, "Takes", 0., 0.);
+        let id = instrument.id;
+        session.execute(AddNode(instrument)).unwrap();
+        let original = take(&mut files, false);
+        session
+            .execute(SetRecordings(id, vec![original.id], vec![original]))
+            .unwrap();
+        let a = files
+            .autosave(session.project(), 2, || false)
+            .unwrap()
+            .unwrap();
+        let replacement = take(&mut files, true);
+        let path = files.root().unwrap().join(&replacement.path);
+        session
+            .execute(SetRecordings(id, vec![replacement.id], vec![replacement]))
+            .unwrap();
+        let b = files
+            .autosave(session.project(), 2, || false)
+            .unwrap()
+            .unwrap();
+        if missing {
+            fs::rename(&path, path.with_extension("away")).unwrap();
+        } else {
+            let mut damaged = fs::read(&path).unwrap();
+            *damaged.last_mut().unwrap() ^= 1;
+            fs::write(&path, damaged).unwrap();
+        }
+        files.retry_retention(1).unwrap();
+        assert!(a.path.exists() && b.path.exists(), "missing={missing}");
+        assert!(files.autosave(session.project(), 1, || false).is_err());
+        assert!(a.path.exists() && b.path.exists());
+        let (restored, complete) = ProjectFiles::open(&a.path).unwrap();
+        assert!(restored.check(&complete).is_ready());
+    }
+}

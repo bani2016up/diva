@@ -912,6 +912,29 @@ fn master_meter_matches_final_wav_bytes_for_normalized_and_unnormalized_ranges()
 }
 
 #[test]
+fn autosave_snapshots_are_protected_from_explicit_wav_replacement() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    let dir = tempdir().unwrap();
+    files.save_as(&project, dir.path(), "Protected").unwrap();
+    project.bpm = 100.;
+    let copy = files.autosave(&project, 1, || false).unwrap().unwrap();
+    let original = fs::read(&copy.path).unwrap();
+    let consent = ExportConsent {
+        replace: true,
+        silence: true,
+        clipping: true,
+    };
+    let opts = two_bars(&project);
+    let result = files.export(&project, &copy.path, &opts, consent, |_| true);
+    assert!(matches!(result, Err(StorageError::Invalid(_))));
+    assert_eq!(fs::read(&copy.path).unwrap(), original);
+}
+
+#[test]
 fn bend_segment_partial_wav_starts_mid_fall_then_jumps_and_rises_after_reopen() {
     let Phrase {
         mut files,

@@ -148,7 +148,7 @@ impl Workspace {
     }
 
     pub(super) fn save_project(&mut self, next: Option<Change>, tx: &mut Tx) {
-        if self.files.project.root().is_none() {
+        if self.files.project.needs_save_as() {
             self.choose_parent(Folder::Save(next), tx);
         } else {
             self.save_snapshot(None, next);
@@ -160,6 +160,7 @@ impl Workspace {
         target: Option<(PathBuf, String)>,
         next: Option<Change>,
     ) {
+        self.files.autosave.cancel();
         let mut files = self.files.project.clone();
         let snapshot = self.session.snapshot();
         let revision = self.session.revision();
@@ -179,6 +180,11 @@ impl Workspace {
                 let quitting = matches!(next, Some(Change::Quit));
                 match result {
                     Ok((files, snapshot, dependencies)) => {
+                        if s.files.project.root() == files.root() {
+                            s.files.autosave.manual_save();
+                        } else {
+                            s.files.autosave.reset();
+                        }
                         s.files.project = files;
                         s.verified(snapshot, dependencies, false);
                         s.session.mark_saved(revision);

@@ -210,6 +210,9 @@ impl Workspace {
 
     pub fn output_overlay(&self, layout: Layout) -> Option<El> {
         let choice = self.output.draft.as_ref()?;
+        if let Some(settings) = self.output.autosave {
+            return Some(self.autosave_settings(layout, settings));
+        }
         let device = self.output.device(choice, &self.status);
         let actual = self
             .status
@@ -300,6 +303,18 @@ impl Workspace {
                         .fill(rgb(RAISED))
                         .child(label("Refresh devices"))
                         .on_press(|s: &mut Workspace| s.reload_devices()),
+                )
+                .child(
+                    button("output-autosave", "Autosave settings")
+                        .absolute(146., 318.)
+                        .size(104., 30.)
+                        .fill(rgb(RAISED))
+                        .disabled(self.output.applying)
+                        .child(label("Autosave…"))
+                        .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                            s.output.autosave = Some(s.files.autosave.settings);
+                            tx.instant()
+                        }),
                 )
                 .child(
                     button("audio-cancel", "Cancel")

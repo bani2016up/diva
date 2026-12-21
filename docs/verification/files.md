@@ -1,6 +1,6 @@
 # Native project dialogs
 
-The [project contract](../project.md) covers editing history, manual files and stereo WAV.
+The [project contract](../project.md) covers editing history, manual files, [autosaves](storage.md#automatic-snapshots) and stereo WAV.
 The [storage adapter](storage.md) validates and publishes files.
 The desktop tests exercise Rune controls, keyboard events and completed workers through the same workspace.
 

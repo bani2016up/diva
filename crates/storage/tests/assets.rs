@@ -381,3 +381,56 @@ fn repairing_an_unresolved_hidden_bank_after_save_as_never_edits_the_previous_pr
     files.save(session.project()).unwrap();
     assert!(files.root().unwrap().join(hit.path).is_file());
 }
+
+fn untrack_sample(path: &Path) {
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let assets = json["assets"].as_array_mut().unwrap();
+    let len = assets.len();
+    assets.retain(|a| a["kind"] != "sample");
+    assert_eq!(assets.len() + 1, len);
+    fs::write(path, serde_json::to_vec(&json).unwrap()).unwrap();
+}
+
+#[test]
+fn autosave_incomplete_sfz_inventory_cannot_displace_a_playable_copy() {
+    let (_parent, files, s, _) = fixture();
+    let mut p = s.project().clone();
+    p.bpm = 127.;
+    let first = files.autosave(&p, 2, || false).unwrap().unwrap();
+    p.bpm = 133.;
+    let second = files.autosave(&p, 2, || false).unwrap().unwrap();
+    untrack_sample(&second.path);
+    let (other, broken) = ProjectFiles::open(&second.path).unwrap();
+    assert!(!other.check(&broken).is_ready());
+    files.retry_retention(1).unwrap();
+    assert!(first.path.exists());
+    assert!(second.path.exists());
+    let (good, prior) = ProjectFiles::open(&first.path).unwrap();
+    assert!(good.check(&prior).is_ready());
+}
+
+#[test]
+fn autosave_checks_all_sfz_references_on_edit_and_idle_after_reopen() {
+    let (_parent, files, s, _) = fixture();
+    let mut p = s.project().clone();
+    p.bpm = 127.;
+    let first = files.autosave(&p, 1, || false).unwrap().unwrap();
+    let root = files.root().unwrap();
+    files.save(&p).unwrap();
+    untrack_sample(&root.join(MANIFEST));
+    let (other, mut broken) = ProjectFiles::open(root).unwrap();
+    assert!(!other.check(&broken).is_ready());
+    let idle = other.autosave(&broken, 1, || false);
+    broken.bpm = 131.;
+    let edited = other.autosave(&broken, 1, || false);
+    assert!(
+        edited.is_err(),
+        "a partial bank cannot become the newest snapshot"
+    );
+    assert!(
+        idle.is_err(),
+        "a partial bank must not count as a verified copy"
+    );
+    assert!(first.path.exists());
+    assert_eq!(other.autosaves(broken.id).unwrap().len(), 1);
+}
