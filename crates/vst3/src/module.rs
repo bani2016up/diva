@@ -453,13 +453,24 @@ impl Class {
 
     /// Check advertised restrictions before attempting native setup.
     pub fn supports_mode(&self, role: Role, mode: Mode) -> Result<(), String> {
-        // Steinberg distinguishes a standalone meter from an Fx|Analyzer
-        // insert. Both can advertise identical audio buses.
-        if role == Role::Effect
-            && self.subcategories.iter().any(|tag| tag == "Analyzer")
-            && !self.subcategories.iter().any(|tag| tag == "Fx")
+        // A MIDI-capable effect and a synth with audio inputs may expose
+        // identical buses. Honor explicit roles before testing the layout.
+        // Legacy classes and classes with only mode or layout hints use buses.
+        let required = match role {
+            Role::Instrument => "Instrument",
+            Role::Effect => "Fx",
+        };
+        if !self.subcategories.iter().any(|tag| tag == required)
+            && let Some(category) = self.subcategories.iter().find(|tag| {
+                matches!(
+                    tag.as_str(),
+                    "Instrument" | "Fx" | "Analyzer" | "Spatial" | "Up-Downmix" | "Ambisonics"
+                )
+            })
         {
-            return Err("A standalone VST3 Analyzer cannot be used as an insert Effect".into());
+            return Err(format!(
+                "VST3 category {category} does not advertise the {role:?} role"
+            ));
         }
         for tag in &self.subcategories {
             match (tag.as_str(), mode) {

@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 [features]
 malformed-factory = []
 analyzers = []
+instrument-only = []
 invalid-class-ids = []
 
 [dependencies]

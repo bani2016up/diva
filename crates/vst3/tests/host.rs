@@ -253,6 +253,66 @@ fn processing_modes(found: &Scan) {
     }
 }
 
+fn declared_roles() {
+    let dir = tempfile::tempdir().unwrap();
+    build_bundle(dir.path(), "Roles", &["--features", "instrument-only"]);
+    let found = scan(&[dir.path().to_owned()], PROBE_TIMEOUT);
+    assert!(found.failures.is_empty(), "{:?}", found.failures);
+    let synth = &found.classes[3];
+    assert_eq!(synth.class.subcategories, ["Instrument", "Synth"]);
+    for mode in [Mode::Live, Mode::Offline] {
+        let setup = Setup {
+            role: Role::Effect,
+            mode,
+            ..LIVE
+        };
+        let reason = synth
+            .prepare(Id::new(), setup)
+            .err()
+            .unwrap_or_else(|| panic!("Instrument|Synth accepted as a {mode:?} insert"));
+        assert!(reason.contains("Instrument"), "{reason}");
+        let mut stale = synth.clone();
+        stale.class.subcategories.push("Fx".into());
+        assert_eq!(stale.prepare(Id::new(), setup).err(), Some(reason));
+        let mut instrument = synth.prepare(Id::new(), Setup { mode, ..LIVE }).unwrap();
+        instrument
+            .process(TIME, 1, None, &[note(0, 60, 127)])
+            .unwrap();
+        assert_eq!(instrument.output(0).unwrap()[0][0], 0.5);
+
+        // Only the role tokens vary. These buses are compatible with both roles.
+        for (tags, instrument, effect) in [
+            ("Instrument", true, false),
+            ("Instrument|External", true, false),
+            ("Instrument|Fx|External", true, true),
+            ("Fx|Instrument", true, true),
+            ("Fx|Dynamics", false, true),
+            ("Analyzer", false, false),
+            ("Fx|Analyzer", false, true),
+            ("Spatial", false, false),
+            ("Spatial|Fx", false, true),
+            ("Up-Downmix", false, false),
+            ("Ambisonics", false, false),
+            ("OnlyRTPreview", true, true),
+            ("", true, true),
+        ] {
+            let mut class = synth.class.clone();
+            class.subcategories = tags
+                .split('|')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            for (role, allowed) in [(Role::Instrument, instrument), (Role::Effect, effect)] {
+                assert_eq!(
+                    class.supports_mode(role, mode).is_ok(),
+                    allowed,
+                    "{tags} {role:?} {mode:?}"
+                );
+            }
+        }
+    }
+}
+
 fn analyzer_inserts() {
     let dir = tempfile::tempdir().unwrap();
     build_bundle(dir.path(), "Meter", &["--features", "analyzers"]);
@@ -726,6 +786,7 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    declared_roles();
     invalid_class_ids(&found);
     analyzer_inserts();
     hidden_plugins();

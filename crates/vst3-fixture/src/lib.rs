@@ -196,6 +196,8 @@ impl IPluginFactory3Trait for Factory {
             &mut out.subCategories,
             if index == SCORE {
                 "Fx|OnlyARA|Instrument"
+            } else if cfg!(feature = "instrument-only") {
+                "Instrument|Synth"
             } else if cfg!(feature = "analyzers") {
                 "Fx|Analyzer"
             } else {
