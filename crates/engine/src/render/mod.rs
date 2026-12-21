@@ -2,10 +2,12 @@
 //! and how to play. The plan holds the mutable, preallocated processor state.
 mod offline;
 mod parameters;
+mod player;
 mod score;
 mod voices;
 pub use offline::Offline;
 pub(crate) use parameters::Parameters;
+pub(crate) use player::Player;
 pub(crate) use score::Score;
 
 use crate::dsp::{DelayLine, EffectUnit, Frame, Splitter, alignment, balance};

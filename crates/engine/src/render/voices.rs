@@ -13,6 +13,7 @@ pub(super) struct Part {
     track: Track,
     by_note: BTreeMap<NoteKey, Vec<Event>>,
     held: Held,
+    preview: Option<u8>,
 }
 
 struct Held {
@@ -36,10 +37,12 @@ impl Part {
             track,
             by_note,
             held,
+            preview: None,
         }
     }
 
     pub fn adopt(&mut self, old: &Self, at: u64, synth: &mut dyn Instrument) -> Result<(), Fault> {
+        self.preview = old.preview;
         for active in &old.held.notes {
             let Some(events) = self.by_note.get(&active.key) else {
                 continue;
@@ -61,17 +64,32 @@ impl Part {
     }
 
     pub fn reset(&mut self) {
+        self.preview = None;
         self.held.notes.clear();
         self.held.counts.fill(0);
     }
 
     pub fn release(&mut self, synth: &mut dyn Instrument) {
+        self.end_preview(synth);
         for (pitch, &count) in self.held.counts.iter().enumerate() {
             if count != 0 {
                 synth.note_off(pitch as u8)
             }
         }
         self.reset();
+    }
+
+    pub fn preview(&mut self, synth: &mut dyn Instrument, pitch: u8, velocity: u8, attack: f32) {
+        if self.held.counts[pitch as usize] == 0 {
+            self.preview = Some(pitch);
+            synth.note_on(pitch, velocity, attack, 0.);
+        }
+    }
+
+    pub fn end_preview(&mut self, synth: &mut dyn Instrument) {
+        if let Some(pitch) = self.preview.take() {
+            synth.note_off(pitch);
+        }
     }
 
     pub fn render(
@@ -110,6 +128,10 @@ impl Part {
                     if event.velocity == 0 {
                         self.held.remove(event, synth, tied);
                     } else if event.first >= window.since && self.held.insert(event)? && !tied {
+                        if self.preview == Some(event.pitch) {
+                            self.preview = None;
+                            synth.note_off(event.pitch);
+                        }
                         synth.note_on(
                             event.pitch,
                             event.velocity,

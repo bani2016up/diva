@@ -143,9 +143,7 @@ fn oscillator(p: &Project, id: Id, switches: &[Time]) -> Result<Vec<Gate>, Engin
             let scale = p
                 .value(Target::Node(id, Param::VelocityScale), start)
                 .unwrap();
-            let velocity = (f64::from(note.velocity) * scale / 100.)
-                .round()
-                .clamp(1., 127.) as u8;
+            let velocity = scale_velocity(note.velocity, scale);
             let key = NoteKey {
                 placement: placement.id,
                 note: note.id,
@@ -303,4 +301,8 @@ impl Track {
         let count = self.events[begin..].partition_point(|event| event.frame < end);
         &self.events[begin..begin + count]
     }
+}
+
+pub(crate) fn scale_velocity(velocity: u8, scale: f64) -> u8 {
+    (f64::from(velocity) * scale / 100.).round().clamp(1., 127.) as u8
 }

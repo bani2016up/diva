@@ -7,11 +7,11 @@ use crate::{
     schedule::{Sequence, Track},
 };
 use diva_domain::{Id, NodeKind, Param, Port, Project, Signal, Target, Time};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
-    project: Id,
+    pub(super) project: Id,
     nodes: Vec<(Id, NodeKind, Option<Id>)>,
     cables: Vec<(Id, Id, Port, Id, u8)>,
 }
@@ -47,14 +47,42 @@ pub(super) struct Operation {
     pub incoming: Vec<Route>,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
-    pub audible: Vec<(u64, bool)>,
+    pub audible: Audibility,
 }
 
 impl Operation {
     pub fn audible(&self, frame: u64) -> bool {
-        let index = self.audible.partition_point(|&(start, _)| start <= frame);
-        index == 0 || self.audible[index - 1].1
+        self.audible.at(frame)
     }
+}
+
+#[derive(Default)]
+pub(super) struct Audibility(Vec<(u64, bool)>);
+
+impl Audibility {
+    fn new(
+        project: &Project,
+        id: Id,
+        switches: &[Time],
+        clock: Clock,
+    ) -> Result<Self, EngineError> {
+        let mut events = Vec::new();
+        for &time in switches {
+            events.push((clock.at(time)?, project.audible(id, time)));
+        }
+        Ok(Self(events))
+    }
+
+    pub fn at(&self, frame: u64) -> bool {
+        let index = self.0.partition_point(|&(start, _)| start <= frame);
+        index == 0 || self.0[index - 1].1
+    }
+}
+
+pub(super) struct Audition {
+    pub destinations: Vec<usize>,
+    pub controls: Parameters,
+    pub audible: Audibility,
 }
 
 pub(crate) struct Score {
@@ -64,6 +92,7 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) audition: BTreeMap<Id, Audition>,
 }
 
 impl Score {
@@ -123,24 +152,49 @@ impl Score {
 
         let mut slots = BTreeMap::new();
         let mut ops = Vec::new();
+        let mut audition = BTreeMap::new();
+        let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
         for id in order.into_iter().filter(|id| live.contains(id)) {
             let node = project.node(id).unwrap();
+            let mut feeds = project.connections.iter().filter(|c| c.to == id);
             if node.kind.output(Port::Out) == Some(Signal::Midi) {
+                let sources = if node.kind == NodeKind::Oscillator {
+                    audition.insert(
+                        id,
+                        Audition {
+                            destinations: Vec::new(),
+                            controls: Parameters::node(project, node, clock)?,
+                            audible: Audibility::new(project, id, &switches, clock)?,
+                        },
+                    );
+                    BTreeSet::from([id])
+                } else {
+                    feeds
+                        .flat_map(|c| ancestors[&c.from].iter().copied())
+                        .collect()
+                };
+                ancestors.insert(id, sources);
                 continue;
             }
-            let mut feeds = project.connections.iter().filter(|c| c.to == id);
             let mut incoming = Vec::new();
-            let mut audible = Vec::new();
+            let mut audible = Audibility::default();
             let mut part = None;
             if node.kind == NodeKind::Instrument {
                 let gates = feeds
                     .next()
-                    .map(|c| sequence.gates[&c.from].as_slice())
+                    .map(|c| {
+                        for source in &ancestors[&c.from] {
+                            audition
+                                .get_mut(source)
+                                .unwrap()
+                                .destinations
+                                .push(ops.len());
+                        }
+                        sequence.gates[&c.from].as_slice()
+                    })
                     .unwrap_or_default();
                 part = Some(Box::new(Part::new(Track::prepare(gates, clock)?)));
-                for &time in &switches {
-                    audible.push((clock.at(time)?, project.audible(id, time)));
-                }
+                audible = Audibility::new(project, id, &switches, clock)?;
             } else {
                 for cable in feeds {
                     incoming.push(Route {
@@ -167,6 +221,7 @@ impl Score {
             end,
             loop_range,
             ops,
+            audition,
             topology: Topology::new(project),
         })
     }

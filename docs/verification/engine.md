@@ -159,3 +159,16 @@ Two more live MIDI probes distinguish a muted contribution from the whole merged
 A fractional overlap of 0.1 frames initially retriggered the note when both endpoints rounded to frame 192.
 The renderer now retains the sounding voice across that boundary. A genuine touch still emits Off before On.
 All ten render tests passed after the change.
+
+## Transport and audition
+
+`cargo test --offline -p diva-engine --lib transport_tests` failed to import Player, then passed all seven tests.
+A two-bar run alternated 64, 127, 128, 256, 1,025 and 3-frame requests. Playback stopped exactly at frame 192,000.
+Tests covered loop wrap at frame 110 of a callback, silence after Pause and seek, and clearing a pending 40 ms echo.
+At a tempo and meter edit, 12,000 frames became 13,500 while remaining at 1/8 bar. The held release moved to frame 27,000.
+An incompatible replacement was rejected while playing. A prepared topology change preserved position and paused.
+A forced event overflow cleared the buffer and required explicit Play.
+
+A key previews its pitch once per connected Instrument through its normal audio paths.
+Oscillator velocity, Mute and Solo and the Instrument mix apply at the cursor. A scheduled note takes priority over an identical preview pitch.
+The preview stops on release or after 380 ms, including when playback is paused. It never advances the paused cursor.
