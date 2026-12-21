@@ -159,7 +159,11 @@ impl Workspace {
             Key::Enter => {
                 let edit = match onset {
                     Some(n) => Command::DeleteNote(pattern.id, n.id),
-                    None => Command::AddNote(pattern.id, Note::new(pitch, start, duration, 100)),
+                    None if start >= pattern.length => return true,
+                    None => Command::AddNote(
+                        pattern.id,
+                        Note::new(pitch, start, duration.min(pattern.length - start), 100),
+                    ),
                 };
                 let audition = roll.audition && onset.is_none();
                 if self.apply(edit) && audition {

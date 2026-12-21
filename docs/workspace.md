@@ -236,7 +236,7 @@ The roll shows one bar and octave at a time. Page through a pattern and choose a
 | Click or drag empty space | Insert velocity 100 and one grid step by default. Drag right for a longer gate. |
 | Drag body or right edge | Move in time and pitch or resize duration. Minimum one grid step for a new note. Keep the end within the pattern. Reject same-pitch intersections in one pattern. |
 | Click an existing note | Remove it. Escape cancels a drag. Undo restores one gesture. |
-| Use keyboard focus | Arrow keys move the cell cursor. Enter toggles an onset. Shift + Left or Right resizes an onset by one step. |
+| Use keyboard focus | Arrow keys move the cell cursor. Enter toggles an onset. In the last partial cell, the note stops at the pattern end. Shift + Left or Right resizes an onset by one step. |
 | Drag a velocity stem | Set the paired note to 1–127. Left and Right navigate stems. Up and Down adjust velocity. Collapse the lane without changing values. |
 | Use speaker or piano keys | Audition on entry defaults on. A key previews the pitch without inserting. Native preview uses the connected Instrument paths, respects the mix and stops on release or after 380 ms. |
 
@@ -276,7 +276,7 @@ Adding an Oscillator creates one row. The mockup gives it an empty, named patter
 
 In **Night Drive**, add an Oscillator. Drag from bar 5 to bar 13 in its new row. Choose **Bridge**. It fills bars 5–8. Press **⌘D** to fill bars 9–12. Choose **Make independent** on the second placement. Change a note and compare the two placements.
 
-Extend the first placement into a gap. The [shared pattern grows](signal-model.md#song-time) once the clip uses all available material. Other placements keep their lengths. Undo restores both lengths together.
+Move the second placement to bar 13. Extend the first placement by two bars into the gap. The [shared pattern grows](signal-model.md#song-time) once the clip uses all available material. Other placements keep their lengths. Undo restores both lengths together.
 
 Trim the second placement from the left. Only this placement starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement. Automation stays at absolute song time. Trim, source changes, Rate and Repeat operate on a single placement.
 

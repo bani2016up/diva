@@ -282,3 +282,46 @@ fn the_stopped_roll_names_zero_one_and_multiple_notes() {
         );
     }
 }
+
+#[test]
+fn keyboard_fills_only_the_remaining_time_at_a_fractional_pattern_extension() {
+    use diva_domain::Command;
+    let (mut rt, osc, pattern) = keyboard(vec![], 2);
+    let slice = rt.state.project().placements[0].id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::SetRate(slice, Time::new(1, 2))));
+        assert!(s.apply(Command::Trim(slice, Time::ZERO, Time::new(33, 8))));
+    });
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.project().pattern(pattern).unwrap().length,
+        Time::new(33, 16)
+    );
+    click(&mut rt, &format!("division-{osc}"));
+    click(&mut rt, "division-8");
+    for _ in 0..2 {
+        click(&mut rt, &format!("next-page-{osc}"));
+    }
+    rt.update(|_, tx| tx.focus(format!("roll-{osc}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let notes = &rt.state.project().pattern(pattern).unwrap().notes;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].start, notes[0].duration),
+        (Time::bars(2), Time::new(1, 16))
+    );
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().pattern(pattern).unwrap().notes.len(), 1);
+    assert!(rt.state.notice.is_none());
+    click(&mut rt, "undo");
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .notes
+            .is_empty()
+    );
+}
