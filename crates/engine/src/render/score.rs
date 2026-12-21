@@ -4,7 +4,7 @@ use super::{Parameters, voices::Part};
 use crate::{
     EngineError,
     clock::Clock,
-    schedule::{Sequence, Track},
+    schedule::{Sequence, Track, check_density, check_loop_density},
 };
 use diva_domain::{Id, NodeKind, Param, Port, Project, Signal, Target, Time};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -90,6 +90,89 @@ pub(super) struct Audition {
     pub audible: Audibility,
 }
 
+/// Inspect candidate loops without preparing samplers, DSP or display state.
+pub fn validate_loop(project: &Project, rate: u32) -> Result<(), EngineError> {
+    let clock = Clock::new(project, rate)?;
+    let bounds = clock.loop_frames(project.loop_range)?;
+    if bounds.is_some() {
+        RoutedMidi::prepare(project, clock, None, bounds)?;
+    }
+    Ok(())
+}
+
+/// One timed track per source. Each connected Instrument and each visible
+/// MIDI stream consumes those events independently, so charge every copy.
+struct RoutedMidi {
+    order: Vec<Id>,
+    sequence: Sequence,
+    tracks: BTreeMap<Id, Track>,
+}
+
+impl RoutedMidi {
+    fn prepare(
+        project: &Project,
+        clock: Clock,
+        range: Option<(Time, Time)>,
+        loop_range: Option<(u64, u64)>,
+    ) -> Result<Self, EngineError> {
+        let mut sequence = Sequence::compile(project)?;
+        if let Some((start, end)) = range {
+            for notes in sequence.gates.values_mut() {
+                notes.retain(|n| n.start >= start && n.start < end);
+            }
+        }
+        let mut order = project.topological_order()?;
+        let mut live = HashSet::from([project.master().id]);
+        let mut consumers = BTreeMap::<Id, usize>::new();
+        for &id in order.iter().rev() {
+            if !live.contains(&id) {
+                continue;
+            }
+            let instrument = project.node(id).unwrap().kind == NodeKind::Instrument;
+            for cable in project.connections.iter().filter(|c| c.to == id) {
+                live.insert(cable.from);
+                if instrument {
+                    *consumers.entry(cable.from).or_default() += 1;
+                }
+            }
+        }
+        order.retain(|id| live.contains(id));
+
+        let mut tracks = BTreeMap::new();
+        let mut frames = Vec::new();
+        let mut releases = 0;
+        for (&source, gates) in &sequence.gates {
+            let copies =
+                consumers.get(&source).copied().unwrap_or_default() + usize::from(range.is_none());
+            if copies == 0 {
+                continue;
+            }
+            let track = Track::prepare(gates, clock)?;
+            for event in &track.events {
+                frames.extend(std::iter::repeat_n(event.frame, copies));
+                if let Some((start, end)) = loop_range
+                    && event.velocity > 0
+                    && (start..end).contains(&event.frame)
+                    && event.end >= end
+                {
+                    releases += copies;
+                }
+            }
+            tracks.insert(source, track);
+        }
+        frames.sort_unstable();
+        check_density(&frames, |&at| at)?;
+        if let Some(bounds) = loop_range {
+            check_loop_density(&frames, bounds, releases)?;
+        }
+        Ok(Self {
+            order,
+            sequence,
+            tracks,
+        })
+    }
+}
+
 pub(crate) struct Score {
     pub topology: Topology,
     pub clock: Clock,
@@ -121,26 +204,8 @@ impl Score {
         } else {
             None
         };
-        let mut sequence = Sequence::compile(project)?;
-        if let Some((start, end)) = range {
-            for notes in sequence.gates.values_mut() {
-                notes.retain(|n| n.start >= start && n.start < end);
-            }
-        }
+        let midi = RoutedMidi::prepare(project, clock, range, loop_range)?;
         let end = clock.at(project.length)?;
-        let order = project.topological_order()?;
-        let mut live = HashSet::from([project.master().id]);
-        for &id in order.iter().rev() {
-            if live.contains(&id) {
-                live.extend(
-                    project
-                        .connections
-                        .iter()
-                        .filter(|c| c.to == id)
-                        .map(|c| c.from),
-                );
-            }
-        }
         let mut switches: Vec<Time> = project
             .curves
             .iter()
@@ -155,11 +220,10 @@ impl Score {
         switches.dedup();
 
         let mut slots = BTreeMap::new();
-        let mut event_frames = Vec::new();
         let mut ops = Vec::new();
         let mut audition = BTreeMap::new();
         let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
-        for id in order.into_iter().filter(|id| live.contains(id)) {
+        for id in midi.order {
             let node = project.node(id).unwrap();
             let mut feeds = project.connections.iter().filter(|c| c.to == id);
             if node.kind.output(Port::Out) == Some(Signal::Midi) {
@@ -185,7 +249,7 @@ impl Score {
             let mut audible = Audibility::default();
             let mut part = None;
             if node.kind == NodeKind::Instrument {
-                let gates = feeds
+                let track = feeds
                     .next()
                     .map(|c| {
                         for source in &ancestors[&c.from] {
@@ -195,11 +259,9 @@ impl Score {
                                 .destinations
                                 .push(ops.len());
                         }
-                        sequence.gates[&c.from].as_slice()
+                        midi.tracks[&c.from].clone()
                     })
                     .unwrap_or_default();
-                let track = Track::prepare(gates, clock)?;
-                event_frames.extend(track.events.iter().map(|event| event.frame));
                 part = Some(Box::new(Part::new(track)));
                 audible = Audibility::new(project, id, &switches, clock)?;
             } else {
@@ -223,13 +285,10 @@ impl Score {
             });
         }
         let activity = if range.is_none() {
-            super::activity::Activity::new(&sequence, clock)?
+            super::activity::Activity::new(&midi.sequence, midi.tracks)
         } else {
             Default::default()
         };
-        event_frames.extend(activity.frames());
-        event_frames.sort_unstable();
-        crate::schedule::check_density(&event_frames, |&at| at)?;
         Ok(Self {
             activity,
             clock,

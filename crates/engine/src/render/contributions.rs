@@ -34,10 +34,6 @@ impl Contributions {
         }
     }
 
-    pub fn events(&self) -> &[Event] {
-        &self.track.events
-    }
-
     pub fn active(&self) -> &[Event] {
         &self.held.notes
     }

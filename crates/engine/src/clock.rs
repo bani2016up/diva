@@ -80,12 +80,6 @@ impl Clock {
     }
 }
 
-/// Preflight a validated project's active loop before committing a transport edit.
-pub fn validate_loop(project: &Project, rate: u32) -> Result<(), EngineError> {
-    Clock::new(project, rate)?.loop_frames(project.loop_range)?;
-    Ok(())
-}
-
 /// Number of stereo frames in a bounded export. Round the total including tail once.
 pub fn frames_for_range(
     project: &Project,

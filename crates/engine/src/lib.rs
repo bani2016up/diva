@@ -11,8 +11,8 @@ pub use dsp::{SplitPreview, splitter_preview};
 mod render;
 mod sampler;
 mod schedule;
-pub use clock::{frames_for_range, validate_loop};
-pub use render::{Fault, Offline, PatchPaths};
+pub use clock::frames_for_range;
+pub use render::{Fault, Offline, PatchPaths, validate_loop};
 pub use sampler::{Instrument, Layout, PatchInfo, Sampler, inspect_patch};
 pub use schedule::{MidiGate, midi_preview};
 

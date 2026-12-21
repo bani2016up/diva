@@ -108,7 +108,7 @@ The same records passed at fixed 64, 127, 128 and 256 frames and repeating 64, 3
 The 96,000 boundary fell at offsets 115 and 0 in the 127 and 128 cases.
 Further tests cover half-frame rounding, one-frame minimum gates, 7/8, fractional tempo, trim, rate and velocity.
 MIDI tests cover transitive same-pitch intersections, touching intervals, stable wire order, mute/solo and Arpeggiator direction/bypass.
-Plans reject over 4,096 elementary transitions in a 128-frame window per MIDI feed.
+Plans reject over 4,096 elementary transitions in a 128-frame window across Instrument and MIDI display feeds.
 A 3,000-note sparse track passes. A 3,000-note burst fails preparation.
 
 ## D9, D11 and D15 processors
@@ -444,6 +444,40 @@ At 124 BPM in 4/4, [0.000003, 0.000006) spans one frame. [0.000006, 0.000012) co
 The tests cover 8–384 kHz, tempo and meter changes, one-frame wrapping, first Play, edits and structural replacement.
 Failed preparation retained the working transport. Disabled bounds remain usable. Full-song and custom exports ignore the active loop.
 All three tests and strict Clippy passed. The one-frame transport test observed no Rust heap work.
+
+### Density at the loop boundary
+
+A one-frame loop sustained nine pitches at 120 BPM. The first regression incorrectly accepted 4,608 transitions in 128 rendered frames.
+The former check saw the linear score once. The periodic check now includes every wrap, including releases forced on the last rendered frame.
+Each Instrument and each MIDI display consumes its own copy. The 4,097th transition must lie outside the current 128-frame window.
+Both checks run before activation. WAV export keeps its linear schedule.
+
+Tests accepted exactly 4,096 transitions and rejected 4,097, including wrapped remainders with a nonzero start.
+Eight pitches fit a one-frame cycle. At 16 frames all 128 pitches fit. Rejection preserved the previous plan.
+The independent review matched 28 brute-force counts. It observed 1,024 physical attacks and 1,024 releases for the eight-pitch case.
+The display accounted for another 2,048 transitions. No Rust heap work occurred on this path.
+All five loop checks, 81 engine tests overall, the nested lifecycle process and strict Clippy passed.
+
+A release harness checked 1, 4 and 32 bars at 48 kHz, with 201 checks per case on the two delivery projects.
+Enabled-loop preflight took at most 0.915 ms. The highest p95 was 0.669 ms for Night Drive and 0.790 ms for First Light.
+This measures control-side preparation without loading samplers.
+
+### Very short loop cost
+
+The independent release harness fed the same C4 onset into separate local stereo samplers with one shared Oscillator.
+The first Instrument also sent to Delay and Reverb. Each wrapped cycle resets the processors.
+The table gives the upper median and maximum elapsed microseconds for 12 unpaced calls after one warm-up, at 48 kHz with 128 frames.
+
+| Loop frames | One Instrument | Three Instruments | Seven Instruments |
+| ---: | ---: | ---: | ---: |
+| 96,000 | 17 / 35 | 29 / 32 | 50 / 56 |
+| 128 | 20 / 21 | 37 / 38 | 66 / 71 |
+| 16 | 63 / 64 | 144 / 151 | 292 / 303 |
+| 1 | 778 / 844 | 1,988 / 2,383 | 4,430 / 4,745 |
+
+Seven Instruments with a one-frame cycle use 2,048 transitions. All 12 calls exceeded the nominal 2,667 µs deadline, as in the original run.
+All other rows met the deadline. The probe found no Rust heap work and Stop produced silence.
+The transition budget limits schedule density. Device capacity still depends on processing cost, especially with sub-millisecond loops.
 
 ## Callback signal timing
 

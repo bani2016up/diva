@@ -107,3 +107,85 @@ fn disabling_repairs_an_unrepresentable_loop_without_blocking_a_custom_export() 
     assert!(status.playing && status.position > 0.);
     assert!(error.to_string().contains("Loop"), "{error}");
 }
+
+fn repeated_chord(pitches: u8, frames: i64) -> Project {
+    let (mut p, _, _) = reference();
+    p.placements.truncate(1);
+    p.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(frames, 96_000),
+    };
+    p.patterns[0].notes = (0..pitches)
+        .map(|pitch| Note::new(pitch, Time::ZERO, Time::new(1, 4), 80))
+        .collect();
+    p
+}
+
+#[test]
+fn repeated_attacks_and_forced_releases_share_one_preflight_budget() {
+    let patches = PatchPaths::new();
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    let mut status = AudioStatus::default();
+    let mut out = [[0.; 2]; 128];
+    // Two tracks (Instrument, visible MIDI) × two transitions × 8 × 128 = 4096.
+    for p in [repeated_chord(8, 1), repeated_chord(128, 16)] {
+        crate::validate_loop(&p, 48_000).unwrap();
+        control.update(&p, &patches).unwrap();
+        control.action(Action::Play);
+        no_heap(|| callback.render(&mut out));
+        control.poll(&mut status);
+        assert!(status.playing && status.position == 0.);
+    }
+    for mut p in [
+        repeated_chord(9, 1),
+        repeated_chord(33, 1),
+        repeated_chord(128, 15),
+    ] {
+        assert!(matches!(
+            control.update(&p, &patches),
+            Err(crate::EngineError::Density { limit: 4096 })
+        ));
+        assert!(matches!(
+            crate::validate_loop(&p, 48_000),
+            Err(crate::EngineError::Density { limit: 4096 })
+        ));
+        no_heap(|| callback.render(&mut out));
+        control.poll(&mut status);
+        assert!(status.playing && status.position == 0.);
+        let mut wav = Offline::new(&p, &patches, 48_000, Time::ZERO, p.length, 0.).unwrap();
+        assert_eq!(wav.read(&mut out).unwrap(), out.len());
+        p.loop_range.enabled = false;
+        crate::validate_loop(&p, 48_000).unwrap();
+        control.update(&p, &patches).unwrap();
+        control.action(Action::Play);
+        no_heap(|| callback.render(&mut out));
+        control.poll(&mut status);
+        assert!(status.playing && status.position > 0.);
+        control.update(&repeated_chord(8, 1), &patches).unwrap();
+        control.action(Action::Play);
+        no_heap(|| callback.render(&mut out));
+    }
+}
+
+#[test]
+fn wrapped_remainder_shares_the_inclusive_4096_transition_limit() {
+    // At 512 frames there is no complete cycle. The final and first frame
+    // clusters become adjacent at a wrap but are far apart on the timeline.
+    let mut frames = vec![100; 2048];
+    frames.extend([611; 2048]);
+    crate::schedule::check_loop_density(&frames, (100, 612), 0).unwrap();
+    frames.push(612); // Exclusive end. It will never fire.
+    crate::schedule::check_loop_density(&frames, (100, 612), 0).unwrap();
+    assert!(matches!(
+        crate::schedule::check_loop_density(&frames, (100, 612), 1),
+        Err(crate::EngineError::Density { limit: 4096 })
+    ));
+    // Two full 60-frame cycles plus an 8-frame remainder. One transition at
+    // offset 7 after the wrap takes the final cluster over budget.
+    let mut frames = vec![6; 682];
+    frames.extend([59; 683]); // 1365 × 3 = 4095
+    crate::schedule::check_loop_density(&frames, (0, 60), 0).unwrap();
+    frames.insert(682, 7); // preceding 59 to 7 now spans 9 frames, so 4097
+    assert!(crate::schedule::check_loop_density(&frames, (0, 60), 0).is_err());
+}

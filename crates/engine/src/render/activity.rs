@@ -2,8 +2,7 @@
 //! The mutable contribution trackers are private to the renderer.
 use super::{Fault, Window, contributions::Contributions};
 use crate::{
-    EngineError, MidiGate,
-    clock::Clock,
+    MidiGate,
     schedule::{Event, Sequence, Track},
 };
 use diva_domain::Id;
@@ -63,28 +62,22 @@ pub(super) struct Activity {
 }
 
 impl Activity {
-    pub fn frames(&self) -> impl Iterator<Item = u64> + '_ {
-        self.notes
-            .iter()
-            .flat_map(Contributions::events)
-            .map(|e| e.frame)
-    }
-
-    pub fn new(sequence: &Sequence, clock: Clock) -> Result<Self, EngineError> {
+    pub fn new(sequence: &Sequence, tracks: BTreeMap<Id, Track>) -> Self {
         let mut streams = Vec::new();
         let mut notes = Vec::new();
-        for (&source, gates) in &sequence.gates {
-            notes.push(Contributions::new(Track::prepare(gates, clock)?));
+        for (source, track) in tracks {
+            let gates = &sequence.gates[&source];
+            notes.push(Contributions::new(track));
             streams.push(Stream {
                 source,
                 gates: gates.iter().map(|g| g.preview()).collect(),
                 active: [const { AtomicUsize::new(0) }; 128],
             });
         }
-        Ok(Self {
+        Self {
             screen: Arc::new(MidiScreen { streams }),
             notes,
-        })
+        }
     }
 
     pub fn screen(&self) -> Arc<MidiScreen> {

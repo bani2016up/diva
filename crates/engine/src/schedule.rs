@@ -241,6 +241,34 @@ pub(crate) fn check_density<T>(events: &[T], at: impl Fn(&T) -> u64) -> Result<(
     Ok(())
 }
 
+/// Check the periodic extension without unrolling loops or allocating per wrap.
+/// The player releases remaining contributions after rendering the last frame.
+pub(crate) fn check_loop_density(
+    frames: &[u64],
+    (start, end): (u64, u64),
+    releases: usize,
+) -> Result<(), EngineError> {
+    let first = frames.partition_point(|&frame| frame < start);
+    let last = frames.partition_point(|&frame| frame < end);
+    let cycle = &frames[first..last];
+    let count = cycle.len() + releases;
+    if count == 0 {
+        return Ok(());
+    }
+    let frame_at = |index: usize| {
+        let frame = cycle.get(index % count).copied().unwrap_or(end - 1);
+        u128::from(frame) + (index / count) as u128 * u128::from(end - start)
+    };
+    // At every possible starting phase, the 4097th event must fall outside
+    // the same 128-frame window. Integer division includes all full cycles.
+    if (0..count).any(|i| frame_at(i + EVENT_BUDGET) - frame_at(i) < BLOCK as u128) {
+        return Err(EngineError::Density {
+            limit: EVENT_BUDGET,
+        });
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Event {
     /// Index in the logical MIDI stream, shared by every overlapping contribution.
@@ -254,7 +282,7 @@ pub(crate) struct Event {
     pub end: u64,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Track {
     pub events: Vec<Event>,
     pub max_held: usize,
