@@ -12,6 +12,7 @@ The [verification map](verification/acceptance.md) links the decisions to tests,
 | What opens first? | Night Drive starts at 9.3.1 with the reference mix. A new song has only Master. Saved songs reopen stopped at bar 1. | The [workspace](workspace.md#desktop-mockup) shows the demo. The [project contract](project.md#manual-projects) defines New and Open. |
 | Which file should I move? | Move the folder containing `project.diva.json` and any `Assets` directory. The HTML study has its own file format. | The native manifest keeps sample dependencies, stable identifiers and rational times. See [storage checks](verification/storage.md). |
 | How long can a song be? | New songs start at 32 bars. Placements can extend the song to a whole bar. Deletion keeps its length. | The fixed browser length is a [mock limit](workspace.md#project-menu-and-mock-limits). |
+| How short can a loop be? | Its rounded end must fall after its rounded start at the selected device rate. Use 48 kHz when offline. | [Absolute positions](verification/engine.md#loop-preflight) can round to the same frame even when rounding the duration would yield one frame. |
 | Where do the sounds come from? | The bundle carries 27 [FreePats banks](../assets/sounds/README.md) with 917 local sample files. A musician can also choose a local SFZ. | [The six specified banks](instruments.md#starter-selection) cover the reference roles. Extra keys, plucked instruments, winds, pads and percussion support complete arrangements. |
 | Why do Glass Keys and Studio Kit have special mappings? | Glass Keys extends to C4. Studio Kit places the four demo hits at MIDI 61, 64, 66 and 70. | The original banks left some Night Drive notes silent or played different hits. [The keyboard map](playing-sounds.md) preserves the existing MIDI. |
 | Why do two SFZ definitions change level? | Glass Keys adds 6 dB. Lately Bass subtracts 5 dB. The recordings and Night Drive control values remain intact. | The original bass exceeded the other parts by 8.80 and 10.04 dB RMS. See [stem and listening results](verification/library.md#listening-and-choices). |
@@ -55,6 +56,15 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   An asynchronous save marks only the revision it actually published. See [domain checks](verification/domain.md).
 - **New objects.** An Instrument can be wired while awaiting its first patch. A new curve begins with one point at the base value.
   Moving a point onto another replaces the destination and retains the dragged point's identity.
+- **Playing a new sound.** An empty piano roll can start in a playable octave of its connected Instrument.
+  Existing notes keep their pitches. The keyboard labels kit hits and distinguishes unmapped keys. See the [sound guide](playing-sounds.md).
+- **Native window.** Standard macOS window controls sit in their own titlebar above Project.
+  A shared overlay hid part of the menu on launch. At very small scales the editor keeps sockets inside their available space.
+  Return cables turn around their nodes so the wire opens the expected inspector. See [the fresh project test](verification/session.md#regression-and-limits).
+- **Loop resolution.** Disabled bounds keep their exact fractions. A tempo or meter change that collapses an active loop is rejected before commit.
+  Incompatible bounds after a device change remain editable. Full-song and custom exports ignore the active loop.
+- **Overload recovery.** If the 64-command desktop queue fills, the editor requests a pause and retains the latest document and cursor.
+  The next explicit Play or audition sends that state to the engine before making sound. Playback never resumes automatically.
 - **Project commands.** The toolbar Project menu and native File menu share the same actions. Both example songs open in temporary storage.
   Save As uses a new or empty child folder and keeps the project name. Rename Project changes the name separately.
 - **Portable imports.** Each new bank receives a unique directory. The SFZ collector resolves paths beside their declaring definition and handles nested includes.
