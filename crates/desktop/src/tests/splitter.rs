@@ -274,3 +274,78 @@ fn a_quiet_instrument_gets_a_labeled_display_scale_without_changing_samples_or_m
         assert_eq!(reading.waveform, vec![-sample, sample, 0.]);
     }
 }
+
+#[test]
+fn the_three_direct_comparison_plots_cover_the_same_interval_for_each_effect() {
+    let (mut rt, split, _, _, _) = direct_pair();
+    for effect in Effect::ALL {
+        click(&mut rt, &format!("split-effect-{split}"));
+        click(&mut rt, &format!("split-{effect:?}"));
+        let millis = match effect {
+            Effect::Delay | Effect::Reverb => 1500,
+            _ => 158,
+        };
+        let view = rt.a11y_json();
+        for channel in ["A", "B", "Sum"] {
+            let comparison = format!("{channel} comparison · {millis} ms");
+            assert!(
+                view.contains(&comparison),
+                "missing {comparison} for {effect:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_blender_without_a_direct_pair_shows_its_measured_output_when_available() {
+    let mut p = Project::new("Live sum");
+    let single = Node::new(NodeKind::Instrument, "Bass", 320., 430.);
+    let blend = Node::new(NodeKind::Blender, "Mix", 880., 430.);
+    let id = blend.id;
+    let input = Connection::new(&single, Port::Out, &blend, 0);
+    let output = Connection::new(&blend, Port::Out, p.master(), 0);
+    let cable = output.id;
+    p.nodes.extend([single, blend]);
+    p.connections.extend([input, output]);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("header-{id}"));
+    assert!(rt.find(&format!("sum-unavailable-{id}")).is_some());
+    rt.update(|s, tx| {
+        s.status.signals.insert(
+            cable,
+            diva_engine::MeterReading {
+                peak_db: [-6., -8.],
+                waveform: vec![0.1, 0., 0.4, -0.05],
+                ..Default::default()
+            },
+        );
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.find(&format!("sum-live-{id}")).is_some());
+    assert!(rt.find(&format!("sum-unavailable-{id}")).is_none());
+    assert!(!rt.a11y_json().contains("Matches input"));
+}
+
+#[test]
+fn equal_swatch_colors_never_hide_distinct_instruments_feeding_a_shared_processor() {
+    let mut p = Project::new("Return");
+    let mut keys = Node::new(NodeKind::Instrument, "Copper Keys", 270., 50.);
+    let mut bass = Node::new(NodeKind::Instrument, "Muted Bass", 270., 440.);
+    keys.color = 2;
+    bass.color = keys.color;
+    let eq = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 650., 50.);
+    let room = Node::new(NodeKind::Effect(Effect::Reverb), "Room", 1080., 320.);
+    let id = room.id;
+    p.connections.extend([
+        Connection::new(&keys, Port::Out, &eq, 0),
+        Connection::new(&eq, Port::Out, &room, 0),
+        Connection::new(&bass, Port::Out, &room, 0),
+    ]);
+    p.nodes.extend([keys, bass, eq, room]);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("header-{id}"));
+    assert_eq!(rt.state.project().branch_color(id), None);
+    assert!(rt.a11y_json().contains("Room · Copper Keys + Muted Bass"));
+    assert!(rt.find(&format!("shared-sources-{id}")).is_some());
+}

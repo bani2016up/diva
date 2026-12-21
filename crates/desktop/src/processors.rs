@@ -16,7 +16,7 @@ pub(super) fn small(value: impl Into<String>) -> El {
 impl Workspace {
     pub fn processor_view(&self, node: &Node, w: f32, h: f32) -> El {
         let id = node.id;
-        let body = el().absolute(0., 0.).size(w, h);
+        let mut body = el().absolute(0., 0.).size(w, h);
         let mut body = match node.kind {
             NodeKind::Oscillator => body.child(self.piano_view(id)).child(
                 self.compact_range(Target::Node(id, Param::VelocityScale), 136.)
@@ -24,7 +24,30 @@ impl Workspace {
             ),
             NodeKind::Instrument => self.instrument(body, id),
             NodeKind::Effect(effect) => {
-                body.child(self.fx_controls(id, effect, w, 112.).absolute(0., 30.))
+                let sources = self.project().branch_instruments(id);
+                let mut top = 30.;
+                if sources.len() > 1 {
+                    let names = sources
+                        .into_iter()
+                        .map(|n| n.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" + ");
+                    let title = format!("{} · {names}", node.name);
+                    body = body.child(
+                        el().key(format!("shared-sources-{id}"))
+                            .role("group")
+                            .label(&title)
+                            .help(title)
+                            .absolute(8., 30.)
+                            .size(w - 16., 14.)
+                            .child(small(names).w(w - 16.).color(rgb(NEUTRAL))),
+                    );
+                    top += 14.;
+                }
+                body.child(
+                    self.fx_controls(id, effect, w, 142. - top)
+                        .absolute(0., top),
+                )
             }
             NodeKind::Master => self.master_levels(body, id, w).child(
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)

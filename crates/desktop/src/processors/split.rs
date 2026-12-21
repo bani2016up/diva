@@ -9,7 +9,7 @@ use crate::{
 };
 use diva_domain::{Command, Effect, Id, NodeKind, Param, Port, Project, Target};
 use diva_engine::{SplitPreview, splitter_preview};
-use rune::{El, Tx, el};
+use rune::{Color, El, Tx, el};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 pub fn direct_splitter(project: &Project, blend: Id) -> Option<Id> {
@@ -20,6 +20,27 @@ pub fn direct_splitter(project: &Project, blend: Id) -> Option<Id> {
         return None;
     }
     (project.node(a.from)?.kind == NodeKind::Splitter).then_some(a.from)
+}
+
+fn comparison_plot(
+    channel: &str,
+    effect: Effect,
+    samples: &[f32],
+    [w, h]: [f32; 2],
+    color: Color,
+    scale: f32,
+) -> El {
+    let count = match effect {
+        Effect::Delay | Effect::Reverb => 12000,
+        _ => 1260,
+    };
+    let samples = &samples[..count.min(samples.len())];
+    let millis = (samples.len() + 4) / 8;
+    let title = format!("{channel} comparison · {millis} ms");
+    trace(samples, w, h, color, scale)
+        .role("img")
+        .label(&title)
+        .help(format!("{title} · Synthetic 8 kHz note"))
 }
 
 struct Entry {
@@ -120,11 +141,6 @@ impl Workspace {
         let Some(plot) = self.comparison(id, None) else {
             return body;
         };
-        let count = if matches!(effect, Effect::Delay | Effect::Reverb) {
-            12000
-        } else {
-            1260
-        };
         let scale = plot
             .a
             .iter()
@@ -148,9 +164,8 @@ impl Workspace {
                         .color(tint),
                 )
                 .child(
-                    trace(&data[..count], 145., 45., tint, scale)
-                        .absolute(168., y + 21.)
-                        .help("Synthetic 8 kHz comparison note"),
+                    comparison_plot(port, effect, data, [145., 45.], tint, scale)
+                        .absolute(168., y + 21.),
                 );
         }
         body
@@ -204,6 +219,7 @@ impl Workspace {
         body = body
             .child(el().absolute(0., y - 2.).size(w, 1.).fill(rgb(LINE)))
             .child(label("Sum").absolute(8., y + 4.).color(rgb(NEUTRAL)));
+        let color = tint(self.project().branch_color(id));
         if let Some(split) = direct_splitter(self.project(), id)
             && let Some(plot) = self.comparison(split, Some(id))
         {
@@ -212,7 +228,7 @@ impl Workspace {
             } else {
                 ("modified", "Modified sum")
             };
-            let color = tint(self.project().branch_color(id));
+            let effect = Effect::ALL[self.value(Target::Node(split, Param::Effect)) as usize];
             body = body
                 .child(
                     small(title)
@@ -224,7 +240,47 @@ impl Workspace {
                             plot.difference
                         )),
                 )
-                .child(trace(&plot.sum, w - 16., 40., color, 1.).absolute(8., y + 23.));
+                .child(
+                    comparison_plot("Sum", effect, &plot.sum, [w - 16., 40.], color, 1.)
+                        .absolute(8., y + 23.),
+                );
+        } else {
+            // The live analyzer reads cables after send. State the actual observation point.
+            let output = self
+                .project()
+                .connections
+                .iter()
+                .filter(|e| e.from == id)
+                .find_map(|e| {
+                    self.status
+                        .signals
+                        .get(&e.id)
+                        .filter(|r| !r.waveform.is_empty())
+                        .map(|r| (e.id, r))
+                });
+            let (key, label, data, help) = if let Some((cable, reading)) = output {
+                (
+                    "live",
+                    "Live · after send",
+                    reading.waveform.as_slice(),
+                    self.route_title(cable),
+                )
+            } else {
+                (
+                    "unavailable",
+                    "Unavailable",
+                    &[][..],
+                    "Connect an output and enable signal analysis to view the sum.".into(),
+                )
+            };
+            body = body
+                .child(small(label).absolute(91., y + 5.).color(rgb(MUTED)))
+                .child(
+                    trace(data, w - 16., 40., color, 1.)
+                        .key(format!("sum-{key}-{id}"))
+                        .absolute(8., y + 23.)
+                        .help(help),
+                );
         }
         body
     }
