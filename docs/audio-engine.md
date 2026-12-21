@@ -59,7 +59,9 @@ A changed recording binding invalidates that node's processor even when another 
 The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
 `DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
 The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
-All placements of one asset share the same immutable buffer. Live updates reuse unchanged files within the same project.
+All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
+On a cache miss, verify byte length and SHA-256 against the manifest. Decode from the same open file and check for changes before publishing.
+Waveform generation uses the same verification. A byte-identical replacement is valid. A different recording at the same path fails preparation and leaves the previous plan intact.
 The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute at 48 kHz.
 A long recording needs proportionally more preparation time and memory. Offline export prepares its own buffers.
 Failed allocation or decoding rejects the candidate before it reaches the callback.

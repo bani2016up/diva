@@ -186,7 +186,7 @@ impl Controller {
 }
 
 #[test]
-fn audio_player_reuses_each_unchanged_buffer_and_reloads_only_the_replaced_file() {
+fn audio_player_rejects_changed_files_and_accepts_identical_replacements() {
     let dir = tempfile::tempdir().unwrap();
     let (project, paths) = crate::audio_player_tests::song(dir.path());
     let a = project.audio_placements[0].recording;
@@ -200,8 +200,27 @@ fn audio_player_reuses_each_unchanged_buffer_and_reloads_only_the_replaced_file(
     };
     let [first_a, first_b] = buffers(&control);
     let changed = dir.path().join("changed.wav");
-    std::fs::copy(&paths[&a], &changed).unwrap();
-    std::fs::rename(changed, &paths[&b]).unwrap();
+    let original = std::fs::read(&paths[&b]).unwrap();
+    let mut same_size = original.clone();
+    same_size[44..48].copy_from_slice(&[0x01, 0, 0xff, 0xff]);
+    let mut gain = project.clone();
+    gain.nodes[1]
+        .controls
+        .insert(diva_domain::Param::Volume, -6.);
+    for invalid in [std::fs::read(&paths[&a]).unwrap(), same_size] {
+        std::fs::write(&changed, invalid).unwrap();
+        std::fs::rename(&changed, &paths[&b]).unwrap();
+        assert!(
+            control.update(&gain, &paths).is_err(),
+            "another recording was accepted under B's asset ID"
+        );
+        assert_eq!(buffers(&control), [first_a, first_b]);
+        control.action(Action::PlayFrom(project.audio_placements[1].start));
+        crate::live_tests::no_heap(|| callback.render(&mut out));
+        assert_eq!(out[0], [-2. / 32768., 2. / 32768.]);
+    }
+    std::fs::write(&changed, original).unwrap();
+    std::fs::rename(&changed, &paths[&b]).unwrap();
     assert_eq!(control.update(&project, &paths).unwrap(), Edit::Plan);
     let [second_a, second_b] = buffers(&control);
     assert_eq!(
@@ -214,5 +233,5 @@ fn audio_player_reuses_each_unchanged_buffer_and_reloads_only_the_replaced_file(
     );
     control.action(Action::PlayFrom(project.audio_placements[1].start));
     crate::live_tests::no_heap(|| callback.render(&mut out));
-    assert_eq!(out[0], [1. / 32768., -1. / 32768.]);
+    assert_eq!(out[0], [-2. / 32768., 2. / 32768.]);
 }

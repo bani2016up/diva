@@ -1,7 +1,7 @@
 use crate::project::Source;
 use crate::{ProjectFiles, RecordingWaveform, Result, StorageError};
 use diva_domain::{Asset, AssetKind, Id, Patch, Project};
-use sha2::{Digest, Sha256};
+use diva_engine::asset_digest;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -98,23 +98,9 @@ pub(crate) fn check_paths(project: &Project, root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn digest(path: &Path) -> Result<(u64, String)> {
-    let mut reader = File::open(path)?;
-    let mut hash = Sha256::new();
-    let bytes = io::copy(&mut reader, &mut hash)?;
-    Ok((bytes, format!("{:x}", hash.finalize())))
-}
-
 fn verify_bytes(asset: &Asset, path: &Path) -> Result<()> {
-    let meta = fs::metadata(path)?;
-    let mismatch = |reason: &str| StorageError::Asset(path.into(), reason.into());
-    if !meta.is_file() || meta.len() != asset.bytes {
-        return Err(mismatch("Unexpected file type or byte length"));
-    }
-    if !digest(path)?.1.eq_ignore_ascii_case(&asset.checksum) {
-        return Err(mismatch("SHA-256 checksum mismatch"));
-    }
-    Ok(())
+    diva_engine::with_verified_asset(asset, path, |_| Ok(()))
+        .map_err(|error| StorageError::Asset(path.into(), error.to_string()))
 }
 
 fn invalid_recording(path: &Path, error: io::Error) -> StorageError {
@@ -234,7 +220,7 @@ impl ProjectFiles {
                 fs::copy(file.source, &path)?;
                 (Id::new(), AssetKind::Sample)
             };
-            let (bytes, checksum) = digest(&path)?;
+            let (bytes, checksum) = asset_digest(&path)?;
             assets.push(Asset {
                 id,
                 kind,
@@ -277,7 +263,7 @@ impl ProjectFiles {
         let path = format!("Assets/{id}/{name}");
         let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
         let target = safe_path(directory.path(), &path)?;
-        let (bytes, checksum) = digest(source)?;
+        let (bytes, checksum) = asset_digest(source)?;
         let asset = Asset {
             id,
             kind: AssetKind::Recording,
@@ -312,11 +298,10 @@ impl ProjectFiles {
         for asset in &project.assets {
             let result = self
                 .asset_root(asset)
-                .and_then(|root| safe_path(root, &asset.path))
-                .and_then(|path| verify_bytes(asset, &path).map(|_| path));
+                .and_then(|root| safe_path(root, &asset.path));
             if asset.kind == AssetKind::Recording {
                 match result.and_then(|path| {
-                    let waveform = RecordingWaveform::read(&path)
+                    let waveform = RecordingWaveform::read(asset, &path)
                         .map_err(|error| invalid_recording(&path, error))?;
                     Ok((path, waveform))
                 }) {
@@ -337,7 +322,7 @@ impl ProjectFiles {
                             .collect(),
                     }),
                 }
-            } else if let Err(error) = result {
+            } else if let Err(error) = result.and_then(|path| verify_bytes(asset, &path)) {
                 let affected: Vec<_> = project
                     .nodes
                     .iter()

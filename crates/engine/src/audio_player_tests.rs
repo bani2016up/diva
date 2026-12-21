@@ -5,6 +5,7 @@ use crate::{
     render::{Plan, Player},
 };
 use diva_domain::*;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
@@ -31,14 +32,14 @@ fn marked(
         bytes.extend(v.to_le_bytes());
         bytes.extend((-v).to_le_bytes());
     }
-    fs::write(&path, bytes).unwrap();
+    fs::write(&path, &bytes).unwrap();
     let id = Id::new();
     p.assets.push(Asset {
         id,
         kind: AssetKind::Recording,
         path: format!("Assets/{id}/{name}.wav"),
         bytes: u64::from(size) + 44,
-        checksum: "a".repeat(64),
+        checksum: format!("{:x}", Sha256::digest(&bytes)),
         patches: vec![],
     });
     paths.insert(id, path);
@@ -298,4 +299,29 @@ fn an_unrenderable_audio_window_fails_preflight_before_replacing_the_playing_sco
         crate::validate_schedule(&project, 48_000),
         Err(crate::EngineError::Timing)
     ));
+}
+
+#[test]
+fn audio_player_rejects_mismatched_asset_identity_on_first_load_and_cached_edits() {
+    let dir = tempdir().unwrap();
+    let (project, paths) = song(dir.path());
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Plan);
+    audio.render(&mut [[0.; 2]; 1]);
+    for size in [true, false] {
+        let mut bad = project.clone();
+        if size {
+            bad.assets[0].bytes += 1;
+        } else {
+            bad.assets[0].checksum = "0".repeat(64);
+        }
+        assert!(
+            Plan::new(&bad, &paths, 48_000, None).is_err(),
+            "initial load, bad size {size}"
+        );
+        assert!(
+            ui.update(&bad, &paths).is_err(),
+            "cached load, bad size {size}"
+        );
+    }
 }

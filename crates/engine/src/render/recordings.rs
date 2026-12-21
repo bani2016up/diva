@@ -1,42 +1,51 @@
 //! Native-rate PCM is prepared off the audio thread. Every placement
 //! holds an immutable reference. The render thread only reads the selected span.
 use super::{Frame, PatchPaths, Window};
-use crate::{EngineError, clock::Clock, decode_recording, inspect_recording};
-use diva_domain::{Id, Project, Time};
+use crate::{EngineError, clock::Clock, sampler::read_recording, with_verified_asset};
+use diva_domain::{Asset, Id, Project, Time};
 use std::collections::BTreeMap;
+use std::io::{self, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
 struct Recording {
+    asset: Asset,
     samples: Vec<Frame>,
     rate: u32,
 }
 
 impl Recording {
-    fn load(path: &Path) -> Result<Self, EngineError> {
-        let failure = |reason: String| EngineError::Patch {
-            path: path.into(),
-            reason,
-        };
-        let info = inspect_recording(path).map_err(|e| failure(e.to_string()))?;
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(info.frames as usize)
-            .map_err(|_| failure("Not enough memory to prepare this recording".into()))?;
-        let decoded = decode_recording(path, |chunk| {
-            if samples.len() + chunk.len() <= info.frames as usize {
-                samples.extend_from_slice(chunk);
+    fn load(asset: &Asset, path: &Path) -> Result<Self, EngineError> {
+        with_verified_asset(asset, path, |mut file| {
+            let info = read_recording(path, file.try_clone()?, None)?;
+            let mut samples = Vec::new();
+            samples
+                .try_reserve_exact(info.frames as usize)
+                .map_err(|_| io::Error::other("Not enough memory to prepare this recording"))?;
+            file.rewind()?;
+            let decoded = read_recording(
+                path,
+                file.try_clone()?,
+                Some(&mut |chunk| {
+                    if samples.len() + chunk.len() <= info.frames as usize {
+                        samples.extend_from_slice(chunk);
+                    }
+                }),
+            )?;
+            if decoded != info || samples.len() as u64 != info.frames {
+                return Err(io::Error::other(
+                    "The recording changed while it was being prepared",
+                ));
             }
+            Ok(Self {
+                asset: asset.clone(),
+                samples,
+                rate: info.sample_rate,
+            })
         })
-        .map_err(|e| failure(e.to_string()))?;
-        if decoded != info || samples.len() as u64 != info.frames {
-            return Err(failure(
-                "The recording changed while it was being prepared".into(),
-            ));
-        }
-        Ok(Self {
-            samples,
-            rate: info.sample_rate,
+        .map_err(|error| EngineError::Patch {
+            path: path.into(),
+            reason: error.to_string(),
         })
     }
 }
@@ -63,13 +72,21 @@ impl Recordings {
             if loaded.contains_key(&id) {
                 continue;
             }
-            let data = if let Some(data) = previous(id).and_then(|cache| cache.0.get(&id)) {
+            let asset = project
+                .assets
+                .iter()
+                .find(|asset| asset.id == id)
+                .ok_or_else(|| EngineError::Dependency(format!("Recording {id}")))?;
+            let data = if let Some(data) = previous(id)
+                .and_then(|cache| cache.0.get(&id))
+                .filter(|data| data.asset == *asset)
+            {
                 Arc::clone(data)
             } else {
                 let path = paths
                     .get(&id)
                     .ok_or_else(|| EngineError::Dependency(format!("Recording {id}")))?;
-                Arc::new(Recording::load(path)?)
+                Arc::new(Recording::load(asset, path)?)
             };
             loaded.insert(id, data);
         }

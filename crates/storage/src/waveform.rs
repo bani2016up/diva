@@ -1,5 +1,5 @@
 //! A small worker-generated display of a verified recording. Never serialized.
-use diva_engine::{RecordingInfo, decode_recording};
+use diva_engine::{RecordingInfo, decode_verified_recording};
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -13,12 +13,12 @@ pub struct RecordingWaveform {
 }
 
 impl RecordingWaveform {
-    pub(crate) fn read(path: &Path) -> io::Result<Self> {
+    pub(crate) fn read(asset: &diva_domain::Asset, path: &Path) -> io::Result<Self> {
         const LIMIT: usize = 1024;
         let mut peaks: Vec<[f32; 2]> = Vec::with_capacity(LIMIT);
         let mut frames_per_bin = 1;
         let mut count = 0u64;
-        let info = decode_recording(path, |chunk| {
+        let info = decode_verified_recording(asset, path, |chunk| {
             for &[left, right] in chunk {
                 if count.is_multiple_of(frames_per_bin) {
                     // Unknown duration (including FLAC without a sample count).

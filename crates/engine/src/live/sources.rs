@@ -1,37 +1,11 @@
 //! Storage validates the collected manifest and checksums. Before reusing a
 //! processor, detect in-place edits and same-path replacements of any source.
+use crate::asset::Stamp;
 use crate::{EngineError, PatchPaths, render::Slots, sampler::read_bank};
 use diva_domain::{Id, Project};
 use std::collections::BTreeMap;
-use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    volume: u64,
-    inode: u64,
-    bytes: u64,
-    changed: (i64, i64),
-    modified: (i64, i64),
-}
-
-impl Stamp {
-    fn at(path: &Path) -> Result<Self, EngineError> {
-        let metadata = fs::metadata(path).map_err(|error| EngineError::Patch {
-            path: path.to_path_buf(),
-            reason: error.to_string(),
-        })?;
-        Ok(Self {
-            volume: metadata.dev(),
-            inode: metadata.ino(),
-            bytes: metadata.len(),
-            changed: (metadata.ctime(), metadata.ctime_nsec()),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-        })
-    }
-}
 
 #[derive(PartialEq, Eq)]
 struct Version {
