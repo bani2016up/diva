@@ -170,6 +170,7 @@ The timeline keeps the height the musician chose. Drag its top edge or click **T
 
 Press **⌘,** and choose **Autosave…**. Select the interval and the number of copies per project, then click **Apply**.
 **Audio Settings** returns to the device controls without applying the autosave draft.
+If preferences could not be read, **Apply** stays disabled. Choose and apply an output in **Audio Settings** before editing autosave preferences.
 See [project snapshots](project.md#autosaves) for storage and reopening.
 
 ## Timeline

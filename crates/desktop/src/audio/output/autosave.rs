@@ -94,10 +94,14 @@ impl Workspace {
                     .color(rgb(MUTED)),
             )
             .child(
-                label("Use Save As for an example before relying on autosave.")
-                    .absolute(18., 205.)
-                    .w(460.)
-                    .color(rgb(MUTED)),
+                label(if self.output.suspended {
+                    "Choose an output in Audio Settings before saving preferences."
+                } else {
+                    "Use Save As for an example before relying on autosave."
+                })
+                .absolute(18., 205.)
+                .w(460.)
+                .color(rgb(MUTED)),
             )
             .child(
                 button("autosave-back", "Audio Settings")
@@ -122,6 +126,8 @@ impl Workspace {
                 primary_button("autosave-apply", "Apply")
                     .absolute(382., 246.)
                     .size(96., 30.)
+                    .disabled(self.output.suspended)
+                    .opacity(if self.output.suspended { 0.45 } else { 1. })
                     .child(label("Apply").color(rgb(WELL)))
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         s.files.autosave.configure(settings);

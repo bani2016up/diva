@@ -429,3 +429,28 @@ fn autosave_settings_persist_without_reconfiguring_the_audio_device() {
     assert_eq!(next.files.autosave.settings.minutes, 5);
     assert_eq!(next.files.autosave.settings.keep, 100);
 }
+
+#[test]
+fn autosave_settings_explain_a_suspended_preferences_file_and_keep_it_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, b"broken").unwrap();
+    let mut rt = run_workspace();
+    assert!(!rt.state.restore_preferences(path.clone()));
+    click(&mut rt, "output-status");
+    click(&mut rt, "output-autosave");
+    click(&mut rt, "autosave-interval");
+    click(&mut rt, "minutes-1");
+    click(&mut rt, "autosave-apply");
+    assert!(rt.find("autosave-settings").is_some());
+    assert_eq!(rt.state.files.autosave.settings.minutes, 5);
+    assert!(rt.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|s| s.contains("Choose an output in Audio Settings"))
+            && !e.text_cut
+    }));
+    click(&mut rt, "autosave-back");
+    assert!(rt.find("audio-settings").is_some());
+    assert_eq!(std::fs::read(path).unwrap(), b"broken");
+}
