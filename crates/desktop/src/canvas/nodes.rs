@@ -100,10 +100,31 @@ impl Workspace {
             .map(|node| node.id)
     }
 
+    fn frame_visible(&self, id: Id) -> bool {
+        let Some(node) = self.project().node(id) else {
+            return false;
+        };
+        let rect = Rect::node(
+            node,
+            self.project()
+                .connections
+                .iter()
+                .filter(|c| c.to == id)
+                .count(),
+        );
+        let camera = self.canvas.camera();
+        let [w, h] = self.canvas.size.get();
+        let [x, y] = camera.screen([rect.x, rect.y]);
+        x < w && y < h && x + rect.w * camera.zoom > 0. && y + rect.h * camera.zoom > 0.
+    }
+
     pub fn frame_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if event.key == Key::Enter
+            && !tx.key_repeat()
+            && tx.focus_visible()
             && event.mods == rune::Mods::NONE
             && let Some(id) = self.focused_frame(tx)
+            && self.frame_visible(id)
             && !self.pointer_held.get()
             && !self.canvas.pan_tool
             && !self.canvas.routing.connecting()
@@ -139,7 +160,7 @@ impl Workspace {
         };
         // A modal can restore an old focus path. Navigation alone must never
         // stand in for an explicit, highlighted canvas selection.
-        if !self.canvas.members.contains(&active) {
+        if !self.canvas.members.contains(&active) || !self.frame_visible(active) {
             return true;
         }
         let master = self.project().master().id;

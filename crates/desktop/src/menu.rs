@@ -185,8 +185,9 @@ impl Workspace {
         let mut menu = Menu::new("Find a node").searchable();
         for node in &self.project().nodes {
             let id = node.id;
-            menu = menu.item(format!("find-{id}"), &node.name, false, move |s, _| {
-                s.focus_node(id)
+            menu = menu.item(format!("find-{id}"), &node.name, false, move |s, tx| {
+                s.focus_node(id);
+                tx.focus(format!("node-{id}"), true);
             });
         }
         menu.show(self, tx);

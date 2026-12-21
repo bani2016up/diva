@@ -65,7 +65,29 @@ fn command_delete_cannot_return_to_a_different_node_after_accepting_search() {
     key(&mut rt, Key::Enter, Mods::NONE);
     assert!(rt.find("menu-filter").is_none());
     assert!(rt.find("back-to-graph").is_some());
+    rt.physical_key_input(
+        rune::PhysicalInput::Key {
+            key: rune::PhysicalKeyCode::Enter,
+            mods: Mods::NONE,
+            pressed: true,
+            repeat: true,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        rune::KeyEvent {
+            key: Key::Enter,
+            mods: Mods::NONE,
+        },
+        None,
+    );
+    rt.frame(0.);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert!(
+        rt.state.project().node(id).is_some(),
+        "held Return selected the old node"
+    );
     key(&mut rt, Key::Home, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
     key(&mut rt, Key::Backspace, Mods::CMD);
     assert!(rt.state.project().node(id).is_some());
 }
