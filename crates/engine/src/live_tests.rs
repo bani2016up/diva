@@ -646,6 +646,10 @@ fn master_meter_follows_the_audible_master_independent_of_cable_visibility_and_r
     ui.poll(&mut status);
     assert_eq!(status.programme.frames, 24111);
     ui.action(Action::ResetMeter);
+    for _ in 0..3 {
+        ui.poll(&mut status);
+        assert_eq!(status.programme, crate::MasterReading::default());
+    }
     no_heap(|| audio.render(&mut out[..3000]));
     ui.poll(&mut status);
     assert_eq!(status.programme.frames, 3000);
@@ -658,6 +662,13 @@ fn master_meter_follows_the_audible_master_independent_of_cable_visibility_and_r
     no_heap(|| audio.render(&mut out[..123]));
     ui.poll(&mut status);
     assert_eq!(status.programme.frames, 123);
+    ui.action(Action::ResetMeter);
+    ui.action(Action::ResetMeter);
+    ui.poll(&mut status);
+    assert_eq!(status.programme, crate::MasterReading::default());
+    no_heap(|| audio.render(&mut out[..123]));
+    ui.poll(&mut status);
+    assert_eq!(status.programme, crate::MasterReading::default());
     ui.action(Action::Play);
     no_heap(|| audio.render(&mut out[..512]));
     ui.poll(&mut status);

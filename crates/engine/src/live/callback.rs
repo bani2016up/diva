@@ -105,7 +105,8 @@ impl Callback {
         }
     }
 
-    fn apply_pending(&mut self) -> Option<Fault> {
+    fn apply_pending(&mut self) -> (Option<Fault>, u64) {
+        let mut resets = 0;
         let emergency = self.progress.overflow.swap(0, Relaxed);
         let mut fault = (emergency != 0).then_some(Fault::Overflow);
         // Keep one spare retirement slot even if an emergency clear follows.
@@ -130,6 +131,9 @@ impl Callback {
                     }
                 }
                 Message::Transport(action) => {
+                    if matches!(action, Action::ResetMeter) {
+                        resets += 1;
+                    }
                     if fault.is_none() {
                         self.transport(*action)
                     }
@@ -145,11 +149,11 @@ impl Callback {
         } else if emergency & STOP != 0 {
             self.transport(Action::Stop);
         }
-        fault
+        (fault, resets)
     }
 
     pub fn render(&mut self, out: &mut [Frame]) {
-        let mut failure = self.apply_pending();
+        let (mut failure, resets) = self.apply_pending();
         if let Some(graph) = &mut self.graph {
             let before = graph.levels.now();
             let active = graph.player.active();
@@ -185,6 +189,11 @@ impl Callback {
             out.fill([0.; 2]);
             self.progress.position.store(0, Relaxed);
             self.progress.playing.store(false, Relaxed);
+        }
+        if resets != 0 {
+            self.progress
+                .meter_resets
+                .fetch_add(resets, std::sync::atomic::Ordering::Release);
         }
         self.progress.epoch.store(self.feed.epoch(), Relaxed);
         self.progress.skipped.store(self.feed.skipped(), Relaxed);

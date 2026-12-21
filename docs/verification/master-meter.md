@@ -54,6 +54,7 @@ cargo test --locked -p diva-desktop -- master_meter the_toolbar_matches
 
 - [Live tests](../../crates/engine/src/live_tests.rs) compare the actual post-gain samples with a separate meter and count heap events during callback processing.
   They cover manual reset, pause, Stop, seek, loop, disabled cable analysis, preview during playback and metronome exclusion.
+  Polls between Reset and the next callback must return empty readings. The callback acknowledges all accepted resets after publishing the block.
   A preview refused because the note already sounds must not hold measurement. An existing delayed preview holds it even when Play and Release arrive together.
 - [Callback tests](../../crates/engine/src/live/callback.rs) compare a preview crossing a loop restart within a block and across two blocks.
   A same-project replacement followed immediately by Play measures two separate peaks, matching the result with a paused callback.

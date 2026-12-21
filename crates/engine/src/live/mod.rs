@@ -93,6 +93,7 @@ const CLEAR: u8 = 4;
 #[derive(Default)]
 struct Progress {
     position: AtomicU64,
+    meter_resets: AtomicU64,
     playing: AtomicBool,
     epoch: AtomicU64,
     skipped: AtomicU64,
