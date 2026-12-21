@@ -57,8 +57,11 @@ flowchart LR
 
 [Discovery](../crates/vst3/src/scan.rs) uses the user and system `Library/Audio/Plug-Ins/VST3` directories and the app's `Contents/VST3`.
 An explicit scan can supply different roots. Walk nested directories once per canonical path. Stop at bundle boundaries.
+A bundle can have the `.vst3` extension on its canonical path or on a symlink.
+Aliases of the same bundle produce one probe, regardless of root order.
 Absent standard directories are optional. A missing explicit root or an ordinary file supplied as a root produces a failure.
 The command exits unsuccessfully on any failure and still reports classes from healthy roots.
+Probe and CLI JSON use strings for UTF-8 paths. Other paths use arrays of native bytes to preserve the exact name.
 Rescans rebuild a separate catalog. A failed probe never replaces an open project or its running instance.
 
 Call `diva_vst3::command()` at executable entry before UI, project or device startup.
@@ -89,9 +92,24 @@ A class can support both roles.
 | --- | --- |
 | Instrument | Require a main event input and a main audio output. Send notes to the first main event input. Any audio inputs receive silence. |
 | Effect | Require exactly one main audio input and at least one main audio output. Supply one mixed input block. A class with an event input can also receive notes. |
-| Audio buses | Preserve names, indices, default activation, main or auxiliary status, channel counts and speaker masks. Activate every output. Leave sidechain inputs inactive with zeroed storage. |
+| Audio buses | Preserve names, indices, default activation, main or auxiliary status, channel counts and speaker masks. Activate every supported audio output. Leave sidechain inputs inactive with zeroed storage. |
+| Control voltage | Preserve the [control voltage flag](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstcomponent.h#L95-L105) as `control_voltage`. Reject the entire class if any bus carries control signals, including auxiliary inputs and outputs. |
 | Layout | Use the plugin's reported mono or stereo layouts. Request those arrangements and verify the result. A mono input receives the mean of left and right. Duplicate a mono output into both channels. |
 | Other configurations | Reject unsupported counts, speaker masks and sample formats. Report the reason for each role. Skip controller classes in the product list. Event outputs remain inactive. |
+
+The scanner retains [factory subcategories](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/base/ipluginbase.h#L226-L227) from Unicode and extended metadata.
+`Class::supports(role)` checks live eligibility. `Class::supports_mode(role, mode)` checks a specific mode.
+The CLI reports these results in `roles` for live and `offline_roles` for offline processing.
+
+| [Processing restriction](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L77-L80) | Live | Offline |
+| --- | --- | --- |
+| `OnlyARA` | Requires ARA, unsupported | Requires ARA, unsupported |
+| `OnlyOfflineProcess` | Unsupported | Eligible |
+| `NoOfflineProcess` or `OnlyRT` | Eligible | Unsupported |
+
+Restrictions apply to both roles. Match whole tokens in the pipe-separated list and require every restriction to pass.
+The caller must pace a live `OnlyRT` instance at real-time speed.
+The host checks the catalog entry and current native metadata before `setupProcessing` and bus activation.
 
 The scanner reports the advertised layout. It does not exhaustively search alternative channel arrangements.
 An individual product may still reject negotiation, activation or a sample rate.

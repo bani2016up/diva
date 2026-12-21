@@ -58,6 +58,7 @@ The [post-V1 VST3 adapter](vst3.md#state-and-editor-boundary) uses one requireme
 Set `kind` to `VST3`, `productId` to the stable class ID and `nodes` to the single owning node ID.
 Record the product name, vendor and version. The `state` string contains a versioned JSON object.
 It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.
+A missing `control_voltage` field defaults to false for an older bus record. The host rechecks the installed layout before activation.
 Preserve unresolved data unchanged. The V1 graph still blocks unresolved hosted requirements.
 Never package plugin binaries, activation data, external content libraries or machine-specific paths.
 

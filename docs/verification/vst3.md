@@ -1,6 +1,6 @@
 # VST3 host checks
 
-The [shared host](../vst3.md) loaded a native arm64 VST3 bundle, classified five audio classes and rendered MIDI and audio.
+The [shared host](../vst3.md) loaded a native arm64 VST3 bundle, classified twelve audio classes and rendered MIDI and audio.
 Save As, relocation and restoration preserved two independent instances of one product.
 The trial covered the adapter and the storage layer. No audio device, editor window or commercial plugin was involved.
 
@@ -35,8 +35,12 @@ target/debug/diva --scan-vst3 "$root"
 
 The result contains classes, buses, role eligibility and failures in JSON.
 An unsuccessful probe produces a nonzero command exit status while retaining the other results.
-With the fixture above, `target/debug/diva --scan-vst3 README.md "$root" "$root/missing"` returned 1 with five classes and two path failures.
+With the fixture above, `target/debug/diva --scan-vst3 README.md "$root" "$root/missing"` returned 1 with twelve classes and two path failures.
 The valid root alone returned 0.
+A mixed scan with a missing path containing byte `0xFF` returned 1 and preserved all twelve classes.
+The JSON failure retained the exact path bytes.
+The scan found the same classes through `Contents/..`, an extensionless symlink and a `.vst3` symlink to an extensionless target.
+The tests supplied aliases and canonical paths in both orders.
 With no explicit root, `--scan-vst3` probes installed bundles in the [standard directories](../vst3.md#ownership-and-failures).
 Scanning executes third-party native code in child processes. Only scan trusted locations.
 
@@ -46,8 +50,8 @@ The December 21, 2026 run used Mac14,9, macOS 27.2 build 26B123, Rust 1.100.1 an
 The host and plugin both used `aarch64-apple-darwin`.
 `file` reported arm64 for the desktop executable and the test library.
 `otool -l` reported macOS 13.0 as their deployment floor and SDK 27.2.
-The fixture package version was 0.1.0. Pulse, Drums and Echo reported this version and vendor `Diva Tests` through the extended factory.
-Hybrid only exposed Unicode metadata, with vendor `Diva Tests 音` and version 0.1.0.
+The fixture package version was 0.1.0. The extended factory reported this version and vendor `Diva Tests` for nine classes.
+Hybrid and Score only exposed Unicode metadata, with vendor `Diva Tests 音` and version 0.1.0.
 Surround exposed basic metadata only. The host retained the factory vendor `Diva Tests` and reported version `unknown`.
 
 | Class | Buses | Verified behavior |
@@ -57,11 +61,25 @@ Surround exposed basic metadata only. The host retained the factory vendor `Diva
 | Echo | Stereo main input, stereo sidechain, stereo output | A signed stereo impulse emerged at half gain after three frames. The echo arrived four frames later at quarter gain. The inactive sidechain stayed separate. |
 | Hybrid | Event input and output, stereo input and output | Both roles were available. The processor combined a note and audio. It observed 90 BPM and three quarter notes at frame 96,000 at 48 kHz. It reported an infinite tail. |
 | Surround | Six-channel output | Discovery retained the 5.1 speaker mask. Both roles reported the unsupported layout. |
+| CV Main | Stereo control voltage output | Both roles rejected the class in both modes. |
+| CV Auxiliary | Stereo audio and auxiliary control voltage outputs | The host rejected a control signal on an auxiliary output that defaults to inactive. |
+| CV Input | Stereo audio and auxiliary control voltage inputs | The host rejected the class before processing setup. |
+| Score | Hybrid layout | `OnlyARA` excluded both modes. |
+| Batch | Hybrid layout | `OnlyOfflineProcess` allowed offline processing only. |
+| Stream | Hybrid layout | `NoOfflineProcess` allowed live processing only. |
+| Monitor | Hybrid layout | `OnlyRT` allowed live processing only. |
+
+A native counter verified that incompatible modes and CV buses never reached `setupProcessing`, even with stale catalog metadata.
+The supported modes rendered a note in both roles. Hybrid's synthetic `OnlyRTPreview` tag matched no restriction.
+A saved audio layout without the new control voltage field still restored.
 
 The scanner skipped the separate controller class and followed a directory cycle only once.
 Rescanning after installation found the new classes.
 A bad bundle, a probe exiting with code 42 and a probe sleeping for 30 seconds produced separate failures.
-The one-second timeout terminated the sleeping child. This matrix took 1.328 seconds on the recorded host run.
+The three-second test timeout terminated the sleeping child. This matrix took 3.209 seconds on the recorded host run.
+One earlier test with a one-second limit returned zero healthy classes. The assertion did not show the individual probe errors.
+A repeat passed. The test now records probe failures on a count mismatch and allows extra startup time.
+The CLI retains its ten-second timeout.
 A pre-existing live instance retained its state and sustained tone across the failed probes.
 
 The test rejected stale bus metadata and preparation from a worker thread.
@@ -106,6 +124,18 @@ The workspace test run at the same revision recorded larger delays.
 | Live | 48,000 Hz | 64 | 138 µs | 8,196 µs | 24,895 µs | 26 |
 | Live | 48,000 Hz | 128 | 271 µs | 14,734 µs | 24,599 µs | 33 |
 | Offline | 44,100 Hz | 256 | 545 µs | 2,995 µs | 9,138 µs | 1 |
+
+A package test of the twelve-class fixture at `6ef88d0` overlapped a desktop test run.
+A subsequent workspace run used `RUST_TEST_THREADS=3` without a concurrent package test.
+
+| Run | Mode | Sample rate | Frames | p50 | p99 | Maximum | Longer than one block |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Package | Live | 48,000 Hz | 64 | 134 µs | 190 µs | 1,950 µs | 2 |
+| Package | Live | 48,000 Hz | 128 | 270 µs | 6,823 µs | 26,705 µs | 7 |
+| Package | Offline | 44,100 Hz | 256 | 543 µs | 22,529 µs | 45,277 µs | 23 |
+| Workspace | Live | 48,000 Hz | 64 | 132 µs | 230 µs | 454 µs | 0 |
+| Workspace | Live | 48,000 Hz | 128 | 263 µs | 309 µs | 487 µs | 0 |
+| Workspace | Offline | 44,100 Hz | 256 | 524 µs | 883 µs | 2,040 µs | 0 |
 
 The measurements do not separate scheduling delays from execution time.
 Offline rendering has no device deadline. No device dropout rate can be derived from this experiment.

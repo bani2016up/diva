@@ -93,7 +93,7 @@ The [macOS VST3 adapter](docs/vst3.md) can scan installed classes and process na
 Project playback and the Add node browser still use the existing built-ins and SFZ Instruments.
 
 Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
-The [desktop scan example](docs/verification/vst3.md#reproduce) prints each class, its buses and the supported roles without opening a project.
+The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.
 
 ## Try the desktop mockup
 
