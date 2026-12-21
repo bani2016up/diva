@@ -1,4 +1,5 @@
 //! The local sound catalog and reference songs supplied with Diva.
+mod first_light;
 mod night_drive;
 mod song;
 use serde::Deserialize;
