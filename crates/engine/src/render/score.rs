@@ -77,6 +77,11 @@ impl Audibility {
         let index = self.0.partition_point(|&(start, _)| start <= frame);
         index == 0 || self.0[index - 1].1
     }
+
+    pub fn next_switch(&self, frame: u64) -> Option<u64> {
+        let next = self.0.partition_point(|&(start, _)| start <= frame);
+        self.0.get(next).map(|event| event.0)
+    }
 }
 
 pub(super) struct Audition {

@@ -381,3 +381,11 @@ The plan now counts rendered frames separately from musical time.
 Idle edits take effect before the next note. Audible edits ramp over 5 ms, including returns to a frozen curve.
 The regressions cover Instrument Volume, cable Send, Master Volume and faster or slower tempo changes.
 All four passed with the full engine suite and strict Clippy.
+
+## Preview and source audibility
+
+Two `transport_tests::muted_` regressions reproduced a stale audition after source mute.
+The scheduled voice and preview still sounded together at frames 61 and 94 despite an intervening mute.
+Active previews now retain their source ID. The player splits at source switches and releases the preview at exclusion.
+Paused direct mute, a solo on a different Oscillator and a running automated mute all passed.
+Unmuting did not create an attack. The scheduled note remained audible throughout.

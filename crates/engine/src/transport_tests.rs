@@ -425,3 +425,69 @@ fn gain_return_to_automation_during_audition_targets_the_frozen_curve_position()
     assert!((sound[240][0] - 0.1).abs() < 1e-6);
     assert!((sound[511][0] - 0.1).abs() < 1e-6);
 }
+
+#[test]
+fn muted_or_solo_excluded_oscillator_releases_an_audition_even_while_paused() {
+    for excluded in [Param::Mute, Param::Solo] {
+        let (mut project, osc, _) = reference();
+        let other = Node::new(NodeKind::Oscillator, "Other", 0., 0.);
+        let target = if excluded == Param::Solo {
+            other.id
+        } else {
+            osc
+        };
+        project.nodes.push(other);
+        let mut player = Player::new(plan(&project));
+        player.audition(osc, 61, 100);
+        assert_eq!(frames(&mut player, 1)[0][0], 1.);
+        for next in [1., 0.] {
+            node_mut(&mut project, target)
+                .controls
+                .insert(excluded, next);
+            publish(&mut player, &project);
+            let block = frames(&mut player, 127);
+            assert!(
+                block.iter().all(|f| *f == [0.; 2]),
+                "{excluded:?} {next} {}",
+                block[0][0]
+            );
+            assert!(!player.active());
+        }
+    }
+}
+
+#[test]
+fn muted_automation_ends_audition_at_the_exact_sample_and_keeps_other_voices() {
+    let (mut project, osc, inst) = reference();
+    let other = Node::new(NodeKind::Oscillator, "Audition", 40., 40.);
+    let merge = Node::new(NodeKind::MidiCombiner, "Merge", 60., 40.);
+    let preview = other.id;
+    project.connections.remove(0);
+    project.connections.extend([
+        Connection::new(project.node(osc).unwrap(), Port::Out, &merge, 0),
+        Connection::new(&other, Port::Out, &merge, 1),
+        Connection::new(&merge, Port::Out, project.node(inst).unwrap(), 0),
+    ]);
+    project.nodes.extend([other, merge]);
+    automation(
+        &mut project,
+        Target::Node(preview, Param::Mute),
+        &[
+            (Time::ZERO, 0.),
+            (Time::new(61, 96_000), 1.),
+            (Time::new(94, 96_000), 0.),
+        ],
+    );
+    let mut player = Player::new(plan(&project));
+    player.play();
+    player.audition(preview, 61, 100);
+    let sound = frames(&mut player, 256);
+    assert!(sound[..61].iter().all(|f| f[0] == 2.));
+    assert!(
+        sound[61..].iter().all(|f| f[0] == 1.),
+        "at 61 and 94: {} {}",
+        sound[61][0],
+        sound[94][0]
+    );
+    assert!(player.playing);
+}

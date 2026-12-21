@@ -3,12 +3,17 @@ use super::{Fault, Observer, Plan, Score, Stage, Window};
 use crate::{BLOCK, dsp::Frame, schedule::scale_velocity};
 use diva_domain::{Id, Param, Time};
 
+struct Preview {
+    source: Id,
+    remaining: u64,
+}
+
 pub(crate) struct Player {
     plan: Plan,
     pub cursor: u64,
     pub since: u64,
     pub playing: bool,
-    remaining: u64,
+    preview: Option<Preview>,
 }
 
 impl Player {
@@ -18,7 +23,7 @@ impl Player {
             cursor: 0,
             since: 0,
             playing: false,
-            remaining: 0,
+            preview: None,
         }
     }
 
@@ -27,7 +32,7 @@ impl Player {
     }
 
     pub fn active(&self) -> bool {
-        self.playing || self.remaining != 0
+        self.playing || self.preview.is_some()
     }
 
     pub fn position(&self) -> f64 {
@@ -66,7 +71,7 @@ impl Player {
     fn jump(&mut self, frame: u64) {
         self.plan.release();
         self.plan.reset();
-        self.remaining = 0;
+        self.preview = None;
         self.cursor = frame;
         self.since = frame;
     }
@@ -88,7 +93,7 @@ impl Player {
         let follow = old.loop_range != next.loop_range;
         let target = if self.playing {
             Some(Window::running(at, since))
-        } else if self.remaining > 0 {
+        } else if self.preview.is_some() {
             Some(Window::frozen(at))
         } else {
             None
@@ -143,16 +148,18 @@ impl Player {
                     .as_mut()
                     .unwrap()
                     .preview(synth.as_mut(), pitch, scaled, attack);
-                self.remaining = (u64::from(self.plan.score.rate) * 380 + 500) / 1000;
+                self.preview = Some(Preview {
+                    source: id,
+                    remaining: (u64::from(self.plan.score.rate) * 380 + 500) / 1000,
+                });
             }
         }
     }
 
     pub fn release(&mut self) {
-        if self.remaining == 0 {
+        if self.preview.take().is_none() {
             return;
         }
-        self.remaining = 0;
         for (state, op) in self.plan.states.iter_mut().zip(&mut self.plan.score.ops) {
             if let (Stage::Instrument(Some(synth)), Some(part)) = (&mut state.stage, &mut op.part) {
                 part.end_preview(synth.as_mut());
@@ -166,7 +173,7 @@ impl Player {
     pub fn render(&mut self, out: &mut [Frame], observer: &mut impl Observer) -> Result<(), Fault> {
         let mut offset = 0;
         while offset < out.len() {
-            if !self.playing && self.remaining == 0 {
+            if !self.active() {
                 out[offset..].fill([0.; 2]);
                 break;
             }
@@ -183,8 +190,18 @@ impl Player {
             } else {
                 Window::frozen(self.cursor)
             };
-            if self.remaining != 0 {
-                size = size.min(self.remaining as usize);
+            if let Some(preview) = &self.preview {
+                let source = &self.plan.score.audition[&preview.source];
+                if !source.audible.at(self.cursor) {
+                    self.release();
+                    continue;
+                }
+                size = size.min(preview.remaining as usize);
+                if self.playing
+                    && let Some(boundary) = source.audible.next_switch(self.cursor)
+                {
+                    size = size.min((boundary - self.cursor) as usize);
+                }
             }
             if let Err(fault) = self
                 .plan
@@ -207,10 +224,11 @@ impl Player {
                 self.plan.score.activity.observe(window, size);
             }
             offset += size;
-            if self.remaining == size as u64 {
-                self.release();
-            } else {
-                self.remaining = self.remaining.saturating_sub(size as u64);
+            if let Some(preview) = &mut self.preview {
+                preview.remaining -= size as u64;
+                if preview.remaining == 0 {
+                    self.release();
+                }
             }
             if self.playing {
                 self.cursor += size as u64;
