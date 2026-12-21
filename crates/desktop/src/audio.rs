@@ -159,7 +159,7 @@ impl Workspace {
         let needs_position = std::mem::take(&mut bridge.detached);
         self.send_audio(Request::Update(
             self.active_snapshot(),
-            self.files.dependencies.paths.clone(),
+            self.files.dependencies.render_paths(),
         ));
         if needs_position {
             self.send_audio(Request::Seek(self.transport.cursor))

@@ -132,6 +132,7 @@ fn glyph(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Oscillator => OSC,
         NodeKind::Instrument => INST,
+        NodeKind::AudioPlayer => SIGNALS,
         NodeKind::MidiCombiner => COMBINER,
         NodeKind::Arpeggiator => ARP,
         NodeKind::Effect(_) => POWER,
@@ -162,6 +163,7 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
     let title_width = match node.kind {
         NodeKind::Oscillator => 124.,
         NodeKind::Instrument => 114.,
+        NodeKind::AudioPlayer => rect.w - 118.,
         _ => rect.w - 2.,
     };
     let title = el()
@@ -173,7 +175,7 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 .color(color)
                 .absolute(28., (header - 15.) / 2.)
                 .w(
-                    if matches!(node.kind, NodeKind::Instrument | NodeKind::Oscillator) {
+                    if node.kind.is_audio_source() || node.kind == NodeKind::Oscillator {
                         title_width - 30.
                     } else {
                         rect.w - 57.
@@ -203,9 +205,9 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 }
             });
     frame = frame.child(bar).focusable(true);
-    if node.kind == NodeKind::Instrument {
+    if node.kind.is_audio_source() {
         frame = frame.child(
-            button(format!("swatch-{id}"), "Instrument color")
+            button(format!("swatch-{id}"), "Audio source color")
                 .absolute(rect.w - 58., 1.)
                 .size(26., 26.)
                 .child(el().size(12., 12.).radius(2.).fill(rgb(assigned(branch))))
@@ -217,10 +219,17 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
     let body = ws.processor_view(node, rect.w - 2., rect.h - 2., geometry.incoming(id));
     frame = frame.child(if distant { body.inert() } else { body });
     // Keep the header switches reachable even when the piano roll is dormant.
-    if node.kind == NodeKind::Oscillator {
+    if node.kind.has_placements() {
+        let x = rect.w
+            - if node.kind == NodeKind::AudioPlayer {
+                114.
+            } else {
+                90.
+            };
+        let y = (header - 24.) / 2.;
         frame = frame
-            .child(ws.flag("node", id, Param::Mute).absolute(rect.w - 90., 4.))
-            .child(ws.flag("node", id, Param::Solo).absolute(rect.w - 64., 4.));
+            .child(ws.flag("node", id, Param::Mute).absolute(x, y))
+            .child(ws.flag("node", id, Param::Solo).absolute(x + 26., y));
     }
     frame = frame.child(
         button(format!("fit-node-{id}"), "Fit node")

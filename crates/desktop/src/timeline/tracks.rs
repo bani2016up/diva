@@ -1,6 +1,6 @@
 use super::Axis;
 use crate::{Workspace, transport::position, ui::*};
-use diva_domain::{Node, Note, Param, Placement};
+use diva_domain::{Node, Note, Param, Placement, PlacementWindow};
 use std::hash::{Hash, Hasher};
 
 struct Miniature<'a>(&'a [Note]);
@@ -48,15 +48,10 @@ impl Workspace {
             .cursor(Cursor::Crosshair)
             .on_drag(move |s: &mut Workspace, d, tx| s.empty_drag(axis, id, d, tx))
             .opacity(if active { 1. } else { 0.38 });
-        for p in self
-            .project()
-            .placements
-            .iter()
-            .filter(|p| p.oscillator == id)
-        {
+        for p in self.project().placement_windows().filter(|p| p.node == id) {
             row = row.child(self.clip(axis, p, h));
         }
-        if let Some(range) = self.timeline.range.as_ref().filter(|r| r.oscillator == id) {
+        if let Some(range) = self.timeline.range.as_ref().filter(|r| r.node == id) {
             row = row.child(
                 el().absolute(axis.x(range.start), 2.)
                     .size(axis.x(range.end - range.start), h - 5.)
@@ -93,24 +88,13 @@ impl Workspace {
             .child(row)
     }
 
-    fn clip(&self, axis: Axis, p: &Placement, h: f32) -> El {
-        let id = p.id;
-        let selected = self.selected.contains(&id);
-        let shared = !selected
-            && self.selected.len() == 1
-            && self
-                .project()
-                .placement(self.selected[0])
-                .is_some_and(|s| s.pattern == p.pattern);
+    fn midi_glyphs(&self, p: &Placement, w: f32, height: f32, color: Option<u8>) -> El {
+        let tint = tint(color);
         let pattern = self
             .project()
             .pattern(p.pattern)
             .expect("validated placement");
-        let w = (axis.x(p.duration) - 1.).max(1.);
-        let height = h - 5.;
-        let color = self.project().branch_color(p.oscillator);
-        let tint = tint(color);
-        let glyphs = rune::memo(
+        rune::memo(
             format!("notes-{}", p.id),
             (
                 w.to_bits(),
@@ -141,10 +125,50 @@ impl Workspace {
                 }
                 canvas(shape).absolute(0., 0.).size(w, height)
             },
-        );
+        )
+    }
+
+    fn clip(&self, axis: Axis, p: PlacementWindow, h: f32) -> El {
+        let id = p.id;
+        let selected = self.selected.contains(&id);
+        let other = self
+            .selected
+            .first()
+            .filter(|_| !selected && self.selected.len() == 1);
+        let w = (axis.x(p.duration) - 1.).max(1.);
+        let height = h - 5.;
+        let color = self.project().branch_color(p.node);
+        let tint = tint(color);
+        let (glyphs, name, shared) = if let Some(audio) = self.project().audio_placement(id) {
+            let start = audio.offset_seconds();
+            let end = start + p.duration.as_f64() * self.project().seconds_per_bar();
+            let glyphs = self.waveform(
+                format!("clip-wave-{id}"),
+                audio.recording,
+                color,
+                [w, height],
+                start..end,
+            );
+            let shared = other
+                .and_then(|id| self.project().audio_placement(*id))
+                .is_some_and(|s| s.recording == audio.recording);
+            (glyphs, self.recording_title(audio.recording), shared)
+        } else {
+            let midi = self.project().placement(id).expect("validated placement");
+            let name = self
+                .project()
+                .pattern(midi.pattern)
+                .expect("validated placement")
+                .name
+                .clone();
+            let shared = other
+                .and_then(|id| self.project().placement(*id))
+                .is_some_and(|s| s.pattern == midi.pattern);
+            (self.midi_glyphs(midi, w, height, color), name, shared)
+        };
         let title = format!(
             "{} · {} · drag to move, Option-drag to copy",
-            pattern.name,
+            name,
             position(p.start, self.project().meter)
         );
         let mut clip = el()
@@ -173,7 +197,7 @@ impl Workspace {
         }
         if w >= 72. {
             clip = clip.child(
-                label(&pattern.name)
+                label(&name)
                     .absolute(4., 2.)
                     .font(TextStyle::new(10., 550.))
                     .w(w - 8.),
@@ -218,17 +242,17 @@ impl Workspace {
         }
         let [id] = self.selected.as_slice() else {
             return dock.child(
-                label("Drag in empty space to choose a pattern")
+                label("Drag in empty space to choose a pattern or recording")
                     .absolute(left, 10.)
                     .color(rgb(MUTED)),
             );
         };
-        let Some(p) = self.project().placement(*id) else {
+        let Some(p) = self.project().placement_window(*id) else {
             return dock;
         };
-        let node = self.project().node(p.oscillator).expect("validated source");
+        let node = self.project().node(p.node).expect("validated source");
         let placement = *id;
-        let oscillator = p.oscillator;
+        let source = p.node;
         let wide = width >= 1190.;
         let x = if wide { left + 110. } else { left };
         let w = if wide { 160. } else { 115. };
@@ -242,11 +266,15 @@ impl Workspace {
         }
         let start = position(p.start, self.project().meter);
         let end = position(p.end(), self.project().meter);
-        dock.child(self.edit_controls(placement, p.rate, x + w + 154., wide))
-            .child(
-                self.pattern_trigger(oscillator, Some(placement), "selected-pattern", w)
-                    .absolute(x, 6.),
-            )
+        let midi = self.project().placement(placement);
+        let rate = midi.map(|p| p.rate);
+        let selector = if let Some(audio) = self.project().audio_placement(placement) {
+            self.recording_trigger(node, Some(audio), "selected-recording", w)
+        } else {
+            self.pattern_trigger(source, Some(placement), "selected-pattern", w)
+        };
+        dock.child(self.edit_controls(placement, rate, x + w + 154., wide))
+            .child(selector.absolute(x, 6.))
             .child(
                 mono(start)
                     .absolute(x + w + 10., 3.)
@@ -266,16 +294,17 @@ impl Workspace {
                     .child(label("Edit"))
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
-                        if s.status.playing
+                        if rate.is_some()
+                            && s.status.playing
                             && s.project()
-                                .active_placement(oscillator, s.transport.cursor)
+                                .active_placement(source, s.transport.cursor)
                                 .map(|p| p.id)
                                 != Some(placement)
                         {
                             s.pause();
                         }
                         s.show_placement(placement);
-                        s.focus_node(oscillator);
+                        s.focus_node(source);
                     }),
             )
     }

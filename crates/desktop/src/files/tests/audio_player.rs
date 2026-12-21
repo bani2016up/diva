@@ -1,0 +1,324 @@
+use super::*;
+use crate::tests::{add_at, at, click, enter, key, modifiers};
+use diva_domain::{Id, NodeKind, Param};
+use rune::{FileDialogKind, Key, Mods};
+use std::fs;
+use std::path::Path;
+use tempfile::tempdir;
+
+fn draft() -> (Runtime<Workspace>, Id) {
+    let mut rt = run_workspace();
+    let player = add_at(&mut rt, "audio-player", 380., 310.);
+    let master = rt.state.project().master().id;
+    assert!(rt.find(&format!("lane-{player}")).is_some());
+    assert!(rt.find(&format!("in-{player}-0")).is_none());
+    click(&mut rt, &format!("out-{player}-Out"));
+    click(&mut rt, &format!("in-{master}-0"));
+    assert_eq!(rt.state.project().connections.len(), 1);
+    click(&mut rt, &format!("fit-node-{player}"));
+    rt.update(|s, _| {
+        assert!(s.apply(Command::SetTempo(120.)));
+    });
+    rt.frame(0.);
+    (rt, player)
+}
+
+fn import(rt: &mut Runtime<Workspace>, player: Id, path: &Path) {
+    click(rt, &format!("import-recording-{player}"));
+    assert_eq!(rt.file_dialog().unwrap().0, FileDialogKind::Open);
+    rt.resolve_file_dialog(Some(path.into())).unwrap();
+    drain(rt);
+}
+
+fn pair(rt: &mut Runtime<Workspace>, player: Id) -> (Id, Id) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("take.flac");
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds");
+    for file in [
+        "clean-guitar/samples/bridge/small/C3_s2_02.flac",
+        "upright-piano/samples/C8vL.flac",
+    ] {
+        fs::copy(samples.join(file), &path).unwrap();
+        import(rt, player, &path);
+        assert!(rt.state.files.ready(), "{:?}", rt.state.notice);
+    }
+    drop(dir);
+    let node = rt.state.project().node(player).unwrap();
+    assert_eq!(node.kind, NodeKind::AudioPlayer);
+    assert_eq!(node.recordings.len(), 2, "{:?}", rt.state.notice);
+    assert!(rt.find(&format!("waveform-{player}")).is_some());
+    assert!(rt.state.project().audio_placements.is_empty());
+    (node.recordings[0], node.recordings[1])
+}
+
+fn draw(rt: &mut Runtime<Workspace>, player: Id, take: Id, bar: f32, length: f32) -> Id {
+    at(
+        rt,
+        &format!("lane-{player}"),
+        (bar / 32., 0.5),
+        (length / 32., 0.),
+        false,
+    );
+    click(rt, &format!("use-recording-{take}"));
+    let id = rt.state.selected[0];
+    let clip = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(clip.recording, take);
+    assert_eq!(clip.start.as_f64(), f64::from(bar));
+    assert_eq!(clip.duration.as_f64(), f64::from(length));
+    id
+}
+
+#[test]
+fn audio_player_node_import_choose_per_placement_with_exact_offset_and_window() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let first = draw(&mut rt, player, a, 0.25, 4.);
+    let second = draw(&mut rt, player, b, 5., 1.);
+    let last = draw(&mut rt, player, a, 7., 2.);
+    assert!(rt.find(&format!("source-region-{player}")).is_some());
+    assert!(rt.find("rate").is_none());
+    click(&mut rt, &format!("source-offset-{player}"));
+    enter(&mut rt, "0.125");
+    click(&mut rt, &format!("window-duration-{player}"));
+    enter(&mut rt, "1.5");
+    let p = rt.state.project().audio_placement(last).unwrap();
+    assert_eq!((p.offset_nanos, p.duration), (125_000_000, Time::new(3, 2)));
+    let before = rt.state.session.snapshot();
+    click(&mut rt, &format!("clip-{second}"));
+    click(&mut rt, &format!("recording-{player}"));
+    click(&mut rt, &format!("use-recording-{a}"));
+    let changed = rt.state.project();
+    assert_eq!(changed.audio_placement(second).unwrap().recording, a);
+    assert_eq!(
+        changed.audio_placement(first),
+        before.audio_placement(first)
+    );
+    assert_eq!(changed.audio_placement(last), before.audio_placement(last));
+    assert_eq!(changed.connections, before.connections);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, &format!("lane-Mute-{player}"));
+    assert_eq!(
+        rt.state.project().node(player).unwrap().controls[&Param::Mute],
+        1.
+    );
+    click(&mut rt, &format!("node-Solo-{player}"));
+    assert_eq!(
+        rt.state.project().node(player).unwrap().controls[&Param::Solo],
+        1.
+    );
+}
+
+#[test]
+fn audio_player_drags_trim_and_restore_reject_collisions_cancel_and_copy() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, a, 1., 4.);
+    let clip = format!("clip-{id}");
+    let before = rt.state.session.snapshot();
+    at(&mut rt, &clip, (0.02, 0.5), (0.25, 0.), true);
+    assert_eq!(rt.state.session.snapshot(), before);
+    at(&mut rt, &clip, (0.02, 0.5), (0.25, 0.), false);
+    let p = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(
+        (p.start, p.duration, p.offset_nanos),
+        (Time::bars(2), Time::bars(3), 2_000_000_000)
+    );
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, "redo");
+    at(&mut rt, &clip, (0.02, 0.5), (-1. / 3., 0.), false);
+    assert_eq!(rt.state.session.snapshot(), before);
+    at(&mut rt, &clip, (0.98, 0.5), (-0.25, 0.), false);
+    assert_eq!(
+        rt.state.project().audio_placement(id).unwrap().duration,
+        Time::bars(3)
+    );
+    at(&mut rt, &clip, (0.98, 0.5), (1. / 3., 0.), false);
+    assert_eq!(rt.state.session.snapshot(), before);
+    draw(&mut rt, player, b, 6., 2.);
+    let two = rt.state.session.snapshot();
+    at(&mut rt, &clip, (0.98, 0.5), (0.5, 0.), false);
+    assert_eq!(rt.state.session.snapshot(), two);
+    click(&mut rt, "dismiss-notice");
+    at(&mut rt, &clip, (0.5, 0.5), (0.25, 0.), false);
+    assert_eq!(
+        rt.state.project().audio_placement(id).unwrap().start,
+        Time::bars(2)
+    );
+    modifiers(
+        &mut rt,
+        Mods {
+            alt: true,
+            ..Mods::NONE
+        },
+    );
+    at(&mut rt, &clip, (0.5, 0.5), (2., 0.), false);
+    modifiers(&mut rt, Mods::NONE);
+    let copied = rt.state.selected[0];
+    assert_ne!(copied, id);
+    assert_eq!(
+        rt.state.project().audio_placement(copied).unwrap().start,
+        Time::bars(10)
+    );
+    key(
+        &mut rt,
+        Key::Command('d'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    let repeated = rt.state.selected[0];
+    assert_ne!(repeated, copied);
+    assert_eq!(
+        rt.state.project().audio_placement(repeated).unwrap().start,
+        Time::bars(14)
+    );
+    key(&mut rt, Key::Delete, Mods::NONE);
+    assert!(rt.state.project().audio_placement(repeated).is_none());
+    assert_eq!(rt.state.project().assets.len(), 2);
+}
+
+#[test]
+fn audio_player_import_failure_leaves_the_playing_row_and_selection_intact() {
+    let (mut rt, player) = draft();
+    let (_, b) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, b, 1., 1.);
+    let before = rt.state.session.snapshot();
+    let dir = tempdir().unwrap();
+    let broken = dir.path().join("bad.wav");
+    fs::write(&broken, b"RIFF").unwrap();
+    import(&mut rt, player, &broken);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .unwrap()
+            .contains("Import failed")
+    );
+    assert_eq!(rt.state.session.snapshot(), before);
+    assert_eq!(rt.state.selected, [id]);
+    assert!(rt.state.files.ready());
+    assert_eq!(rt.state.files.dependencies.render_paths().len(), 2);
+}
+
+#[test]
+fn audio_player_drag_source_region_cancel_restore_and_switch_in_timeline() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, a, 0.25, 1.);
+    let wave = format!("waveform-{player}");
+    let marker = format!("source-region-{player}");
+    let info = rt.state.files.dependencies.waveforms[&a].info;
+    let seconds = info.frames as f64 / f64::from(info.sample_rate);
+    let before = rt.state.session.snapshot();
+    at(&mut rt, &wave, (0.2, 0.5), (0.3, 0.), true);
+    assert_eq!(rt.state.session.snapshot(), before);
+    at(&mut rt, &wave, (0.2, 0.5), (0.3, 0.), false);
+    let offset = rt
+        .state
+        .project()
+        .audio_placement(id)
+        .unwrap()
+        .offset_seconds();
+    assert!(
+        (offset - seconds / 2.).abs() < 0.0001,
+        "offset {offset}, length {seconds}"
+    );
+    let [x, _, w, _] = rt.presented(&wave).unwrap().0;
+    let [start, _, len, _] = rt.presented(&marker).unwrap().0;
+    assert!((start - x - w / 2.).abs() < 1.);
+    assert!((len - w * 2. / seconds as f32).abs() < 1.);
+    let after = rt.state.session.snapshot();
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, "redo");
+    click(&mut rt, "selected-recording");
+    assert!(rt.a11y_json().contains("1 · take.flac"));
+    assert!(rt.a11y_json().contains("2 · take.flac"));
+    click(&mut rt, &format!("use-recording-{b}"));
+    let p = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!((p.recording, p.offset_nanos, p.duration), (b, 0, Time::ONE));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), after);
+}
+
+#[test]
+fn audio_player_reuses_a_project_recording_and_click_places_its_natural_snapped_length() {
+    let (mut rt, first) = draft();
+    let (a, _) = pair(&mut rt, first);
+    let second = add_at(&mut rt, "audio-player", 880., 420.);
+    click(&mut rt, &format!("lane-title-{second}"));
+    click(&mut rt, &format!("recording-{second}"));
+    click(&mut rt, &format!("use-recording-{a}"));
+    drain(&mut rt);
+    assert_eq!(rt.state.project().node(second).unwrap().recordings, [a]);
+    assert_eq!(rt.state.project().assets.len(), 2);
+    let info = rt.state.files.dependencies.waveforms[&a].info;
+    let natural = info.frames as f64 / f64::from(info.sample_rate) / 2.;
+    at(
+        &mut rt,
+        &format!("lane-{second}"),
+        (31.1 / 32., 0.5),
+        (0., 0.),
+        false,
+    );
+    let p = rt
+        .state
+        .project()
+        .audio_placement(rt.state.selected[0])
+        .unwrap();
+    assert_eq!(
+        (p.player, p.recording, p.start),
+        (second, a, Time::bars(31))
+    );
+    assert!(p.duration.as_f64() >= natural);
+    assert!(p.duration.as_f64() < natural + 0.25);
+    assert!(rt.state.project().length >= p.end());
+    click(&mut rt, "undo");
+    click(&mut rt, "undo");
+    drain(&mut rt);
+    assert!(
+        rt.state
+            .project()
+            .node(second)
+            .unwrap()
+            .recordings
+            .is_empty()
+    );
+    assert_eq!(rt.state.project().node(first).unwrap().recordings.len(), 2);
+    assert!(rt.state.files.ready());
+}
+
+#[test]
+fn audio_player_exports_the_selected_flac_window_in_the_native_file_flow() {
+    let (mut rt, player) = draft();
+    let (a, _) = pair(&mut rt, player);
+    draw(&mut rt, player, a, 1., 0.5);
+    click(&mut rt, &format!("source-offset-{player}"));
+    enter(&mut rt, "0.125");
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("Selection.wav");
+    key(
+        &mut rt,
+        Key::Command('e'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    click(&mut rt, "wave-choose");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    rt.frame(0.);
+    click(&mut rt, "wave-render");
+    drain(&mut rt);
+    if rt.find("wave-warning").is_some() {
+        click(&mut rt, "wave-continue");
+        drain(&mut rt);
+    }
+    let bytes = fs::read(path).unwrap();
+    assert_eq!(&bytes[..4], b"RIFF");
+    assert_eq!(bytes.len(), 44 + 48000 * 6);
+    assert!(bytes[44..].iter().any(|b| *b != 0));
+}

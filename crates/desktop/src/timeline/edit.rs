@@ -2,11 +2,11 @@
 
 use super::Axis;
 use crate::{Workspace, menu::Menu, ui::*};
-use diva_domain::{Command, Id, Time};
+use diva_domain::{Command, Id, NodeKind, Time};
 use rune::{Drag, El, Key, KeyEvent, Phase, Tx, el};
 
 pub(super) struct Range {
-    pub oscillator: Id,
+    pub node: Id,
     pub start: Time,
     pub end: Time,
 }
@@ -44,10 +44,16 @@ impl Workspace {
             self.notice = Some("Choose one placement to repeat.".into());
             return;
         };
-        if self.apply(Command::Repeat(*id))
-            && let Some(p) = self.project().placements.last()
-        {
-            self.select_placement(p.id);
+        let audio = self.project().audio_placement(*id).is_some();
+        if self.apply(Command::Repeat(*id)) {
+            let placed = if audio {
+                self.project().audio_placements.last().map(|p| p.id)
+            } else {
+                self.project().placements.last().map(|p| p.id)
+            };
+            if let Some(placed) = placed {
+                self.select_placement(placed);
+            }
         }
     }
 
@@ -60,38 +66,44 @@ impl Workspace {
             })
     }
 
-    pub(super) fn edit_controls(&self, id: Id, rate: Time, x: f32, wide: bool) -> El {
+    pub(super) fn edit_controls(&self, id: Id, rate: Option<Time>, x: f32, wide: bool) -> El {
         let w = if wide { 164. } else { 105. };
         let rate_name = |value: Time| format!("{}×", value.as_f64());
-        el().key("placement-actions")
+        let space = if rate.is_some() { 94. } else { 0. };
+        let mut actions = el()
+            .key("placement-actions")
             .absolute(x, 0.)
-            .size(w + 140., 36.)
-            .child(label("Rate").absolute(0., 10.).color(rgb(MUTED)))
-            .child(
-                dropdown("rate", "Playback rate", rate_name(rate), 55.)
-                    .absolute(32., 4.)
-                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                        let mut menu = Menu::new("Playback rate");
-                        for (suffix, value) in [
-                            ("half", Time::new(1, 2)),
-                            ("normal", Time::ONE),
-                            ("double", Time::bars(2)),
-                        ] {
-                            menu = menu.item(
-                                format!("rate-{suffix}"),
-                                rate_name(value),
-                                value == rate,
-                                move |s, _| {
-                                    s.apply(Command::SetRate(id, value));
-                                },
-                            );
-                        }
-                        menu.show(s, tx);
-                    }),
-            )
+            .size(w + space + 46., 36.);
+        if let Some(rate) = rate {
+            actions = actions
+                .child(label("Rate").absolute(0., 10.).color(rgb(MUTED)))
+                .child(
+                    dropdown("rate", "Playback rate", rate_name(rate), 55.)
+                        .absolute(32., 4.)
+                        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                            let mut menu = Menu::new("Playback rate");
+                            for (suffix, value) in [
+                                ("half", Time::new(1, 2)),
+                                ("normal", Time::ONE),
+                                ("double", Time::bars(2)),
+                            ] {
+                                menu = menu.item(
+                                    format!("rate-{suffix}"),
+                                    rate_name(value),
+                                    value == rate,
+                                    move |s, _| {
+                                        s.apply(Command::SetRate(id, value));
+                                    },
+                                );
+                            }
+                            menu.show(s, tx);
+                        }),
+                );
+        }
+        actions
             .child(
                 button("duplicate", "Repeat placement (⌘D)")
-                    .absolute(94., 4.)
+                    .absolute(space, 4.)
                     .size(w, 28.)
                     .fill(rgb(RAISED))
                     .child(label(if wide {
@@ -104,7 +116,7 @@ impl Workspace {
                         s.repeat();
                     }),
             )
-            .child(self.remove_control(100. + w))
+            .child(self.remove_control(space + 6. + w))
     }
 
     pub(super) fn empty_drag(&mut self, axis: Axis, id: Id, d: &mut Drag, tx: &mut Tx) {
@@ -119,9 +131,8 @@ impl Workspace {
         for clip in self
             .session
             .project()
-            .placements
-            .iter()
-            .filter(|p| p.oscillator == id)
+            .placement_windows()
+            .filter(|p| p.node == id)
         {
             if clip.end().as_f64() <= at {
                 left = left.max(clip.end());
@@ -139,11 +150,37 @@ impl Workspace {
             return;
         }
         let step = axis.step().min(right - left);
+        let Some(node) = self.project().node(id) else {
+            return;
+        };
+        let audio = node.kind == NodeKind::AudioPlayer;
         if d.dx.abs() < 4. {
             if d.phase != Phase::Up {
                 return;
             }
             let origin = Time::new((at * axis.snap as f64).floor() as i64, axis.snap);
+            if audio {
+                let start = origin.clamp(left, right - step);
+                let Some(take) = self.idle_recording(node) else {
+                    self.recording_menu(id, None, Some((start, right)), tx);
+                    return;
+                };
+                let Some(wave) = self.files.dependencies.waveforms.get(&take) else {
+                    self.notice = Some("Recording unavailable.".into());
+                    return;
+                };
+                let seconds = wave.info.frames as f64 / f64::from(wave.info.sample_rate);
+                let ticks =
+                    (seconds / self.project().seconds_per_bar() * axis.snap as f64).ceil() as i64;
+                let natural = Time::new(ticks.max(1), axis.snap);
+                let length = if right == axis.length {
+                    natural
+                } else {
+                    natural.min(right - start)
+                };
+                self.place_recording(id, take, start, length);
+                return;
+            }
             let Some(pattern) = self
                 .roll(id)
                 .pattern
@@ -171,10 +208,14 @@ impl Workspace {
         let start = origin.min(edge).min(right - step);
         let end = origin.max(edge).max(start + step);
         if d.phase == Phase::Up {
-            self.pattern_menu(id, None, Some((start, end)), tx);
+            if audio {
+                self.recording_menu(id, None, Some((start, end)), tx);
+            } else {
+                self.pattern_menu(id, None, Some((start, end)), tx);
+            }
         } else {
             self.timeline.range = Some(Range {
-                oscillator: id,
+                node: id,
                 start,
                 end,
             });
@@ -235,24 +276,37 @@ impl Workspace {
             }
         }
         let original = self.session.project();
-        let Some(p) = original.placement(id) else {
+        let Some(p) = original.placement_window(id) else {
             return;
         };
         let delta = axis.snapped(d.dx);
         let count = original.placements.len();
+        let audio_count = original.audio_placements.len();
         let step = axis.step().min(p.duration);
         let command = match edit {
             Edit::Move => Command::MovePlacements(self.selected.clone(), delta),
             Edit::Copy => Command::CopyPlacements(self.selected.clone(), delta),
             Edit::Start => {
-                let earliest = (p.start - p.offset / p.rate).max(Time::ZERO);
+                let available = if let Some(audio) = original.audio_placement(id) {
+                    // A left edge can restore only as much recording as precedes its offset.
+                    let ticks = (audio.offset_nanos as f64 + 1.) / 1e9 / original.seconds_per_bar()
+                        * axis.snap as f64;
+                    Time::new(ticks.floor() as i64, axis.snap)
+                } else {
+                    let midi = original.placement(id).expect("validated placement");
+                    midi.offset / midi.rate
+                };
+                let earliest = (p.start - available).max(Time::ZERO);
                 let start = (p.start + delta).clamp(earliest, p.end() - step);
                 Command::Trim(id, start, p.end())
             }
             Edit::End => {
-                let pattern = original.pattern(p.pattern).expect("validated placement");
-                let maximum = p.start + (pattern.length - p.offset) / p.rate;
-                let end = (p.end() + delta).clamp(p.start + step, maximum);
+                let mut end = (p.end() + delta).max(p.start + step);
+                if let Some(midi) = original.placement(id) {
+                    let pattern = original.pattern(midi.pattern).expect("validated placement");
+                    let maximum = p.start + (pattern.length - midi.offset) / midi.rate;
+                    end = end.min(maximum);
+                }
                 Command::Trim(id, p.start, end)
             }
         };
@@ -261,6 +315,11 @@ impl Workspace {
                 self.selected = self.project().placements[count..]
                     .iter()
                     .map(|p| p.id)
+                    .chain(
+                        self.project().audio_placements[audio_count..]
+                            .iter()
+                            .map(|p| p.id),
+                    )
                     .collect();
             }
             if let [key] = self.selected.as_slice() {

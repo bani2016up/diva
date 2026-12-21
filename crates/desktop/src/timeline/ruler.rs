@@ -1,6 +1,6 @@
 use super::{Axis, RULER, TOOLS};
 use crate::{Workspace, menu::Menu, transport::position, ui::*};
-use diva_domain::{Command, NodeKind, Param, Time};
+use diva_domain::{Command, Param, Time};
 use rune::{Cursor, Drag, El, Key, Phase, Shape, TextStyle, Tx, canvas, el};
 
 #[derive(Clone, Copy)]
@@ -140,7 +140,7 @@ impl Workspace {
             .project()
             .nodes
             .iter()
-            .filter(|n| n.kind == NodeKind::Oscillator)
+            .filter(|n| n.kind.has_placements())
             .collect();
         let h = 24. / rows.len().max(1) as f32;
         let mut preview = Shape::new();
@@ -148,9 +148,8 @@ impl Workspace {
             let color = tint(self.project().branch_color(node.id)).alpha(0.68);
             for p in self
                 .project()
-                .placements
-                .iter()
-                .filter(|p| p.oscillator == node.id)
+                .placement_windows()
+                .filter(|p| p.node == node.id)
             {
                 preview = preview.rect(
                     [
@@ -218,7 +217,7 @@ impl Workspace {
             .size(axis.sidebar + axis.width, RULER)
             .fill(rgb(SURFACE))
             .child(icon(OSC, 15., rgb(MUTED)).absolute(13., 4.))
-            .child(label("Oscillators").absolute(34., 5.).color(rgb(MUTED)))
+            .child(label("Sources").absolute(34., 5.).color(rgb(MUTED)))
             .child(self.unmute_all_button().absolute(axis.sidebar - 87., 2.))
             .child(ticks)
     }
@@ -226,7 +225,7 @@ impl Workspace {
     fn unmute_all_button(&self) -> El {
         let enabled = self.active_flags(Param::Mute).next().is_some();
         button("unmute-all", "Unmute All")
-            .help("Unmute all Oscillators and Instruments")
+            .help("Unmute all sources and Instruments")
             .size(78., 20.)
             .fill(rgb(RAISED))
             .disabled(!enabled)

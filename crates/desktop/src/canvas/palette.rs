@@ -98,7 +98,7 @@ impl Workspace {
         let palette = self.canvas.palette?;
         let (heading, height) = match palette.target {
             Tint::Group(_) => ("Visual group", 203.),
-            Tint::Instrument(_) => ("Instrument color", 164.),
+            Tint::Instrument(_) => ("Audio source color", 164.),
         };
         let width = 266.;
         let [x, y] = palette.anchor.unwrap_or([(layout.width - width) / 2., 66.]);

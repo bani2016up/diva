@@ -1,4 +1,4 @@
-//! Prepare a collected patch before the one global editing command becomes visible.
+//! Prepare a collected patch or recording before the one global editing command becomes visible.
 use super::{Dialog, Files, Task, Workspace};
 use diva_domain::{Command, Id, Node, Project, Session};
 use diva_storage::{DependencyReport, ProjectFiles, StorageError};
@@ -158,14 +158,65 @@ impl Workspace {
         version: Option<String>,
         recent: Option<String>,
     ) {
+        let inserted = matches!(target, PatchTarget::New(_)).then(|| target.id());
+        self.prepare_import(
+            move |files, project| Candidate::prepare(files, project, target, path, bank, version),
+            move |s, tx| {
+                if let Some(id) = inserted {
+                    s.finish_insert(id, tx);
+                }
+                if let Some(key) = recent {
+                    s.record_recent(key);
+                }
+            },
+        );
+    }
+
+    pub(crate) fn import_recording(&mut self, player: Id, tx: &mut Tx) {
+        let options = FileDialogOptions {
+            title: "Import recording".into(),
+            message: Some("Diva will copy this recording into the project.".into()),
+            confirm_label: Some("Import".into()),
+            ..Default::default()
+        }
+        .filter("Audio recordings", &["wav", "flac"]);
+        tx.open_file(
+            options,
+            move |s: &mut Workspace, result, _: &mut Tx| match result {
+                Ok(Some(path)) => s.prepare_import(
+                    move |mut files, project| {
+                        let mut loaded = project
+                            .node(player)
+                            .ok_or(StorageError::Invalid("Audio Player was removed"))?
+                            .recordings
+                            .clone();
+                        let recording = files.collect_recording(&path)?;
+                        loaded.push(recording.id);
+                        let command = Command::SetRecordings(player, loaded, vec![recording]);
+                        Candidate::check(files, project, player, path, command)
+                    },
+                    move |s, _| {
+                        s.timeline.recording.remove(&player);
+                    },
+                ),
+                Ok(None) => (),
+                Err(error) => s.notice = Some(error.to_string()),
+            },
+        );
+    }
+
+    fn prepare_import(
+        &mut self,
+        prepare: impl FnOnce(ProjectFiles, &Project) -> Result<Candidate, StorageError> + Send + 'static,
+        finish: impl FnOnce(&mut Workspace, &mut Tx) + Send + 'static,
+    ) {
         let files = self.files.project.clone();
         let base = self.session.snapshot();
         let before = Arc::clone(&base);
-        let inserted = matches!(target, PatchTarget::New(_)).then(|| target.id());
         self.notice = None;
         self.work(
             Task::Collect,
-            move |_| Candidate::prepare(files, &before, target, path, bank, version),
+            move |_| prepare(files, &before),
             move |s, result, tx| match result {
                 Ok(next) if s.matches_base(&base) => {
                     let previous = std::mem::replace(&mut s.files.project, next.files);
@@ -176,12 +227,7 @@ impl Workspace {
                         s.files.dependencies = old_report;
                         s.files.verified = old_bindings;
                     } else {
-                        if let Some(id) = inserted {
-                            s.finish_insert(id, tx);
-                        }
-                        if let Some(key) = recent {
-                            s.record_recent(key);
-                        }
+                        finish(s, tx);
                         if !s.files.ready() {
                             s.files.dialog = Some(Dialog::Dependencies(None));
                         }
@@ -222,6 +268,16 @@ impl Candidate {
             PatchTarget::Existing(_) => bind,
             PatchTarget::New(node) => Command::Compound(vec![Command::AddNode(*node), bind]),
         };
+        Self::check(files, project, id, path, command)
+    }
+
+    fn check(
+        files: ProjectFiles,
+        project: &Project,
+        id: Id,
+        path: PathBuf,
+        command: Command,
+    ) -> Result<Self, StorageError> {
         let draft = Session::new(project.clone())?
             .prepare(command.clone())?
             .snapshot();

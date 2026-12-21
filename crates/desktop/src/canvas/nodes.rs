@@ -24,7 +24,7 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
     rect.x = match kind {
         NodeKind::Oscillator => -596. * (count / 3) as f32,
         NodeKind::MidiCombiner | NodeKind::Arpeggiator => 596.,
-        NodeKind::Instrument => 894.,
+        NodeKind::Instrument | NodeKind::AudioPlayer => 894.,
         _ => 1280.,
     };
     rect.y = 194. + (count % 3) as f32 * 340. - rect.h / 2.;
