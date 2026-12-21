@@ -153,6 +153,8 @@ Chords and Fill can feed the same Instrument through a MIDI Combiner. At bar 7.5
 A new placement starts at the beginning of a drawn range. Its duration at 1× is the shorter of the range and the pattern. Any unused time stays empty. A shorter range preserves the full source for later use.
 
 The playhead maps to the source pattern in bars. Copies on different Oscillators follow their respective routes.
+When the exact sum of an imported offset and a live cursor position cannot fit in a Time fraction, only the piano roll readout rounds it.
+The project, source boundaries and scheduled notes keep their original values.
 
 ```text
 source position = offset + (song position − start) × rate

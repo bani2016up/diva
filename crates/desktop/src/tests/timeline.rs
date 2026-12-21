@@ -443,3 +443,42 @@ fn extending_a_shared_pattern_opens_empty_bars_and_preserves_every_other_use() {
         assert_eq!(rt.state.roll(osc).page, page);
     }
 }
+
+#[test]
+fn extending_under_a_running_cursor_with_a_fractional_source_keeps_the_roll_visible() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    let mut p = Project::new("Live offset");
+    p.bpm = 120.;
+    let node = Node::new(NodeKind::Oscillator, "Phrases", 0., 30.);
+    let id = node.id;
+    let pattern = Pattern::new("Live", Time::new(7000000002, 7000000001));
+    let mut slice = Placement::new(id, &pattern, Time::ZERO);
+    let clip = format!("clip-{}", slice.id);
+    slice.duration = Time::ONE;
+    slice.offset = Time::new(1, 7000000001);
+    p.nodes.push(node);
+    p.placements.push(slice);
+    p.patterns.push(pattern);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    let time = Time::new(1333333333, 1000000000);
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.transport.cursor = time;
+        s.transport.follow = true;
+        tx.instant();
+    });
+    rt.frame(0.);
+    let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.98, 0.5), (unit, 0.), true);
+    assert_eq!(rt.state.project().placements[0].duration, Time::ONE);
+    at(&mut rt, &clip, (0.98, 0.5), (unit, 0.), false);
+    assert_eq!(rt.state.project().placements[0].duration, Time::bars(2));
+    rt.update(|s, tx| {
+        s.piano.reveal(s.session.project(), time);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.roll(id).page, 1);
+    assert!(rt.find(&format!("page-cursor-{id}")).is_some());
+}

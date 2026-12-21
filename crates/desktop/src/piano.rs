@@ -49,6 +49,29 @@ impl Default for Roll {
     }
 }
 
+/// Only the moving display cursor may need rounding. An imported offset
+/// and a device timestamp can have coprime denominators whose sum cannot
+/// be stored as Time, even though both placement boundaries fit.
+fn source_cursor(p: &diva_domain::Placement, time: Time) -> Time {
+    if let Ok(exact) = time
+        .checked_sub(p.start)
+        .and_then(|elapsed| elapsed.checked_mul(p.rate))
+        .and_then(|span| p.offset.checked_add(span))
+    {
+        return exact;
+    }
+    // Compute the display fraction with wide intermediates. Reduce its
+    // resolution for long sources so the whole bar index always fits.
+    const SCALE: i128 = 1_000_000_000_000_000_000;
+    let ticks = |t: Time| i128::from(t.num()) * SCALE / i128::from(t.den());
+    let pos = ticks(p.offset)
+        + (ticks(time) - ticks(p.start)) * i128::from(p.rate.num()) / i128::from(p.rate.den());
+    let bars = pos.div_euclid(SCALE).clamp(0, i128::from(i64::MAX) - 1);
+    let precision = (i128::from(i64::MAX) / (bars + 1)).min(1_000_000_000);
+    let fraction = pos.rem_euclid(SCALE) * precision / SCALE;
+    Time::new((bars * precision + fraction) as i64, precision as i64)
+}
+
 impl Roll {
     fn normalize(&mut self, project: &Project, id: Id, position: Time) {
         let current = self.placement.and_then(|key| project.placement(key));
@@ -65,7 +88,7 @@ impl Roll {
             self.page = placement
                 .map(|p| {
                     if p.start <= position && position < p.end() {
-                        p.source_time(position)
+                        source_cursor(p, position)
                     } else {
                         p.offset
                     }
