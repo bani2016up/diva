@@ -4,7 +4,7 @@ V1 lets a musician save a song manually, move its folder and deliver a stereo WA
 
 ## Identity and commands
 
-Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, curves and points. Ports and parameters have stable keys within their owner. A node parameter uses `(node_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
+Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A node parameter uses `(node_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
 
 | Edit | Identity and consequences |
 | --- | --- |
@@ -39,6 +39,8 @@ Night Drive/
       patch.sfz
       Includes/...
       Samples/...
+    <recording-id>/
+      take.wav
   Exports/                 optional destination
 ```
 
@@ -50,7 +52,7 @@ The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. 
 | Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, ordered Oscillators and placement slices |
 | Graph | Typed nodes, implementation and patch IDs, ports, positions, color assignments, groups, connections, controls and parameter bindings |
 | Curves | Target, base, ordered points, visibility, active state and manual override value if inactive |
-| Assets | ID, type, project-relative path, byte length, checksum and referencing patch IDs for every required file |
+| Assets | ID, type, project-relative path, byte length, SHA-256 checksum and patch IDs for SFZ resources |
 | Requirements | External kind, stable product ID, display name, vendor, required version and affected node IDs. Include state references where applicable. |
 
 Use an empty requirements list when all resources are local. Record only dependencies used by the project. Future plugin metadata can identify VST3 products and external libraries. V1 cannot load hosted plugins. Never package plugin binaries, licenses or machine-specific device paths.
@@ -62,6 +64,38 @@ Use an empty requirements list when all resources are local. Record only depende
 **Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
 
 For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+
+### Standalone recordings
+
+The native import API accepts mono or stereo WAV and FLAC. Each import receives a fresh asset ID.
+Two files called `take.wav` occupy different directories. A second consumer of an existing take shares its ID and bytes.
+
+```mermaid
+flowchart LR
+    A["Instrument A · Attack 40 ms"] --> X["Assets/a/take.wav"]
+    A --> Y["Assets/b/take.wav"]
+    B["Instrument B · Attack 25 ms"] --> X
+```
+
+The example abbreviates UUIDs. The manifest keeps `schemaVersion = 1`.
+A standalone asset has `kind: "recording"`, an empty `patches` list, `id`, `path`, `bytes` and `checksum`.
+Each consuming node lists its loaded asset IDs once in `recordings`. Playback settings belong to that consumer.
+Only Instruments without an SFZ patch currently accept this list. Loading an SFZ patch clears it.
+An empty list is omitted, preserving the [SFZ-only fixture](../crates/storage/tests/fixtures/sfz-v1.json).
+Older applications reject the new asset kind. Missing IDs, duplicate bindings and unreferenced recordings are structural errors.
+
+1. On a file worker, use `ProjectFiles::collect_recording` on a candidate copy of the active file state.
+   Check the source size and SHA-256 against the staged copy. [Validate the audio](audio-engine.md#preparing-recordings) there.
+2. Use `SetRecordings(node_id, recording_ids, new_assets)` to replace the node's list.
+   Combine new imports and consumer edits into one command. Discard failed or stale candidates.
+3. Resolve recordings through `ProjectFiles::check` and `DependencyReport.recordings[asset_id]` from the first read.
+   Save publishes under `Assets/<recording-id>/<filename>`. A missing published file stays missing until repaired.
+4. Removing the last consumer drops the manifest entry. Save As keeps hidden copies available to Undo and Redo after moving the previous folder.
+5. A missing or corrupt recording lists all affected nodes. Locate verifies the candidate's bytes and format before replacement.
+   Recheck withholds both recording and SFZ paths while any dependency remains unresolved.
+
+[Portable recording checks](verification/storage.md#standalone-recordings) cover offline relocation and a separate handoff procedure for a second Mac.
+File pickers and playback behavior belong to the separate Sampler and Audio Player features.
 
 ### Canvas positions
 

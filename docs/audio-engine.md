@@ -28,6 +28,18 @@ flowchart TB
 
 The first experiment can run the entire active plan on one audio thread. An offline test uses a separate renderer instance with its own state and requests blocks at its own pace.
 
+### Preparing recordings
+
+Run `inspect_recording` and `decode_recording` on a worker against a [project-owned copy](project.md#standalone-recordings).
+The [shared reader](../crates/engine/src/sampler/audio_file.rs) returns the native sample rate, frame count and mono or stereo layout.
+It accepts RIFF/WAVE PCM at 8, 16, 24 or 32 bits and IEEE float at 32 or 64 bits.
+It checks frame alignment and rejects nonfinite output, including values that overflow during conversion to `f32`.
+FLAC uses the existing Claxon decoder. Validate each frame and match the total frame count when declared.
+
+The reader passes up to 4,096 native-rate stereo frames per call, duplicating mono into both channels.
+Discard all provisional output if decoding fails. A consumer owns resampling, playback state and any buffering needed before rendering.
+A changed recording binding invalidates that node's processor even when another node keeps the same asset alive.
+
 ## One block of audio
 
 During playback, the audio system periodically calls a function to fill its next output buffer. This function is the **audio callback**. The device adapter asks the renderer for a block at a given start frame and frame count.

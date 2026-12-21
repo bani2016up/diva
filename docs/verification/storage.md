@@ -34,6 +34,54 @@ cargo clippy -p diva-storage --all-targets --no-deps -- -D warnings
 All 16 checks passed on macOS 27.2 arm64 with Rust 1.100.1 and sfizz 1.2.3.
 The move test uses a different local folder with the source bank removed. It does not claim verification on a second Mac.
 
+## Standalone recordings
+
+The first [manifest checks](../../crates/storage/tests/recording_manifest.rs) rejected `kind: "recording"` and silently accepted a dangling node reference.
+The SFZ-only fixture opened and saved with identical JSON fields before and after the change.
+A playback check also verifies that a running SFZ voice keeps producing samples after a corrupt recording import fails.
+
+| Check | Coverage |
+| --- | --- |
+| [Domain](../../crates/domain/tests/recordings.rs) | Shared assets, independent controls, immutable IDs, atomic edits, patch replacement and history |
+| [Reader](../../crates/engine/tests/recordings.rs) | Mono and stereo WAV and FLAC, sample values, sample rates, bounded output, truncated chunks and nonfinite samples |
+| [Storage](../../crates/storage/tests/recordings.rs) | Staged playback data, cancelled saves, hidden history, offline ZIP relocation, invalid imports, checksum and format checks, links and dependency repair |
+| [Desktop](../../crates/desktop/src/files/tests/dependencies.rs) | Worker checks after Undo and Redo, all affected consumers, stale checks and the Locate dialog |
+
+Run the focused checks from the repository root with the usual native dependencies prepared.
+
+```sh
+cargo test --locked -p diva-domain --test recordings
+cargo test --locked -p diva-engine --test recordings --test sampler_integrity
+cargo test --locked -p diva-engine --lib -- changing_which_node_uses_a_recording
+cargo test --locked -p diva-storage --test recording_manifest --test recordings
+cargo test --locked -p diva-desktop -- recording_references_refresh
+```
+
+The local ZIP test removes both original `take.wav` files before Save, then uses Save As.
+It archives the new folder, removes both project folders and reopens the extracted copy in a fresh directory.
+It compares the entire manifest, both files and their decoded frames. This test ran on one Mac.
+
+### Second Mac handoff
+
+The physical handoff remains unverified. Run the following on the first Mac to retain a fresh archive.
+Choose an unused path. The test refuses to overwrite an existing archive.
+
+```sh
+DIVA_HANDOFF_ZIP="$HOME/Portable.zip" cargo test --locked -p diva-storage --test recordings -- --exact same_named_takes_survive_save_as_and_offline_zip_relocation
+```
+
+Transfer only `Portable.zip` to a second Mac with this checkout and dependencies already installed.
+Disconnect the network and original storage. Extract into a fresh folder and run the receiver check there.
+
+```sh
+destination="$(mktemp -d)"
+unzip -q "$HOME/Portable.zip" -d "$destination"
+DIVA_HANDOFF_DIRECTORY="$destination/Portable" cargo test --locked --offline -p diva-storage --test recordings -- --ignored --exact verify_transferred_recordings
+```
+
+The receiver checks both asset references, independent Attack values, original bytes and decoded channel values.
+Record the receiving Mac, operating system, revision and outcome separately from local relocation.
+
 ## Stereo WAV
 
 The export worker calls the same isolated `Offline` renderer used in device-independent engine tests.
