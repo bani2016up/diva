@@ -96,7 +96,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 
 | Node | Controls on the canvas |
 | --- | --- |
-| Oscillator | Project pattern menu, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
+| Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
@@ -104,6 +104,9 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Splitter | One effect selector, bypass, two dials and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum and incoming connections |
+
+The Oscillator header and its timeline row share **M** (Mute) and **S** (Solo).
+Both switches work at overview zoom. Right-click either copy to automate the same parameter.
 
 Manual zoom stays anchored to the pointer. At a distance, click the body of a small node to center it.
 At working scale, edit any visible control directly. Double-click the title or use **Fit** to frame a node.
@@ -223,6 +226,15 @@ Trim the second placement from the left. Only this placement starts later. Press
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and an Instrument **Pre/Post** tap where available. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
 
 ## Routing examples
+
+### Input order
+
+Incoming cables run from top to bottom in the order of their source outputs on the canvas.
+Dragging a source past another updates the input ports and the channel rows in Master and Blender together.
+Outputs at the same height keep their original connection order. Splitter A and B have separate heights.
+
+Sorting only changes the display. Each cable keeps its gain, automation and destination input.
+A single cable on MIDI Combiner stays on the chosen input. With both inputs connected, the ports follow the source order.
 
 ### Air & Space
 
