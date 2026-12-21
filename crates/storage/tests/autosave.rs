@@ -118,6 +118,8 @@ fn autosave_reuses_project_assets_and_the_old_bank_survives_replacement_and_tran
     let library = tempdir().unwrap();
     let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let first_bytes = fs::read(&sample).unwrap();
+    let second_bytes = fs::read(sample.with_file_name("Kick04.wav")).unwrap();
     fs::copy(sample, library.path().join("tone.wav")).unwrap();
     let definition = library.path().join("tone.sfz");
     let replace = |files: &mut ProjectFiles, session: &mut Session, pitch: u8| {
@@ -143,6 +145,7 @@ fn autosave_reuses_project_assets_and_the_old_bank_survives_replacement_and_tran
             .unwrap()
             .all(|e| e.unwrap().file_type().unwrap().is_file())
     );
+    fs::write(library.path().join("tone.wav"), &second_bytes).unwrap();
     replace(&mut files, &mut session, 72);
     drop(library);
     files.autosave(session.project(), 3, || false).unwrap();
@@ -158,7 +161,19 @@ fn autosave_reuses_project_assets_and_the_old_bank_survives_replacement_and_tran
     assert_eq!(recovered.root().unwrap(), moved.canonicalize().unwrap());
     assert_eq!(&project, &*old);
     assert!(recovered.check(&project).is_ready());
-    assert_ne!(ProjectFiles::open(&moved).unwrap().1, project);
+    let (latest, current) = ProjectFiles::open(&moved).unwrap();
+    assert!(latest.check(&current).is_ready());
+    let bytes = |p: &Project| {
+        let asset = p
+            .assets
+            .iter()
+            .find(|a| a.kind == diva_domain::AssetKind::Sample)
+            .unwrap();
+        fs::read(moved.join(&asset.path)).unwrap()
+    };
+    assert_ne!(first_bytes, second_bytes);
+    assert!(bytes(&project) == first_bytes);
+    assert!(bytes(&current) == second_bytes);
     let backup = fs::read(moved.join("Autosave").join(first.path.file_name().unwrap())).unwrap();
     recovered.save(&project).unwrap();
     assert_eq!(ProjectFiles::open(&moved).unwrap().1, project);
@@ -489,4 +504,32 @@ fn autosave_restore_can_rescue_a_snapshot_beside_an_unreadable_manual_file() {
     }
     fs::set_permissions(&manual, permissions).unwrap();
     assert_eq!(fs::read(&manual).unwrap(), original);
+}
+
+#[test]
+fn autosave_restore_distinguishes_an_unsupported_or_invalid_sibling_from_a_damaged_copy() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.bpm = 177.;
+    let first = files.autosave(&p, 2, || false).unwrap().unwrap();
+    p.bpm = 178.;
+    let second = files.autosave(&p, 2, || false).unwrap().unwrap();
+    p.bpm = 179.;
+    let manual = files.root().unwrap().join(MANIFEST);
+    for kind in ["future", "invalid", "unknown"] {
+        let mut other = serde_json::to_value(Project::new("Other song")).unwrap();
+        match kind {
+            "future" => other["schemaVersion"] = 2.into(),
+            "invalid" => other["name"] = "".into(),
+            _ => other["nodes"] = "unsupported".into(),
+        };
+        fs::write(&manual, serde_json::to_vec(&other).unwrap()).unwrap();
+        let (restored, _) = ProjectFiles::open(&first.path).unwrap();
+        assert!(restored.needs_save_as());
+        assert!(restored.retry_retention(1).is_err(), "{kind}");
+        assert!(restored.autosave(&p, 1, || false).is_err(), "{kind}");
+        assert!(first.path.exists() && second.path.exists());
+        assert_eq!(files.autosaves(p.id).unwrap().len(), 2);
+    }
 }

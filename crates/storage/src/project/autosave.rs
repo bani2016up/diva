@@ -145,7 +145,24 @@ pub(super) fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
 // Both publication and stand-alone retention modify the snapshot history.
 fn check_destination(loc: &Location) -> Result<Option<u64>> {
     match matching_order(&loc.manifest, loc.project_id) {
-        Err(error) if loc.protected && broken_document(&error, &loc.manifest) => Ok(None),
+        Err(error) if loc.protected && broken_document(&error, &loc.manifest) => {
+            // Validate ownership separately when an edit or newer schema
+            // prevents the regular document decoder from reading the song.
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Identity {
+                id: Id,
+                schema_version: u32,
+            }
+            let bytes = fs::read(&loc.manifest)?;
+            match serde_json::from_slice::<Identity>(&bytes) {
+                Ok(doc) if doc.id == loc.project_id && doc.schema_version == 1 => Ok(None),
+                Err(e) if e.is_syntax() || e.is_eof() => Ok(None),
+                _ => Err(StorageError::Invalid(
+                    "The manual file belongs to a different project or version. Use Save As.",
+                )),
+            }
+        }
         result => result,
     }
 }
