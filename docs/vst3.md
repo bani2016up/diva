@@ -59,6 +59,9 @@ flowchart LR
 An explicit scan can supply different roots. Walk nested directories once per canonical path. Stop at bundle boundaries.
 A bundle can have the `.vst3` extension on its canonical path or on a symlink.
 Aliases of the same bundle produce one probe, regardless of root order.
+Resolve directory entries and package boundaries before starting any probes.
+Treat a [macOS executable package](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html) with `Contents/Info.plist` and `Contents/MacOS` as opaque even before finding a VST3 alias.
+Exclude nested bundles and private resource links from the catalog.
 Absent standard directories are optional. A missing explicit root or an ordinary file supplied as a root produces a failure.
 The command exits unsuccessfully on any failure and still reports classes from healthy roots.
 Probe and CLI JSON use strings for UTF-8 paths. Other paths use arrays of native bytes to preserve the exact name.
@@ -84,7 +87,10 @@ Keep teardown outside the audio callback. The main run loop must still be servic
 [Steinberg's component interface](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstcomponent.h) describes buses independently by medium, direction and index.
 The adapter enumerates every audio class in the factory, including multiple classes in one bundle.
 For each class, [factory lookups](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module.cpp#L128-L132) try Unicode metadata first, then extended and basic metadata.
-An empty vendor falls back to the factory vendor.
+Trim surrounding whitespace from the name, vendor and version. A blank class vendor falls back to the trimmed factory vendor.
+Skip a class with no name or vendor, or a blank version in extended or Unicode metadata.
+A failed metadata lookup or incomplete identity produces a diagnostic with the zero-based factory index.
+Other classes in that bundle remain available for scanning, preparation and saving.
 The filename only identifies a bundle candidate.
 A class can support both roles.
 
@@ -139,7 +145,7 @@ The adapter provides no automatic recovery from native crashes. Third-party code
 The [project contract](project.md#manual-projects) stores one requirement per instance.
 The adapter keeps a local bundle path only in the machine's scan result.
 Resolve by the 32-digit hexadecimal class ID. Reject duplicate matches, vendor mismatches and different reported versions.
-A factory without extended version metadata is recorded as `unknown`. Compatibility cannot be inferred from that value.
+Basic `PClassInfo` has no version field. Record `unknown` for that legacy format. Compatibility cannot be inferred from that value.
 
 `Instance::requirement` captures the component and optional controller streams on the main thread.
 Each stream has a 16 MiB limit. Exceeding it fails the snapshot.

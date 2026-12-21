@@ -41,6 +41,8 @@ A mixed scan with a missing path containing byte `0xFF` returned 1 and preserved
 The JSON failure retained the exact path bytes.
 The scan found the same classes through `Contents/..`, an extensionless symlink and a `.vst3` symlink to an extensionless target.
 The tests supplied aliases and canonical paths in both orders.
+The scanner returned only the twelve outer classes when another VST3 bundle appeared under `Contents/Resources`.
+The scanner also excluded private outgoing links, a broken symlink and a link back to the parent directory.
 With no explicit root, `--scan-vst3` probes installed bundles in the [standard directories](../vst3.md#ownership-and-failures).
 Scanning executes third-party native code in child processes. Only scan trusted locations.
 
@@ -50,7 +52,8 @@ The December 21, 2026 run used Mac14,9, macOS 27.2 build 26B123, Rust 1.100.1 an
 The host and plugin both used `aarch64-apple-darwin`.
 `file` reported arm64 for the desktop executable and the test library.
 `otool -l` reported macOS 13.0 as their deployment floor and SDK 27.2.
-The fixture package version was 0.1.0. The extended factory reported this version and vendor `Diva Tests` for nine classes.
+The fixture package version was 0.1.0. Nine classes used extended metadata and resolved to version 0.1.0 and vendor `Diva Tests`.
+Drums supplied whitespace for its vendor. The host used the trimmed factory vendor.
 Hybrid and Score only exposed Unicode metadata, with vendor `Diva Tests 音` and version 0.1.0.
 Surround exposed basic metadata only. The host retained the factory vendor `Diva Tests` and reported version `unknown`.
 
@@ -72,6 +75,12 @@ Surround exposed basic metadata only. The host retained the factory vendor `Diva
 A native counter verified that incompatible modes and CV buses never reached `setupProcessing`, even with stale catalog metadata.
 The supported modes rendered a note in both roles. Hybrid's synthetic `OnlyRTPreview` tag matched no restriction.
 A saved audio layout without the new control voltage field still restored.
+
+The harness also built the test plugin with the `malformed-factory` feature.
+The scanner kept five classes and reported seven failures by factory index.
+Six entries had a missing or blank name, vendor or version. At index 4, every class metadata interface failed.
+Pulse and Monitor, listed before and after the damaged entry, both rendered notes.
+Each retained class eligible for live processing passed project validation and Save As.
 
 The scanner skipped the separate controller class and followed a directory cycle only once.
 Rescanning after installation found the new classes.
