@@ -62,7 +62,8 @@ Changing the block size must preserve each scheduled event's absolute frame. Dur
 | Song end | Stop at the exclusive end and silence remaining output. Tail extension belongs to [WAV export](project.md#stereo-wav). |
 | Tempo or meter edit | Apply at the next block boundary, retaining fractional bar position. Recompute future boundaries and pending releases. One global tempo and meter per song. |
 
-The editor holds the start marker in musical time. The ruler rounds to the nearest sixteenth before sending a seek.
+The editor holds the start marker in musical time. Both timeline rulers snap pointer input to the selected fraction of a bar before seeking.
+The position field accepts exact entries between grid lines. The running playhead and a Shift+Space resume keep their audio positions.
 The engine applies the requested position without waiting for a beat. Audio position reports advance only the playhead.
 With Loop enabled, a start outside the range uses the loop start. Loop wraps leave the chosen marker intact.
 New and reopened projects start at bar 1. The Night Drive demo opens at `9.3.1`.

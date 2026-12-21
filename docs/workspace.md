@@ -160,10 +160,14 @@ The reference is the Live 12 manual on [Tap Tempo](https://www.ableton.com/en/ma
 
 ### Start marker
 
-Click the numbered ruler above the tracks to set the start marker to the nearest sixteenth.
-Click the tick at the start of a bar for its downbeat, or enter an exact position in the counter.
-When the timeline is folded, click the song overview instead. Drag to adjust the start marker.
-With the ruler focused, use Left and Right for fine adjustments. Press Esc during a drag to restore both positions.
+Choose **1 bar**, **1/2**, **1/4** or **1/8** in the timeline snap menu.
+Click or drag on the numbered ruler to place the white marker at the nearest grid line.
+The folded overview uses the same grid. Each division is a fraction of a bar, independent of the piano roll grid.
+For example, **1/4** gives four positions per bar. In 4/4 these fall on the four beats.
+
+With the ruler focused, Left and Right move to the previous or next grid line.
+Press Esc during a drag to restore both positions. Changing the grid alone leaves playback and the marker in place.
+Enter an exact position in the counter to start between grid lines.
 Seeking during playback takes effect immediately. Clicking an empty track still places a pattern.
 
 The white flag marks the start. The orange playhead shows the current position.

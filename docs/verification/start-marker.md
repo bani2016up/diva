@@ -2,7 +2,61 @@
 
 Click the ruler at the beginning of a passage. Alternate **Play** and **Pause** or tap **Space**.
 Every new start returns to the chosen point. **Shift+Space** continues from the paused playhead.
-The [verified macOS build](#integrated-build) is available locally at `dist/Transport/Diva.app`.
+The [timeline ruler](../workspace.md#start-marker) uses the same snap setting as timeline placements.
+The [verified macOS app](#timeline-grid-build) is available locally at `dist/Transport/Diva.app`.
+
+## Selected timeline grid
+
+The test clicks seven sixteenths into bar 15 with a 4/4 meter.
+With **1/4** selected, the closest grid position is beat 3. The same click applies in the folded song overview.
+
+| Before · `015.02.04` | After · `015.03.01` |
+| --- | --- |
+| ![The marker falls just before beat three in Night Drive](../screenshots/marker-snap-before.png) | ![The same click lands on beat three with one quarter of a bar selected](../screenshots/marker-snap-after.png) |
+
+These are 2× offscreen Metal captures of the same Night Drive passage. The pointer position and viewport are identical.
+
+| Timeline snap | Nearest position in bar 15 | Counter in 4/4 |
+| --- | --- | --- |
+| 1 bar | Start of the bar | `015.01.01` |
+| 1/2 | Halfway | `015.03.01` |
+| 1/4 | Halfway | `015.03.01` |
+| 1/8 | Halfway, resolving the tie forward | `015.03.01` |
+
+The bar 15 check passed at five combinations of scale and window size across both rulers and all four snap settings.
+Another 48 cases covered 4/4, 3/4 and 7/8. In 7/8 a quarter of a bar spans three and a half sixteenths.
+The [ruler](../../crates/desktop/src/timeline/ruler.rs) keeps the exact musical position even when the counter has less precision.
+
+Left and Right advance to the adjacent grid line in the requested direction.
+The position counter still accepts an exact time between lines.
+Changing the menu alone preserves the marker, the running playhead and the paused position.
+If there is no grid line in the requested direction, the arrow leaves both positions untouched.
+For example, pressing Right at `32.4.4` in a 32-bar 4/4 song keeps the exact position.
+
+### Timeline grid build
+
+The app built from `81471ac` passed 459 standard tests, formatting and Clippy with warnings denied.
+The relocated bundle rendered all 27 banks. The installed files matched all 981 files of the signed stage.
+The executable SHA-256 is `674185bb202f6fd5d797d32b3f3290edb56db084dba2f8a5fc3f869ce20db09c`.
+
+A separate check sent pointer and playback events through Rune, the audio worker and sfizz to BlackHole 2ch.
+The offsets below are fractions of a bar measured from the beginning of the song.
+
+| Ruler | Snap | Pointer offset in bars | Actual start in bars |
+| --- | --- | ---: | ---: |
+| Full | 1/4 | 0.59 | 0.5 |
+| Full | 1/2 | 0.70 | 0.5 |
+| Folded | 1/8 | 1.547 | 1.5 |
+
+All six starts played the intended E4, including a restart after the song ended.
+Shift+Space continued from the pause point between grid lines. The next C4 sounded at the beginning of bar 2.
+The run produced no new xruns and left the project revision unchanged.
+
+All 24 real-time editing scenarios passed on this build. The engine met its deadlines on all 4,913 measured callbacks with zero xruns.
+The maximum callback time was 3.495 ms against a 10.667 ms budget. One offscreen rendering step during panning took 225.908 ms.
+All four additional Rune and BlackHole trials passed. First Light played 32 bars in 80.024 seconds with 7,503 callbacks and zero xruns.
+The two-bar phrase completed 380 callbacks with zero xruns. Its first note edit took 261.38 ms to produce nonzero audio.
+The next five note edits took 2.56–10.20 ms. These measurements cover note entry and exclude physical speaker latency.
 
 ## One passage, two positions
 
@@ -52,8 +106,8 @@ New and reopened projects start at bar 1. The Night Drive demo opens at `9.3.1`.
 
 An independent Rune session repeated the button sequence 24 times with Follow off.
 In 7/8, Esc restored both positions after a drag on each ruler at 960 × 520 and 1512 × 982.
-For songs whose total sixteenth count exceeds the signed 64-bit time range, the ruler falls back to representable whole bars.
-This keeps the right edge reachable. Normal projects retain sixteenth-note steps.
+The [timeline ruler](../workspace.md#start-marker) uses the selected fraction of a bar.
+If the grid index exceeds the signed 64-bit range, whole bars keep the end of the song reachable.
 
 ## Checks
 
@@ -86,7 +140,7 @@ The following E4 landed at the expected offset on all ten repetitions of each se
 | 100 BPM | 4/4 | 900 |
 | 100 BPM | 3/4 | 675 |
 
-## Integrated build
+## Original marker build
 
 The macOS build used the clean source archive at `c60e7c395c1e2682f3d6c2031514d2447bf65c9b`.
 All 448 standard workspace tests passed. The sampler lifecycle test invoked its child process separately.
@@ -134,3 +188,4 @@ The next five took 4.38–13.58 ms. These timings describe editing and rendering
 | `6c19824` | Both timeline views display the marker and playhead and handle scrubbing. |
 | `c60e7c3` | Very long arrangements stay seekable through the last representable position. |
 | `85070d2` | The workspace guide and engine specification describe the new behavior. |
+| `81471ac` | Clicks, drags and arrow keys use the selected timeline grid on both rulers. |
