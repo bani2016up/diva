@@ -922,3 +922,44 @@ fn bend_segment_keeps_its_pressed_target_when_the_window_resizes() {
         assert_eq!(rt.state.session.can_undo(), !cancel);
     }
 }
+
+#[test]
+fn bend_segment_steep_center_hits_the_drawn_stroke() {
+    use diva_domain::Point;
+    let (rt, _, plot) = bend_fixture();
+    let mut p = rt.state.project().clone();
+    p.curves[0].points = vec![
+        Point::new(Time::bars(8), 0.),
+        Point::new(Time::new(65, 8), 100.),
+    ];
+    p.curves[0].points[0].bend = 1.;
+    let mut rt = project_window(p);
+    rt.set_viewport((960., 982.), 2.);
+    rt.frame(0.);
+    let [_, _, w, _] = rt.presented(&plot).unwrap().0;
+    control_bend(&mut rt);
+    at(&mut rt, &plot, ((w * 0.25 + 0.5) / w, 0.5), (0., 0.), false);
+    assert_eq!(rt.state.project().curves[0].points[0].bend, 0.);
+}
+
+#[test]
+fn bend_segment_control_miss_and_cancel_do_not_clear_a_placement() {
+    use diva_domain::{Pattern, Placement};
+    let (rt, _, plot) = bend_fixture();
+    let mut p = rt.state.project().clone();
+    let osc = Node::new(NodeKind::Oscillator, "Line", 0., 0.);
+    let pattern = Pattern::new("Take", Time::ONE);
+    let clip = Placement::new(osc.id, &pattern, Time::ZERO);
+    let id = clip.id;
+    p.nodes.push(osc);
+    p.patterns.push(pattern);
+    p.placements.push(clip);
+    let mut rt = project_window(p);
+    rt.state.selected.push(id);
+    rt.frame(0.);
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (0.25, 0.96), (0., 0.), false);
+    assert_eq!(rt.state.selected, [id]);
+    at(&mut rt, &plot, (0.25, 0.5), (0., 0.4), true);
+    assert_eq!(rt.state.selected, [id]);
+}

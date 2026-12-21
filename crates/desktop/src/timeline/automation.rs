@@ -52,11 +52,33 @@ fn pressed_bend(
     if x >= right || left >= right || a.value == b.value {
         return None;
     }
-    let fraction = f64::from((x - left) / (right - left));
-    let value = Point::interpolate(a.value, b.value, a.bend, fraction);
     let scale = ControlScale::new(curve.target.param(), false);
-    let line_y = PLOT * (1. - scale.normalized(value));
-    if (line_y - y).abs() > 6. {
+    let steps = if a.bend == 0. {
+        1
+    } else {
+        bend_steps(right - left, a.bend, PLOT)
+    };
+    let position = |i: usize| {
+        let u = i as f64 / steps as f64;
+        let v = Point::interpolate(a.value, b.value, a.bend, u);
+        (
+            left + (right - left) * u as f32,
+            PLOT * (1. - scale.normalized(v)),
+        )
+    };
+    // Use distance to the same polyline that Rune draws. A near-vertical
+    // ramp can cross a full pixel column over most of the plot height.
+    let mut previous = position(0);
+    if !(1..=steps).any(|i| {
+        let next = position(i);
+        let (sx, sy) = previous;
+        previous = next;
+        let (dx, dy) = (next.0 - sx, next.1 - sy);
+        let (rx, ry) = (x - sx, y - sy);
+        let projected =
+            ((dx * rx + dy * ry) / (dx * dx + dy * dy).max(f32::MIN_POSITIVE)).clamp(0., 1.);
+        (rx - projected * dx).hypot(ry - projected * dy) <= 6.
+    }) {
         return None;
     }
     Some(Bend {
@@ -381,7 +403,6 @@ impl Workspace {
         tx: &mut Tx,
     ) {
         tx.instant();
-        self.selected.clear();
         let Some(curve) = self.session.project().curve(target) else {
             return;
         };
@@ -404,6 +425,7 @@ impl Workspace {
             }
             return;
         }
+        self.selected.clear();
         let scale = ControlScale::new(target.param(), curve.synced);
         let command = if let Some(id) = point {
             let Some(original) = curve.points.iter().find(|p| p.id == id) else {
