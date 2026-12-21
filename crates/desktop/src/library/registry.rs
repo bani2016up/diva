@@ -3,9 +3,11 @@
 use crate::{piano::pitch_name, ui};
 use diva_domain::{Effect, NodeKind, Port, Signal};
 use diva_library::{Library, Sound};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum Section {
     Sources,
     MidiFx,

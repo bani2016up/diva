@@ -198,6 +198,55 @@ fn snap_to_nodes_is_checked_by_default_and_persisted_outside_the_song() {
 }
 
 #[test]
+fn library_pins_and_history_survive_project_switches_and_legacy_settings() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let target = sandbox.path().join("settings.json");
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    rt.state.output.path = Some(target.clone());
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    click(&mut rt, "pin-add-eq");
+    click(&mut rt, "section-4");
+    click(&mut rt, "sounds-Distortion");
+    click(&mut rt, "pin-category");
+    assert!(!rt.state.session.is_dirty());
+    assert!(!rt.state.session.can_undo());
+    click(&mut rt, "add-saturator");
+    let requests = pending(&rt.state);
+    let saved = requests
+        .iter()
+        .rev()
+        .find_map(|r| match r {
+            Request::Persist(_, saved) => Some(saved),
+            _ => None,
+        })
+        .unwrap();
+    saved.store(&target).unwrap();
+    let mut next = run_workspace();
+    assert!(next.state.restore_preferences(target.clone()));
+    next.state
+        .replace_project(Project::new("Another"), Time::ZERO);
+    next.frame(0.);
+    key(&mut next, Key::Text("A".into()), Mods::SHIFT);
+    for id in [
+        "pinned-add-eq",
+        "pinned-AudioFx-Distortion",
+        "recent-add-saturator",
+    ] {
+        assert!(next.find(id).is_some(), "{id}");
+    }
+    key(&mut next, Key::Escape, Mods::NONE);
+    let mut legacy = serde_json::to_value(saved).unwrap();
+    legacy.as_object_mut().unwrap().remove("library").unwrap();
+    std::fs::write(&target, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert!(next.state.restore_preferences(target));
+    key(&mut next, Key::Text("A".into()), Mods::SHIFT);
+    assert!(next.find("pinned-add-eq").is_none());
+    assert!(next.find("recent-add-saturator").is_none());
+    assert!(!next.state.session.is_dirty());
+}
+
+#[test]
 fn corrupt_device_settings_show_an_error_without_choosing_another_output() {
     let sandbox = tempfile::tempdir().unwrap();
     let target = sandbox.path().join("settings.json");

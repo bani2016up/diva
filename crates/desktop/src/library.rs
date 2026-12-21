@@ -9,17 +9,20 @@ use diva_domain::{Id, NodeKind};
 use registry::{Action, Filter, Section, Sort};
 pub(crate) use registry::{Registry, bank_key};
 use rune::{Key, KeyEvent, Tx};
+use serde::{Deserialize, Serialize};
 
 const SEARCH: &str = "library-search";
 const RESULTS: &str = "library-results";
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 enum Pin {
     Entry(String),
     Category(Section, String),
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct History {
     pins: Vec<Pin>,
     recent: Vec<String>,
@@ -170,6 +173,7 @@ impl Workspace {
         }
         tx.instant();
         tx.focus(SEARCH, false);
+        self.persist_preferences();
     }
 
     pub(crate) fn record_recent(&mut self, key: String) {
@@ -180,6 +184,7 @@ impl Workspace {
         recent.retain(|id| id != &key);
         recent.insert(0, key);
         recent.truncate(32);
+        self.persist_preferences();
     }
 
     fn submit_library(&mut self, tx: &mut Tx) {

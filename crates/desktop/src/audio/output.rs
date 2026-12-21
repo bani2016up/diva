@@ -15,6 +15,8 @@ pub(crate) struct Preferences {
     display: SignalDisplay,
     #[serde(default = "snap_enabled")]
     snap_to_nodes: bool,
+    #[serde(default)]
+    library: crate::library::History,
 }
 
 fn snap_enabled() -> bool {
@@ -95,6 +97,7 @@ impl Workspace {
                 self.output.selected = prefs.device;
                 self.default_display = prefs.display;
                 self.snap_to_nodes = prefs.snap_to_nodes;
+                self.library_history = prefs.library;
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
             Err(error) => {
@@ -116,6 +119,7 @@ impl Workspace {
                 device: self.output.selected.clone(),
                 display: self.default_display,
                 snap_to_nodes: self.snap_to_nodes,
+                library: self.library_history.clone(),
             };
             self.send_audio(Request::Persist(path, prefs));
         }
