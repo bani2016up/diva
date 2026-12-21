@@ -385,3 +385,53 @@ fn tempo_sync_drag_keys_reset_and_cancellation_keep_sync() {
     click(&mut rt, &key_id);
     assert_eq!(read(&rt), (1, 4));
 }
+
+fn timing_menu_across_a_playing_point(scope: &str) -> (Runtime<Workspace>, Target) {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    let target = Target::Node(id, Param::Time);
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetTempo(128.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ONE, 0.5),
+        ])));
+        tx.instant();
+    });
+    rt.frame(0.);
+    click(&mut rt, "play");
+    assert!(rt.state.status.playing);
+    assert_eq!(rt.state.value(target), 468.75);
+    click(&mut rt, &format!("{scope}-timing-{id}-Time"));
+    // The playhead crosses a step while the menu stays open.
+    rt.update(|s, tx| {
+        s.transport.cursor = Time::ONE;
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.state.status.playing);
+    assert_eq!(rt.state.value(target), 937.5);
+    (rt, target)
+}
+
+#[test]
+fn tempo_sync_free_menu_holds_the_value_at_click_during_playback() {
+    let (mut rt, target) = timing_menu_across_a_playing_point("node");
+    let labels = rt.a11y_json();
+    let before = rt.state.project().clone();
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.value(target), 937.5);
+    assert!(!rt.state.project().synced(target));
+    assert!(labels.contains("Free · Keep current value"));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn tempo_sync_free_entry_uses_the_playhead_when_the_prompt_opens() {
+    let (mut rt, target) = timing_menu_across_a_playing_point("curve");
+    click(&mut rt, "timing-entry");
+    assert_eq!(rt.state.input.text, "937.5");
+    click(&mut rt, "prompt-ok");
+    assert!(!rt.state.project().synced(target));
+    assert_eq!(rt.state.value(target), 937.5);
+}

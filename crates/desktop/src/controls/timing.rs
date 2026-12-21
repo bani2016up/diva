@@ -79,11 +79,10 @@ impl Workspace {
         let Some(timing) = key.timing() else { return };
         let bpm = self.project().bpm;
         let current = self.project().division(target, self.transport.cursor);
-        let value = self.value(target);
         let mut menu = Menu::new(format!("{} · Sync at {bpm} BPM", spec.name));
         for &division in Division::ALL.iter().rev() {
             let (num, den) = division.parts();
-            let physical = timing.unit.resolve(Some(division), value, bpm);
+            let physical = timing.unit.resolve(Some(division), spec.default, bpm);
             menu = menu.item(
                 format!("division-{num}-{den}"),
                 format!(
@@ -100,11 +99,12 @@ impl Workspace {
         }
         menu.item(
             "timing-free",
-            format!("Free · {}", equivalent(key, value)),
+            "Free · Keep current value",
             current.is_none(),
             move |s, _| {
-                if current.is_some() {
-                    s.apply(Command::SetValue(target, value));
+                if s.project().synced(target) {
+                    // Playback can cross an automation point with the menu open.
+                    s.apply(Command::SetValue(target, s.value(target)));
                 }
             },
         )
@@ -115,7 +115,8 @@ impl Workspace {
             move |s, tx| {
                 let range = format!("{}–{} {}", spec.min, spec.max, spec.units);
                 let title = format!("{} · Free · {range}", spec.name);
-                s.ask(&title, value.to_string(), tx, move |s, text, _| {
+                let initial = s.value(target).to_string();
+                s.ask(&title, initial, tx, move |s, text, _| {
                     if let Ok(value) = text.parse::<f64>()
                         && spec.accepts(value)
                     {

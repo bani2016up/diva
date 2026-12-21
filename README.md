@@ -32,7 +32,7 @@ Press **⌘3** in the library to browse Instruments. Use the star to pin a sound
 
 New Instrument Attack and Release, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
 Click the value and choose **1/2** to hear a half note at any tempo. At 128 BPM the menu shows 937.5 ms.
-Choose **Free** to hold that duration or enter an exact physical value. Existing projects and starter songs keep their original timing.
+Choose **Free · Keep current value** to hold the duration at the playhead, or enter an exact physical value. Existing projects and starter songs keep their original timing.
 
 In an EQ node or a Splitter set to EQ, open **Main** beside the response plot.
 Choose **Page 2** for the shelf frequency or **Add high shelf band** for a separate Frequency and Gain.

@@ -322,8 +322,8 @@ Splitter and linked timeline rows offer the same menu. **Sync** lists whole-note
 Choose **1/2** for 937.5 ms at 128 BPM. Drag the dial or fader to move between divisions. Arrow keys move one choice at a time.
 Hover the control to check its current physical value. Double-click to reset in the selected mode.
 
-Choose **Free** to keep the current duration through later tempo edits. Delay holds the same echo position when you switch.
-Choose **Enter ms…** or **Enter s…** to type an exact value.
+Choose **Free · Keep current value** to hold the duration at the playhead when you click. Later tempo edits keep that physical duration.
+Choose **Enter ms…** or **Enter s…** to type an exact value. The field starts with the current value when the prompt opens.
 Select a fraction to return to Sync. Both the mode and the value change together in one Undo step.
 
 Set the mode before adding a curve. Sync points hold their division until the next point. Free points interpolate in their physical units.
