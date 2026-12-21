@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 diva-domain.workspace = true
+diva-engine = { path = "../engine" }
+diva-storage = { path = "../storage" }
+diva-library = { path = "../library" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "4c689150585389105ce1f3cc3bba7e77470d7fe0", default-features = false, features = [
     "a11y-tree",
     "accessibility",

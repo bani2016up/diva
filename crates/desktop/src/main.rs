@@ -39,6 +39,11 @@ impl Default for Workspace {
 }
 
 impl Workspace {
+    fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
+        *self = Self::for_project(project);
+        self.seek(position);
+    }
+
     fn for_project(project: Project) -> Self {
         let piano = piano::Piano::new(&project);
         Self {
@@ -151,5 +156,11 @@ fn application() -> App<Workspace> {
 }
 
 fn main() {
-    application().run();
+    let mut state = Workspace::default();
+    let mut scratch = diva_storage::ProjectFiles::scratch();
+    match diva_library::Library::bundled().and_then(|lib| lib.night_drive(&mut scratch)) {
+        Ok(project) => state.replace_project(project, diva_domain::Time::new(17, 2)),
+        Err(error) => state.notice = Some(error.to_string()),
+    }
+    application().with_state(state).run();
 }
