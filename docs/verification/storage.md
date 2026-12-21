@@ -53,6 +53,11 @@ A separate local check used `flac` 1.5.0 with `--verify` to encode 64 stereo fra
 Inspection and decoding preserved the expected rate, layout and values at 8, 12, 16, 20 and 24 bits.
 Claxon rejected the valid 32-bit file.
 
+A stereo frame with valid CRCs produced an 8-bit right channel value of 382.
+Truncating it to one byte gave 126, so a checksum over those bytes could miss the error.
+The reader now rejects the entire frame before delivering any samples, even if the PCM digest is absent.
+Tests cover both channels, both signed limits and a digest matching the truncated bytes.
+
 | Check | Coverage |
 | --- | --- |
 | [Domain](../../crates/domain/tests/recordings.rs) | Shared assets, independent controls, immutable IDs, atomic edits, patch replacement and history |

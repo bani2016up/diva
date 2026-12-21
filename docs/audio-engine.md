@@ -39,6 +39,8 @@ FLAC support follows Claxon 0.4.3. It decodes frames that specify 8, 12, 16, 20 
 It rejects 32-bit FLAC and frames that rely on `STREAMINFO` alone for their bit depth.
 Claxon verifies frame checksums. Diva [checks each frame](../crates/engine/src/sampler/audio_file/flac.rs) against `STREAMINFO` before passing its audio to a consumer.
 The rate, bit depth, channel count, size bounds and declared total sample count must agree.
+Check the [signed range](https://www.rfc-editor.org/rfc/rfc9639.html#section-5) of every reconstructed sample before hashing or scaling it.
+For example, an 8-bit channel must stay between −128 and 127 even after stereo reconstruction.
 Check consecutive frame numbers for fixed blocks and consecutive sample offsets for variable blocks.
 Only the final block may fall below the declared minimum. See [FLAC frame headers](https://www.rfc-editor.org/rfc/rfc9639.html#section-9.1).
 

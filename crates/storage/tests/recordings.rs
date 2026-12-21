@@ -436,3 +436,62 @@ fn flac_accepts_matching_and_omitted_pcm_checksums() {
         assert_eq!(output[8191], [last; 2]);
     }
 }
+
+// Constant 8-bit stereo with a 9-bit difference channel. Frame CRCs are valid.
+// The reconstructed channel must fit in 8 bits before conversion or hashing.
+fn stereo_difference_flac(frame: &[u8], digest: [u8; 16]) -> Vec<u8> {
+    let mut bytes = b"fLaC\x80\0\0\x22\0\x10\0\x10".to_vec();
+    bytes.extend([0; 6]);
+    bytes.extend(b"\x0a\xc4\x42\x70\0\0\0\x10");
+    bytes.extend(digest);
+    bytes.extend(frame);
+    bytes
+}
+
+#[test]
+fn flac_preserves_signed_limits_after_stereo_reconstruction() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("limits.flac");
+    for (frame, right) in [
+        (b"\xff\xf8\x69\x82\0\x0f\xbc\0\x7f\0\0\x80\xb7\x5c", 126.),
+        (b"\xff\xf8\x69\x82\0\x0f\xbc\0\x7f\0\x7f\x80\xb5\x5a", -128.),
+    ] {
+        fs::write(&path, stereo_difference_flac(frame, [0; 16])).unwrap();
+        ProjectFiles::scratch().collect_recording(&path).unwrap();
+        let mut output = Vec::new();
+        diva_engine::decode_recording(&path, |data| output.extend_from_slice(data)).unwrap();
+        assert_eq!(output, [[127. / 128., right / 128.]; 16]);
+    }
+}
+
+#[test]
+fn flac_rejects_out_of_range_stereo_before_emitting_any_audio() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("overflow.flac");
+    let overflow = b"\xff\xf8\x69\x82\0\x0f\xbc\0\x7f\0\x80\x80\x37\x55";
+    // MD5 of 16 copies of (127, 126). Truncating 382 to one byte would also match.
+    let truncated = *b"\x86\x27\xf6\xc7\x45\xc3\x43\x2f\x2a\xcf\xe4\xab\x5c\xef\x6c\x85";
+    for (frame, digest) in [
+        (overflow, [0; 16]),
+        (overflow, truncated),
+        (
+            b"\xff\xf8\x69\x82\0\x0f\xbc\0\x80\0\x7f\x80\xb9\x72",
+            [0; 16],
+        ),
+        (
+            b"\xff\xf8\x69\x92\0\x0f\x1e\0\x80\x80\x40\0\xa4\xd8",
+            [0; 16],
+        ),
+    ] {
+        fs::write(&path, stereo_difference_flac(frame, digest)).unwrap();
+        let imported = ProjectFiles::scratch().collect_recording(&path);
+        let mut output = Vec::new();
+        let decoded = diva_engine::decode_recording(&path, |data| output.extend_from_slice(data));
+        assert!(
+            imported.is_err() && decoded.is_err() && output.is_empty(),
+            "imported={}, decoded={decoded:?}, first sample={:?}",
+            imported.is_ok(),
+            output.first()
+        );
+    }
+}

@@ -79,6 +79,19 @@ impl<'a> Frames<'a> {
         {
             return Err(invalid());
         }
+        // Stereo reconstruction can exceed the encoded bit depth even with
+        // valid CRCs. Check before narrowing samples for the optional digest.
+        let shift = i32::BITS - info.bits_per_sample;
+        let range = (i32::MIN >> shift)..=(i32::MAX >> shift);
+        for channel in 0..block.channels() {
+            if !block
+                .channel(channel)
+                .iter()
+                .all(|value| range.contains(value))
+            {
+                return Err(invalid());
+            }
+        }
         if let Some(md5) = &mut self.pcm_digest {
             update_pcm_digest(md5, &block, info.bits_per_sample);
         }
