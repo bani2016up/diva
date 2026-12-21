@@ -1,0 +1,323 @@
+use diva_domain::{Command::*, *};
+use diva_storage::*;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use tempfile::tempdir;
+
+fn wave(stereo: bool) -> Vec<u8> {
+    let channels = if stereo { 2_u16 } else { 1 };
+    let mut wav = b"RIFF".to_vec();
+    wav.extend(40_u32.to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0");
+    wav.extend(channels.to_le_bytes());
+    wav.extend(48_000_u32.to_le_bytes());
+    wav.extend((96_000 * u32::from(channels)).to_le_bytes());
+    wav.extend((2 * channels).to_le_bytes());
+    wav.extend(16_u16.to_le_bytes());
+    wav.extend(b"data\x04\0\0\0\0\x40\0\xc0");
+    wav
+}
+
+fn take(files: &mut ProjectFiles, stereo: bool) -> Asset {
+    let source = tempdir().unwrap();
+    let path = source.path().join("take.wav");
+    let bytes = wave(stereo);
+    fs::write(&path, &bytes).unwrap();
+    let asset = files.collect_recording(&path).unwrap();
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert_eq!(asset.kind, AssetKind::Recording);
+    assert_eq!(asset.path, format!("Assets/{}/take.wav", asset.id));
+    assert!(asset.patches.is_empty());
+    assert_eq!(asset.bytes, bytes.len() as u64);
+    assert_eq!(asset.checksum, format!("{:x}", Sha256::digest(&bytes)));
+    source.close().unwrap();
+    asset
+}
+
+fn pair(files: &mut ProjectFiles, project: Project) -> Session {
+    let a = take(files, false);
+    let b = take(files, true);
+    assert_ne!(a.id, b.id);
+    assert_ne!(a.checksum, b.checksum);
+    let mut session = Session::new(project).unwrap();
+    let first = Node::new(NodeKind::Instrument, "First", 0., 0.);
+    let second = Node::new(NodeKind::Instrument, "Second", 0., 0.);
+    let (one, two) = (first.id, second.id);
+    session
+        .execute(Compound(vec![
+            AddNode(first),
+            AddNode(second),
+            SetRecordings(one, vec![a.id, b.id], vec![a.clone(), b]),
+            SetRecordings(two, vec![a.id], vec![]),
+            SetValue(Target::Node(two, Param::Attack), 25.),
+        ]))
+        .unwrap();
+    session
+}
+
+fn assert_pair(files: &ProjectFiles, project: &Project) {
+    let report = files.check(project);
+    assert!(report.is_ready(), "{:?}", report.issues);
+    assert!(report.paths.is_empty());
+    assert_eq!(report.recordings.len(), 2);
+    assert_eq!(project.assets.len(), 2);
+    let (a, b) = (&project.assets[0], &project.assets[1]);
+    assert_eq!(project.nodes[1].recordings, [a.id, b.id]);
+    assert_eq!(project.nodes[2].recordings, [a.id]);
+    assert_eq!(project.nodes[1].controls[&Param::Attack], 40.);
+    assert_eq!(project.nodes[2].controls[&Param::Attack], 25.);
+    for (asset, stereo) in [(a, false), (b, true)] {
+        let copy = &report.recordings[&asset.id];
+        assert_eq!(fs::read(copy).unwrap(), wave(stereo));
+        let mut frames = vec![];
+        diva_engine::decode_recording(copy, |chunk| frames.extend_from_slice(chunk)).unwrap();
+        if stereo {
+            assert_eq!(frames, [[0.5, -0.5]]);
+        } else {
+            assert_eq!(frames, [[0.5; 2], [-0.5; 2]]);
+        }
+    }
+}
+
+#[test]
+fn same_named_takes_survive_save_as_and_offline_zip_relocation() {
+    let parent = tempdir().unwrap();
+    let (mut files, project) = ProjectFiles::create(parent.path(), "Draft").unwrap();
+    let session = pair(&mut files, project);
+    let project = session.project();
+    // Both original folders were removed by take(), before the first Save.
+    assert_pair(&files, project);
+    files.save(project).unwrap();
+    assert_pair(&files, project);
+    files.save_as(project, parent.path(), "Portable").unwrap();
+    assert!(
+        files
+            .check(project)
+            .recordings
+            .values()
+            .all(|p| p.starts_with(files.root().unwrap()))
+    );
+    let archive_dir = tempdir().unwrap();
+    let archive = archive_dir.path().join("Portable.zip");
+    assert!(
+        Command::new("zip")
+            .current_dir(parent.path())
+            .arg("-qr")
+            .arg(&archive)
+            .arg("Portable")
+            .status()
+            .unwrap()
+            .success()
+    );
+    drop(files);
+    parent.close().unwrap();
+    let elsewhere = tempdir().unwrap();
+    assert!(
+        Command::new("unzip")
+            .arg("-q")
+            .arg(&archive)
+            .arg("-d")
+            .arg(elsewhere.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (offline, reopened) = ProjectFiles::open(&elsewhere.path().join("Portable")).unwrap();
+    assert_eq!(&reopened, project);
+    assert_pair(&offline, &reopened);
+    if let Some(path) = std::env::var_os("DIVA_HANDOFF_ZIP") {
+        let mut output = fs::File::create_new(path).unwrap();
+        std::io::copy(&mut fs::File::open(archive).unwrap(), &mut output).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "Supply the extracted project folder on the receiving Mac"]
+fn verify_transferred_recordings() {
+    let directory = std::env::var_os("DIVA_HANDOFF_DIRECTORY").unwrap();
+    let (files, project) = ProjectFiles::open(Path::new(&directory)).unwrap();
+    assert_pair(&files, &project);
+}
+
+#[test]
+fn failed_import_keeps_the_last_sound_and_repair_requires_the_exact_recording() {
+    let parent = tempdir().unwrap();
+    let (mut files, project) = ProjectFiles::create(parent.path(), "Draft").unwrap();
+    let session = pair(&mut files, project);
+    let project = session.project();
+    let bad = parent.path().join("bad.wav");
+    fs::write(&bad, b"garbage").unwrap();
+    assert!(files.collect_recording(&bad).is_err());
+    assert_pair(&files, project);
+    files.save(project).unwrap();
+    let first = &project.assets[0];
+    let path = files.root().unwrap().join(&first.path);
+    fs::remove_file(&path).unwrap();
+    let (mut opened, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    let report = opened.check(&project);
+    assert_eq!(report.issues.len(), 1);
+    let issue = &report.issues[0];
+    assert_eq!(issue.asset, Some(first.id));
+    assert_eq!(issue.expected, first.path);
+    assert_eq!(issue.nodes, [project.nodes[1].id, project.nodes[2].id]);
+    assert!(report.paths.is_empty() && report.recordings.is_empty());
+    assert!(matches!(
+        opened.export(
+            &project,
+            &parent.path().join("out.wav"),
+            &ExportOptions::defaults(&project, &[]),
+            ExportConsent::default(),
+            |_| true
+        ),
+        Err(StorageError::Unresolved(_))
+    ));
+    fs::write(&bad, wave(true)).unwrap();
+    assert!(opened.locate(&project, first.id, &bad).is_err());
+    assert!(!path.exists());
+    fs::write(&path, wave(true)).unwrap();
+    assert!(opened.check(&project).issues[0].reason.contains("checksum"));
+    opened.save_as(&project, parent.path(), "Recover").unwrap();
+    assert!(!opened.check(&project).is_ready());
+    fs::write(&bad, wave(false)).unwrap();
+    opened.locate(&project, first.id, &bad).unwrap();
+    assert_pair(&opened, &project);
+    assert_eq!(fs::read(path).unwrap(), wave(true));
+}
+
+#[test]
+fn matching_checksums_cannot_make_malformed_audio_ready_or_publish_a_bad_repair() {
+    let parent = tempdir().unwrap();
+    let (mut files, project) = ProjectFiles::create(parent.path(), "Draft").unwrap();
+    let session = pair(&mut files, project);
+    let mut edited = session.project().clone();
+    files.save(&edited).unwrap();
+    let bad = vec![0; 48];
+    let root = files.root().unwrap();
+    let asset = &mut edited.assets[0];
+    let id = asset.id;
+    asset.checksum = format!("{:x}", Sha256::digest(&bad));
+    let path = root.join(&asset.path);
+    fs::write(&path, &bad).unwrap();
+    fs::write(root.join(MANIFEST), serde_json::to_vec(&edited).unwrap()).unwrap();
+    let (opened, project) = ProjectFiles::open(root).unwrap();
+    assert!(!opened.check(&project).is_ready());
+    fs::remove_file(&path).unwrap();
+    let replacement = parent.path().join("same-bytes.wav");
+    fs::write(&replacement, bad).unwrap();
+    assert!(opened.locate(&project, id, &replacement).is_err());
+    assert!(!path.exists());
+}
+
+#[test]
+fn cancelled_and_failed_saves_keep_the_old_manifest_and_history_survives_save_as() {
+    let parent = tempdir().unwrap();
+    let (mut files, original) = ProjectFiles::create(parent.path(), "Draft").unwrap();
+    files.save(&original).unwrap();
+    let old = files.root().unwrap().to_path_buf();
+    let mut session = pair(&mut files, original.clone());
+    let active = session.snapshot();
+    let staged = files.check(&active).recordings[&active.assets[0].id].clone();
+    fs::write(&staged, wave(true)).unwrap();
+    assert!(files.save(&active).is_err());
+    assert_eq!(ProjectFiles::open(&old).unwrap().1, original);
+    fs::write(&staged, wave(false)).unwrap();
+    let mut checks = 0;
+    assert!(matches!(
+        files.save_cancellable(&active, || {
+            checks += 1;
+            checks > 1
+        }),
+        Err(StorageError::Cancelled)
+    ));
+    assert_eq!(ProjectFiles::open(&old).unwrap().1, original);
+    assert_pair(&files, &active);
+    files.save(&active).unwrap();
+    assert!(session.undo());
+    assert_eq!(session.project(), &original);
+    assert!(matches!(
+        files.save_as_cancellable(session.project(), parent.path(), "Copy", || true),
+        Err(StorageError::Cancelled)
+    ));
+    assert_eq!(files.root().unwrap(), old);
+    files
+        .save_as(session.project(), parent.path(), "Copy")
+        .unwrap();
+    fs::rename(old, parent.path().join("Moved")).unwrap();
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), active);
+    assert_pair(&files, session.project());
+    files.save(session.project()).unwrap();
+    let (reopened, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_pair(&reopened, &project);
+}
+
+#[test]
+fn flac_is_portable_and_cannot_escape_assets_through_a_link() {
+    let parent = tempdir().unwrap();
+    let (mut files, project) = ProjectFiles::create(parent.path(), "Draft").unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/upright-piano/samples/C8vL.flac");
+    let asset = files.collect_recording(&sample).unwrap();
+    let mut session = Session::new(project).unwrap();
+    let node = Node::new(NodeKind::Instrument, "Test", 0., 0.);
+    let id = node.id;
+    session
+        .execute(Compound(vec![
+            AddNode(node),
+            SetRecordings(id, vec![asset.id], vec![asset.clone()]),
+        ]))
+        .unwrap();
+    let project = session.project();
+    files.save(project).unwrap();
+    let root = files.root().unwrap();
+    let path = root.join(&asset.path);
+    let (reopened, loaded) = ProjectFiles::open(root).unwrap();
+    assert_eq!(reopened.check(&loaded).recordings[&asset.id], path);
+    fs::remove_file(&path).unwrap();
+    let replacement = parent.path().join("backup.bin");
+    fs::copy(&sample, &replacement).unwrap();
+    reopened.locate(&loaded, asset.id, &replacement).unwrap();
+    assert!(reopened.check(&loaded).is_ready());
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&replacement, &path).unwrap();
+    assert!(ProjectFiles::open(root).is_err());
+    assert!(!files.check(project).is_ready());
+    assert!(files.locate(project, asset.id, &sample).is_err());
+}
+
+#[test]
+fn an_existing_recording_id_cannot_be_republished_with_other_bytes() {
+    let parent = tempdir().unwrap();
+    let (mut files, original) = ProjectFiles::create(parent.path(), "Draft").unwrap();
+    let session = pair(&mut files, original);
+    let project = session.project();
+    let mut changed = project.clone();
+    changed.assets[0].checksum = project.assets[1].checksum.clone();
+    let wrong = parent.path().join("wrong.wav");
+    fs::write(&wrong, wave(true)).unwrap();
+    let reject_substitution = |files: &ProjectFiles| {
+        assert!(
+            files
+                .locate(&changed, changed.assets[0].id, &wrong)
+                .is_err()
+        );
+        assert!(files.save(&changed).is_err());
+        assert_pair(files, project);
+    };
+    reject_substitution(&files);
+    files.save(project).unwrap();
+    reject_substitution(&files);
+    let root = files.root().unwrap().to_path_buf();
+    assert!(files.save_as(&changed, parent.path(), "Other").is_err());
+    assert_eq!(files.root().unwrap(), root);
+    let (reopened, saved) = ProjectFiles::open(&root).unwrap();
+    assert_eq!(&saved, project);
+    assert_pair(&reopened, &saved);
+    let mut empty = project.clone();
+    empty.nodes.truncate(1);
+    empty.assets.clear();
+    files.save_as(&empty, parent.path(), "Hidden").unwrap();
+    reject_substitution(&files);
+}
