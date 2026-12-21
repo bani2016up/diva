@@ -36,7 +36,10 @@ impl Instrument for TestVoice {
     }
 }
 pub(super) fn plan(p: &Project) -> Plan {
-    Plan::with_factory(p, 48_000, None, |_| Ok(Some(Box::<TestVoice>::default()))).unwrap()
+    plan_at_rate(p, 48_000)
+}
+pub(super) fn plan_at_rate(p: &Project, rate: u32) -> Plan {
+    Plan::with_factory(p, rate, None, |_| Ok(Some(Box::<TestVoice>::default()))).unwrap()
 }
 fn sample(p: &Project) -> [f32; 2] {
     let mut buffer = [[0.; 2]; 1];
@@ -150,6 +153,7 @@ fn unattenuated_fan_out_and_recombined_splitter_recover_both_channels() {
     let (mut p, _, inst) = reference();
     let mut split = Node::new(NodeKind::Splitter, "Split", 0., 0.);
     split.controls.insert(Param::Effect, 2.);
+    split.sync.remove(&Param::Time);
     split.controls.insert(Param::Time, 40.);
     let mix = Node::new(NodeKind::Blender, "Blend", 0., 0.);
     p.connections.extend([
@@ -473,6 +477,7 @@ fn prepared_instruments_move_by_identity_on_rewire_with_no_second_construction()
     use crate::render::Player;
     let (mut p, _, inst) = reference();
     let mut fx = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    fx.sync.remove(&Param::Time);
     fx.controls.insert(Param::Time, 40.);
     p.connections.pop();
     p.connections.extend([

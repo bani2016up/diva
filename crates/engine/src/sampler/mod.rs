@@ -77,12 +77,17 @@ fn envelope_controls(text: &str) -> Option<[u8; 2]> {
     Some([free.next()?, free.next()?])
 }
 
+// Both old scales (300 and 1200 ms) grow by a power of two. This preserves
+// the original floating-point envelope products while covering six seconds.
+const ENVELOPE_SECONDS: f32 = 9.6;
+const ENVELOPE_MS: f32 = ENVELOPE_SECONDS * 1000.;
+
 fn patch_text(text: &str, [attack, release]: [u8; 2]) -> String {
     // Preload sample data off the audio thread. User controls own the two envelope
     // stages at note onset. Preserve velocity layers, looping, mapping and variations.
     let mut result = String::from("<control> hint_ram_based=1\n");
     let stages = format!(
-        "ampeg_attack=0 ampeg_release=0 ampeg_attack_oncc{attack}=0.3 ampeg_release_oncc{release}=1.2\n"
+        "ampeg_attack=0 ampeg_release=0 ampeg_attack_oncc{attack}={ENVELOPE_SECONDS} ampeg_release_oncc{release}={ENVELOPE_SECONDS}\n"
     );
     for line in text.lines() {
         if line.starts_with("ampeg_attack")
@@ -147,10 +152,10 @@ impl Instrument for Sampler {
             pitch,
             velocity,
             [
-                (a, (attack_ms / 300.).clamp(0., 1.)),
+                (a, (attack_ms / ENVELOPE_MS).clamp(0., 1.)),
                 // Zero in sfizz 1.2.3 starts a 50 ms linear fade. The shortest
                 // exponential release is 6 ms and leaves other voices untouched.
-                (r, release_ms.clamp(6., 1200.) / 1200.),
+                (r, release_ms.clamp(6., ENVELOPE_MS) / ENVELOPE_MS),
             ],
         )
     }

@@ -1,9 +1,11 @@
 //! Musical positions become absolute sample boundaries once, at plan preparation.
 use crate::EngineError;
-use diva_domain::{LoopRange, Project, Time};
+use diva_domain::{Division, LoopRange, Meter, Project, Time};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clock {
+    rate: u32,
+    meter: Meter,
     numerator: u128,
     denominator: u128,
 }
@@ -24,6 +26,8 @@ impl Clock {
         let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
         let exponent = 1075 - (bits >> 52);
         Ok(Self {
+            rate,
+            meter,
             numerator: (u128::from(rate) * 60 * 4 * u128::from(meter.beats)) << exponent,
             denominator: u128::from(meter.denominator) * u128::from(mantissa),
         })
@@ -57,6 +61,17 @@ impl Clock {
         whole
             .checked_add(u64::from(2 * rest >= den))
             .ok_or(EngineError::Timing)
+    }
+
+    /// Quantize a musical tap with the same exact half-frame rule as note starts.
+    /// The processor also accepts continuously automated Free values in milliseconds.
+    pub fn delay_ms(self, division: Division) -> Result<f64, EngineError> {
+        let (num, den) = division.parts();
+        let bars = Time::new(
+            i64::from(num) * i64::from(self.meter.denominator),
+            i64::from(den) * i64::from(self.meter.beats),
+        );
+        Ok(self.at(bars)? as f64 * 1000. / f64::from(self.rate))
     }
 
     pub fn loop_frames(self, range: LoopRange) -> Result<Option<(u64, u64)>, EngineError> {

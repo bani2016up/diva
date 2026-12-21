@@ -7,6 +7,7 @@ use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row, tok::type_};
 use std::rc::Rc;
 
 type Action = Rc<dyn Fn(&mut Workspace, &mut Tx)>;
+type CheckedItem = Box<dyn Fn(&Workspace) -> String>;
 
 struct Item {
     id: String,
@@ -19,6 +20,7 @@ struct Item {
 pub struct Menu {
     heading: String,
     items: Vec<Item>,
+    checked_item: Option<CheckedItem>,
     filter: bool,
     anchor: Option<[f32; 2]>,
 }
@@ -28,6 +30,7 @@ impl Menu {
         Self {
             heading: heading.into(),
             items: Vec::new(),
+            checked_item: None,
             filter: false,
             anchor: None,
         }
@@ -35,6 +38,12 @@ impl Menu {
 
     pub fn searchable(mut self) -> Self {
         self.filter = true;
+        self
+    }
+
+    /// Resolve a single checked item per frame while the menu stays open.
+    pub fn checked_item(mut self, id: impl Fn(&Workspace) -> String + 'static) -> Self {
+        self.checked_item = Some(Box::new(id));
         self
     }
 
@@ -158,7 +167,11 @@ impl Menu {
                     .absolute(8., 6.),
             );
         }
+        let checked_item = self.checked_item.as_ref().map(|id| id(s));
         for item in entries {
+            let checked = checked_item
+                .as_deref()
+                .map_or(item.checked, |id| id == item.id);
             let action = item.run.clone();
             let button = button(&item.id, item.description.as_deref().unwrap_or(&item.title))
                 .role("menuitem")
@@ -171,7 +184,7 @@ impl Menu {
                     s.dismiss_menu(tx);
                     action(s, tx);
                 });
-            list = list.child(if item.checked {
+            list = list.child(if checked {
                 button
                     .fill(rgb(RAISED))
                     .child(icon(CHECK, 15., rgb(ACCENT)).absolute(6., 6.))

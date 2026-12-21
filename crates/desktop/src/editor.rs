@@ -28,6 +28,7 @@ impl Workspace {
         let live = matches!(
             command,
             Command::SetValue(..)
+                | Command::SetDivision(..)
                 | Command::SetPoint(..)
                 | Command::InsertPoint(..)
                 | Command::MovePoint(..)
