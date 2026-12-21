@@ -192,3 +192,19 @@ fn master_meter_pan_extremes_have_one_audible_channel_and_no_phase_warning() {
     meter.push(&[[1e-25, -1e-25]; 128]);
     assert_eq!(meter.reading().correlation, Some(-1.));
 }
+
+#[test]
+fn master_meter_pan_extremes_on_unbalanced_channels_do_not_report_false_phase() {
+    for rate in [44100, 48000] {
+        for pan in [100., -100.] {
+            for source in [[0.5, 0.01], [0.01, -0.5], [0.5, -0.0001]] {
+                let frame = crate::dsp::balance(source, crate::Layout::Stereo, pan);
+                let mut meter = crate::MasterMeter::new(rate);
+                meter.push(&vec![frame; rate as usize * 2 / 5]);
+                let m = meter.reading();
+                assert_eq!(m.balance, Some(pan.signum() as f32));
+                assert_eq!(m.correlation, None, "{rate}/{pan} {source:?} -> {frame:?}");
+            }
+        }
+    }
+}
