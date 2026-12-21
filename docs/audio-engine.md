@@ -97,6 +97,23 @@ Sample active continuous curves at full precision in parameter units. Preserve t
 
 A note edit affects future onsets at the next block. Match held notes by placement and note ID. Release deleted, retuned or newly out-of-range notes immediately. Recalculate a changed remaining duration. A backward start edit never creates a late attack. Apply the same rules on undo and redo.
 
+### Tempo-synced controls
+
+The [score compiler](../crates/engine/src/render/parameters.rs) resolves [Sync](signal-model.md#musical-durations-and-repetition-rates) bases, points and overrides to processor units before playback or export.
+It holds each Sync point until the next point's exact frame. Free curves interpolate in physical units.
+The editor uses `Project::value` for physical units and `Project::control_value` for the stored control units.
+
+A tempo change or division edit swaps the prepared score at the next block boundary.
+Sync Delay uses the transport clock to round the duration to the nearest frame, with ties upward.
+Delay reads the new tap from the existing ring. Moving the tap can skip or repeat part of the stored signal.
+Each Delay and Splitter reserves six seconds per stereo line before processing, enough for a whole note at 40 BPM.
+At 48 kHz this is 288,000 stereo frames. The echo still contributes zero technical latency.
+
+Reverb updates its feedback coefficients from Decay in seconds. Each Instrument samples Attack and Release at scheduled note onset.
+A tempo edit affects subsequent attacks. Held voices keep their original envelope settings.
+The short keyboard audition still uses the current Attack and its own quick release.
+The [playback and WAV checks](verification/engine.md#tempo-sync) compare echo positions across five musical durations.
+
 ### Effect parameter preparation
 
 The score compiler resolves fixed parameter keys and each band ID to indexed automation lanes.

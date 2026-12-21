@@ -116,7 +116,7 @@ A 3,000-note sparse track passes. A 3,000-note burst fails preparation.
 `cargo test --offline -p diva-engine --lib dsp_tests` first reported unresolved DSP and Splitter preview modules.
 The DSP tests cover mono pan, stereo balance, EQ bands, linked compression, saturator mix, stereo reverb decay and delay cancellation.
 They include a two-stage Splitter chain, bypass, reset on selection, a simulated 240-frame lookahead and a 1,920-frame intentional echo.
-The 8 kHz, 1.5-second synthetic display checks the actual float32 sum against 10⁻⁶ and the double-precision reference against 10⁻¹⁰.
+The 8 kHz synthetic display uses at least 1.5 seconds. It checks the actual float32 sum against 10⁻⁶ and the double-precision reference against 10⁻¹⁰.
 Live and offline signals use stereo 32-bit floating-point frames.
 
 Diva's five processors have zero technical latency. EQ uses a second-order Butterworth low cut and a high shelf that defaults to 5 kHz at delivery rates.
@@ -124,6 +124,38 @@ The compressor links stereo peaks with 2 ms attack and 80 ms recovery. Saturator
 Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
 Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
 The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.
+
+### Tempo Sync
+
+Before the change, Delay returned the first sample at frame 15,552 for its 324 ms default.
+The new quarter-note fixture expected frame 22,500 at 128 BPM. An attempted three-second SFZ Attack reached nearly full level after just 300 ms.
+
+Run the following checks after [preparing sfizz](#native-dependencies).
+
+```sh
+cargo test --locked -p diva-domain --test tempo_sync
+cargo test --locked -p diva-engine -p diva-storage -p diva-desktop -p diva-library tempo_sync
+```
+
+The [player](../../crates/engine/src/tempo_sync_tests.rs) uses a one-frame gate, 7/8 meter and 31- and 511-frame requests.
+The [Float32 WAV check](../../crates/storage/tests/export.rs) compares each delayed stereo sample with the dry recording in 4/4.
+Both run at 128 BPM and 48 kHz.
+
+| Whole-note fraction | Milliseconds | First echo frame |
+| --- | ---: | ---: |
+| 1/2 | 937.5 | 45,000 |
+| 1/4 | 468.75 | 22,500 |
+| 1/8 | 234.375 | 11,250 |
+| 1/12 | 156.25 | 7,500 |
+| 1/16 | 117.1875 | 5,625 |
+
+At 44.1 kHz and 112 BPM an eighth lands on frame 11,813. Direct rounding through milliseconds previously produced 11,812.
+A slow whole note fills all 288,000 frames of the 48 kHz line. The Splitter preview extends past the first echo at 8 kHz.
+The player checks tempo changes during an echo and counts Rust heap operations during rendering.
+The [domain checks](../../crates/domain/tests/tempo_sync.rs) cover both override directions, legacy curves, history and one cycle per period in Hz.
+The Hz check exercises the shared rate conversion. It uses no LFO node or device output.
+Both starter songs were saved, reopened and rendered using `render_songs`.
+Their complete PCM24 WAVs matched the [published release hashes](release.md#portable-projects-and-application).
 
 ### Effect parameters
 

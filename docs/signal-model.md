@@ -187,12 +187,12 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | --- | --- | --- |
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
 | Arpeggiator | — | Up / Down (Up), Bypass off |
-| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Attack 0–300 ms (40), Release 0–1200 ms (640) | Mute and Solo off |
+| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Free Attack and Release 0–6000 ms (40 and 640) | Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument tap Post / Pre (Post) |
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
 | Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
-| Reverb | Decay 0.2–8 s (2.4), Mix 0–100% (38) | Bypass off |
-| Delay | Time 40–900 ms (324), Feedback 0–95% (42) | Bypass off |
+| Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
+| Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/4 by default, Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
 | Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
@@ -222,6 +222,28 @@ Store the original base and ordered time/value points. A new curve starts flat a
 | Re-enable automation | Resume all inactive curves at current time, including hidden rows. Row menu resumes one. | Preserved |
 | Hide row | Preserve active or inactive state | Preserved |
 | Remove curve | Restore pre-automation base | Removed, recoverable by Undo |
+
+### Musical durations and repetition rates
+
+New built-in duration and repetition-rate controls start in **Sync**. Each fraction measures a whole note, independent of the meter.
+At 128 BPM, **1/2** lasts two quarter notes in both 4/4 and 7/8.
+**Free** holds the physical value when tempo changes. Its figures in parentheses above are the reset values in that mode.
+Pitch, filter cutoff and EQ frequencies keep their Hz controls. Transport positions, buffering and hosted plugin controls retain their own contracts.
+
+```text
+                               ┌─ seconds × 1000 → milliseconds
+Sync fraction × 240 ÷ BPM ─────┼─ seconds        → seconds
+                               └─ 1 ÷ seconds    → cycles per second
+Free value ──────────────────────────────────────→ original units
+```
+
+[Division::ALL](../crates/domain/src/timing.rs) orders the choices from 1/128 to 1/1.
+A dotted eighth lasts 3/16 of a whole note. An eighth-note triplet lasts 1/12.
+All choices fit the physical ranges throughout 40–240 BPM. SFZ uses its existing [minimum Release](instruments.md#first-personal-library) for Free values below 6 ms.
+
+Register a duration or repetition rate in `Param::timing` with its processor unit and initial division.
+Use `TimingUnit::Milliseconds` for pre-delay, `Seconds` for decay in seconds and `Hertz` for an LFO completing one cycle per period.
+The registry describes the timing contract. Reverb currently exposes Decay and Mix. A standalone LFO and editable pre-delay are separate features.
 
 ## Instrument identity
 

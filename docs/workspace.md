@@ -300,6 +300,20 @@ Trim the second placement from the left. Only this placement starts later. Press
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and an Instrument **Pre/Post** tap where available. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
 
+### Sync and Free
+
+Click the value below an Instrument’s Attack or Release label, or below a Delay Time or Reverb Decay dial.
+Splitter and linked timeline rows offer the same menu. **Sync** lists whole-note fractions beside their physical durations at the current BPM.
+Choose **1/2** for 937.5 ms at 128 BPM. Drag the dial or fader to move between divisions. Arrow keys move one choice at a time.
+Hover the control to check its current physical value. Double-click to reset in the selected mode.
+
+Choose **Free** to keep the displayed duration through later tempo edits. Choose **Enter ms…** or **Enter s…** to type an exact value.
+Select a fraction to return to Sync. Both the mode and the value change together in one Undo step.
+
+Set the mode before adding a curve. Sync points hold their division until the next point. Free points interpolate in their physical units.
+Selecting another mode on a linked control creates an override. Editing points keeps the original curve mode.
+**Re-enable automation** restores that mode and resumes the curve at the playhead.
+
 ### Effect controls
 
 The native editor shows up to two dials at once. A menu beside the response plot opens the other controls.
@@ -380,7 +394,7 @@ The preview measures its synthetic note. Results for other material can differ.
 If a trace exceeds the display range, the native editor hides that comparison and shows **Preview unavailable**.
 Reduce the gain or bypass the effect to restore the preview.
 
-The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz. [Playback and export](audio-engine.md#eq-shelf-frequencies) use the output sample rate. See the [signal model](signal-model.md#splitter) for the calculation.
+The preview uses a synthetic mono note sampled at 8 kHz. The usual 1.5-second window grows to show at least 0.5 seconds after the first Delay echo. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz. [Playback and export](audio-engine.md#eq-shelf-frequencies) use the output sample rate. See the [signal model](signal-model.md#splitter) for the calculation.
 
 ## Desktop mockup
 
