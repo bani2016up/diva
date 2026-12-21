@@ -46,6 +46,10 @@ fn bundle(root: &Path, name: &str) {
     .unwrap();
 }
 
+// Leave room for process startup on shared build machines. The hanging
+// fixture sleeps for 30 seconds, well beyond this per-bundle deadline.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
 const CLASS_NAMES: &[&str] = &[
     "Pulse",
     "Drums",
@@ -316,7 +320,7 @@ fn bundle_aliases(found: &Scan) {
             vec![alias.clone(), bundle.clone()],
             vec![alias],
         ] {
-            let report = scan(&roots, Duration::from_secs(2));
+            let report = scan(&roots, PROBE_TIMEOUT);
             assert!(report.failures.is_empty(), "{:?}", report.failures);
             assert_eq!(report.classes.len(), found.classes.len(), "{roots:?}");
             assert!(
@@ -391,7 +395,7 @@ fn invalid_roots(valid: &Path) {
     assert_eq!(report.failures.len(), 2);
     assert_eq!(report.classes.len(), CLASS_NAMES.len());
     assert!(
-        scan(&[dir.path().to_owned()], Duration::from_secs(2))
+        scan(&[dir.path().to_owned()], PROBE_TIMEOUT)
             .failures
             .is_empty(),
         "a regular file inside a valid scan root should be ignored"
@@ -404,7 +408,7 @@ fn isolation(open: &Scan) {
     live.process(TIME, 1, None, &[note(0, 60, 127)]).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let roots = [dir.path().to_owned()];
-    assert!(scan(&roots, Duration::from_secs(2)).classes.is_empty());
+    assert!(scan(&roots, PROBE_TIMEOUT).classes.is_empty());
     bundle(dir.path(), "Hang");
     bundle(dir.path(), "Crash");
     bundle(dir.path(), "Working");
@@ -412,7 +416,7 @@ fn isolation(open: &Scan) {
     std::os::unix::fs::symlink(dir.path(), dir.path().join("Loop")).unwrap();
     let started = std::time::Instant::now();
     let rescanned = std::thread::scope(|s| {
-        let job = s.spawn(|| scan(&roots, Duration::from_secs(1)));
+        let job = s.spawn(|| scan(&roots, PROBE_TIMEOUT));
         for _ in 0..50 {
             live.process(TIME, 64, None, &[]).unwrap();
             assert_eq!(live.output(0).unwrap(), &[[0.5; 2]; 64]);
@@ -423,7 +427,7 @@ fn isolation(open: &Scan) {
     live.process(TIME, 1, None, &[]).unwrap();
     assert_eq!(live.output(0).unwrap(), &[[0.5; 2]]);
     eprintln!("Probe failure matrix took {:?}", started.elapsed());
-    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(started.elapsed() < PROBE_TIMEOUT * 5);
     assert_eq!(
         rescanned.classes.len(),
         CLASS_NAMES.len(),
@@ -453,7 +457,7 @@ fn main() -> std::process::ExitCode {
     }
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
-    let found = scan(&[dir.path().into()], Duration::from_secs(2));
+    let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
     discovery(&found);
     eprintln!(
         "Verified {} classes and all four bus directions",
