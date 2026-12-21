@@ -320,3 +320,108 @@ fn density_preflight_limits_whole_plan_across_individually_valid_fanouts() {
         ));
     }
 }
+
+fn frames(player: &mut Player, count: usize) -> Vec<[f32; 2]> {
+    let mut out = vec![[f32::NAN; 2]; count];
+    player.render(&mut out, &mut ()).unwrap();
+    out
+}
+
+fn publish(player: &mut Player, project: &Project) {
+    player
+        .refresh(&mut Score::new(project, 48_000, None).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn gain_edits_while_idle_are_applied_before_a_new_audition() {
+    let (mut project, osc, instrument) = reference();
+    let mut player = Player::new(plan(&project));
+    node_mut(&mut project, instrument)
+        .controls
+        .insert(Param::Volume, -20.);
+    publish(&mut player, &project);
+    player.audition(osc, 60, 100);
+    let sound = frames(&mut player, 512);
+    assert!(
+        sound.iter().all(|[l, _]| (*l - 0.1).abs() < 1e-6),
+        "first and last samples {:?} {:?}",
+        sound[0],
+        sound[511]
+    );
+    assert_eq!(player.cursor, 0);
+}
+
+#[test]
+fn gain_ramps_during_audition_advance_in_audio_frames_with_a_stationary_cursor() {
+    for stage in 0..3 {
+        let (mut project, osc, instrument) = reference();
+        let master = project.master().id;
+        let mut player = Player::new(plan(&project));
+        player.audition(osc, 60, 100);
+        assert_eq!(frames(&mut player, 1)[0][0], 1.);
+        match stage {
+            0 => node_mut(&mut project, instrument)
+                .controls
+                .insert(Param::Volume, -20.),
+            1 => project.connections[1].controls.insert(Param::Send, -20.),
+            _ => node_mut(&mut project, master)
+                .controls
+                .insert(Param::Volume, -20.),
+        };
+        publish(&mut player, &project);
+        for (index, [actual, _]) in frames(&mut player, 512).into_iter().enumerate() {
+            let expected = 1. - 0.9 * (index.min(240) as f32 / 240.);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "stage {stage}, frame {index}: {actual} vs {expected}"
+            );
+        }
+        assert_eq!(player.cursor, 0);
+    }
+}
+
+#[test]
+fn gain_ramp_keeps_remaining_frames_after_tempo_changes_in_both_directions() {
+    for bpm in [80., 180.] {
+        let (mut project, _, id) = reference();
+        let mut player = Player::new(plan(&project));
+        player.play();
+        frames(&mut player, 1024);
+        node_mut(&mut project, id)
+            .controls
+            .insert(Param::Volume, -20.);
+        publish(&mut player, &project);
+        let mut sound = frames(&mut player, 120);
+        project.bpm = bpm;
+        publish(&mut player, &project);
+        sound.extend(frames(&mut player, 192));
+        for (index, [actual, _]) in sound.into_iter().enumerate() {
+            let expected = 1. - 0.9 * (index.min(240) as f32 / 240.);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{bpm} BPM at frame {index}: {actual} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn gain_return_to_automation_during_audition_targets_the_frozen_curve_position() {
+    let (mut project, osc, id) = reference();
+    automation(
+        &mut project,
+        Target::Node(id, Param::Volume),
+        &[(Time::ZERO, -20.), (Time::new(1, 400), 0.)],
+    );
+    project.curves[0].override_value = Some(0.);
+    let mut player = Player::new(plan(&project));
+    player.audition(osc, 60, 100);
+    assert_eq!(frames(&mut player, 1)[0][0], 1.);
+    project.curves[0].override_value = None;
+    publish(&mut player, &project);
+    let sound = frames(&mut player, 512);
+    assert!((sound[120][0] - 0.55).abs() < 1e-6, "{}", sound[120][0]);
+    assert!((sound[240][0] - 0.1).abs() < 1e-6);
+    assert!((sound[511][0] - 0.1).abs() < 1e-6);
+}

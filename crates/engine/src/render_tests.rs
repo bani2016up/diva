@@ -193,16 +193,18 @@ fn parameters_keep_full_precision_step_at_exact_frames_and_ramp_only_manual_gain
     let mut override_project = p.clone();
     override_project.curves[0].override_value = Some(0.);
     let mut manual = Parameters::node(&override_project, p.node(id).unwrap(), clock).unwrap();
-    manual.transition(&params, 960_000, 960_000, 48_000);
+    let window = Window::running(960_000, 0);
+    manual.transition(&params, 960_000, window, 48_000);
     let old = amplitude(-8.);
-    assert!((manual.gain(Param::Volume, 960_120) - (old + 1.) * 0.5).abs() < 1e-6);
-    assert_eq!(manual.gain(Param::Volume, 960_240), 1.);
+    assert!((manual.gain(Param::Volume, window, 120) - (old + 1.) * 0.5).abs() < 1e-6);
+    assert_eq!(manual.gain(Param::Volume, window, 240), 1.);
     let mut resumed = Parameters::node(&p, p.node(id).unwrap(), clock).unwrap();
-    resumed.transition(&manual, 965_000, 965_000, 48_000);
-    assert_eq!(resumed.gain(Param::Volume, 965_000), 1.);
+    let window = Window::running(965_000, 0);
+    resumed.transition(&manual, 965_000, window, 48_000);
+    assert_eq!(resumed.gain(Param::Volume, window, 0), 1.);
     assert_eq!(
-        resumed.gain(Param::Volume, 965_240),
-        params.gain(Param::Volume, 965_240)
+        resumed.gain(Param::Volume, window, 240),
+        params.gain(Param::Volume, window, 240)
     );
 }
 
@@ -248,7 +250,9 @@ fn held_notes_survive_matching_revisions_and_removed_or_retuned_notes_end_immedi
         .unwrap();
     p.patterns[0].notes[0].duration = Time::new(200, 96_000);
     let mut score = Score::new(&p, 48_000, None).unwrap();
-    graph.refresh(&mut score, 128, 128).unwrap();
+    graph
+        .refresh(&mut score, 128, Some(Window::running(128, 0)))
+        .unwrap();
     graph
         .process(Window::running(128, 0), &mut out, &mut ())
         .unwrap();
@@ -256,7 +260,11 @@ fn held_notes_survive_matching_revisions_and_removed_or_retuned_notes_end_immedi
     assert_eq!(out[72], [0.; 2]);
     p.patterns[0].notes[0].duration = Time::new(1, 4);
     graph
-        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 256, 256)
+        .refresh(
+            &mut Score::new(&p, 48_000, None).unwrap(),
+            256,
+            Some(Window::running(256, 0)),
+        )
         .unwrap();
     graph
         .process(Window::running(256, 0), &mut out, &mut ())
@@ -268,7 +276,11 @@ fn held_notes_survive_matching_revisions_and_removed_or_retuned_notes_end_immedi
     assert_eq!(out[0], [1., -0.5]);
     p.patterns[0].notes[1].pitch = 66;
     graph
-        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 48_128, 48_128)
+        .refresh(
+            &mut Score::new(&p, 48_000, None).unwrap(),
+            48_128,
+            Some(Window::running(48_128, 0)),
+        )
         .unwrap();
     graph
         .process(Window::running(48_128, 0), &mut out, &mut ())
@@ -377,7 +389,11 @@ fn live_mute_ends_only_its_contribution_and_unmute_never_recreates_an_attack() {
     assert!(out.iter().all(|v| v[0] == 1.));
     node_mut(&mut p, first).controls.insert(Param::Mute, 1.);
     graph
-        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 128, 128)
+        .refresh(
+            &mut Score::new(&p, 48_000, None).unwrap(),
+            128,
+            Some(Window::running(128, 0)),
+        )
         .unwrap();
     graph
         .process(Window::running(128, 0), &mut out, &mut ())
@@ -385,7 +401,11 @@ fn live_mute_ends_only_its_contribution_and_unmute_never_recreates_an_attack() {
     assert!(out.iter().all(|v| v[0] == 1.));
     node_mut(&mut p, second).controls.insert(Param::Mute, 1.);
     graph
-        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 256, 256)
+        .refresh(
+            &mut Score::new(&p, 48_000, None).unwrap(),
+            256,
+            Some(Window::running(256, 0)),
+        )
         .unwrap();
     graph
         .process(Window::running(256, 0), &mut out[..8], &mut ())
@@ -393,7 +413,11 @@ fn live_mute_ends_only_its_contribution_and_unmute_never_recreates_an_attack() {
     assert_eq!(out[0][0], 0.);
     node_mut(&mut p, second).controls.insert(Param::Mute, 0.);
     graph
-        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 264, 264)
+        .refresh(
+            &mut Score::new(&p, 48_000, None).unwrap(),
+            264,
+            Some(Window::running(264, 0)),
+        )
         .unwrap();
     graph
         .process(Window::running(264, 0), &mut out, &mut ())

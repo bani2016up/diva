@@ -86,7 +86,14 @@ impl Player {
         let at = convert(self.cursor).min(next.end);
         let since = convert(self.since);
         let follow = old.loop_range != next.loop_range;
-        self.plan.refresh(next, self.cursor, at)?;
+        let target = if self.playing {
+            Some(Window::running(at, since))
+        } else if self.remaining > 0 {
+            Some(Window::frozen(at))
+        } else {
+            None
+        };
+        self.plan.refresh(next, self.cursor, target)?;
         self.cursor = at;
         self.since = since;
         if follow {

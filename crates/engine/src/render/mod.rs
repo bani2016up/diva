@@ -46,6 +46,8 @@ pub(crate) struct Window {
     start: u64,
     since: u64,
     moving: bool,
+    // Audio frames advance during audition, independently of song time.
+    rendered: u64,
 }
 impl Window {
     pub fn running(start: u64, since: u64) -> Self {
@@ -53,6 +55,7 @@ impl Window {
             start,
             since,
             moving: true,
+            rendered: start.saturating_sub(since),
         }
     }
     pub fn frozen(at: u64) -> Self {
@@ -60,11 +63,12 @@ impl Window {
             start: at,
             since: at,
             moving: false,
+            rendered: 0,
         }
     }
     fn at(self, offset: usize) -> u64 {
         if self.moving {
-            self.start + offset as u64
+            self.start.saturating_add(offset as u64)
         } else {
             self.start
         }
@@ -111,6 +115,7 @@ struct Processing {
 pub(crate) struct Plan {
     pub score: Score,
     states: Vec<Processing>,
+    rendered: u64,
 }
 
 /// Identity to live processing slot. The compiler never borrows the live processor.
@@ -202,7 +207,11 @@ impl Plan {
                 other: [[0.; 2]; BLOCK],
             });
         }
-        Ok(Self { score, states })
+        Ok(Self {
+            score,
+            states,
+            rendered: 0,
+        })
     }
 
     pub fn slots(&self) -> Slots {
@@ -232,6 +241,7 @@ impl Plan {
     }
 
     pub fn reset(&mut self) {
+        self.rendered = 0;
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             state.stage.reset();
@@ -257,38 +267,52 @@ impl Plan {
     }
 
     /// The caller takes the old score back to the control thread for destruction.
-    pub fn refresh(&mut self, next: &mut Score, from: u64, at: u64) -> Result<(), Fault> {
+    pub fn refresh(
+        &mut self,
+        next: &mut Score,
+        from: u64,
+        target: Option<Window>,
+    ) -> Result<(), Fault> {
         if self.score.topology != next.topology || self.score.rate != next.rate {
             return Err(Fault::Topology);
         }
+        // An idle plan has no active notes or gains to transition from.
+        let Some(mut window) = target else {
+            std::mem::swap(&mut self.score, next);
+            return Ok(());
+        };
+        window.rendered = self.rendered;
         for ((new, old), state) in next
             .ops
             .iter_mut()
             .zip(&self.score.ops)
             .zip(&mut self.states)
         {
-            new.controls.transition(&old.controls, from, at, next.rate);
+            new.controls
+                .transition(&old.controls, from, window, next.rate);
             for (a, b) in new.incoming.iter_mut().zip(&old.incoming) {
-                a.parameters.transition(&b.parameters, from, at, next.rate);
+                a.parameters
+                    .transition(&b.parameters, from, window, next.rate);
             }
             if let (Stage::Instrument(Some(voice)), Some(a), Some(b)) =
                 (&mut state.stage, &mut new.part, &old.part)
             {
-                a.adopt(b, at, voice.as_mut())?;
+                a.adopt(b, window.start, voice.as_mut())?;
             }
         }
-        next.activity.adopt(&self.score.activity, at);
+        next.activity.adopt(&self.score.activity, window.start);
         std::mem::swap(&mut self.score, next);
         Ok(())
     }
 
     pub fn process(
         &mut self,
-        window: Window,
+        mut window: Window,
         out: &mut [Frame],
         observer: &mut impl Observer,
     ) -> Result<(), Fault> {
         debug_assert!(out.len() <= BLOCK);
+        window.rendered = self.rendered;
         for (i, op) in self.score.ops.iter_mut().enumerate() {
             let (sources, current) = self.states.split_at_mut(i);
             let state = &mut current[0];
@@ -299,6 +323,7 @@ impl Plan {
             }
         }
         let master = self.states.last().expect("a validated plan ends at Master");
+        self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
         observer.master(out);
         Ok(())
@@ -327,7 +352,7 @@ impl Processing {
                 } else {
                     source.main[i]
                 };
-                let gain = route.parameters.gain(Param::Send, at);
+                let gain = route.parameters.gain(Param::Send, window, i);
                 *frame = input.map(|v| v * gain);
                 let aligned = delay.delay(*frame, delay.len());
                 self.main[i][0] += aligned[0];
@@ -353,7 +378,7 @@ impl Processing {
                         [0.; 2]
                     };
                     self.other[i] = pre;
-                    let volume = controls.gain(Param::Volume, at);
+                    let volume = controls.gain(Param::Volume, window, i);
                     *post = pre.map(|v| v * volume);
                 }
                 observer.voices(op.id, synth.active_voices());
@@ -381,7 +406,7 @@ impl Processing {
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let gain = controls.gain(Param::Volume, window.at(i));
+                    let gain = controls.gain(Param::Volume, window, i);
                     *sample = sample.map(|v| v * gain);
                 }
             }

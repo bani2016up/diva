@@ -371,3 +371,13 @@ The build and loader require a marker symbol. An old local dylib passed a bank p
 A clean archive extraction plus the patch matched the compiled sources byte for byte.
 Both regressions passed in 100 fresh processes. Each run compared four 96,000-frame stereo results with an isolated export.
 The engine suite passed 61 checks plus the child process exercised by its parent. Strict Clippy passed for all engine targets.
+
+## Live gain timing
+
+Four regressions failed with `cargo test --locked -p diva-engine --lib transport_tests::gain_`.
+With a stationary playhead, a −20 dB edit held the previous gain of 1.0 through sample 511.
+A tempo edit at sample 120 instead jumped to 0.1, skipping the expected midpoint of 0.55.
+The plan now counts rendered frames separately from musical time.
+Idle edits take effect before the next note. Audible edits ramp over 5 ms, including returns to a frozen curve.
+The regressions cover Instrument Volume, cable Send, Master Volume and faster or slower tempo changes.
+All four passed with the full engine suite and strict Clippy.

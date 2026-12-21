@@ -1,4 +1,5 @@
 //! Control-side compilation of automation. Rendering reads immutable point arrays.
+use super::Window;
 use crate::{EngineError, clock::Clock, dsp::amplitude};
 use diva_domain::{Connection, Controls, Node, Param, Project, Target};
 
@@ -73,9 +74,9 @@ impl Lane {
         a + (b - a) * ((frame - start) as f64 / (end - start) as f64)
     }
 
-    fn gain(&self, frame: u64) -> f32 {
+    fn gain(&self, frame: u64, rendered: u64) -> f32 {
         if let Some(ramp) = self.ramp
-            && let Some(elapsed) = frame.checked_sub(ramp.start)
+            && let Some(elapsed) = rendered.checked_sub(ramp.start)
             && elapsed < ramp.duration
         {
             return ramp.from + (ramp.to - ramp.from) * (elapsed as f32 / ramp.duration as f32);
@@ -87,18 +88,28 @@ impl Lane {
         }
     }
 
-    fn transition(&mut self, old: &Self, from: u64, start: u64, rate: u32) {
-        if self.source == old.source && self.base == old.base {
-            self.ramp = old.ramp;
+    fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
+        let start = window.rendered;
+        let duration = if self.source == old.source && self.base == old.base {
+            // A tempo edit can move a curve endpoint in song time. Keep the
+            // current level and only the unrendered part of the transition.
+            let Some(ramp) = old.ramp else { return };
+            let elapsed = start.saturating_sub(ramp.start);
+            if elapsed >= ramp.duration {
+                return;
+            }
+            ramp.duration - elapsed
         } else if self.source != Source::Automated || old.source == Source::Override {
-            let duration = (u64::from(rate) * 5 + 500) / 1000;
-            self.ramp = Some(Ramp {
-                start,
-                duration,
-                from: old.gain(from),
-                to: self.gain(start.saturating_add(duration)),
-            });
-        }
+            (u64::from(rate) * 5 + 500) / 1000
+        } else {
+            return;
+        };
+        self.ramp = Some(Ramp {
+            start,
+            duration,
+            from: old.gain(from, start),
+            to: self.gain(window.at(duration as usize), start + duration),
+        });
     }
 }
 
@@ -139,13 +150,14 @@ impl Parameters {
     pub fn at(&self, key: Param, frame: u64) -> f64 {
         self.get(key).at(frame)
     }
-    pub fn gain(&self, key: Param, frame: u64) -> f32 {
-        self.get(key).gain(frame)
+    pub fn gain(&self, key: Param, window: Window, index: usize) -> f32 {
+        self.get(key)
+            .gain(window.at(index), window.rendered + index as u64)
     }
-    pub fn transition(&mut self, old: &Self, from: u64, start: u64, rate: u32) {
+    pub fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         for lane in &mut self.lanes {
             if matches!(lane.key, Param::Volume | Param::Send) {
-                lane.transition(old.get(lane.key), from, start, rate);
+                lane.transition(old.get(lane.key), from, window, rate);
             }
         }
     }
