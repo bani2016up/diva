@@ -442,6 +442,9 @@ fn autosave_restore_can_rescue_a_snapshot_beside_another_song() {
     files.save(&p).unwrap();
     p.bpm = 117.;
     let copy = files.autosave(&p, 2, || false).unwrap().unwrap();
+    let mut newer = p.clone();
+    newer.bpm = 177.;
+    let previous = files.autosave(&newer, 2, || false).unwrap().unwrap();
     let manual = files.root().unwrap().join(MANIFEST);
     let replacement = serde_json::to_vec(&Project::new("Other song")).unwrap();
     fs::write(&manual, &replacement).unwrap();
@@ -451,6 +454,11 @@ fn autosave_restore_can_rescue_a_snapshot_beside_another_song() {
     loaded.name = "New edits".into();
     assert!(restored.save(&loaded).is_err());
     assert!(restored.autosave(&loaded, 2, || false).is_err());
+    assert!(restored.retry_retention(1).is_err());
+    assert!(copy.path.exists());
+    assert!(previous.path.exists());
+    assert!(files.retry_retention(1).is_err());
+    assert!(copy.path.exists());
     restored.save_as(&loaded, dir.path(), "Recovered").unwrap();
     assert_eq!(fs::read(&manual).unwrap(), replacement);
     assert_eq!(

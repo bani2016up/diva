@@ -142,6 +142,14 @@ pub(super) fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
     }
 }
 
+// Both publication and stand-alone retention modify the snapshot history.
+fn check_destination(loc: &Location) -> Result<Option<u64>> {
+    match matching_order(&loc.manifest, loc.project_id) {
+        Err(error) if loc.protected && broken_document(&error, &loc.manifest) => Ok(None),
+        result => result,
+    }
+}
+
 fn directory(root: &Path, create: bool) -> Result<Option<PathBuf>> {
     if root.canonicalize()? != root {
         return Err(StorageError::UnsafePath(root.into()));
@@ -297,6 +305,7 @@ impl ProjectFiles {
         if cancelled() {
             return Err(StorageError::Cancelled);
         }
+        check_destination(loc)?;
         rotate(
             self.autosaves(loc.project_id)?,
             loc.project_id,
@@ -339,11 +348,7 @@ impl ProjectFiles {
         project.validate()?;
         check_paths(project, &loc.root)?;
         let mut publication = loc.publication.lock().expect("file worker");
-        let manual = match matching_order(&loc.manifest, project.id) {
-            Ok(order) => order,
-            Err(error) if loc.protected && broken_document(&error, &loc.manifest) => None,
-            Err(error) => return Err(error),
-        };
+        let manual = check_destination(loc)?;
         let older = self.autosaves(project.id)?;
         let recent = Autosave::latest(&older, project.id);
         let last_auto = recent.map_or(0, |s| s.sequence);
