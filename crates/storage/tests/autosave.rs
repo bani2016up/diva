@@ -393,6 +393,20 @@ fn autosave_opened_copy_never_overwrites_a_replaced_or_damaged_original() {
         let copy = files.autosave(&p, 2, || false).unwrap().unwrap();
         let (mut restored, original) = ProjectFiles::open(&copy.path).unwrap();
         assert!(!restored.needs_save_as());
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+        let asset = restored.collect_recording(&sample).unwrap();
+        let path = files.root().unwrap().join(&asset.path);
+        let mut edited = Session::new(original).unwrap();
+        let inst = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+        let id = inst.id;
+        edited
+            .execute(Command::Compound(vec![
+                Command::AddNode(inst),
+                Command::SetRecordings(id, vec![asset.id], vec![asset]),
+            ]))
+            .unwrap();
+        let original = edited.snapshot();
         let manual = files.root().unwrap().join(MANIFEST);
         let replacement = if different_song {
             serde_json::to_vec(&Project::new("Other song")).unwrap()
@@ -404,9 +418,13 @@ fn autosave_opened_copy_never_overwrites_a_replaced_or_damaged_original() {
             .save(&original)
             .expect_err("must preserve the replacement");
         assert!(failure.to_string().contains("Save As"));
+        assert!(!path.exists());
         assert_eq!(fs::read(&manual).unwrap(), replacement);
         restored.save_as(&original, dir.path(), "Rescued").unwrap();
-        assert_eq!(ProjectFiles::open(restored.root().unwrap()).unwrap().1, p);
+        assert_eq!(
+            ProjectFiles::open(restored.root().unwrap()).unwrap().1,
+            *original
+        );
         assert_eq!(fs::read(&manual).unwrap(), replacement);
     }
 }

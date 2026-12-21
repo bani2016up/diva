@@ -421,6 +421,20 @@ impl ProjectFiles {
         check_paths(project, &location.root)?;
         let asset_root = staging.unwrap_or(&location.root);
         let mut publication = location.publication.lock().expect("file worker");
+        // A recovered copy can outlive a folder replacement. Check before
+        // installing files and again just before replacing the manual manifest.
+        let verify_owner = || {
+            if publication.opened.is_some()
+                && !matches!(autosave::matching_order(&location.manifest, project.id),
+                    Ok(order) if order.is_some() == publication.exists)
+            {
+                return Err(StorageError::Invalid(
+                    "The manual file changed or is unavailable. Use Save As to preserve it.",
+                ));
+            }
+            Ok(())
+        };
+        verify_owner()?;
         self.install_assets(project, &publication, asset_root, &mut cancelled)?;
         // A blocked Autosave directory must never prevent an explicit manual Save.
         // A manual save starts a new range even when the previous automatic
@@ -453,17 +467,8 @@ impl ProjectFiles {
                 fs::rename(assets, target)?;
             }
         }
+        verify_owner()?;
         if publication.exists {
-            if publication.opened.is_some()
-                && !matches!(
-                    autosave::matching_order(&location.manifest, project.id),
-                    Ok(Some(_))
-                )
-            {
-                return Err(StorageError::Invalid(
-                    "The manual file changed or is unavailable. Use Save As to preserve it.",
-                ));
-            }
             temporary.persist(&location.manifest)?;
         } else {
             temporary.persist_noclobber(&location.manifest)?;
