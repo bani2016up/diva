@@ -92,7 +92,10 @@ It writes a temporary manifest under `Autosave/`, flushes and reads it back, the
 Each copy shares the project’s `Assets/` folder. Retention removes older complete manifests for this project only after successful publication.
 A copy with a missing or damaged local asset never displaces a complete one. Retention verifies shared files once per cleanup pass.
 It preserves assets used by earlier snapshots, Undo and manual saves. A failure shows a notice. Diva retries on the next interval.
-A manual Save or Save As takes precedence over pending automatic work. Successful Save As starts a new snapshot history in the new folder.
+A manual Save or Save As takes precedence over pending automatic work.
+Cleanup checks for cancellation between versions, individual assets and banks, and before each removal.
+After cancellation, the next interval can finish cleanup without publishing another snapshot.
+Successful Save As starts a new snapshot history in the new folder.
 
 `saveSequence` orders manual and automatic publications together. `savedAtMs` is the Unix time in milliseconds.
 New projects start at 1. Later manual saves and the first save of a legacy document advance the high 32 bits and reset the low 32 bits.
@@ -109,7 +112,10 @@ The opened copy counts as unsaved until a manual save, even after Undo returns t
 Simply opening a snapshot does not create another snapshot. A later Undo can republish the opened state if rotation removed it.
 When the adjacent manual file is malformed or contains an unsafe asset path, the copy can still open and autosave. Choose **Save As** to keep the damaged file intact.
 A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup even after Undo or an in-place Save. A return to the manual version only retries cleanup.
-A changed limit applies to a dirty revision on its next check without creating an identical copy.
+Changing **Keep** schedules cleanup on the next interval for an open snapshot or an automatically saved revision.
+Opening an older copy and changing this limit leaves newer versions first.
+Before saving over an existing manual file from an opened copy, Diva rechecks its identity and paths.
+If the file disappeared, became unreadable or now belongs to another project, choose **Save As**.
 Use **Save As** to keep both versions. With a healthy manual manifest, **Save** explicitly replaces it.
 
 ### Effect controls

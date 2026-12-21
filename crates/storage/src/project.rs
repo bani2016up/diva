@@ -439,6 +439,16 @@ impl ProjectFiles {
             }
         }
         if publication.exists {
+            if publication.opened.is_some()
+                && !matches!(
+                    autosave::matching_order(&location.manifest, project.id),
+                    Ok(Some(_))
+                )
+            {
+                return Err(StorageError::Invalid(
+                    "The manual file changed or is unavailable. Use Save As to preserve it.",
+                ));
+            }
             temporary.persist(&location.manifest)?;
         } else {
             temporary.persist_noclobber(&location.manifest)?;

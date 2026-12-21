@@ -99,7 +99,7 @@ fn broken_document(error: &StorageError, manifest: &Path) -> bool {
     ) || matches!(error, StorageError::UnsafePath(path) if path != manifest)
 }
 
-fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
+pub(super) fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => Err(StorageError::UnsafePath(path.into())),
         Ok(_) => {
@@ -199,6 +199,7 @@ fn rotate(
     older: Vec<Autosave>,
     id: Id,
     keep: usize,
+    mut cancelled: impl FnMut() -> bool,
     mut remove: impl FnMut(&Path) -> std::io::Result<()>,
 ) -> Result<()> {
     if older.len() <= keep {
@@ -208,14 +209,23 @@ fn rotate(
     // versions in this pass. A missing take cannot displace a usable one.
     let mut verified = VerifiedAssets::default();
     let mut retained = 0;
+    let interrupted = || StorageError::Retention(std::io::ErrorKind::Interrupted.into());
     for previous in older {
+        if cancelled() {
+            return Err(interrupted());
+        }
         let Some((project, root)) = previous.validated(id) else {
             continue;
         };
-        if verified.check(&project, root, || false).is_err() {
-            continue;
+        match verified.check(&project, root, &mut cancelled) {
+            Ok(()) => (),
+            Err(StorageError::Cancelled) => return Err(interrupted()),
+            Err(_) => continue,
         }
         if retained >= keep {
+            if cancelled() {
+                return Err(interrupted());
+            }
             remove(&previous.path).map_err(StorageError::Retention)?;
         }
         retained += 1;
@@ -248,6 +258,14 @@ impl ProjectFiles {
     /// A failed rotation is independent of edits. An Undo to the clean
     /// manual revision must never publish another automatic copy.
     pub fn retry_retention(&self, keep: usize) -> Result<()> {
+        self.retry_retention_cancellable(keep, || false)
+    }
+
+    pub fn retry_retention_cancellable(
+        &self,
+        keep: usize,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<()> {
         if keep == 0 {
             return Err(StorageError::Invalid("Keep at least one autosave"));
         }
@@ -255,10 +273,14 @@ impl ProjectFiles {
             return Ok(());
         };
         let _publication = loc.publication.lock().expect("file worker");
+        if cancelled() {
+            return Err(StorageError::Cancelled);
+        }
         rotate(
             self.autosaves(loc.project_id)?,
             loc.project_id,
             keep,
+            cancelled,
             |path| fs::remove_file(path),
         )
     }
@@ -313,7 +335,9 @@ impl ProjectFiles {
             && read_manifest(path).is_ok_and(|copy| copy == *project)
         {
             VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
-            rotate(older, project.id, keep, |path| fs::remove_file(path))?;
+            rotate(older, project.id, keep, cancelled, |path| {
+                fs::remove_file(path)
+            })?;
             return Ok(None);
         }
         let order = SaveOrder::next(
@@ -346,7 +370,9 @@ impl ProjectFiles {
             .extend(project.assets.iter().map(|a| (a.id, a.clone())));
         // Rotate only complete snapshots of this project. Assets stay available for
         // earlier revisions, references held in Undo, and the manual manifest.
-        rotate(older, project.id, keep - 1, |path| fs::remove_file(path))?;
+        rotate(older, project.id, keep - 1, cancelled, |path| {
+            fs::remove_file(path)
+        })?;
         Ok(Some(Autosave {
             path,
             sequence,
@@ -365,10 +391,16 @@ mod tests {
         let original = files.autosave(&p, 2, || false).unwrap().unwrap();
         p.name = "New".into();
         let current = files.autosave(&p, 2, || false).unwrap().unwrap();
-        let result = rotate(files.autosaves(p.id).unwrap(), p.id, 1, |path| {
-            assert_eq!(path, original.path);
-            Err(std::io::ErrorKind::PermissionDenied.into())
-        });
+        let result = rotate(
+            files.autosaves(p.id).unwrap(),
+            p.id,
+            1,
+            || false,
+            |path| {
+                assert_eq!(path, original.path);
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            },
+        );
         assert!(matches!(result, Err(StorageError::Retention(_))));
         assert_eq!(files.autosaves(p.id).unwrap().len(), 2);
         assert!(files.autosave(&p, 1, || false).unwrap().is_none());

@@ -263,3 +263,34 @@ fn autosave_undo_to_a_rotated_copy_still_prompts_for_save_and_can_be_snapshotted
         Some(Dialog::Unsaved(Change::Close))
     ));
 }
+
+#[test]
+fn autosave_keep_change_does_not_promote_an_opened_old_snapshot() {
+    let (_dir, mut rt) = project();
+    let files = rt.state.files.project.clone();
+    let mut a = rt.state.project().clone();
+    a.bpm = 145.;
+    let mut b = a.clone();
+    b.bpm = 146.;
+    let first = files.autosave(&a, 2, || false).unwrap().unwrap();
+    let newest = files.autosave(&b, 2, || false).unwrap().unwrap();
+    rt.update(|s, tx| s.change(Change::Open(first.path), tx));
+    drain(&mut rt);
+    tick(&mut rt, 0.);
+    rt.update(|s, _| {
+        s.files.autosave.configure(AutosaveSettings {
+            minutes: 5,
+            keep: 1,
+        })
+    });
+    tick(&mut rt, 1.);
+    tick(&mut rt, 301.);
+    tick(&mut rt, 601.);
+    assert_eq!(files.autosaves(b.id).unwrap(), [newest]);
+    assert_eq!(rt.state.project(), &a);
+    assert!(rt.state.session.is_dirty());
+    rt.update(|s, _| assert!(s.apply(Command::SetTempo(147.))));
+    tick(&mut rt, 901.);
+    let latest = files.autosaves(a.id).unwrap().remove(0);
+    assert_eq!(ProjectFiles::open(&latest.path).unwrap().1.bpm, 147.);
+}

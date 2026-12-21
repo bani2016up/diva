@@ -40,7 +40,8 @@ impl AutosaveSettings {
 }
 
 struct Pending {
-    revision: u64,
+    // Cleanup alone doesn't publish the currently open document.
+    revision: Option<u64>,
     keep: usize,
     token: Arc<Progress>,
     reply: mpsc::Receiver<Result<(), StorageError>>,
@@ -65,8 +66,8 @@ pub(crate) struct Autosave {
 impl Autosave {
     pub(crate) fn configure(&mut self, settings: AutosaveSettings) {
         let settings = settings.normalized();
-        if settings.keep != self.settings.keep {
-            self.last_revision = None;
+        if settings.keep != self.settings.keep && self.last_revision.is_some() {
+            self.cleanup_due = true;
         }
         self.settings = settings;
         self.due = None;
@@ -97,7 +98,9 @@ impl Autosave {
             // The snapshot may already have reached disk. Keep its reply
             // channel until poll observes the outcome of retention.
             job.token.cancel();
-            self.last_revision = None;
+            if job.revision.is_some() {
+                self.last_revision = None;
+            }
         }
     }
 
@@ -109,12 +112,19 @@ impl Autosave {
         let job = self.pending.as_ref()?;
         let error = match job.reply.try_recv() {
             Ok(Ok(())) => {
-                self.last_revision = (job.keep == self.settings.keep && !job.token.cancelled())
-                    .then_some(job.revision);
-                self.cleanup_due = false;
+                if job.revision.is_some() && !job.token.cancelled() {
+                    self.last_revision = job.revision;
+                }
+                self.cleanup_due = job.keep != self.settings.keep;
                 None
             }
             Ok(Err(StorageError::Cancelled)) => None,
+            Ok(Err(StorageError::Retention(reason)))
+                if job.token.cancelled() && reason.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                self.cleanup_due = true;
+                None
+            }
             Ok(Err(error)) => Some(error),
             Err(mpsc::TryRecvError::Disconnected) => {
                 Some(StorageError::Invalid("The autosave worker stopped."))
@@ -124,7 +134,9 @@ impl Autosave {
         if let Some(reason) = &error {
             // Publication happens before rotation. Even after an Undo the
             // newest disk copy may no longer be the last acknowledged edit.
-            self.last_revision = None;
+            if job.revision.is_some() {
+                self.last_revision = None;
+            }
             self.cleanup_due |= matches!(reason, StorageError::Retention(_));
         }
         self.pending = None;
@@ -174,14 +186,14 @@ impl Workspace {
                             } else if progress.cancelled() {
                                 Err(StorageError::Cancelled)
                             } else {
-                                files.retry_retention(keep)
+                                files.retry_retention_cancellable(keep, || progress.cancelled())
                             };
                             let _ = send.send(result);
                         });
                     match worker {
                         Ok(_) => {
                             state.pending = Some(Pending {
-                                revision,
+                                revision: changed.then_some(revision),
                                 keep,
                                 token,
                                 reply,
@@ -227,7 +239,7 @@ mod tests {
         };
         let (send, reply) = mpsc::channel();
         state.pending = Some(Pending {
-            revision: 2,
+            revision: Some(2),
             keep: state.settings.keep,
             token: Arc::new(Progress::default()),
             reply,
@@ -243,11 +255,35 @@ mod tests {
     }
 
     #[test]
+    fn autosave_cancelled_cleanup_retries_without_promoting_the_loaded_revision() {
+        let mut state = Autosave {
+            last_revision: Some(11),
+            cleanup_due: true,
+            ..Default::default()
+        };
+        let (send, reply) = mpsc::channel();
+        state.pending = Some(Pending {
+            revision: None,
+            keep: state.settings.keep,
+            token: Arc::new(Progress::default()),
+            reply,
+        });
+        state.cancel();
+        send.send(Err(StorageError::Retention(
+            std::io::ErrorKind::Interrupted.into(),
+        )))
+        .unwrap();
+        assert!(state.poll().is_none());
+        assert_eq!(state.last_revision, Some(11));
+        assert!(state.cleanup_due);
+    }
+
+    #[test]
     fn autosave_does_not_cache_the_previous_policy_if_settings_change_during_publication() {
         let mut state = Autosave::default();
         let (send, reply) = mpsc::channel();
         state.pending = Some(Pending {
-            revision: 2,
+            revision: Some(2),
             keep: state.settings.keep,
             token: Arc::new(Progress::default()),
             reply,
@@ -258,7 +294,11 @@ mod tests {
         });
         send.send(Ok(())).unwrap();
         assert!(state.poll().is_none());
-        assert_ne!(state.last_revision, Some(2));
+        assert_eq!(state.last_revision, Some(2));
+        assert!(
+            state.cleanup_due,
+            "retry the new limit without republishing"
+        );
     }
 }
 
@@ -285,7 +325,7 @@ fn save_during_rotation_failure(ready: bool) {
         } else {
             let (send, reply) = mpsc::channel();
             s.files.autosave.pending = Some(Pending {
-                revision: s.session.revision(),
+                revision: Some(s.session.revision()),
                 keep: s.files.autosave.settings.keep,
                 token: Arc::new(Progress::default()),
                 reply,

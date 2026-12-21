@@ -367,3 +367,51 @@ fn autosave_open_rejects_an_order_or_timestamp_inconsistent_with_the_filename() 
     assert_eq!(original, p);
     reopened.save(&original).unwrap();
 }
+
+#[test]
+fn autosave_opened_copy_never_overwrites_a_replaced_or_damaged_original() {
+    for different_song in [true, false] {
+        let dir = tempdir().unwrap();
+        let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        files.save(&p).unwrap();
+        p.name = "Restore me".into();
+        let copy = files.autosave(&p, 2, || false).unwrap().unwrap();
+        let (mut restored, original) = ProjectFiles::open(&copy.path).unwrap();
+        assert!(!restored.needs_save_as());
+        let manual = files.root().unwrap().join(MANIFEST);
+        let replacement = if different_song {
+            serde_json::to_vec(&Project::new("Other song")).unwrap()
+        } else {
+            b"{".to_vec()
+        };
+        fs::write(&manual, &replacement).unwrap();
+        let failure = restored
+            .save(&original)
+            .expect_err("must preserve the replacement");
+        assert!(failure.to_string().contains("Save As"));
+        assert_eq!(fs::read(&manual).unwrap(), replacement);
+        restored.save_as(&original, dir.path(), "Rescued").unwrap();
+        assert_eq!(ProjectFiles::open(restored.root().unwrap()).unwrap().1, p);
+        assert_eq!(fs::read(&manual).unwrap(), replacement);
+    }
+}
+
+#[test]
+fn autosave_can_cancel_slow_rotation_after_publication_and_retry_without_rewriting() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.bpm = 109.;
+    let first = files.autosave(&p, 1, || false).unwrap().unwrap();
+    p.bpm = 111.;
+    let result = files.autosave(&p, 1, || files.autosaves(p.id).unwrap().len() > 1);
+    assert!(
+        matches!(result,Err(StorageError::Retention(error)) if error.kind()==std::io::ErrorKind::Interrupted)
+    );
+    let snapshots = files.autosaves(p.id).unwrap();
+    assert_eq!(snapshots.len(), 2);
+    assert_eq!(snapshots[1], first);
+    assert_eq!(ProjectFiles::open(&snapshots[0].path).unwrap().1, p);
+    files.retry_retention(1).unwrap();
+    assert_eq!(files.autosaves(p.id).unwrap(), [snapshots[0].clone()]);
+}
