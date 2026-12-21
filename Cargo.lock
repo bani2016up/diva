@@ -97,8 +97,12 @@ dependencies = [
 name = "diva-library"
 version = "0.1.0"
 dependencies = [
+ "diva-domain",
+ "diva-engine",
+ "diva-storage",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
 ]
 

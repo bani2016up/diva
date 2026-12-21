@@ -96,10 +96,10 @@
  sample=samples/MidTom02-02.wav
 
 <group>
- // High Tom 1
+ // Night Drive kick
  key=61
 <region>
- sample=samples/HighTom02-01.wav
+ sample=samples/Kick04.wav
 
 <group>
  // High Tom 2
@@ -114,11 +114,11 @@
  sample=samples/Clap01.wav
 
 <group>
- // Shaker
+ // Night Drive backbeat
  key=64
- volume=-7
+ volume=-2
 <region>
- sample=samples/Shaker04.wav
+ sample=samples/Snare14.wav
 
 <group>
  // Shaker long
@@ -128,8 +128,42 @@
  sample=samples/ShakerLong01.wav
 
 <group>
- // Claves
+ // Night Drive closed hi-hat
  key=66
+ volume=-7
+<region>
+ sample=samples/ClosedHiHat01-01.wav
+
+<group>
+ // High Tom 1
+ key=67
+<region>
+ sample=samples/HighTom02-01.wav
+
+<group>
+ // Claves
+ key=68
  volume=-2
 <region>
  sample=samples/Claves01.wav
+
+<group>
+ // Open hi-hat
+ key=69
+ volume=-8
+<region>
+ sample=samples/OpenHiHat02-01.wav
+
+<group>
+ // Night Drive shaker
+ key=70
+ volume=-9
+<region>
+ sample=samples/Shaker04.wav
+
+<group>
+ // Closed hi-hat variation
+ key=71
+ volume=-7
+<region>
+ sample=samples/ClosedHiHat02-01.wav

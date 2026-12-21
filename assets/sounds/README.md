@@ -5,6 +5,11 @@ Each folder contains the original recordings, the source notes in `Source.txt` a
 The release date identifies the source archive. Some individual sample recordings and embedded comments carry earlier or later dates.
 The catalog uses stable IDs so a display name can change without breaking the file path.
 
+The Diva versions of two SFZ definitions extend the source mappings for Night Drive.
+Glass Keys uses the lowest round-robin group down to MIDI 60.
+Studio Kit keeps all original hits and maps kick, snare, closed hat and shaker to 61, 64, 66 and 70.
+The first high tom and claves move to 67 and 68. Keys 69 and 71 offer two quieter hat variations.
+
 | Instrument | Source release | Original archive |
 | --- | --- | --- |
 | Upright Piano | [2022-02-21](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html) | [UprightPianoKW-SFZ+FLAC-20220221.7z](https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SFZ+FLAC-20220221.7z) |

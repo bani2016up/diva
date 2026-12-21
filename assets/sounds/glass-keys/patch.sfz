@@ -7,7 +7,8 @@
 
 <group>
  //+ RandomRegion: Yes
- lokey=69 hikey=70
+ // Extend the lowest five round-robin recordings down to C4 for Night Drive.
+ lokey=60 hikey=70
  pitch_keycenter=70
  seq_length=5
  tune=-21
