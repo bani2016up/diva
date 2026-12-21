@@ -312,9 +312,7 @@ impl Workspace {
         let length = self.project().length;
         self.transport.cursor = position.cursor.clamp(Time::ZERO, length);
         self.transport.start_marker = position.start_marker.clamp(Time::ZERO, length);
-        if self.audio_attached() {
-            self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
-        }
+        self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
         self.flush_activity();
         if !self.status.playing || self.transport.follow {
             self.piano

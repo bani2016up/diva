@@ -42,6 +42,9 @@ struct Mailbox {
     generation: u64,
     status: Option<AudioStatus>,
     error: Option<String>,
+    // A failed update leaves the last valid plan running. Keep the error
+    // until a successful update, even after the UI has shown the notice.
+    preparation_error: Option<String>,
     overflow: bool,
     devices: Option<Result<Vec<diva_engine::DeviceInfo>, String>>,
     configured: Option<Result<DeviceSettings, String>>,
@@ -52,6 +55,18 @@ struct Mailbox {
 }
 
 impl Mailbox {
+    fn prepared(&mut self, result: Result<(), diva_engine::EngineError>) {
+        self.preparation_error = result.err().map(|error| error.to_string());
+    }
+
+    fn permits(&self, request: &Request) -> bool {
+        self.preparation_error.is_none()
+            || !matches!(
+                request,
+                Request::Play | Request::PlayFrom(_) | Request::Audition(..)
+            )
+    }
+
     fn push(&mut self, request: Request) {
         if self.overflow {
             return;
@@ -94,6 +109,7 @@ pub(crate) struct Bridge {
     thread: Option<std::thread::Thread>,
     detached: bool,
     pending: bool,
+    reported_preparation_error: Option<String>,
 }
 
 impl Workspace {
@@ -112,6 +128,11 @@ impl Workspace {
         let Some(bridge) = self.audio.as_mut() else {
             return;
         };
+        // Seeks still apply to a running plan after a failed hot update.
+        // Detached documents get their cursor back on the next refresh.
+        if bridge.detached && matches!(request, Request::Seek(_)) {
+            return;
+        }
         let mut mail = bridge.mail.lock().expect("audio mailbox");
         mail.push(request);
         if mail.overflow {
@@ -127,20 +148,35 @@ impl Workspace {
     }
 
     pub fn audio_attached(&self) -> bool {
-        self.audio.as_ref().is_none_or(|bridge| !bridge.detached)
+        self.audio.as_ref().is_none_or(|bridge| {
+            !bridge.detached
+                && bridge
+                    .mail
+                    .lock()
+                    .expect("audio mailbox")
+                    .preparation_error
+                    .is_none()
+        })
     }
 
     /// The overflow path keeps only Pause. Reinstall the current document and cursor
     /// on the next explicit playback or audition request, never resume on a timer.
     pub fn recover_audio(&mut self) -> bool {
-        if !self.audio_attached() {
+        if self.audio.as_ref().is_some_and(|bridge| bridge.detached) {
             self.refresh_audio();
         }
-        let ready = self.audio_attached();
-        if ready && self.notice.as_deref() == Some(QUEUE_FULL) {
+        if !self.audio_attached() {
+            if let Some(bridge) = &self.audio
+                && let Some(error) = &bridge.mail.lock().expect("audio mailbox").preparation_error
+            {
+                self.notice = Some(error.clone());
+            }
+            return false;
+        }
+        if self.notice.as_deref() == Some(QUEUE_FULL) {
             self.notice = None;
         }
-        ready
+        true
     }
 
     pub fn refresh_audio(&mut self) {
@@ -188,12 +224,23 @@ impl Workspace {
         let Some(bridge) = &mut self.audio else {
             return false;
         };
-        let (error, next) = {
+        let (error, next, preparation_changed) = {
             let mut mail = bridge.mail.lock().expect("audio mailbox");
-            (mail.error.take(), mail.status.take())
+            let changed = bridge.reported_preparation_error != mail.preparation_error;
+            if changed {
+                if mail.preparation_error.is_some()
+                    || self.notice == bridge.reported_preparation_error
+                {
+                    self.notice.clone_from(&mail.preparation_error);
+                }
+                bridge
+                    .reported_preparation_error
+                    .clone_from(&mail.preparation_error);
+            }
+            (mail.error.take(), mail.status.take(), changed)
         };
-        let warning = error.is_some();
-        if warning {
+        let warning = error.is_some() || preparation_changed;
+        if error.is_some() {
             self.notice = error;
         }
         let Some(status) = next else { return warning };

@@ -18,6 +18,7 @@ cargo test --locked --offline -p diva-desktop -- audio_player
 | Mix and tail | Solo an Instrument, then include the player. Compare pre/post taps and mute. Check the surviving 40 ms delay after the source stops. |
 | Callback work | Prepare two minutes of stereo audio, remove the source directory, then start near the end. The test checks the final markers and counts Rust heap operations during rendering and clear. |
 | File changes | [Live controller test](../../crates/engine/src/live/control.rs) replaces a file at its original path. Different bytes fail even at the same length. An identical copy passes while a second recording retains its buffer. |
+| Failed preparation | [Mailbox tests](../../crates/desktop/src/audio/tests/preparation.rs) replace an unplaced WAV after opening, then select that recording. Check that Play, resume and audition stay blocked until preparation succeeds. Exercise Recheck and preserve playback during a failed live edit. |
 | Relocation | [Storage tests](../../crates/storage/tests/audio_player.rs) use two identically named WAV files. Save As, move the folder, reopen and inspect samples in full and partial WAV exports. |
 | Native interaction | [Rune tests](../../crates/desktop/src/files/tests/audio_player.rs) drive the Library, file dialogs, row, waveform, numeric prompts and history. They also render a selected FLAC window to WAV and repeat takes ending on a grid boundary or one frame later. |
 

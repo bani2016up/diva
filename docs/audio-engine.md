@@ -66,6 +66,10 @@ The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute 
 A long recording needs proportionally more preparation time and memory. Offline export prepares its own buffers.
 Failed allocation or decoding rejects the candidate before it reaches the callback.
 
+A failed update can leave the previous plan playing. The workspace and control worker block new starts, resumes and auditions until an update succeeds.
+The worker checks even starts queued behind the failed update. Pause, Stop, seek and note release remain available.
+After restoring a damaged recording, use **Project → Dependencies → Recheck**. Preparing the verified project enables playback again without starting it automatically.
+
 For click placement, convert the native frame count directly to grid steps using the renderer's exact tempo ratio.
 Round up once. With quarter-bar snap at 100 BPM in 4/4, 201,600 frames at 48 kHz occupy seven beats. One additional frame requires eight.
 
