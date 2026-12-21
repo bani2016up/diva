@@ -297,6 +297,41 @@ fn audio_player_rejects_an_unplaced_replacement_before_a_gain_edit_without_loadi
 }
 
 #[test]
+fn audio_player_requires_every_unplaced_recording_path_before_publishing_a_live_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = crate::audio_player_tests::song(dir.path());
+    let b = project.audio_placements[1].recording;
+    project.audio_placements.truncate(1);
+    let mut incomplete = paths.clone();
+    incomplete.remove(&b).unwrap();
+    let mut mismatched = project.clone();
+    mismatched
+        .assets
+        .iter_mut()
+        .find(|a| a.id == b)
+        .unwrap()
+        .checksum = "0".repeat(64);
+
+    let (mut control, _callback) = Controller::channel(48_000).unwrap();
+    let missing = |result| {
+        assert!(
+            matches!(result, Err(EngineError::Dependency(name)) if name == format!("Recording {b}"))
+        );
+    };
+    missing(control.update(&mismatched, &incomplete));
+    missing(control.update(&project, &incomplete));
+    assert!(control.current.is_none());
+    control.update(&project, &paths).unwrap();
+    missing(control.update(&project, &incomplete));
+    missing(control.update(&mismatched, &incomplete));
+    let current = control.current.as_ref().unwrap();
+    assert_eq!(current.project, project);
+    assert_eq!(current.patches, paths);
+    assert!(current.recordings.buffer(b).is_none());
+    assert_eq!(control.update(&project, &paths).unwrap(), Edit::Visual);
+}
+
+#[test]
 fn audio_player_checks_unplaced_bytes_on_first_use_and_when_the_manifest_changes() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, paths) = crate::audio_player_tests::song(dir.path());

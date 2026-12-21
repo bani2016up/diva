@@ -73,6 +73,15 @@ impl Sources {
         paths: &PatchPaths,
         previous: Option<(&Self, &Project)>,
     ) -> Result<Self, EngineError> {
+        // A missing path must not bypass verification for a loaded recording
+        // that has no placements and therefore needs no PCM buffer.
+        if let Some(missing) = project
+            .assets
+            .iter()
+            .find(|asset| asset.kind == AssetKind::Recording && !paths.contains_key(&asset.id))
+        {
+            return Err(EngineError::Dependency(format!("Recording {}", missing.id)));
+        }
         let same_manifest = previous.is_some_and(|(_, old)| project.assets == old.assets);
         let mut versions = BTreeMap::new();
         for (&id, path) in paths {
