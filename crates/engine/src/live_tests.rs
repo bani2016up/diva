@@ -264,3 +264,108 @@ fn graph_replacement_preserves_same_project_clip_latches_until_stop() {
     assert_eq!(status.master.clip, [false; 2]);
     assert_eq!(status.signals[&cable].clip, [false; 2]);
 }
+
+#[test]
+fn live_effect_lanes_match_offline_audio_without_callback_allocation() {
+    let dir = tempdir().unwrap();
+    let (mut original, _, inst) = reference();
+    let patches = PatchPaths::from([(inst, collected(&mut original, inst, dir.path()))]);
+    let render = |project: &Project, size: usize| {
+        let mut offline =
+            crate::Offline::new(project, &patches, 48_000, Time::ZERO, Time::new(1, 32), 0.)
+                .unwrap();
+        let mut output = vec![[0.; 2]; 3000];
+        for chunk in output.chunks_mut(size) {
+            assert_eq!(offline.read(chunk).unwrap(), chunk.len());
+        }
+        output
+    };
+    let dry = render(&original, 128);
+    assert!(dry.iter().any(|frame| frame[0].abs() > 0.01));
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        let mut p = original.clone();
+        let mut fx = Node::new(kind, "Shelves", 0., 0.);
+        let id = fx.id;
+        let mut low = EqBand::default();
+        let mut high = EqBand::default();
+        low.controls.insert(Param::Frequency, 200.);
+        high.controls.insert(Param::Frequency, 8000.);
+        high.controls.insert(Param::Gain, -4.);
+        let target = Target::Band(id, low.id, Param::Gain);
+        fx.bands.extend([high, low]);
+        p.connections.pop();
+        let port = if kind == NodeKind::Splitter {
+            Port::A
+        } else {
+            Port::Out
+        };
+        p.connections.extend([
+            Connection::new(p.node(inst).unwrap(), Port::Out, &fx, 0),
+            Connection::new(&fx, port, p.master(), 0),
+        ]);
+        p.nodes.push(fx);
+        let at = |frame| Time::new(frame, 96000);
+        automation(&mut p, target, &[(Time::ZERO, -7.), (at(1900), 8.)]);
+        automation(
+            &mut p,
+            Target::Node(id, Param::ShelfFrequency),
+            &[(Time::ZERO, 300.), (at(2400), 8000.)],
+        );
+        automation(
+            &mut p,
+            Target::Node(id, Param::Bypass),
+            &[(Time::ZERO, 0.), (at(1700), 1.), (at(2400), 0.)],
+        );
+        if kind == NodeKind::Splitter {
+            automation(
+                &mut p,
+                Target::Node(id, Param::Effect),
+                &[(Time::ZERO, 0.), (at(630), 4.), (at(900), 0.)],
+            );
+            let mut sum = p.clone();
+            sum.connections.push(Connection::new(
+                sum.node(id).unwrap(),
+                Port::B,
+                sum.master(),
+                0,
+            ));
+            for (frame, input) in render(&sum, 128).iter().flatten().zip(dry.iter().flatten()) {
+                assert!((frame - input).abs() < 1e-6);
+            }
+        }
+        let expected = render(&p, 128);
+        assert_ne!(expected[..600], dry[..600]);
+        assert_eq!(expected[1700..2400], dry[1700..2400]);
+        for block in [31, 128, 511] {
+            let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+            assert_eq!(ui.update(&p, &patches).unwrap(), Edit::Plan);
+            ui.action(Action::Play);
+            let mut output = vec![[0.; 2]; expected.len()];
+            for samples in output.chunks_mut(block) {
+                no_heap(|| audio.render(samples));
+            }
+            // The upstream SFZ voice must see the same block boundaries in both paths.
+            let equivalent = render(&p, block);
+            for (live, offline) in output.iter().flatten().zip(equivalent.iter().flatten()) {
+                assert!(
+                    (live - offline).abs() < 1e-6,
+                    "{kind:?} · {block} · {live} vs {offline}"
+                );
+            }
+            let mut edited = p.clone();
+            node_mut(&mut edited, id).bands[0]
+                .controls
+                .insert(Param::Gain, 6.);
+            assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Score);
+            no_heap(|| audio.render(&mut output[..block]));
+            let mut status = AudioStatus::default();
+            ui.poll(&mut status);
+            assert!(status.playing && status.error.is_none());
+            node_mut(&mut edited, id).bands.remove(0);
+            assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Plan);
+            ui.action(Action::PlayFrom(Time::ZERO));
+            no_heap(|| audio.render(&mut output[..block]));
+            assert_eq!(output[..block], render(&edited, block)[..block]);
+        }
+    }
+}

@@ -609,3 +609,133 @@ fn merged_chain_of_subframe_notes_clears_the_first_displayed_attack_on_final_rel
     assert_eq!(out[0][0], 0.);
     assert!(player.midi().snapshot()[&osc].is_empty());
 }
+
+#[test]
+fn legacy_shelf_reference_and_repeated_bands_reach_both_render_paths() {
+    let mut outputs = Vec::new();
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        let (mut p, _, instrument) = reference();
+        let mut fx = Node::new(kind, "Filter", 0., 0.);
+        fx.controls.insert(Param::LowCut, 86.);
+        fx.controls.insert(Param::HighShelf, 3.);
+        let port = if kind == NodeKind::Splitter {
+            Port::A
+        } else {
+            Port::Out
+        };
+        p.connections.pop();
+        p.connections.extend([
+            Connection::new(p.node(instrument).unwrap(), Port::Out, &fx, 0),
+            Connection::new(&fx, port, p.master(), 0),
+        ]);
+        let target = Target::Node(fx.id, Param::HighShelf);
+        p.nodes.push(fx);
+        automation(
+            &mut p,
+            target,
+            &[(Time::ZERO, 3.), (Time::new(1, 12000), -3.)],
+        );
+        let mut legacy = serde_json::to_value(&p).unwrap();
+        legacy["nodes"][3]["controls"]
+            .as_object_mut()
+            .unwrap()
+            .remove("shelfFrequency");
+        let render = |data: &serde_json::Value| {
+            let project: Project = serde_json::from_value(data.clone()).unwrap();
+            let mut frames = [[0.; 2]; 8];
+            plan(&project)
+                .process(Window::running(0, 0), &mut frames, &mut ())
+                .unwrap();
+            frames.map(|frame| frame[0])
+        };
+        let original = render(&legacy);
+        // Recorded from the original two-control processor with this exact curve.
+        let expected = [
+            1.2975202, 1.0185666, 0.86666876, 0.8047451, 0.79123956, 0.7965522, 0.8044441,
+            0.8082503,
+        ];
+        for (frame, reference) in original.into_iter().zip(expected) {
+            assert!((frame - reference).abs() < 1e-6);
+        }
+        legacy["nodes"][3]["bands"] = serde_json::json!([
+            {"id": Id::new(), "controls": {"frequency": 200., "gain": 4.}},
+            {"id": Id::new(), "controls": {"frequency": 2000., "gain": -7.}}
+        ]);
+        let bands = render(&legacy);
+        assert_ne!(original, bands, "band gains must reach the processor");
+        outputs.push(bands);
+    }
+    assert_eq!(outputs[0], outputs[1]);
+}
+
+#[test]
+fn a_reordered_band_keeps_its_own_automation_lane_and_override() {
+    use crate::dsp::EffectValues;
+    let (mut p, _, _) = reference();
+    let mut fx = Node::new(NodeKind::Splitter, "Filter", 0., 0.);
+    let id = fx.id;
+    let band = EqBand::default();
+    let gain = Target::Band(id, band.id, Param::Gain);
+    let mut other = EqBand::default();
+    other.controls.insert(Param::Gain, -3.);
+    fx.bands.extend([band, other]);
+    p.nodes.push(fx);
+    automation(&mut p, gain, &[(Time::ZERO, 0.), (Time::ONE, 9.)]);
+    let clock = Clock::new(&p, 48000).unwrap();
+    let read = |p: &Project| {
+        let lanes = Parameters::node(p, p.node(id).unwrap(), clock).unwrap();
+        [0, 1].map(|i| (&lanes, 48000).band(i, Param::Gain))
+    };
+    assert_eq!(read(&p), [4.5, -3.]);
+    node_mut(&mut p, id).bands.swap(0, 1);
+    assert_eq!(read(&p), [-3., 4.5]);
+    p.curves[0].override_value = Some(2.);
+    assert_eq!(read(&p), [-3., 2.]);
+}
+
+#[test]
+fn effect_samples_are_block_independent_with_an_identical_input() {
+    // TestVoice supplies the same stereo step regardless of the host's read size.
+    let (mut project, _, instrument) = reference();
+    let mut fx = Node::new(NodeKind::Splitter, "Shelves", 0., 0.);
+    let id = fx.id;
+    let mut a = EqBand::default();
+    let mut b = EqBand::default();
+    a.controls.insert(Param::Frequency, 80.);
+    b.controls.insert(Param::Frequency, 2000.);
+    b.controls.insert(Param::Gain, 6.);
+    let gain = Target::Band(id, a.id, Param::Gain);
+    fx.bands.extend([b, a]);
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&fx, Port::A, project.master(), 0),
+    ]);
+    project.nodes.push(fx);
+    let at = |sample| Time::new(sample, 96_000);
+    automation(&mut project, gain, &[(at(0), -7.), (at(253), 6.)]);
+    automation(
+        &mut project,
+        Target::Node(id, Param::ShelfFrequency),
+        &[(at(0), 7000.), (at(65), 140.)],
+    );
+    automation(
+        &mut project,
+        Target::Node(id, Param::Effect),
+        &[(at(0), 0.), (at(70), 4.), (at(131), 0.)],
+    );
+    let render = |size| {
+        let mut plan = plan(&project);
+        let mut output = [[0.; 2]; 400];
+        for (i, chunk) in output.chunks_mut(size).enumerate() {
+            plan.process(Window::running((i * size) as u64, 0), chunk, &mut ())
+                .unwrap();
+        }
+        output
+    };
+    let expected = render(1);
+    assert_ne!(expected[69], expected[70]);
+    for size in [7, 31, 64, 127, 128] {
+        assert_eq!(render(size), expected);
+    }
+}
