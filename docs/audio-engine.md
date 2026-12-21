@@ -34,7 +34,10 @@ Run `inspect_recording` and `decode_recording` on a worker against a [project-ow
 The [shared reader](../crates/engine/src/sampler/audio_file.rs) returns the native sample rate, frame count and mono or stereo layout.
 It accepts RIFF/WAVE PCM at 8, 16, 24 or 32 bits and IEEE float at 32 or 64 bits.
 It checks frame alignment and rejects nonfinite output, including values that overflow during conversion to `f32`.
-FLAC uses the existing Claxon decoder. Validate each frame and match the total frame count when declared.
+FLAC uses Claxon for decoding and frame checksums. Diva [checks each frame](../crates/engine/src/sampler/audio_file/flac.rs) against `STREAMINFO` before passing its audio to a consumer.
+The rate, bit depth, channel count, size bounds and declared total sample count must agree.
+Check consecutive frame numbers for fixed blocks and consecutive sample offsets for variable blocks.
+Only the final block may fall below the declared minimum. See [RFC 9639 §8.2](https://www.rfc-editor.org/rfc/rfc9639.html#section-8.2) and [frame headers](https://www.rfc-editor.org/rfc/rfc9639.html#section-9.1).
 
 The reader passes up to 4,096 native-rate stereo frames per call, duplicating mono into both channels.
 Discard all provisional output if decoding fails. A consumer owns resampling, playback state and any buffering needed before rendering.

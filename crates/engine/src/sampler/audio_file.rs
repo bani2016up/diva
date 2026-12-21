@@ -1,5 +1,7 @@
 //! sfizz may keep a region even when its sample decodes only partially.
 //! Verify SFZ samples and prepare standalone recordings off the audio thread.
+mod flac;
+
 use super::Layout;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -66,14 +68,10 @@ fn flac(file: File, mut output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
         return Err(invalid());
     }
     let scale = 1. / (1_u32 << (info.bits_per_sample - 1)) as f32;
-    let mut frames = decoder.blocks();
+    let mut frames = flac::Frames::new(&mut decoder);
     let mut buffer = [[0.; 2]; CHUNK];
     let mut data = Vec::new();
-    let mut decoded = 0u64;
-    while let Some(block) = frames.read_next_or_eof(data).map_err(|_| invalid())? {
-        if block.channels() != info.channels {
-            return Err(invalid());
-        }
+    while let Some(block) = frames.next(data)? {
         if let Some(emit) = &mut output {
             let left = block.channel(0);
             let right = block.channel(info.channels - 1);
@@ -84,15 +82,11 @@ fn flac(file: File, mut output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
                 emit(&buffer[..l.len()]);
             }
         }
-        decoded += u64::from(block.duration());
         data = block.into_buffer();
-    }
-    if decoded == 0 || info.samples.is_some_and(|n| n != decoded) {
-        return Err(invalid());
     }
     Ok(RecordingInfo {
         sample_rate: info.sample_rate,
-        frames: decoded,
+        frames: frames.samples,
         layout: if info.channels == 1 {
             Layout::Mono
         } else {

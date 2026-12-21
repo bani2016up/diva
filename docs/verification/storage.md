@@ -40,6 +40,11 @@ The first [manifest checks](../../crates/storage/tests/recording_manifest.rs) re
 The SFZ-only fixture opened and saved with identical JSON fields before and after the change.
 A playback check also verifies that a running SFZ voice keeps producing samples after a corrupt recording import fails.
 
+A review reproduced two FLAC failures in both collection and decoding.
+Changing only `STREAMINFO` could produce a peak of 255.93 or change the reported rate from 44,100 Hz to 7,236 Hz.
+Swapping entire frames also passed their individual checksums. Both paths now reject those files.
+The [frame checks](../audio-engine.md#preparing-recordings) cover changes after the first frame and valid short tails with both blocking strategies.
+
 | Check | Coverage |
 | --- | --- |
 | [Domain](../../crates/domain/tests/recordings.rs) | Shared assets, independent controls, immutable IDs, atomic edits, patch replacement and history |

@@ -327,3 +327,60 @@ fn an_existing_recording_id_cannot_be_republished_with_other_bytes() {
     files.save_as(&empty, parent.path(), "Hidden").unwrap();
     reject_substitution(&files);
 }
+
+fn reject_inconsistent_flac(valid_prefix: usize, edit: impl FnOnce(&mut [u8])) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/clean-guitar/samples/bridge/small/C3_s2_02.flac");
+    let mut bytes = fs::read(source).unwrap();
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("mismatch.flac");
+    edit(&mut bytes);
+    fs::write(&path, bytes).unwrap();
+    let imported = ProjectFiles::scratch().collect_recording(&path);
+    let mut peak = 0_f32;
+    let mut emitted = 0;
+    let decoded = diva_engine::decode_recording(&path, |data| {
+        emitted += data.len();
+        for frame in data {
+            peak = peak.max(frame[0].abs());
+        }
+    });
+    assert!(
+        imported.is_err() && decoded.is_err(),
+        "imported={}, decoded={decoded:?}, peak={peak}",
+        imported.is_ok()
+    );
+    assert_eq!(
+        emitted, valid_prefix,
+        "forwarded audio from an invalid frame"
+    );
+}
+
+#[test]
+fn flac_bit_depth_must_match_streaminfo() {
+    reject_inconsistent_flac(0, |bytes| bytes[21] = 0x70);
+}
+
+#[test]
+fn flac_rate_must_match_streaminfo() {
+    reject_inconsistent_flac(0, |bytes| bytes[18] = 1);
+}
+
+#[test]
+fn flac_frames_cannot_be_reordered_even_with_valid_frame_checksums() {
+    // The first two complete frames of the bundled guitar recording.
+    reject_inconsistent_flac(0, |bytes| bytes[8322..15774].rotate_left(11970 - 8322));
+}
+
+#[test]
+fn flac_frame_order_is_checked_beyond_the_first_block() {
+    reject_inconsistent_flac(4096, |bytes| bytes[11970..19433].rotate_left(15774 - 11970));
+}
+
+#[test]
+fn flac_streaminfo_cannot_claim_smaller_blocks_than_the_encoded_audio() {
+    reject_inconsistent_flac(0, |bytes| {
+        bytes[8..10].copy_from_slice(&2048_u16.to_be_bytes());
+        bytes[10..12].copy_from_slice(&2048_u16.to_be_bytes());
+    });
+}

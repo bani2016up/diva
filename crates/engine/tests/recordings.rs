@@ -158,3 +158,50 @@ fn metadata_after_data_must_have_a_complete_chunk_header() {
     fs::write(&path, data).unwrap();
     assert!(inspect_recording(&path).is_err());
 }
+
+// Four mono, constant-value subframes with valid CRCs. Their headers encode
+// 48 kHz via STREAMINFO, then in kHz, Hz and tens of Hz (RFC 9639 §9.1.2).
+fn variable_flac(last_frame: &[u8]) -> Vec<u8> {
+    let mut bytes = b"fLaC\x80\0\0\x22".to_vec();
+    bytes.extend(16_u16.to_be_bytes());
+    bytes.extend(32_u16.to_be_bytes());
+    bytes.extend([0; 6]); // No frame byte bounds.
+    bytes.extend(((48_000_u64 << 44) | (15 << 36) | 103).to_be_bytes());
+    bytes.extend([0; 16]); // Optional stream digest omitted.
+    bytes.extend(b"\xff\xf9\x60\x08\x00\x1f\x84\x00\x10\x00\xa7\x63");
+    bytes.extend(b"\xff\xf9\x6c\x08\x20\x1f\x30\xd0\x00\x20\x00\xdc\x56");
+    bytes.extend(b"\xff\xf9\x6d\x08\x40\x1f\xbb\x80\xea\x00\x30\x00\x4e\x27");
+    bytes.extend(last_frame);
+    bytes
+}
+
+#[test]
+fn variable_flac_uses_sample_offsets_and_accepts_a_short_final_frame() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("variable.flac");
+    let last = b"\xff\xf9\x6e\x08\x60\x06\x12\xc0\xa5\x00\x40\x00\xbc\xff";
+    fs::write(&path, variable_flac(last)).unwrap();
+    let mut output = vec![];
+    let info = decode_recording(&path, |data| output.extend_from_slice(data)).unwrap();
+    assert_eq!(info.sample_rate, 48_000);
+    assert_eq!(info.frames, 103);
+    assert_eq!(output[0], [0.125; 2]);
+    assert_eq!(output[32], [0.25; 2]);
+    assert_eq!(output[64], [0.375; 2]);
+    assert_eq!(output[96..], [[0.5; 2]; 7]);
+}
+
+#[test]
+fn variable_flac_cannot_change_sample_rate_or_number_its_last_block_as_a_frame() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("variable.flac");
+    let wrong_rate = b"\xff\xf9\x69\x08\x60\x06\x98\x00\x40\x00\x63\x0b";
+    let wrong_offset = b"\xff\xf9\x6e\x08\x03\x06\x12\xc0\xca\x00\x40\x00\x41\xb0";
+    for last in [wrong_rate.as_slice(), wrong_offset] {
+        fs::write(&path, variable_flac(last)).unwrap();
+        let mut decoded = 0;
+        let result = decode_recording(&path, |chunk| decoded += chunk.len());
+        assert!(result.is_err());
+        assert_eq!(decoded, 96);
+    }
+}
