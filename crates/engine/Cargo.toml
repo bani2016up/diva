@@ -9,6 +9,7 @@ diva-domain.workspace = true
 diva-sfz = { path = "../sfz" }
 thiserror.workspace = true
 libloading = "0.9"
+claxon = "0.4.3"
 
 [dev-dependencies]
 tempfile = "3"

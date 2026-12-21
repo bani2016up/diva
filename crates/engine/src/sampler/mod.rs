@@ -2,8 +2,6 @@
 mod native;
 use crate::EngineError;
 use diva_sfz::Bank;
-use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,33 +122,8 @@ fn inspect_files(bank: &Bank) -> Result<PatchInfo, EngineError> {
     })
 }
 
-// sfizz always emits two channels. Distinguish mono material from a true stereo
-// source before choosing Diva's equal-power pan or stereo balance law.
-fn channels(path: &Path) -> std::io::Result<u16> {
-    let mut file = BufReader::new(File::open(path)?);
-    let mut header = [0; 12];
-    file.read_exact(&mut header)?;
-    if &header[..4] == b"fLaC" && header[4] & 0x7f == 0 {
-        // STREAMINFO stores channel count minus one after its 20-bit sample rate.
-        let mut tail = [0; 9];
-        file.read_exact(&mut tail)?;
-        return Ok(u16::from((tail[8] >> 1) & 7) + 1);
-    }
-    if &header[..4] == b"RIFF" && &header[8..] == b"WAVE" {
-        loop {
-            let mut chunk = [0; 8];
-            file.read_exact(&mut chunk)?;
-            let len = u32::from_le_bytes(chunk[4..].try_into().unwrap());
-            if &chunk[..4] == b"fmt " && len >= 16 {
-                let mut format = [0; 4];
-                file.read_exact(&mut format)?;
-                return Ok(u16::from_le_bytes([format[2], format[3]]));
-            }
-            file.seek(SeekFrom::Current(i64::from(len) + i64::from(len % 2)))?;
-        }
-    }
-    Err(std::io::ErrorKind::InvalidData.into())
-}
+mod audio_file;
+use audio_file::channels;
 
 impl Instrument for Sampler {
     fn layout(&self) -> Layout {

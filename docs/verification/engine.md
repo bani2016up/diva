@@ -124,3 +124,15 @@ The compressor links stereo peaks with 2 ms attack and 80 ms recovery. Saturator
 Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
 Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
 The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.
+
+### Collected sample integrity
+
+The D14 cross-check imported an incomplete RIFF file with intact channel metadata.
+`cargo test --offline -p diva-engine --test sampler_integrity` reproduced this and an incomplete FLAC.
+Both returned a one-region patch. The loader now checks RIFF bounds, nonempty whole frames and complete FLAC block decoding with Claxon.
+The two tests and `cargo test --offline -p diva-storage --test sfz_review` passed after the change.
+A separate output check found that the bank probe labeled every curated sound as `patch`. It now uses the directory name.
+
+`cargo run --offline -p diva-engine --example bank_probe -- assets/sounds/*/patch.sfz` passed on all 27 curated banks.
+Summed preparation time in two local runs changed from 23.81 s in plain debug to 3.49 s with optimized decoder and engine profiles.
+The curated Glass Keys covered 60–93 and Studio Kit covered 48–71, both contiguous. These replace the source ranges in the table for desktop use.

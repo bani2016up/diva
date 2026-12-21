@@ -20,7 +20,13 @@ fn probe(path: &Path, release_note: Option<u8>) -> Result<(), EngineError> {
         synth.reset();
     }
     let peak = peaks.iter().map(|p| p.1).fold(0., f32::max);
-    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let stem = path.file_stem().unwrap_or_default();
+    let name = if stem == "patch" {
+        path.parent().and_then(Path::file_name).unwrap_or(stem)
+    } else {
+        stem
+    }
+    .to_string_lossy();
     println!(
         "{name}\t{:?}\t{:.1}\t{}-{}\t{}\t{:.1}",
         synth.layout(),
