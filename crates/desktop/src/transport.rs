@@ -258,7 +258,9 @@ impl Workspace {
 
     pub fn seek(&mut self, time: Time) {
         self.transport.cursor = time.clamp(Time::ZERO, self.project().length);
-        self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
+        if self.audio_attached() {
+            self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
+        }
         self.flush_activity();
         if !self.status.playing || self.transport.follow {
             self.piano

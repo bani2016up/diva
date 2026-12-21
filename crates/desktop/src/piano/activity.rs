@@ -10,7 +10,9 @@ impl Workspace {
             return;
         }
         if self.files.ready() {
-            self.send_audio(Request::Audition(source, pitch, velocity));
+            if self.recover_audio() {
+                self.send_audio(Request::Audition(source, pitch, velocity));
+            }
         } else {
             self.notice = Some("Resolve project dependencies before auditioning.".into());
         }

@@ -48,8 +48,10 @@ impl Workspace {
             self.piano
                 .reveal(self.session.project(), self.transport.cursor);
         }
-        self.send_audio(Request::Play);
-        self.status.playing = true;
+        if self.recover_audio() {
+            self.status.playing = true;
+            self.send_audio(Request::Play);
+        }
     }
 
     pub fn flush_activity(&mut self) {

@@ -312,3 +312,61 @@ fn a_device_rate_change_blocks_an_invalid_loop_and_reinstalls_a_valid_plan() {
     click(&mut rt, "play");
     assert!(rt.state.status.playing);
 }
+
+fn saturated() -> rune::Runtime<Workspace> {
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    rt.state.refresh_audio();
+    assert!(matches!(pending(&rt.state).as_slice(),[Request::Update(p,_)] if p.bpm==124.));
+    for _ in 0..32 {
+        rt.state.send_audio(Request::Play);
+        rt.state.send_audio(Request::Pause);
+    }
+    rt
+}
+
+#[test]
+fn the_next_explicit_play_republishes_the_latest_revision_and_manual_seek_after_overflow() {
+    let mut rt = saturated();
+    assert!(rt.state.apply(Command::SetTempo(200.)));
+    assert!(matches!(pending(&rt.state).as_slice(), [Request::Pause]));
+    assert!(!rt.state.status.playing);
+    rt.state.seek(Time::bars(5));
+    assert!(!rt.state.status.playing);
+    click(&mut rt, "play");
+    let requests = pending(&rt.state);
+    assert!(
+        matches!(requests.as_slice(),[Request::Update(p,_),Request::Seek(t),Request::Play] if p.bpm==200. && *t==Time::bars(5))
+    );
+    assert!(rt.state.status.playing);
+}
+
+#[test]
+fn an_audition_after_overflow_never_uses_an_abandoned_document() {
+    let mut rt = saturated();
+    let mut project = Project::new("New document");
+    let osc = diva_domain::Node::new(diva_domain::NodeKind::Oscillator, "Input", 0., 0.);
+    let source = osc.id;
+    project.nodes.push(osc);
+    let id = project.id;
+    rt.state.replace_project(project, Time::ONE);
+    assert!(matches!(pending(&rt.state).as_slice(), [Request::Pause]));
+    rt.state.audition(source, 60, 90);
+    let requests = pending(&rt.state);
+    assert!(
+        matches!(requests.as_slice(),[Request::Update(p,_),Request::Seek(t),Request::Audition(s,60,90)] if p.id==id && *t==Time::ONE && *s==source)
+    );
+    assert!(!rt.state.status.playing);
+}
+
+#[test]
+fn a_play_dropped_at_the_capacity_boundary_never_lights_pause_or_restarts_automatically() {
+    let mut rt = saturated();
+    click(&mut rt, "play");
+    assert!(!rt.state.status.playing);
+    assert!(rt.find("pause").is_none());
+    assert!(matches!(pending(&rt.state).as_slice(), [Request::Pause]));
+    rt.frame(0.1);
+    assert!(pending(&rt.state).is_empty());
+    assert!(!rt.state.status.playing);
+}

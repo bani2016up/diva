@@ -14,6 +14,8 @@ use rune::Tx;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+const QUEUE_FULL: &str = "Playback paused. The audio control queue was full.";
+
 pub(crate) enum Request {
     Update(Arc<Project>, PatchPaths),
     Clear,
@@ -108,9 +110,8 @@ impl Workspace {
         let mut mail = bridge.mail.lock().expect("audio mailbox");
         mail.push(request);
         if mail.overflow {
-            let message = "Playback paused. The audio control queue was full.";
-            self.output.reject_if_applying(message);
-            self.notice = Some(message.into());
+            self.output.reject_if_applying(QUEUE_FULL);
+            self.notice = Some(QUEUE_FULL.into());
             self.status.playing = false;
             bridge.detached = true;
         }
@@ -118,6 +119,23 @@ impl Workspace {
         if let Some(thread) = &bridge.thread {
             thread.unpark()
         }
+    }
+
+    pub fn audio_attached(&self) -> bool {
+        self.audio.as_ref().is_none_or(|bridge| !bridge.detached)
+    }
+
+    /// The overflow path keeps only Pause. Reinstall the current document and cursor
+    /// on the next explicit playback or audition request, never resume on a timer.
+    pub fn recover_audio(&mut self) -> bool {
+        if !self.audio_attached() {
+            self.refresh_audio();
+        }
+        let ready = self.audio_attached();
+        if ready && self.notice.as_deref() == Some(QUEUE_FULL) {
+            self.notice = None;
+        }
+        ready
     }
 
     pub fn loop_error(&self, project: &Project) -> Option<String> {
