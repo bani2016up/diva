@@ -354,6 +354,16 @@ fn rotate(
         match verified.check(&project, root, &mut cancelled) {
             Ok(()) => (),
             Err(StorageError::Cancelled) => return Err(interrupted()),
+            Err(
+                StorageError::Io(error)
+                | StorageError::Definition(diva_sfz::SfzError::Read { source: error, .. }),
+            ) if !matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData
+            ) =>
+            {
+                return Err(StorageError::Retention(error));
+            }
             Err(_) => continue,
         }
         if retained.len() < keep {

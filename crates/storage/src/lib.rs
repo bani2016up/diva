@@ -32,7 +32,7 @@ pub enum StorageError {
     Asset(PathBuf, String),
     #[error("{0}")]
     Invalid(&'static str),
-    #[error("Snapshot saved. Could not remove older copies. {0}")]
+    #[error("Could not finish autosave cleanup. {0}")]
     Retention(std::io::Error),
     #[error("Cancelled")]
     Cancelled,

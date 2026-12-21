@@ -698,3 +698,48 @@ fn autosave_does_not_assign_a_lower_order_or_prune_while_newer_files_are_unreada
     reopened.retry_retention(1).unwrap();
     assert_eq!(reopened.autosaves(song.id).unwrap(), [newest]);
 }
+
+#[cfg(unix)]
+#[test]
+fn autosave_reports_an_inaccessible_recording_and_retries_retention() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir().unwrap();
+    let (mut files, mut song) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&song).unwrap();
+    let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let asset = files.collect_recording(&sample).unwrap();
+    let path = files.root().unwrap().join(&asset.path);
+    let mut edited = Session::new(song.clone()).unwrap();
+    let inst = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+    let id = inst.id;
+    edited
+        .execute(Command::Compound(vec![
+            Command::AddNode(inst),
+            Command::SetRecordings(id, vec![asset.id], vec![asset]),
+        ]))
+        .unwrap();
+    let first = files
+        .autosave(edited.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    song.bpm = 153.;
+    let newest = files.autosave(&song, 2, || false).unwrap().unwrap();
+    let perms = fs::metadata(&path).unwrap().permissions();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let retry = files.retry_retention(1);
+    fs::set_permissions(&path, perms).unwrap();
+    assert!(
+        matches!(retry, Err(StorageError::Retention(_))),
+        "{retry:?}"
+    );
+    assert!(first.path.exists() && newest.path.exists());
+    files.retry_retention(1).unwrap();
+    assert_eq!(files.autosaves(song.id).unwrap(), [newest]);
+}
+
+#[test]
+fn autosave_cleanup_error_does_not_claim_publication() {
+    let error = StorageError::Retention(std::io::ErrorKind::PermissionDenied.into());
+    assert!(!error.to_string().contains("Snapshot saved"));
+}
