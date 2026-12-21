@@ -83,8 +83,20 @@ impl NoteEdit {
             }
             Mode::Move => {
                 let cell = (n.start.as_f64() * self.steps as f64).round() as i64;
-                n.start =
-                    (Time::new(cell, self.steps) + delta).clamp(Time::ZERO, length - n.duration);
+                // An extension can make the very last legal onset too large
+                // to represent even though this note still fits at its target.
+                if let Ok(snapped) = Time::new(cell, self.steps).checked_add(delta) {
+                    let start = snapped.max(Time::ZERO);
+                    match start.checked_add(n.duration) {
+                        Ok(end) if end <= length => n.start = start,
+                        Ok(_) => {
+                            if let Ok(last) = length.checked_sub(n.duration) {
+                                n.start = last;
+                            }
+                        }
+                        Err(_) => {}
+                    }
+                }
                 let pitch_shift = 12. * (d.y - d.start_y) / d.h;
                 n.pitch = (f32::from(n.pitch) - pitch_shift.round()).clamp(0., 127.) as u8;
             }

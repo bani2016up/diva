@@ -360,3 +360,16 @@ fn keyboard_fills_a_step_when_the_whole_unplayed_source_would_overflow() {
     assert_eq!(note.start, Time::new(1, 16));
     assert_eq!(note.duration, Time::new(1, 16));
 }
+
+#[test]
+fn moving_a_note_after_extension_does_not_require_a_representable_last_onset() {
+    let duration = Time::new(4_000_000_000_000_000_000, 4_000_000_000_000_000_001);
+    let (mut rt, osc, pid) = keyboard(vec![Note::new(60, Time::ZERO, duration, 100)], 2);
+    let id = rt.state.project().placements[0].id;
+    rt.update(|s, _| assert!(s.apply(diva_domain::Command::Trim(id, Time::ZERO, Time::bars(4)))));
+    rt.frame(0.);
+    gesture(&mut rt, osc, (0.25, C4), (0., -1. / 12.), false);
+    let n = &rt.state.project().pattern(pid).unwrap().notes[0];
+    assert_eq!((n.pitch, n.start, n.duration), (61, Time::ZERO, duration));
+    assert!(rt.state.notice.is_none());
+}
