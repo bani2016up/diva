@@ -262,15 +262,16 @@ The longest structural preparation took 342.795 ms. Reloading unchanged Instrume
 
 ## Stereo export cross-check
 
-Both PCM24 stereo files under target/Examples used 48 kHz. All frames were decoded independently with Python wave and NumPy.
+Both final PCM24 stereo files under `dist/Examples` use 48 kHz. All frames were decoded independently with Python wave and NumPy.
 Mono is the arithmetic mean of L and R. The level change compares its mean square with the average channel mean square.
 
 | File | Frames | Peak L/R dBFS | RMS L/R dBFS | Normalized L/R correlation | Mono change |
 | --- | ---: | --- | --- | ---: | ---: |
 | Night Drive | 3,068,903 | −1.000 / −1.014 | −17.390 / −17.491 | 0.9511 | −0.108 dB |
-| First Light | 3,912,000 | −3.571 / −1.000 | −21.290 / −20.310 | 0.7768 | −0.526 dB |
+| First Light | 3,912,000 | −1.292 / −1.000 | −20.996 / −19.946 | 0.7775 | −0.526 dB |
 
 Both files retain stereo difference energy. Neither showed a silent channel, full-scale clipping or negative overall correlation.
+First Light includes a randomly selected Hang take. These readings were repeated after isolating sfizz generators for each Instrument.
 
 ## Stable processor transfer and rewiring
 
