@@ -15,6 +15,15 @@ impl Project {
             let controls = match target {
                 Target::Node(id, _) => &mut self.node_mut(id)?.controls,
                 Target::Connection(id, _) => &mut self.connection_mut(id)?.controls,
+                Target::Band(id, band, _) => {
+                    &mut self
+                        .node_mut(id)?
+                        .bands
+                        .iter_mut()
+                        .find(|b| b.id == band)
+                        .ok_or(Error::Missing("band", band))?
+                        .controls
+                }
             };
             *controls
                 .get_mut(&target.param())

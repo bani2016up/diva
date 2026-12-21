@@ -1,11 +1,11 @@
-use crate::{Workspace, menu::Menu, ui::*};
+use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
 use diva_domain::{Command, Effect, Id, NodeKind, Param, Target};
 use rune::{El, Tx};
 
 impl Workspace {
     pub fn target_name(&self, target: Target) -> String {
         match target {
-            Target::Node(id, _) => self
+            Target::Node(id, _) | Target::Band(id, _, _) => self
                 .project()
                 .node(id)
                 .map(|n| n.name.clone())
@@ -55,9 +55,7 @@ impl Workspace {
         let p = self.project();
         let mut choices = Vec::new();
         if let Some(node) = p.node(id) {
-            for param in node.controls.keys() {
-                choices.push(Target::Node(id, *param));
-            }
+            choices.extend(node.targets());
         } else if let Some(cable) = p.connection(id) {
             for param in cable.controls.keys() {
                 choices.push(Target::Connection(id, *param));
@@ -68,31 +66,34 @@ impl Workspace {
         };
         let mut menu = Menu::new(self.target_name(first));
         for target in choices {
-            let key = target.param();
             let title = self.full_parameter_name(target);
-            menu = menu.item(
-                format!("add-{id}-{key:?}"),
-                title,
-                p.curve(target).is_some(),
-                move |s, tx| s.add_curve(target, tx),
-            );
+            menu = menu
+                .item(
+                    control_id("add", target),
+                    title,
+                    p.curve(target).is_some(),
+                    move |s, tx| s.add_curve(target, tx),
+                )
+                .describe_last(self.parameter_details(target));
         }
         menu.show(self, tx);
     }
 
-    pub(super) fn full_parameter_name(&self, target: Target) -> String {
-        let name = target.param().spec().name;
-        if self
-            .project()
-            .node(target.owner())
-            .is_some_and(|n| n.kind == NodeKind::Splitter)
-            && let Some(i) = Effect::ALL
-                .iter()
-                .position(|fx| fx.params().contains(&target.param()))
-        {
-            return format!("{} · {name}", Param::Effect.spec().choices[i]);
+    pub fn full_parameter_name(&self, target: Target) -> String {
+        let mut name = target.param().spec().name.to_owned();
+        if let Some(node) = self.project().node(target.owner()) {
+            if let Target::Band(_, band, _) = target
+                && let Some(index) = node.bands.iter().position(|b| b.id == band)
+            {
+                name = format!("Band {} · {name}", index + 1);
+            }
+            if node.kind == NodeKind::Splitter
+                && let Some(i) = Effect::ALL.iter().position(|fx| fx.owns(target))
+            {
+                name = format!("{} · {name}", Param::Effect.spec().choices[i]);
+            }
         }
-        name.into()
+        name
     }
 
     pub(super) fn row_menu(&mut self, target: Target, tx: &mut Tx) {

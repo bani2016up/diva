@@ -6,8 +6,8 @@ mod identities;
 mod routing;
 
 use crate::{
-    Asset, Connection, Error, Group, Id, LoopRange, Meter, Metronome, Node, NodeKind, Note, Patch,
-    Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
+    Asset, Connection, EqBand, Error, Group, Id, LoopRange, Meter, Metronome, Node, NodeKind, Note,
+    Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +54,9 @@ pub enum Command {
     Trim(Id, Time, Time),
     SetRate(Id, Time),
 
+    AddBand(Id, EqBand),
+    MoveBand(Id, Id, usize),
+    DeleteBand(Id, Id),
     SetValue(Target, f64),
     AddCurve(Target),
     SetPoint(Target, Time, f64),
@@ -158,6 +161,28 @@ impl Command {
             Self::Trim(id, start, end) => p.trim(id, start, end)?,
             Self::SetRate(id, rate) => p.set_rate(id, rate)?,
 
+            Self::AddBand(id, band) => p.node_mut(id)?.bands.push(band),
+            Self::MoveBand(id, band, index) => {
+                let bands = &mut p.node_mut(id)?.bands;
+                let from = bands
+                    .iter()
+                    .position(|b| b.id == band)
+                    .ok_or(Error::Missing("band", band))?;
+                if index >= bands.len() {
+                    return Err(Error::Invalid("Invalid EQ band position"));
+                }
+                let moved = bands.remove(from);
+                bands.insert(index, moved);
+            }
+            Self::DeleteBand(id, band) => {
+                let bands = &mut p.node_mut(id)?.bands;
+                let index = bands
+                    .iter()
+                    .position(|b| b.id == band)
+                    .ok_or(Error::Missing("band", band))?;
+                bands.remove(index);
+                p.curves.retain(|curve| !matches!(curve.target, Target::Band(owner, b, _) if owner == id && b == band));
+            }
             Self::SetValue(target, value) => p.set_value(target, value)?,
             Self::AddCurve(target) => p.add_curve(target)?,
             Self::SetPoint(target, time, value) => p.curve_mut(target)?.set_point(time, value),

@@ -100,6 +100,8 @@ impl Workspace {
             .reconcile(self.session.project(), self.transport.cursor);
         self.scheduled = diva_engine::midi_preview(self.session.project()).unwrap_or_default();
         self.comparisons.reconcile(self.session.project());
+        self.effect_pages
+            .retain(|id, _| self.session.project().node(*id).is_some());
         self.clean_members();
         self.clean_routes();
         self.file_changed();
