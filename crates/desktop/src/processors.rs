@@ -134,6 +134,6 @@ impl Workspace {
         if off {
             toggle = toggle.child(icon("M3 21 21 3", 17., rgb(MUTED)).absolute(3., 3.));
         }
-        toggle
+        toggle.child(self.curve_mark(target).absolute(14., 14.))
     }
 }

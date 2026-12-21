@@ -119,6 +119,7 @@ impl Workspace {
                     119.,
                 )
                 .absolute(32., 32.)
+                .child(self.curve_mark(target).absolute(88., 8.))
                 .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     let mut menu = Menu::new("Splitter effect");
@@ -195,7 +196,8 @@ impl Workspace {
                     button(format!("blender-channel-{cable}"), &name)
                         .absolute(7., y)
                         .size(w - 77., 17.)
-                        .child(small(name).absolute(1., 2.).w(w - 80.))
+                        .child(small(name).absolute(1., 2.).w(w - 91.))
+                        .child(self.curve_mark(target).absolute(w - 89., 3.))
                         .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                             tx.instant();
                             s.inspect(Some(cable));

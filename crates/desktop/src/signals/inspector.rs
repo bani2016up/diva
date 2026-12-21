@@ -54,6 +54,7 @@ impl Workspace {
                     .absolute(445., 8.)
                     .size(84., 28.)
                     .fill(rgb(RAISED))
+                    .child(self.curve_mark(tap).absolute(72., 9.))
                     .child(label(if self.value(tap) > 0. {
                         "Tap   Pre"
                     } else {

@@ -172,3 +172,60 @@ fn a_linked_node_control_and_the_timeline_share_a_single_target() {
     assert!(!rt.state.dock.folded);
     assert_eq!(rt.state.project().curves.len(), 1);
 }
+
+#[test]
+fn right_clicking_mute_or_solo_adds_one_row_without_latching_the_switch() {
+    for (kind, scope) in [
+        (NodeKind::Instrument, "node"),
+        (NodeKind::Oscillator, "lane"),
+    ] {
+        for parameter in [Param::Mute, Param::Solo] {
+            let (mut rt, id) = processor(kind);
+            let key = format!("{scope}-{parameter:?}-{id}");
+            let target = Target::Node(id, parameter);
+            secondary(&mut rt, &key);
+            assert_eq!(rt.state.value(target), 0.);
+            let row = rt
+                .state
+                .project()
+                .curve(target)
+                .expect("automation switch")
+                .id;
+            assert!(rt.find(&format!("curve-row-{row}")).is_some());
+            assert!(rt.find(&format!("linked-{id}-{parameter:?}")).is_some());
+            secondary(&mut rt, &key);
+            assert_eq!(rt.state.project().curves.len(), 1);
+            click(&mut rt, "undo");
+            assert!(rt.state.project().curves.is_empty());
+        }
+    }
+}
+
+#[test]
+fn linked_algorithm_and_bypass_controls_show_their_curve_status() {
+    let (mut rt, id) = processor(NodeKind::Splitter);
+    for (key, param) in [("split-effect", Param::Effect), ("bypass", Param::Bypass)] {
+        secondary(&mut rt, &format!("{key}-{id}"));
+        let target = Target::Node(id, param);
+        assert!(rt.state.project().curve(target).is_some());
+        assert!(rt.find(&format!("linked-{id}-{param:?}")).is_some());
+    }
+}
+
+#[test]
+fn linked_tap_and_blender_gain_have_individual_curve_markers() {
+    let mut p = Project::new("One cable");
+    let source = Node::new(NodeKind::Instrument, "Keys", 630., 230.);
+    let blend = Node::new(NodeKind::Blender, "Mix", 1010., 230.);
+    let edge = Connection::new(&source, Port::Out, &blend, 0);
+    let id = edge.id;
+    p.nodes.extend([source, blend]);
+    p.connections.push(edge);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("wire-{id}"));
+    secondary(&mut rt, "tap-point");
+    click(&mut rt, "automate-send");
+    assert!(rt.find(&format!("linked-{id}-Tap")).is_some());
+    click(&mut rt, "close-inspector");
+    assert!(rt.find(&format!("linked-{id}-Send")).is_some());
+}

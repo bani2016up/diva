@@ -18,6 +18,19 @@ impl Workspace {
         ));
     }
 
+    pub fn curve_mark(&self, target: Target) -> El {
+        let marker = el().inert();
+        if self.project().curve(target).is_none() {
+            return marker;
+        }
+        marker
+            .key(control_id("linked", target))
+            .size(11., 11.)
+            .fill(rgb(WELL))
+            .radius(2.)
+            .child(icon(CURVE, 11., self.target_tint(target)))
+    }
+
     pub fn flag(&self, scope: &str, id: Id, parameter: Param) -> El {
         let target = Target::Node(id, parameter);
         let letter = if parameter == Param::Mute { "M" } else { "S" };
@@ -27,6 +40,8 @@ impl Workspace {
             .size(24., 24.)
             .fill(if on { tint } else { rgb(RAISED) })
             .child(label(letter).color(rgb(if on { WELL } else { TEXT })))
+            .child(self.curve_mark(target).absolute(14., 14.))
+            .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
             .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                 tx.instant();
                 s.toggle(target);
