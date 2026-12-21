@@ -79,7 +79,12 @@ fn the_toolbar_matches_the_documented_project_menu_and_exports_the_selection_spa
     assert_eq!(bytes.len(), 44 + 384_000 * 6);
     assert_eq!(rt.state.session.snapshot(), before);
     assert!(!rt.state.session.is_dirty());
-    assert!(rt.state.notice.as_ref().unwrap().contains("dBFS"));
+    let notice = rt.state.notice.as_ref().unwrap();
+    assert!(notice.contains("dBFS"));
+    assert!(
+        notice.contains("WAV") && notice.contains("dBTP") && notice.contains("LUFS"),
+        "{notice}"
+    );
 }
 
 #[test]
@@ -231,7 +236,15 @@ fn portable_examples_open_from_disk_and_render_the_complete_stereo_master() {
         drain(&mut rt);
         assert_eq!(fs::metadata(&target).unwrap().len(), 44 + frames * 6);
         assert!(!rt.state.session.is_dirty() && !rt.state.session.can_undo());
-        assert!(rt.state.notice.as_ref().unwrap().contains("-1.00 dBFS"));
+        let notice = rt.state.notice.as_ref().unwrap();
+        assert!(notice.contains("-1.00 dBFS"));
+        assert!(
+            notice.contains("WAV")
+                && notice.contains("dBTP")
+                && notice.contains("LUFS")
+                && notice.contains("normalized"),
+            "{notice}"
+        );
         let rendered = fs::read(&target).unwrap();
         let body = &rendered[44..];
         let word = |x: &[u8; 3]| i32::from_le_bytes([0, x[0], x[1], x[2]]) >> 8;

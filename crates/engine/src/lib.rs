@@ -2,7 +2,7 @@
 mod asset;
 pub use asset::{asset_digest, with_verified_asset};
 mod analysis;
-pub use analysis::{Analysis, MeterReading};
+pub use analysis::{Analysis, MasterMeter, MasterReading, MeterReading};
 mod live;
 pub use live::{AudioStatus, DeviceInfo, DeviceSettings, same_schedule};
 mod clock;

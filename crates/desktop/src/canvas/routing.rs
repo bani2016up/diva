@@ -23,6 +23,9 @@ pub(super) struct Routing {
 }
 
 impl Routing {
+    pub(super) fn inspecting(&self) -> bool {
+        self.inspected.is_some()
+    }
     pub(super) fn connecting(&self) -> bool {
         self.pending.is_some()
     }
@@ -311,6 +314,10 @@ impl Routes {
 }
 
 impl Workspace {
+    pub(crate) fn dismiss_cable_inspector(&mut self) {
+        self.canvas.routing.inspected = None;
+    }
+
     pub fn inspect(&mut self, cable: Option<Id>) {
         self.canvas.routing = Routing {
             inspected: cable,
@@ -331,6 +338,10 @@ impl Workspace {
             && (self.canvas.routing.pending.is_some() || self.canvas.routing.inspected.is_some())
         {
             self.inspect(None);
+            return true;
+        }
+        if *key == Key::Escape && self.canvas.meter_open {
+            self.canvas.meter_open = false;
             return true;
         }
         false
@@ -418,4 +429,28 @@ impl Workspace {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn master_meter_keeps_the_export_result_and_canvas_selection_visible() {
+    use crate::tests::{click, run_workspace};
+
+    let mut rt = run_workspace();
+    let result = "WAV · -17.5 LUFS · -1.3 dBTP · -2.0 dBFS";
+    let master = rt.state.project().master().id;
+    rt.update(|s, tx| {
+        s.canvas.members = vec![master];
+        s.notice = Some(result.into());
+        tx.instant();
+    });
+    rt.frame(0.);
+    click(&mut rt, "signals");
+    click(&mut rt, "signals-master-meter");
+    assert!(rt.find("master-meter").is_some());
+    assert_eq!(rt.state.notice.as_deref(), Some(result));
+    assert_eq!(rt.state.canvas.members, [master]);
+    click(&mut rt, "meter-close");
+    assert_eq!(rt.state.notice.as_deref(), Some(result));
+    assert_eq!(rt.state.canvas.members, [master]);
 }

@@ -107,11 +107,9 @@ fn transport_orders_reach_the_worker_and_old_playback_frames_cannot_cancel_seeks
     assert_eq!(rt.state.transport.cursor, Time::new(7, 4));
     assert!(rt.state.status.playing);
     click(&mut rt, "stop");
-    assert!(
-        pending(&rt.state)
-            .iter()
-            .any(|r| matches!(r, Request::Stop))
-    );
+    assert!(matches!(pending(&rt.state).as_slice(), [Request::Stop]));
+    assert_eq!(rt.state.transport.cursor, Time::ZERO);
+    assert_eq!(rt.state.transport.start_marker, Time::ZERO);
 }
 
 #[test]
@@ -426,4 +424,71 @@ fn vertical_jump_drag_back_to_origin_restores_the_published_audio_snapshot() {
     assert!(!rt.state.session.can_undo());
     assert_eq!(rt.state.project(), &*original);
     assert!(matches!(pending(&rt.state).as_slice(),[Request::Update(p,_)] if p==&original));
+}
+
+#[test]
+fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the_song() {
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    let revision = rt.state.session.revision();
+    let mut m = diva_engine::MasterMeter::new(48000);
+    let wave: Vec<_> = (0..144000)
+        .map(|i| {
+            let v = (0.1 * (997. * std::f64::consts::TAU * i as f64 / 48000.).sin()) as f32;
+            [v, -v]
+        })
+        .collect();
+    m.push(&wave);
+    rt.update(|s, tx| {
+        s.status.device = Some(diva_engine::DeviceInfo {
+            rate: 48000,
+            ..Default::default()
+        });
+        s.status.programme = m.finish();
+        tx.instant();
+    });
+    rt.frame(0.);
+    click(&mut rt, "signals");
+    click(&mut rt, "signals-master-meter");
+    let text = rt.a11y_json();
+    for name in [
+        "Live Master",
+        "Momentary",
+        "Short-term",
+        "Integrated",
+        "LUFS",
+        "-20.0",
+        "True peak",
+        "dBTP",
+        "Sample peak",
+        "dBFS",
+        "Correlation",
+        "-1.00",
+        "Balance",
+        "Stereo image",
+    ] {
+        assert!(text.contains(name), "missing {name}");
+    }
+    assert!(rt.find("master-scope").is_some());
+    click(&mut rt, "meter-close");
+    assert!(rt.find("master-meter").is_none());
+    assert_eq!(rt.state.status.programme, m.finish());
+    assert!(pending(&rt.state).is_empty());
+    click(&mut rt, "open-master-meter");
+    assert!(rt.find("master-meter").is_some());
+    rt.update(|s, tx| {
+        s.status.programme_held = true;
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Preview"));
+    click(&mut rt, "meter-reset");
+    assert!(matches!(
+        pending(&rt.state).as_slice(),
+        [Request::ResetMeter]
+    ));
+    assert_eq!(rt.state.status.programme.frames, 0);
+    assert_eq!(rt.state.session.revision(), revision);
+    crate::tests::key(&mut rt, rune::Key::Escape, rune::Mods::NONE);
+    assert!(rt.find("master-meter").is_none());
 }

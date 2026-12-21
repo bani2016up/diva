@@ -316,10 +316,14 @@ impl Workspace {
     }
 
     pub fn restore_position(&mut self, position: TransportPosition) {
+        self.display_position(position);
+        self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
+    }
+
+    fn display_position(&mut self, position: TransportPosition) {
         let length = self.project().length;
         self.transport.cursor = position.cursor.clamp(Time::ZERO, length);
         self.transport.start_marker = position.start_marker.clamp(Time::ZERO, length);
-        self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
         self.flush_activity();
         if !self.status.playing || self.transport.follow {
             self.piano

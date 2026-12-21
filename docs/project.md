@@ -208,7 +208,8 @@ Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an is
 | Rate and format | 44.1 or 48 kHz. Interleaved stereo RIFF/WAVE, little-endian 16/24-bit PCM or 32-bit float. |
 | Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render once regardless of loop state. |
 | End | Exclude onsets at end. Release held notes and stop reading recordings there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
-| Peak | Report maximum absolute sample over both channels. Optional normalization uses one gain to reach −1 dBFS. Leave silence unchanged. |
+| Peak | Optional normalization uses the maximum absolute sample over both channels to reach −1 dBFS. Leave silence unchanged. This sets no true-peak ceiling. |
+| WAV measurement | Show the Master peak before normalization and PCM saturation. Report gated integrated LUFS, maximum true peak in dBTP and maximum sample peak in dBFS for the encoded output, including any tail. |
 | Clipping | Warn on silence or unnormalized PCM peaks above 0 dBFS. Allow cancel or explicit continuation. Round PCM to nearest representable sample with saturation. Float preserves overs. No automatic limiter. |
 | Destination | Suggest Exports and the project name. Let the musician choose the path. Confirm replacement, show progress and allow cancel. |
 
