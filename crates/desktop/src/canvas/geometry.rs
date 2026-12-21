@@ -1,7 +1,7 @@
 //! Geometry is computed in world coordinates before a single uniform camera transform.
 
 use super::Camera;
-use diva_domain::{Effect, Group, Id, Node, NodeKind, Port, Project};
+use diva_domain::{Effect, Group, Id, Node, NodeKind, Project};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug)]
@@ -119,18 +119,7 @@ impl Geometry {
         let frame = self.nodes.get(&id)?;
         if project.node(id)?.kind == NodeKind::Splitter {
             for blender in project.nodes.iter().filter(|n| n.kind == NodeKind::Blender) {
-                let inputs: Vec<_> = project
-                    .connections
-                    .iter()
-                    .filter(|edge| edge.to == blender.id)
-                    .collect();
-                if inputs.len() == 2
-                    && [Port::A, Port::B].iter().all(|port| {
-                        inputs
-                            .iter()
-                            .any(|edge| edge.from == id && edge.port == *port)
-                    })
-                {
+                if crate::processors::direct_splitter(project, blender.id) == Some(id) {
                     let pair = frame.union(self.nodes[&blender.id]).camera(size, 1.85);
                     if pair.zoom >= 1. {
                         return Some(pair);

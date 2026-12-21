@@ -10,6 +10,7 @@ use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
 use geometry::{Geometry, Rect};
+pub use routing::source_title;
 use rune::{Cursor, El, Key, Phase, Shape, Tx, canvas};
 use std::cell::Cell;
 

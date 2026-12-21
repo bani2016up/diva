@@ -327,3 +327,4 @@ fn at(rt: &mut Runtime<Workspace>, id: &str, from: (f32, f32), delta: (f32, f32)
 mod automation;
 mod night_drive;
 mod processors;
+mod splitter;

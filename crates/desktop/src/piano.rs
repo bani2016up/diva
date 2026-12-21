@@ -4,6 +4,7 @@ mod catalog;
 mod edit;
 mod velocity;
 mod view;
+pub use view::pitch_name;
 
 use crate::Workspace;
 use diva_domain::{Id, Meter, Pattern, Project, Time};

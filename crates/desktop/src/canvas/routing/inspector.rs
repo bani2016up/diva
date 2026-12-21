@@ -94,13 +94,14 @@ impl Workspace {
         };
         let midi = node.kind.output(edge.port) == Some(Signal::Midi);
         let color = tint(self.project().connection_color(id));
-        let width = 550.;
+        let width = if midi { 550. } else { 840. };
+        let height = if midi { 100. } else { 156. };
         let mut panel = el()
             .key("inspector")
             .role("group")
             .label("Connection inspector")
-            .absolute((w - width) / 2., h - 55.)
-            .size(width, 44.)
+            .absolute((w - width) / 2., (h - height - 11.).max(0.))
+            .size(width, height)
             .fill(rgb(BAR))
             .radius(4.)
             .border(1., rgb(0x505158))
@@ -142,6 +143,11 @@ impl Workspace {
                     }),
             );
         }
+        let panel = if midi {
+            self.midi_inspection(panel, edge)
+        } else {
+            self.audio_inspection(panel, edge)
+        };
         graph.child(panel)
     }
 }

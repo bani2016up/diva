@@ -2,9 +2,11 @@
 
 mod effects;
 mod midi;
+mod split;
 use crate::{Workspace, ui::*};
 use diva_domain::{Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
+pub use split::{Comparisons, direct_splitter};
 
 pub(super) fn small(value: impl Into<String>) -> El {
     label(value).font(TextStyle::new(10.5, 500.))
@@ -23,12 +25,13 @@ impl Workspace {
             NodeKind::Effect(effect) => {
                 body.child(self.fx_controls(id, effect, w, 112.).absolute(0., 30.))
             }
-            NodeKind::Master => body.child(
+            NodeKind::Master => self.master_levels(body, id, w).child(
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)
                     .absolute(8., 149.),
             ),
             NodeKind::MidiCombiner | NodeKind::Arpeggiator => self.midi_editor(body, node),
-            NodeKind::Splitter | NodeKind::Blender => body,
+            NodeKind::Splitter => self.split_editor(body, id),
+            NodeKind::Blender => self.blend_editor(body, id, w, h),
         };
         if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {
             body = body.child(self.bypass(id).absolute(2., 2.));
@@ -53,6 +56,7 @@ impl Workspace {
         let incoming = project.connections.iter().filter(|e| e.to == id).count();
         let outgoing = project.connections.iter().filter(|e| e.from == id).count();
         body = body
+            .child(self.instrument_trace(id).absolute(8., 65.))
             .child(self.flag("node", id, Param::Mute).absolute(115., 2.))
             .child(self.flag("node", id, Param::Solo).absolute(141., 2.))
             .child(

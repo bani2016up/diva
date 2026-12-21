@@ -1,0 +1,218 @@
+use super::*;
+use diva_domain::{
+    Command, Connection, Effect, Node, NodeKind, Param, Port, SignalDisplay, Target,
+};
+
+fn direct_pair() -> (Runtime<Workspace>, Id, Id, Id, Id) {
+    let mut p = Project::new("Parallel");
+    let split = Node::new(NodeKind::Splitter, "Split", 500., 0.);
+    let blend = Node::new(NodeKind::Blender, "Mix", 930., 0.);
+    let a = Connection::new(&split, Port::A, &blend, 0);
+    let b = Connection::new(&split, Port::B, &blend, 0);
+    let ids = (split.id, blend.id, a.id, b.id);
+    p.nodes.extend([split, blend]);
+    p.connections.extend([a, b]);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("header-{}", ids.0));
+    (rt, ids.0, ids.1, ids.2, ids.3)
+}
+
+#[test]
+fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
+    let (mut rt, split, blend, _, _) = direct_pair();
+    let selector = format!("split-effect-{split}");
+    for effect in Effect::ALL {
+        click(&mut rt, &selector);
+        click(&mut rt, &format!("split-{effect:?}"));
+        let [first, second] = effect.params();
+        for key in [first, second] {
+            assert!(rt.find(&format!("node-{split}-{key:?}")).is_some());
+        }
+        let dial = format!("node-{split}-{first:?}");
+        drag(&mut rt, &dial, 0., -23., false);
+        assert!(rt.find(&format!("matches-{blend}")).is_some(), "{effect:?}");
+    }
+    let old = rt.state.value(Target::Node(split, Param::LowCut));
+    assert!(old > 90.);
+    click(&mut rt, &selector);
+    click(&mut rt, "split-Eq");
+    assert_eq!(rt.state.value(Target::Node(split, Param::LowCut)), old);
+    click(&mut rt, &format!("bypass-{split}"));
+    assert!(rt.find(&format!("silent-B-{split}")).is_some());
+    assert!(rt.find(&format!("matches-{blend}")).is_some());
+}
+
+#[test]
+fn blender_gain_and_inspector_send_share_one_parameter_and_restore_sample_identity() {
+    let (mut rt, _, blend, a, _) = direct_pair();
+    let gain = Target::Connection(a, Param::Send);
+    let key = format!("blender-{a}-Send");
+    assert!(rt.find(&format!("matches-{blend}")).is_some());
+    at(&mut rt, &key, (0.5, 0.5), (0., 0.), false);
+    assert!((rt.state.value(gain) + 18.).abs() < 0.5);
+    assert!(rt.find(&format!("modified-{blend}")).is_some());
+    click(&mut rt, &format!("wire-{a}"));
+    let inspector = format!("inspector-{a}-Send");
+    at(&mut rt, &inspector, (0.5, 0.5), (0.5, 0.), false);
+    assert_eq!(rt.state.value(gain), 12.);
+    click(&mut rt, "automate-send");
+    assert!(rt.state.project().curve(gain).is_some());
+    click(&mut rt, "close-inspector");
+    click(&mut rt, &format!("unity-{a}"));
+    assert_eq!(rt.state.value(gain), 0.);
+    assert!(rt.find(&format!("matches-{blend}")).is_some());
+    rt.update(|s, tx| {
+        s.apply(Command::Disconnect(a));
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.find(&format!("matches-{blend}")).is_none());
+    assert!(rt.find(&format!("modified-{blend}")).is_none());
+}
+
+#[test]
+fn per_connection_display_wins_over_the_local_default_and_instrument_taps_are_exposed() {
+    let mut p = Project::new("Sends");
+    let inst = Node::new(NodeKind::Instrument, "Keys", 920., 380.);
+    let edge = Connection::new(&inst, Port::Out, p.master(), 0);
+    let id = edge.id;
+    p.nodes.push(inst);
+    p.connections.push(edge);
+    let mut rt = project_window(p);
+    click(&mut rt, "signals");
+    click(&mut rt, "signals-Wire");
+    assert!(!rt.state.session.is_dirty());
+    click(&mut rt, &format!("wire-{id}"));
+    click(&mut rt, "tap-point");
+    let tap = Target::Connection(id, Param::Tap);
+    assert_eq!(rt.state.value(tap), 1.);
+    click(&mut rt, "cable-display");
+    click(&mut rt, "view-SpectrumPeak");
+    click(&mut rt, "signals");
+    click(&mut rt, "signals-Peak");
+    assert_eq!(
+        rt.state.project().connection(id).unwrap().display,
+        Some(SignalDisplay::SpectrumPeak)
+    );
+    assert!(rt.find(&format!("signal-spectrum-{id}")).is_some());
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().connection(id).unwrap().display, None);
+    assert!(rt.find(&format!("signal-spectrum-{id}")).is_none());
+}
+
+#[test]
+fn master_input_reaches_a_short_route_and_tap_is_absent_for_noninstrument_sources() {
+    let mut p = Project::new("Short wire");
+    let eq = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 1690., 453.);
+    let edge = Connection::new(&eq, Port::Out, p.master(), 0);
+    let id = edge.id;
+    p.nodes.push(eq);
+    p.connections.push(edge);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("master-input-{id}"));
+    assert!(rt.find("inspector").is_some());
+    assert!(rt.find("tap-point").is_none());
+    assert!(rt.find("inspection-spectrum").is_some());
+}
+
+#[test]
+fn inspector_reads_midi_time_pitch_and_velocity_from_the_schedule() {
+    let (mut rt, source, _, _, _) = super::catalog::arrangement();
+    let dest = Node::new(NodeKind::Instrument, "Keys", 850., 103.);
+    let conn = Connection::new(
+        rt.state.project().node(source).unwrap(),
+        Port::Out,
+        &dest,
+        0,
+    );
+    let id = conn.id;
+    rt.update(|s, tx| {
+        s.apply(Command::Compound(vec![
+            Command::AddNode(dest),
+            Command::Connect(conn),
+        ]));
+        tx.instant();
+    });
+    rt.frame(0.);
+    key_event_escape(&mut rt);
+    click(&mut rt, &format!("wire-{id}"));
+    assert!(rt.find("inspection-midi").is_some());
+    assert!(rt.find("midi-pitch-64-85").is_some());
+}
+
+#[test]
+fn unavailable_silence_and_channel_peaks_are_distinct_and_clip_is_click_resettable() {
+    let (mut rt, _, _, a, _) = direct_pair();
+    click(&mut rt, &format!("wire-{a}"));
+    assert!(rt.find("analysis-unavailable").is_some());
+    rt.update(|s, tx| {
+        s.status
+            .signals
+            .insert(a, diva_engine::MeterReading::default());
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.find("analysis-silent").is_some());
+    rt.update(|s, tx| {
+        let reading = diva_engine::MeterReading {
+            peak_db: [-17., 1.4],
+            clip: [false, true],
+            spectrum_db: vec![-50.; 64],
+            waveform: vec![0.1; 256],
+        };
+        s.status.signals.insert(a, reading.clone());
+        s.status.master = reading;
+        s.status.device = Some(diva_engine::DeviceInfo::default());
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.find("analysis-silent").is_none());
+    assert!(rt.find("analysis-unavailable").is_none());
+    assert_eq!(crate::signals::peak(&rt.state.status.signals[&a]), 1.4);
+    click(&mut rt, "cable-clip");
+    assert_eq!(rt.state.status.signals[&a].clip, [false, false]);
+    assert_eq!(rt.state.status.master.clip, [false, false]);
+}
+
+#[test]
+fn live_instrument_inspector_distinguishes_a_held_midi_gate_from_the_release_tail() {
+    use diva_engine::{MeterReading, MidiGate};
+    let mut p = Project::new("Tail");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let inst = Node::new(NodeKind::Instrument, "Keys", 920., 380.);
+    let midi = Connection::new(&osc, Port::Out, &inst, 0);
+    let send = Connection::new(&inst, Port::Out, p.master(), 0);
+    let (a, b, id) = (osc.id, inst.id, send.id);
+    p.nodes.extend([osc, inst]);
+    p.connections.extend([midi, send]);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("wire-{id}"));
+    rt.update(|s, tx| {
+        s.status.signals.insert(
+            id,
+            MeterReading {
+                peak_db: [-18., -20.],
+                ..Default::default()
+            },
+        );
+        s.status.midi.insert(
+            a,
+            vec![MidiGate {
+                pitch: 62,
+                velocity: 91,
+                start: 0.,
+                end: 2.,
+            }],
+        );
+        s.status.voices.insert(b, 1);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.find("analysis-sounding").is_some());
+    rt.update(|s, tx| {
+        s.status.midi.clear();
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.find("analysis-decaying").is_some());
+}

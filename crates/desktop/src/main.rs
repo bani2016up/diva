@@ -9,6 +9,7 @@ mod menu;
 mod piano;
 mod processors;
 mod prompt;
+mod signals;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -25,6 +26,9 @@ struct Workspace {
     preview: Option<diva_domain::Prepared>,
     prompt: Option<prompt::Prompt>,
     piano: piano::Piano,
+    default_display: diva_domain::SignalDisplay,
+    comparisons: processors::Comparisons,
+    status: diva_engine::AudioStatus,
     scheduled: std::collections::BTreeMap<Id, Vec<diva_engine::MidiGate>>,
     selected: Vec<Id>,
     notice: Option<String>,
@@ -44,15 +48,20 @@ impl Default for Workspace {
 
 impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
+        let display = self.default_display;
         let files = std::mem::take(&mut self.files);
         *self = Self::for_project(project);
         self.files = files;
+        self.default_display = display;
         self.seek(position);
     }
 
     fn for_project(project: Project) -> Self {
         let piano = piano::Piano::new(&project);
         Self {
+            default_display: diva_domain::SignalDisplay::SpectrumPeak,
+            comparisons: Default::default(),
+            status: Default::default(),
             scheduled: diva_engine::midi_preview(&project).unwrap_or_default(),
             files: Default::default(),
             session: Session::new(project).expect("new or validated project"),
@@ -79,7 +88,10 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
         .child(s.automation_button(
-            s.node_controls(s.history_controls(s.canvas.toolbar(layout))),
+            s.display_control(
+                s.node_controls(s.history_controls(s.canvas.toolbar(layout))),
+                layout.width,
+            ),
             layout.width,
         ))
         .child(s.transport_bar(layout))

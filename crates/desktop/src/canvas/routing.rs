@@ -1,6 +1,7 @@
 //! Connections share a single geometry for sockets, previews, click targets and final drawing.
 
 mod inspector;
+pub use inspector::source_title;
 mod path;
 use super::{Camera, Geometry};
 use crate::{Workspace, ui::*};
@@ -253,7 +254,14 @@ impl Routes {
                 rgb(ACCENT),
             );
         }
-        graph.child(canvas(wire_layer).absolute(0., 0.).size(width, height))
+        graph = graph.child(canvas(wire_layer).absolute(0., 0.).size(width, height));
+        for (id, wire, signal) in &self.wires {
+            let delta = wire.points.last().unwrap()[0] - wire.points[0][0];
+            if delta >= 82. * camera.zoom {
+                graph = graph.child(s.cable_display(*id, *signal, wire.middle, camera.zoom));
+            }
+        }
+        graph
     }
 
     pub fn ports(&self, mut graph: El, s: &Workspace, camera: Camera) -> El {

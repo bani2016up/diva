@@ -1,0 +1,231 @@
+//! Splitter comparison uses the engine's dedicated synthetic note, never a live signal meter.
+
+use super::small;
+use crate::{
+    Workspace,
+    menu::Menu,
+    signals::{db, trace},
+    ui::*,
+};
+use diva_domain::{Command, Effect, Id, NodeKind, Param, Port, Project, Target};
+use diva_engine::{SplitPreview, splitter_preview};
+use rune::{El, Tx, el};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+
+pub fn direct_splitter(project: &Project, blend: Id) -> Option<Id> {
+    let mut incoming = project.connections.iter().filter(|e| e.to == blend);
+    let a = incoming.next()?;
+    let b = incoming.next()?;
+    if incoming.next().is_some() || a.from != b.from || a.port == b.port {
+        return None;
+    }
+    (project.node(a.from)?.kind == NodeKind::Splitter).then_some(a.from)
+}
+
+struct Entry {
+    values: [f64; 6],
+    preview: Rc<SplitPreview>,
+}
+
+type CacheKey = (Id, Option<Id>);
+
+#[derive(Default)]
+pub struct Comparisons(RefCell<BTreeMap<CacheKey, Entry>>);
+
+impl Comparisons {
+    pub fn reconcile(&mut self, project: &Project) {
+        self.0.get_mut().retain(|(split, blend), _| {
+            project.node(*split).is_some() && blend.is_none_or(|id| project.node(id).is_some())
+        });
+    }
+}
+
+impl Workspace {
+    fn comparison(&self, id: Id, blend: Option<Id>) -> Option<Rc<SplitPreview>> {
+        let control = |p| self.value(Target::Node(id, p));
+        let fx = control(Param::Effect);
+        let [a, b] = Effect::ALL[fx as usize].params();
+        let gain = |port| {
+            blend
+                .and_then(|to| {
+                    self.project()
+                        .connections
+                        .iter()
+                        .find(|e| e.to == to && e.port == port && e.from == id)
+                })
+                .map(|edge| self.value(Target::Connection(edge.id, Param::Send)))
+                .unwrap_or(0.)
+        };
+        let values = [
+            fx,
+            control(Param::Bypass),
+            control(a),
+            control(b),
+            gain(Port::A),
+            gain(Port::B),
+        ];
+        let key = (id, blend);
+        let mut cache = self.comparisons.0.borrow_mut();
+        if let Some(hit) = cache.get(&key).filter(|e| e.values == values) {
+            return Some(hit.preview.clone());
+        }
+        let preview =
+            Rc::new(splitter_preview(self.project(), id, blend, self.transport.cursor).ok()?);
+        cache.insert(
+            key,
+            Entry {
+                values,
+                preview: preview.clone(),
+            },
+        );
+        Some(preview)
+    }
+
+    pub(super) fn split_editor(&self, mut body: El, id: Id) -> El {
+        let target = Target::Node(id, Param::Effect);
+        let index = self.value(target) as usize;
+        let effect = Effect::ALL[index];
+        let choices = Param::Effect.spec().choices;
+        let tint = self.target_tint(target);
+        body = body
+            .child(mono("A + B = Input").absolute(192., 8.).color(rgb(MUTED)))
+            .child(self.bypass(id).absolute(5., 33.))
+            .child(
+                dropdown(
+                    format!("split-effect-{id}"),
+                    "Splitter effect",
+                    choices[index],
+                    119.,
+                )
+                .absolute(32., 32.)
+                .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    let mut menu = Menu::new("Splitter effect");
+                    for (n, fx) in Effect::ALL.iter().enumerate() {
+                        menu = menu.item(
+                            format!("split-{fx:?}"),
+                            choices[n],
+                            n == index,
+                            move |s, _| {
+                                s.apply(Command::SetValue(target, n as f64));
+                            },
+                        );
+                    }
+                    menu.show(s, tx);
+                }),
+            )
+            .child(self.fx_controls(id, effect, 159., 130.).absolute(0., 60.))
+            .child(el().absolute(159., 28.).size(1., 166.).fill(rgb(LINE)))
+            .child(el().absolute(160., 111.).size(162., 1.).fill(rgb(LINE)));
+        let Some(plot) = self.comparison(id, None) else {
+            return body;
+        };
+        let count = if matches!(effect, Effect::Delay | Effect::Reverb) {
+            12000
+        } else {
+            1260
+        };
+        let scale = plot
+            .a
+            .iter()
+            .chain(&plot.b)
+            .map(|v| v.abs())
+            .fold(0.01_f32, f32::max);
+        for (port, name, data, y) in [
+            ("A", "Effect", &plot.a, 36.),
+            ("B", "Remainder", &plot.b, 119.),
+        ] {
+            let peak = data.iter().map(|v| v.abs()).fold(0_f32, f32::max);
+            let level = 20. * peak.log10();
+            let key = if peak == 0. { "silent" } else { "preview" };
+            body = body
+                .child(mono(port).absolute(168., y).color(tint))
+                .child(small(name).absolute(183., y))
+                .child(
+                    small(db(level))
+                        .key(format!("{key}-{port}-{id}"))
+                        .absolute(263., y)
+                        .color(tint),
+                )
+                .child(
+                    trace(&data[..count], 145., 45., tint, scale)
+                        .absolute(168., y + 21.)
+                        .help("Synthetic 8 kHz comparison note"),
+                );
+        }
+        body
+    }
+
+    pub(super) fn blend_editor(&self, mut body: El, id: Id, w: f32, h: f32) -> El {
+        let incoming: Vec<_> = self
+            .project()
+            .connections
+            .iter()
+            .filter(|e| e.to == id)
+            .collect();
+        if incoming.is_empty() {
+            body = body.child(
+                small("Connect audio inputs")
+                    .absolute(10., 46.)
+                    .color(rgb(MUTED)),
+            );
+        }
+        for (index, edge) in incoming.into_iter().enumerate() {
+            let cable = edge.id;
+            let target = Target::Connection(cable, Param::Send);
+            let name = crate::canvas::source_title(self.project(), edge.from, edge.port);
+            let y = 34. + index as f32 * 42.;
+            body = body
+                .child(
+                    button(format!("blender-channel-{cable}"), &name)
+                        .absolute(7., y)
+                        .size(w - 77., 17.)
+                        .child(small(name).absolute(1., 2.).w(w - 80.))
+                        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                            tx.instant();
+                            s.inspect(Some(cable));
+                        }),
+                )
+                .child(self.reading(target).absolute(w - 67., y + 2.))
+                .child(self.fader("blender", target, w - 65.).absolute(8., y + 18.))
+                .child(
+                    button(format!("unity-{cable}"), "Reset input gain")
+                        .absolute(w - 48., y + 15.)
+                        .size(40., 22.)
+                        .fill(rgb(RAISED))
+                        .child(small("0 dB"))
+                        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                            tx.instant();
+                            s.apply(Command::SetValue(target, 0.));
+                        }),
+                );
+        }
+        let y = h - 72.;
+        body = body
+            .child(el().absolute(0., y - 2.).size(w, 1.).fill(rgb(LINE)))
+            .child(label("Sum").absolute(8., y + 4.).color(rgb(NEUTRAL)));
+        if let Some(split) = direct_splitter(self.project(), id)
+            && let Some(plot) = self.comparison(split, Some(id))
+        {
+            let (key, title) = if plot.matches_input {
+                ("matches", "Matches input")
+            } else {
+                ("modified", "Modified sum")
+            };
+            let color = tint(self.project().branch_color(id));
+            body = body
+                .child(
+                    small(title)
+                        .key(format!("{key}-{id}"))
+                        .absolute(91., y + 5.)
+                        .color(color)
+                        .help(format!(
+                            "Synthetic comparison · maximum difference {:.4e}",
+                            plot.difference
+                        )),
+                )
+                .child(trace(&plot.sum, w - 16., 40., color, 1.).absolute(8., y + 23.));
+        }
+        body
+    }
+}
