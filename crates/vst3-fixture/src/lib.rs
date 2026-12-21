@@ -68,7 +68,12 @@ impl Class for Factory {
 
 impl IPluginFactoryTrait for Factory {
     unsafe fn getFactoryInfo(&self, out: *mut PFactoryInfo) -> tresult {
-        unsafe { ascii(&mut (*out).vendor, "Diva Tests") };
+        let vendor = if cfg!(feature = "malformed-factory") {
+            " 	 "
+        } else {
+            " Diva Tests "
+        };
+        unsafe { ascii(&mut (*out).vendor, vendor) };
         kResultOk
     }
 
@@ -151,6 +156,23 @@ impl IPluginFactory2Trait for Factory {
         );
         ascii(&mut out.vendor, "Diva Tests");
         ascii(&mut out.version, env!("CARGO_PKG_VERSION"));
+        if cfg!(feature = "malformed-factory") {
+            match index as usize {
+                PULSE => {
+                    ascii(&mut out.name, "  Pulse  ");
+                    ascii(&mut out.vendor, " Diva Tests ");
+                    ascii(&mut out.version, " 0.1.0 ");
+                }
+                DRUMS => ascii(&mut out.vendor, ""),
+                ECHO => ascii(&mut out.name, ""),
+                CV_MAIN => ascii(&mut out.vendor, " 	 "),
+                CV_AUX => ascii(&mut out.name, " 	 "),
+                CV_INPUT => ascii(&mut out.version, ""),
+                _ => {}
+            }
+        } else if index as usize == DRUMS {
+            ascii(&mut out.vendor, "   "); // Fall back to the factory vendor.
+        }
         kResultOk
     }
 }
@@ -175,7 +197,11 @@ impl IPluginFactory3Trait for Factory {
         );
         wide(&mut out.name, NAMES[index]);
         wide(&mut out.vendor, "Diva Tests 音");
-        wide(&mut out.version, env!("CARGO_PKG_VERSION"));
+        if cfg!(feature = "malformed-factory") && index == HYBRID {
+            wide(&mut out.version, "\u{2003}");
+        } else {
+            wide(&mut out.version, env!("CARGO_PKG_VERSION"));
+        }
         kResultOk
     }
 

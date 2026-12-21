@@ -88,6 +88,10 @@ fn discovery(found: &Scan) {
     assert!(pulse.supports(Role::Instrument).is_ok());
     assert!(pulse.supports(Role::Effect).is_err());
     let drums = &found.classes[1].class;
+    assert_eq!(
+        drums.vendor, "Diva Tests",
+        "blank class vendor uses trimmed factory vendor"
+    );
     let outputs = drums
         .buses
         .iter()
@@ -309,19 +313,55 @@ fn malformed_factory() {
     let dir = tempfile::tempdir().unwrap();
     build_bundle(dir.path(), "Faulty", &["--features", "malformed-factory"]);
     let found = scan(&[dir.path().to_owned()], PROBE_TIMEOUT);
+    // A prepared class must never emit a requirement that blocks saving.
+    use diva_domain::{Node, NodeKind, Project};
+    for installed in &found.classes {
+        let role = [Role::Instrument, Role::Effect]
+            .into_iter()
+            .find(|&role| installed.class.supports(role).is_ok());
+        let Some(role) = role else { continue };
+        let mut project = Project::new("Requirements");
+        let node = Node::new(NodeKind::Instrument, "Instance", 0., 0.);
+        let mut instance = installed.prepare(node.id, Setup { role, ..LIVE }).unwrap();
+        project.nodes.push(node);
+        project.requirements.push(instance.requirement().unwrap());
+        project.validate().expect("saveable hosted requirement");
+        let destination = tempfile::tempdir().unwrap();
+        let mut files = diva_storage::ProjectFiles::scratch();
+        files
+            .save_as(&project, destination.path(), "Checked")
+            .unwrap();
+    }
+    let errors = [
+        (1, "vendor"),
+        (2, "name"),
+        (3, "version"),
+        (4, "getClassInfo"),
+        (6, "vendor"),
+        (7, "name"),
+        (8, "version"),
+    ];
     assert_eq!(
         found.classes.len(),
-        CLASS_NAMES.len() - 1,
-        "an unreadable class must not hide healthy siblings: {:?}",
+        CLASS_NAMES.len() - errors.len(),
+        "unreadable classes must not hide healthy siblings: {:?}",
         found.failures
     );
-    assert_eq!(found.failures.len(), 1);
-    let issue = &found.failures[0];
-    assert!(issue.path.ends_with("Faulty.vst3"));
-    assert!(
-        issue.reason.contains("index 4") && issue.reason.contains("getClassInfo"),
-        "{issue:?}"
-    );
+    assert_eq!(found.failures.len(), errors.len());
+    for (index, field) in errors {
+        assert!(
+            found
+                .failures
+                .iter()
+                .any(|issue| issue.path.ends_with("Faulty.vst3")
+                    && issue.reason.contains(&format!("index {index} "))
+                    && issue.reason.contains(field)),
+            "missing failure for {index} {field}: {:?}",
+            found.failures
+        );
+    }
+    assert_eq!(found.classes[0].class.vendor, "Diva Tests");
+    assert_eq!(found.classes[0].class.version, "0.1.0");
     for name in ["Pulse", "Monitor"] {
         let installed = found.classes.iter().find(|p| p.class.name == name).unwrap();
         let mut good = installed
@@ -490,12 +530,12 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    malformed_factory();
     discovery(&found);
     eprintln!(
         "Verified {} classes and all four bus directions",
         CLASS_NAMES.len()
     );
-    malformed_factory();
     control_voltage(&found);
     processing_modes(&found);
     diagnostics(dir.path());

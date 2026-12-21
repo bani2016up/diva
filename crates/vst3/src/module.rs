@@ -66,6 +66,27 @@ pub(super) struct Product {
 }
 
 impl Product {
+    // Every prepared instance can become a project requirement. Reject missing
+    // identity fields here, before creating any native component for this class.
+    fn normalize(&mut self, factory_vendor: &str) -> Result<(), String> {
+        self.name = self.name.trim().to_owned();
+        self.vendor = self.vendor.trim().to_owned();
+        self.version = self.version.trim().to_owned();
+        if self.vendor.is_empty() {
+            self.vendor = factory_vendor.trim().to_owned();
+        }
+        for (field, value) in [
+            ("name", &self.name),
+            ("vendor", &self.vendor),
+            ("version", &self.version),
+        ] {
+            if value.is_empty() {
+                return Err(format!("Missing VST3 class {field}"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn id(&self) -> String {
         self.cid
             .iter()
@@ -108,6 +129,7 @@ impl Module {
             unsafe { self.factory.getFactoryInfo(&mut vendor) },
             "getFactoryInfo",
         )?;
+        let factory_vendor = ascii(&vendor.vendor);
         let count = unsafe { self.factory.countClasses() };
         if !(0..=4096).contains(&count) {
             return Err(format!("Invalid VST3 class count {count}"));
@@ -163,7 +185,8 @@ impl Module {
                         cid: info.cid,
                         name: ascii(&info.name),
                         vendor: String::new(),
-                        version: String::new(),
+                        // Basic PClassInfo has no version field.
+                        version: "unknown".into(),
                         subcategories: Vec::new(),
                     },
                 )
@@ -171,11 +194,11 @@ impl Module {
             if ascii(&category) != "Audio Module Class" {
                 continue;
             }
-            if product.vendor.is_empty() {
-                product.vendor = ascii(&vendor.vendor);
-            }
-            if product.version.is_empty() {
-                product.version = "unknown".into();
+            if let Err(error) = product.normalize(&factory_vendor) {
+                products
+                    .failures
+                    .push(format!("Class index {index} · {error}"));
+                continue;
             }
             products.classes.push(product);
         }
