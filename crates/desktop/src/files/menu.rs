@@ -11,6 +11,7 @@ enum Action {
     Save,
     SaveAs,
     Rename,
+    Dependencies,
     Demo(&'static str),
 }
 
@@ -20,6 +21,12 @@ const ACTIONS: &[(&str, &str, Action, &str)] = &[
     ("project-save", "Save", Action::Save, "mod+s"),
     ("project-save-as", "Save As…", Action::SaveAs, "mod+shift+s"),
     ("project-rename", "Rename Project…", Action::Rename, ""),
+    (
+        "project-dependencies",
+        "Project Resources…",
+        Action::Dependencies,
+        "",
+    ),
     (
         "project-night-drive",
         "Night Drive",
@@ -130,6 +137,7 @@ impl Workspace {
                 },
             ),
             Action::Demo(name) => self.change(Change::Demo(name), tx),
+            Action::Dependencies => self.files.dialog = Some(super::Dialog::Dependencies),
         }
     }
 }

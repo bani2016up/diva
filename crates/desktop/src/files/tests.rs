@@ -5,6 +5,8 @@ use rune::Runtime;
 use std::time::{Duration, Instant};
 
 fn drain(rt: &mut Runtime<Workspace>) {
+    // Rune queues a native file dialog answer for the next frame.
+    rt.frame(0.);
     let deadline = Instant::now() + Duration::from_secs(30);
     while rt.state.files.worker.is_some() {
         assert!(Instant::now() < deadline, "file worker stalled");
@@ -77,4 +79,5 @@ fn interactive_startup_wakes_rune_without_pointer_or_keyboard_input() {
     assert_eq!(rt.state.files.dependencies.paths.len(), 3);
 }
 
+mod dependencies;
 mod lifecycle;

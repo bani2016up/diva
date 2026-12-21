@@ -11,6 +11,8 @@ type Finish = Box<dyn FnOnce(&mut Workspace, &mut Tx) + Send>;
 pub(super) enum Task {
     Load,
     Save,
+    Check,
+    Collect,
 }
 
 #[derive(Default)]
@@ -94,6 +96,7 @@ impl Workspace {
                 self.files.worker = None;
                 tx.instant();
                 finish(self, tx);
+                self.run_check();
                 true
             }
             Err(mpsc::TryRecvError::Empty) => {

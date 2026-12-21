@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 pub(super) enum Dialog {
     Unsaved(Change),
+    Dependencies,
     Folder(PathBuf, Folder),
 }
 
@@ -44,10 +45,11 @@ impl Workspace {
     pub(crate) fn file_overlay(&self, layout: Layout) -> Option<El> {
         if let Some(worker) = &self.files.worker {
             let saving = matches!(worker.task, Task::Save);
-            let title = if saving {
-                "Saving project…"
-            } else {
-                "Opening project…"
+            let title = match worker.task {
+                Task::Load => "Opening project…",
+                Task::Save => "Saving project…",
+                Task::Collect => "Preparing instrument…",
+                Task::Check => "Checking project resources…",
             };
             let view = panel(
                 layout,
@@ -63,6 +65,7 @@ impl Workspace {
             });
         }
         let panel = match self.files.dialog.as_ref()? {
+            Dialog::Dependencies => self.dependency_panel(layout),
             Dialog::Unsaved(_) => {
                 let title = format!("Save changes to “{}”?", self.session.project().name);
                 panel(layout, "file-unsaved", &title, 432., 148.)
@@ -164,7 +167,7 @@ impl Workspace {
                     Folder::Save(next) => self.save_snapshot(Some((parent, name)), next),
                 }
             }
-            None => (),
+            None | Some(Dialog::Dependencies) => (),
         }
     }
 }

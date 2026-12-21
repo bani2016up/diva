@@ -1,7 +1,9 @@
 //! Native project lifecycle. Workers own all file access and sampler preparation.
 mod dialogs;
+mod issues;
 mod lifecycle;
 mod menu;
+mod resources;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -23,6 +25,8 @@ pub(crate) struct Files {
     worker: Option<Worker>,
     dialog: Option<Dialog>,
     title: Option<(String, bool)>,
+    verified: Option<std::sync::Arc<Project>>,
+    pending_check: Option<bool>,
 }
 
 pub(crate) fn file_app(app: App<Workspace>) -> App<Workspace> {
@@ -109,6 +113,9 @@ impl Workspace {
     fn install_project(&mut self, loaded: Loaded) {
         self.files.project = loaded.files;
         self.files.dependencies = loaded.dependencies;
+        self.files.pending_check = None;
+        self.files.dialog = (!self.files.ready()).then_some(Dialog::Dependencies);
         self.replace_project(loaded.project, loaded.position);
+        self.files.verified = Some(self.session.snapshot());
     }
 }

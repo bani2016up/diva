@@ -172,14 +172,14 @@ impl Workspace {
                     files.save_cancellable(&snapshot, cancelled)?;
                 }
                 let dependencies = files.check(&snapshot);
-                Ok::<_, StorageError>((files, dependencies))
+                Ok::<_, StorageError>((files, snapshot, dependencies))
             },
             move |s, result, tx| {
                 let quitting = matches!(next, Some(Change::Quit));
                 match result {
-                    Ok((files, dependencies)) => {
+                    Ok((files, snapshot, dependencies)) => {
                         s.files.project = files;
-                        s.files.dependencies = dependencies;
+                        s.verified(snapshot, dependencies, false);
                         s.session.mark_saved(revision);
                         if s.session.is_dirty() {
                             if quitting {
