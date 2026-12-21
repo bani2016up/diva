@@ -27,6 +27,45 @@ For example, two nodes can use the same piano recordings with different release 
 
 An eventual VST instrument can open its own window. Its node stays on the canvas. A plugin that processes audio follows the Effect port contract. The graph never needs a VST-specific route.
 
+## Adding to the node library
+
+The [registry](../crates/desktop/src/library/registry.rs) combines built-in node definitions with the [SFZ catalog](../assets/sounds/catalog.json).
+Both [canvas insertion](workspace.md#adding-and-moving-nodes) and [sound replacement](playing-sounds.md) use this index.
+
+| What you are adding | Where it belongs |
+| --- | --- |
+| A bundled SFZ instrument | Put the definition and samples under `assets/sounds/`. Add one object to `catalog.json`. |
+| A new instrument family | Use a new `category` value on a bank. The filter appears automatically with a default icon. |
+| Another implementation of an existing effect family | Give the implemented node its own stable ID and `Builtin` entry in `BUILTINS`. Share the family name. |
+| Another built-in node | Register its supported `NodeKind`, section, optional category, aliases, icon and description in `BUILTINS`. |
+
+For example, the Nylon Guitar entry uses a path relative to the sound catalog.
+
+```json
+{
+  "id": "nylon-guitar",
+  "name": "Nylon Guitar",
+  "aliases": ["classical guitar", "acoustic guitar"],
+  "category": "Guitar",
+  "version": "2019-06-18",
+  "sfz": "nylon-guitar/patch.sfz",
+  "low": 29,
+  "high": 88
+}
+```
+
+Keep IDs stable for pins and recent choices. Existing projects identify collected patches by bank name and version.
+Use MIDI note numbers for the inclusive range. Supply `keys` for sparse mappings and `hits` for named notes.
+Search includes the display name, section, category and optional aliases. Family filters follow the first appearance of each category.
+The default list preserves registration order. The Instruments section puts playable sounds before Empty Instrument.
+
+The registry describes available implementations. Adding a new processor still requires its ports, editor and sound engine.
+The library has no preset or external plugin scanner.
+
+Run `cargo test --locked -p diva-library --test catalog` to check the banks, including real sample attacks.
+Run `cargo test --locked -p diva-desktop -- library::tests::` to check search, navigation and filtering.
+Rebuild with `scripts/package-macos.sh` before checking the relocated app with `scripts/test-package-macos.sh`.
+
 ## First personal library
 
 Use local [SFZ](https://sfzformat.com/) definitions and their referenced WAV or FLAC samples. The definition maps note ranges, velocities and variations to recordings. A different piano can reuse the same sampler implementation.

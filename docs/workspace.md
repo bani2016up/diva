@@ -3,7 +3,7 @@
 The canvas answers **how the sound is built**. The timeline answers **when it plays and what changes**. Each node is its own editor. Zoom changes the scale of that editor while its controls, ports and connections keep their positions.
 
 ```text
- Project · Undo · Redo · Add node · Select · Pan               Signals · Zoom · Fit
+ Project · Undo · Redo · Select · Pan · Find                  Signals · Zoom · Fit
 
  Chords   ┄┄ MIDI ┄┄▶ Glass Keys ───▶ EQ ───▶ Reverb ───╮
                                                ▲        ├──▶ Master
@@ -36,13 +36,36 @@ The time ruler belongs to the timeline and note editor. Musical snap in either e
 
 ## Adding and moving nodes
 
-On the native canvas, right-click or Control-click an empty spot to open **Add node**.
-Press **Shift+A** for the same menu. This shortcut also works on the physical A key with a Cyrillic layout.
-Use the arrow keys and **Return** to choose a type. **Oscillator** is first.
-The menu stays inside the canvas. Choose a type to place the node near the original pointer position.
-The shortcut uses the center of the canvas when the pointer has no free target.
-The toolbar also offers **Add node**. Dismiss the menu with **Esc** or click outside it.
-Opening or dismissing the menu leaves the project and its history unchanged.
+Right-click an empty spot on the canvas or press **Shift+A** to open the library.
+Control-click works as a secondary click on macOS. The shortcut also works on the physical A key with a Cyrillic layout.
+Diva remembers the target while you browse. The shortcut uses the canvas center if the pointer has no free target.
+Right-clicking a node still opens its own menu.
+
+![The node library over Night Drive with Guitar, Nylon Guitar and EQ pinned](screenshots/library.png)
+
+Start typing immediately. Try **arp**, **eq** or **nyl**. Use **↑** and **↓** to select a result.
+Click a result or press **Return** to add it. Press **Esc** or click outside to cancel.
+Opening the library from the canvas always starts in **All** with **Oscillator** selected.
+
+| Library shortcut | Section | Examples |
+| --- | --- | --- |
+| ⌘0 | All | Every node and bundled sound |
+| ⌘1 | Sources | Oscillator |
+| ⌘2 | MIDI FX | Arpeggiator |
+| ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument |
+| ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb |
+| ⌘5 | Routing | MIDI Combiner, Splitter, Blender |
+
+Switching sections keeps your query. Select a family to narrow the results.
+If another section has a match, **Search all sections** widens the search without losing the text.
+Use **Default** for catalog order and search relevance, **A–Z** for names or **Recent** for recent choices first.
+
+Star an entry to use it directly from **Pinned**. Star a family beside its heading to open that filter in one click.
+Pinned items and recent choices stay on this Mac across projects. They leave the project and its Undo history unchanged.
+
+Choosing a [bundled sound](playing-sounds.md) creates an Instrument with its collected patch in one edit.
+Choose **Empty Instrument** to select a sound later or import an SFZ file.
+Click the sound on an existing Instrument to change its patch while keeping the node and its connections.
 
 In the Select tool, drag a node by the title, an edge or a corner.
 A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.

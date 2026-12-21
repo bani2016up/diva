@@ -1,8 +1,15 @@
 # Playing the starter sounds
 
 Start with **Upright Piano** for chords, **Finger Bass** for a bass line and **Studio Kit** for a beat.
+Press **Shift+A** and type a name to add an Instrument with that sound.
 Give each Instrument its own Oscillator. Connect each Instrument to Master.
 Change the octave in the piano roll to reach a different register. This keeps the pitches of existing notes intact.
+
+Click the current sound or **Choose sound** on an Instrument to open the [library](workspace.md#adding-and-moving-nodes) for that node.
+The checkmark identifies the current sound. Choose another bank to replace it, or use **Import SFZ…** for a local definition.
+If collection fails, the previous patch stays in place. Use **⌘Z** to undo a successful replacement.
+
+![The sound picker on Glass Keys with a checkmark beside the current bank](screenshots/library-sounds.png)
 
 The [starter library](../assets/sounds/README.md) contains 27 local SFZ banks.
 The [Instrument contract](instruments.md) defines sample preparation and voice ownership.

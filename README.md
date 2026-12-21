@@ -21,7 +21,10 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
-To add a node, right-click an empty spot on the canvas or press **Shift+A**. Choose a type with the arrow keys and **Return**.
+Right-click empty canvas space or press **Shift+A** to [open the node library](docs/workspace.md#adding-and-moving-nodes).
+Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
+Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
+
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
 
@@ -32,9 +35,9 @@ For a fuller arrangement, choose **First Light** from the Project menu.
 Its [32 bars](docs/verification/library.md) layer piano, nylon guitar, hang, strings, bass and two percussion parts.
 The local delivery includes both editable song folders and their 48 kHz stereo WAVs in `dist/Examples`.
 
-| [Edit a chord](docs/screenshots/piano.png) | [Pick a local sound](docs/screenshots/sounds.png) | [Trace the shared effects](docs/screenshots/effects.png) |
+| [Edit a chord](docs/screenshots/piano.png) | [Browse the library](docs/screenshots/library.png) | [Trace the shared effects](docs/screenshots/effects.png) |
 | --- | --- | --- |
-| ![Native piano roll](docs/screenshots/piano.png) | ![Instrument bank selector](docs/screenshots/sounds.png) | ![Air and Space in Rune](docs/screenshots/effects.png) |
+| ![Native piano roll](docs/screenshots/piano.png) | ![Instrument families, pinned nodes and recent choices](docs/screenshots/library.png) | ![Air and Space in Rune](docs/screenshots/effects.png) |
 
 ## Build from source
 
