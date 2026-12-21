@@ -14,6 +14,7 @@ flowchart TB
     Compiler -->|Prepared plan| Render["Audio renderer"]
     Project -->|Parameter changes| Render
     Events["Oscillators"] -->|MIDI with frame offsets| Render
+    Players["Audio Players"] -->|Scheduled recording windows| Render
     Render -->|Master| Device["Device output"]
     Render -->|Master| Test["Offline test buffer or stereo WAV"]
     Render -.->|Selected signal| Worker["Spectrum analysis"]
@@ -53,13 +54,36 @@ The reader passes up to 4,096 native-rate stereo frames per call, duplicating mo
 Discard all provisional output if decoding fails. A consumer owns resampling, playback state and any buffering needed before rendering.
 A changed recording binding invalidates that node's processor even when another node keeps the same asset alive.
 
+### Audio Player scheduling
+
+The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
+`DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
+The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
+All placements of one asset share the same immutable buffer. Live updates reuse unchanged files within the same project.
+The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute at 48 kHz.
+A long recording needs proportionally more preparation time and memory. Offline export prepares its own buffers.
+Failed allocation or decoding rejects the candidate before it reaches the callback.
+
+Sort each row's windows by rounded absolute output frame. Find the first intersecting window by binary search.
+The source position comes from the current absolute frame, including after seek, resume, transport wrap and a mid-recording export start.
+
+```text
+elapsed frames = output frame − placement start frame
+source frames  = source rate × (offset seconds + elapsed frames / output rate)
+```
+
+Compute phase with integers and linearly interpolate adjacent native frames. Hold the final sample through its last source-frame interval.
+Stop reading at the first exclusive end, either the file or the placement. Silent gaps and frozen transport windows feed no recording audio.
+Mix pan, pre/post taps, mute, solo and volume through the same path as an Instrument.
+Effects can continue ringing after a window or during export tails. See [marked-waveform tests](verification/audio-player.md).
+
 ## One block of audio
 
 During playback, the audio system periodically calls a function to fill its next output buffer. This function is the **audio callback**. The device adapter asks the renderer for a block at a given start frame and frame count.
 
 One frame contains one sample per channel. The first experiment uses a preallocated `f32` buffer per channel and stereo output at Master. The adapter handles any conversion to the device's sample format and channel layout.
 
-The timeline determines which Oscillators are active and when. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
+The timeline schedules both Audio Player windows and Oscillator activity. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
 
 ```text
 Frame       5760             5806                       5888
@@ -138,6 +162,7 @@ At unity gain, A + B recovers the aligned input within floating-point precision.
 | --- | --- |
 | Move a node or change a visual group | Update the editor only |
 | Edit notes in a pattern | Update scheduled events while keeping the routing plan |
+| Edit an audio placement or select another loaded recording | Prepare the next score on the worker. Switch at a block boundary while preserving playback position. |
 | Turn a gain dial | Send a parameter change and smooth the gain in the renderer |
 | Inspect a connection | Enable a bounded copy of its signal for analysis |
 | Rewire ports or change processing latency | Validate and prepare before switching. Pause for a structural commit in V1. |

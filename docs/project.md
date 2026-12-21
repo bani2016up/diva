@@ -9,9 +9,9 @@ Use opaque, immutable, project-local IDs for nodes, connections, patterns, place
 | Edit | Identity and consequences |
 | --- | --- |
 | Move, rename, resize or recolor | Preserve every ID and musical reference |
-| Repeat or Option-drag | Allocate a placement ID. Keep the pattern ID. |
+| Repeat or Option-drag | Allocate a placement ID. Keep its pattern or recording ID and source settings. |
 | Make independent | Allocate a pattern ID and fresh note IDs. Retarget only the chosen placement. |
-| Delete placement | Remove that reference. Keep the catalog entry even at zero uses. |
+| Delete placement | Remove that reference. Keep the pattern or loaded recording even at zero uses. |
 | Disconnect | Remove the connection, its controls and attached curves in the same command. Reconnecting creates a fresh connection at defaults. |
 | Delete node | Remove incident connections, owned controls and curves, group membership and any owned row with placements. Keep project patterns. Dissolve groups with fewer than two members. Master cannot be deleted. |
 | Change a patch | Prepare first. Retain the Instrument ID, routes and common controls. Reject incompatible bindings and list them before changing the project. |
@@ -44,12 +44,12 @@ Night Drive/
   Exports/                 optional destination
 ```
 
-The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. Times are reduced rational numbers in bars from zero. The editor labels the first bar 1. Stable IDs are strings. Persist the following sections.
+The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. Musical times are reduced rational numbers in bars from zero. The editor labels the first bar 1. Stable IDs are strings. Persist the following sections.
 
 | Section | Contents |
 | --- | --- |
 | Project | ID, name, song length, tempo, meter, scale guide, metronome settings, loop state and bounds |
-| Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, ordered Oscillators and placement slices |
+| Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, ordered Oscillator and Audio Player rows, MIDI and audio placements |
 | Graph | Typed nodes, implementation and patch IDs, ports, positions, color assignments, groups, connections, controls and parameter bindings |
 | Curves | Target, base, ordered points, visibility, active state and manual override value if inactive |
 | Assets | ID, type, project-relative path, byte length, SHA-256 checksum and patch IDs for SFZ resources |
@@ -81,7 +81,7 @@ flowchart LR
 The example abbreviates UUIDs. The manifest keeps `schemaVersion = 1`.
 A standalone asset has `kind: "recording"`, an empty `patches` list, `id`, `path`, `bytes` and `checksum`.
 Each consuming node lists its loaded asset IDs once in `recordings`. Playback settings belong to that consumer.
-Only Instruments without an SFZ patch currently accept this list. Loading an SFZ patch clears it.
+Audio Players and Instruments without an SFZ patch accept this list. Loading an SFZ patch clears the Instrument list.
 An empty list is omitted, preserving the [SFZ-only fixture](../crates/storage/tests/fixtures/sfz-v1.json).
 Older applications reject the new asset kind. Missing IDs, duplicate bindings and unreferenced recordings are structural errors.
 
@@ -96,7 +96,24 @@ Older applications reject the new asset kind. Missing IDs, duplicate bindings an
    Recheck withholds both recording and SFZ paths while any dependency remains unresolved.
 
 [Portable recording checks](verification/storage.md#standalone-recordings) cover offline relocation and a separate handoff procedure for a second Mac.
-File pickers and playback behavior belong to the separate Sampler and Audio Player features.
+
+### Audio Player data
+
+An `audioPlayer` node owns its list of loaded recording IDs. Its single row uses the optional top-level `audioPlacements` array.
+An empty array is omitted. Existing MIDI `placements` keep their original representation.
+
+| Audio placement field | Meaning |
+| --- | --- |
+| `id` | Immutable placement ID |
+| `player` | ID of the owning Audio Player |
+| `recording` | Asset ID present in that player's `recordings` |
+| `start`, `duration` | Nonnegative song start and positive musical window in bars |
+| `offsetNanos` | Unsigned source offset in nanoseconds, independent of tempo and device rate |
+
+A recording can have several placements. Each window is independent. A left trim can advance past file end into silence.
+Changing one placement's recording resets its offset. Undo restores both the previous ID and offset.
+Waveforms, decoded audio and the idle choice for the next placement stay outside the manifest.
+See [recording gestures](workspace.md#place-a-recording) and [round-trip checks](verification/audio-player.md).
 
 ### Canvas positions
 
@@ -118,8 +135,8 @@ Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an is
 | Range | Full song, loop bounds even when disabled, selection span including gaps, or custom start and exclusive end. Selection sets time only. All audible rows participate. |
 | Defaults | Prefer selection, then enabled loop, otherwise full song. Use 48 kHz, 24-bit PCM, no normalization and zero tail. |
 | Rate and format | 44.1 or 48 kHz. Interleaved stereo RIFF/WAVE, little-endian 16/24-bit PCM or 32-bit float. |
-| Start | Start from reset processors. Evaluate controls at the boundary. Include onsets at start, omit earlier onsets and preroll. Render once regardless of loop state. |
-| End | Exclude onsets at end. Release held notes there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
+| Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render once regardless of loop state. |
+| End | Exclude onsets at end. Release held notes and stop reading recordings there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
 | Peak | Report maximum absolute sample over both channels. Optional normalization uses one gain to reach −1 dBFS. Leave silence unchanged. |
 | Clipping | Warn on silence or unnormalized PCM peaks above 0 dBFS. Allow cancel or explicit continuation. Round PCM to nearest representable sample with saturation. Float preserves overs. No automatic limiter. |
 | Destination | Suggest Exports and the project name. Let the musician choose the path. Confirm replacement, show progress and allow cancel. |

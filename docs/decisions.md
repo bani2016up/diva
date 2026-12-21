@@ -1,6 +1,6 @@
 # V1 decisions and evidence
 
-**Decision** · The first release is a personal, MIDI-based macOS DAW. Read the [product brief](product.md) for scope. The native application uses Rust, Rune and Diva's own render plan. The browser prototype demonstrates interactions.
+**Decision** · The first release is a personal macOS DAW with MIDI and recording playback. Read the [product brief](product.md) for scope. The native application uses Rust, Rune and Diva's own render plan. The browser prototype demonstrates interactions.
 
 ## Source of truth
 
@@ -17,7 +17,7 @@ Each topic has one owner document. Read the corresponding section before changin
 | Platform, adapters and device evidence | [Technical stack](technical-stack.md) |
 | Gates, fixtures and integrated evidence | [Delivery](delivery.md) |
 
-Use the same vocabulary everywhere. A **pattern** stores notes. A **placement** reads a slice. An **Oscillator** emits MIDI. An **Instrument** renders audio. A **MIDI Combiner** joins note streams. A **Blender** sums audio. A **group** organizes the canvas. A **connection** carries one signal. A **curve** controls one parameter.
+Use the same vocabulary everywhere. A **pattern** stores notes. A **placement** reads a slice. An **Oscillator** emits MIDI. An **Instrument** renders MIDI as audio. An **Audio Player** plays project recordings. A **MIDI Combiner** joins note streams. A **Blender** sums audio. A **group** organizes the canvas. A **connection** carries one signal. A **curve** controls one parameter.
 
 ## Proposed order of investigation
 

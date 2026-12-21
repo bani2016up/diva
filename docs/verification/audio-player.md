@@ -1,0 +1,42 @@
+# Audio Player checks
+
+Run these checks from the workspace root with the local dependencies available.
+The [Audio Player](../signal-model.md#audio-placements) uses the same scheduling path for live playback and WAV export.
+
+```sh
+cargo test --locked --offline -p diva-domain --test audio_player
+cargo test --locked --offline -p diva-engine --lib -- audio_player
+cargo test --locked --offline -p diva-storage --test audio_player
+cargo test --locked --offline -p diva-desktop -- audio_player
+```
+
+| Check | Evidence |
+| --- | --- |
+| Stable IDs, stereo output, invalid routes, mixed selection and Undo | [Domain tests](../../crates/domain/tests/audio_player.rs) cover alternate takes, collisions, copy, repeat, deletion and exact restoration after successive trims. |
+| Natural speed | [Engine tests](../../crates/engine/src/audio_player_tests.rs) use a 24 kHz stereo ramp with opposite channel signs. Output runs at 44.1 and 48 kHz in requests of 1, 37, 128 and 1,001 frames. |
+| Discontinuities | Compare a continuous render with seek, Pause and resume, a transport loop inside the final A and an export starting inside it. Check exact file-end silence. |
+| Mix and tail | Solo an Instrument, then include the player. Compare pre/post taps and mute. Check the surviving 40 ms delay after the source stops. |
+| Callback work | Prepare two minutes of stereo audio, remove the source directory, then start near the end. The test checks the final markers and counts Rust heap operations during rendering and clear. |
+| File changes | [Live controller test](../../crates/engine/src/live/control.rs) replaces a file at its original path. Its new samples play while a second recording retains its buffer. |
+| Relocation | [Storage tests](../../crates/storage/tests/audio_player.rs) use two identically named WAV files. Save As, move the folder, reopen and inspect samples in full and partial WAV exports. |
+| Native interaction | [Rune tests](../../crates/desktop/src/files/tests/audio_player.rs) drive the Library, file dialogs, row, waveform, numeric prompts and history. They also render a selected FLAC window to WAV. |
+
+The marked engine fixture uses 120 BPM in 4/4. The three windows are 250 ms each.
+
+```text
+time       0          250       370     500                720   750 ms
+row        [    A     ][   B     · rest ][ A from 100 ms    · rest ]
+transport                                      [600 … 700)
+```
+
+At 600 ms, the final placement reads A at 200 ms, source frame 4,800.
+After a transport wrap, its first frame must match that same frame. Export tails receive silence from the player.
+
+## Manual listening pass
+
+1. Add **Audio Player** from Sources. Connect it through EQ to Master and import two distinct recordings.
+2. Place A, B and A on one row. Drag the waveform to offset only the last placement.
+3. Switch B to A, listen and undo. Drag both edges, change the tempo and listen for unchanged pitch.
+4. Save the project. Copy the whole folder to another Mac without the originals. Reopen, play and export the selection.
+
+The automated relocation check runs locally. Device listening and a physical second Mac require separate verification.

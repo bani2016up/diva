@@ -29,6 +29,9 @@ An eventual VST instrument can open its own window. Its node stays on the canvas
 
 ## Adding to the node library
 
+**Audio Player** appears in Sources. It plays [arranged recordings](signal-model.md#audio-placements) directly, without an Instrument or MIDI input.
+The Instrument sound selector continues to show SFZ banks.
+
 The [registry](../crates/desktop/src/library/registry.rs) combines built-in node definitions with the [SFZ catalog](../assets/sounds/catalog.json).
 Both [canvas insertion](workspace.md#adding-and-moving-nodes) and [sound replacement](playing-sounds.md) use this index.
 
