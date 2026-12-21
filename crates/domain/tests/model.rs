@@ -75,7 +75,12 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
         (NodeKind::Master, &[(Volume, 0.)]),
         (
             NodeKind::Effect(diva_domain::Effect::Eq),
-            &[(LowCut, 86.), (HighShelf, 3.), (Bypass, 0.)],
+            &[
+                (LowCut, 86.),
+                (HighShelf, 3.),
+                (ShelfFrequency, 5000.),
+                (Bypass, 0.),
+            ],
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Reverb),
@@ -109,12 +114,12 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
         }
     }
     let splitter = Node::new(NodeKind::Splitter, "Split", 0., 0.);
-    assert_eq!(splitter.controls.len(), 12);
+    assert_eq!(splitter.controls.len(), 13);
     assert_eq!(splitter.controls[&LowCut], 90.);
     assert_eq!(splitter.controls[&HighShelf], 0.);
     for effect in diva_domain::Effect::ALL {
         for key in effect.params() {
-            assert!(splitter.controls.contains_key(&key));
+            assert!(splitter.controls.contains_key(key));
         }
     }
     assert_eq!(

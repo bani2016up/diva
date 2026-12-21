@@ -97,6 +97,65 @@ Sample active continuous curves at full precision in parameter units. Preserve t
 
 A note edit affects future onsets at the next block. Match held notes by placement and note ID. Release deleted, retuned or newly out-of-range notes immediately. Recalculate a changed remaining duration. A backward start edit never creates a late attack. Apply the same rules on undo and redo.
 
+### Effect parameter preparation
+
+The score compiler resolves fixed parameter keys and each band ID to indexed automation lanes.
+The renderer reads only the selected processor's controls at each frame.
+Each EQ band has its own prepared stereo filter history. The effect node and Splitter use the same processor.
+No parameter discovery, band allocation or disposal occurs inside the callback.
+
+The compiler also prepares band slots in ID order for live Gain changes. The filter chain keeps its signal order.
+At a fixed sample rate the desktop can reuse its schedule preflight result for edits limited to Volume, Send and band Gain.
+The controller still prepares a complete score, including routed MIDI, for every such edit.
+
+At a block boundary the renderer skips a pending gain edit if another score follows immediately.
+That score contains all controls, including simultaneous releases of Gain and other overrides.
+The renderer preserves other score changes and keeps transport commands and graph replacements in order.
+
+Volume, Send and band Gain each retain their starting state across score changes at the same rendered frame.
+The first change records the previous source, base value, current amplitude and remaining ramp duration.
+Subsequent changes use that same starting state until audio advances or the plan resets.
+Undo followed by Redo between blocks can therefore restore an uninterrupted curve or the remaining part of an active ramp.
+
+When a band Gain edit or override release takes effect, a 5 ms linear amplitude ramp starts from the current level.
+The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.
+Adding a curve creates one point at time zero with the manual value.
+The compiler recognizes this initial point in musical time before rounding to device frames.
+Linking or unlinking that initial curve preserves a manual ramp's original end frame.
+
+A manual ramp stays manual while the initial point stands alone.
+Editing that point or adding another point makes the renderer follow the scheduled curve immediately.
+A return from an override already targets automation. Editing a continuous curve during that return updates its destination and preserves the remaining duration.
+
+During paused audition a return to automation targets the curve value at the stationary playhead.
+Resuming playback without seeking retargets the remaining ramp to the curve value at its end frame in the moving song.
+At the endpoint the shelf reads the exact scheduled dB value. Frequency and the original High shelf control keep their existing timing.
+
+The synthetic Splitter comparison uses the selected effect, bypass, its fixed controls, ordered band IDs and values, and both direct send gains.
+A change to any of these inputs invalidates the cached plot. Editing an inactive effect keeps the plot.
+
+The plot uses the renderer's float32 operations on both branches. Each Send multiplies its branch once before addition.
+The double-precision reference computes B from the input and A before applying the Send gains.
+A match requires maximum absolute errors below 10⁻⁶ for the plotted samples and 10⁻¹⁰ for the reference.
+A nonfinite sample returns `EngineError::NonFinitePreview`. The editor caches that result until the settings change.
+
+### EQ shelf frequencies
+
+Manual controls and automation share the same tuning. On a 32 kHz output both the main shelf and added bands cover 20 Hz to 10 kHz.
+The renderer prepares the following limits separately for playback, export and the synthetic Splitter preview.
+
+| Output | Main shelf | Additional bands |
+| --- | --- | --- |
+| Device at 20 kHz or higher, or WAV export | Requested frequency | Requested frequency |
+| Device below 20 kHz | Linear scale preserving 20 Hz and the original default tuning | Requested frequency |
+| Synthetic preview at 8 kHz | Up to 2 kHz | Up to 2 kHz |
+
+Device and export shelves stay at least 0.5 Hz below Nyquist to keep the bilinear frequency transform finite.
+At rates below 20 kHz, the main shelf maps its 5 kHz default to one quarter of the sample rate.
+For example, the default sounds at 4 kHz on a 16 kHz device.
+The same linear scale extends above the default, so crossing 5 kHz introduces no jump.
+The stored controls and curve points keep their original values.
+
 ## From connections to a render plan
 
 The compiler runs outside the audio callback. It checks port types and connection counts, finds the paths feeding Master, then orders each operation after its inputs. Reject cycles and keep the last valid plan.
@@ -130,7 +189,10 @@ Input x ──┬── Effect with 240 frames of latency ──┬──▶ A
           └── Delay by 240 frames ─────────────▶ Subtract ──▶ B
 ```
 
-At unity gain, A + B recovers the aligned input within floating-point precision. Compare before clipping. With zero technical latency, the usual rule is `B = x − A`. An intentional echo still appears in A and cancels in the sum.
+At unity gain, A + B recovers the aligned input within floating-point precision.
+With extreme EQ boosts, rounding B can discard part of the input before the two branches meet.
+The [Splitter preview](workspace.md#splitter-and-blender) reports the loss on its test signal. It does not change the audio or limit the controls.
+Compare before clipping. With zero technical latency, the usual rule is `B = x − A`. An intentional echo still appears in A and cancels in the sum.
 
 ### External processors
 
@@ -148,6 +210,8 @@ The [native fixture checks](verification/vst3.md) exercise this boundary indepen
 | Edit notes in a pattern | Update scheduled events while keeping the routing plan |
 | Turn a gain dial | Send a parameter change and smooth the gain in the renderer |
 | Inspect a connection | Enable a bounded copy of its signal for analysis |
+| Edit an effect value or curve | Replace the prepared score at a block boundary while preserving processor history. |
+| Add, reorder or delete an EQ band | Prepare the ordered bands and filter state. Pause at commit, then resume on request. |
 | Rewire ports or change processing latency | Validate and prepare before switching. Pause for a structural commit in V1. |
 
 The [audio callback has a deadline](https://files.portaudio.com/docs/v19-doxydocs/writing_a_callback.html) on every block. Allocate buffers, load data and prepare processors ahead of time. Keep locks, file access, logging, allocation and deallocation outside the callback.

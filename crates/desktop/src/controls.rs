@@ -92,7 +92,7 @@ impl Workspace {
     }
 }
 
-use diva_domain::{NodeKind, Spec};
+use diva_domain::Spec;
 use rune::{Cursor, Drag, Key, LineCap, Phase, Shape, TextStyle, canvas, el};
 
 pub fn parameter_value(param: Param, value: f64) -> String {
@@ -132,7 +132,10 @@ pub fn scaled(spec: Spec, ratio: f32) -> f64 {
 }
 
 pub fn control_id(scope: &str, target: Target) -> String {
-    format!("{scope}-{}-{:?}", target.owner(), target.param())
+    match target {
+        Target::Band(id, band, key) => format!("{scope}-{id}-{band}-{key:?}"),
+        _ => format!("{scope}-{}-{:?}", target.owner(), target.param()),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -144,7 +147,7 @@ enum Motion {
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
         tint(match target {
-            Target::Node(id, _) => self.project().branch_color(id),
+            Target::Node(id, _) | Target::Band(id, _, _) => self.project().branch_color(id),
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }
@@ -156,6 +159,33 @@ impl Workspace {
         if let Some(curve) = self.project().curve(target) {
             tx.scroll_into_view(format!("curve-row-{}", curve.id));
         }
+    }
+
+    fn control_default(&self, target: Target) -> f64 {
+        let key = target.param();
+        self.project()
+            .node(target.owner())
+            .map_or(key.spec().default, |n| n.kind.control_default(key))
+    }
+
+    pub fn parameter_details(&self, target: Target) -> String {
+        let key = target.param();
+        let spec = key.spec();
+        let default = parameter_value(key, self.control_default(target));
+        if key.stepped() {
+            return format!("{} · Default {default} · Stepped", spec.choices.join(" / "));
+        }
+        let step = 10f64.powi(-i32::from(spec.precision));
+        let precision = if key == Param::Pan {
+            step.to_string()
+        } else {
+            parameter_value(key, step)
+        };
+        format!(
+            "{} to {} · Default {default} · Step {precision} · Linear",
+            parameter_value(key, spec.min),
+            parameter_value(key, spec.max)
+        )
     }
 
     fn set_control(&mut self, target: Target, style: Motion, d: &mut Drag, tx: &mut Tx) {
@@ -177,15 +207,7 @@ impl Workspace {
             return;
         }
         let value = if reset {
-            let splitter = self
-                .project()
-                .node(target.owner())
-                .is_some_and(|n| n.kind == NodeKind::Splitter);
-            match (splitter, param) {
-                (true, Param::LowCut) => 90.,
-                (true, Param::HighShelf) => 0.,
-                _ => spec.default,
-            }
+            self.control_default(target)
         } else {
             let ratio = match style {
                 Motion::Horizontal if fine < 1. => d.data + fine * (d.x - d.start_x) / d.w,
@@ -201,9 +223,10 @@ impl Workspace {
         let id = control_id(scope, target);
         let spec = target.param().spec();
         let title = format!(
-            "{} · {} · Right-click for automation",
-            spec.name,
-            parameter_value(target.param(), self.value(target))
+            "{} · {} · {} · Right-click for automation",
+            self.full_parameter_name(target),
+            parameter_value(target.param(), self.value(target)),
+            self.parameter_details(target)
         );
         let pointer = if style == Motion::Horizontal {
             Cursor::ResizeEw

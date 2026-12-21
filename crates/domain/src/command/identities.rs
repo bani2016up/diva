@@ -56,6 +56,9 @@ impl Command {
             }
             Self::AddNode(node) => {
                 claim(node.id, Claim::Exclusive)?;
+                for band in &node.bands {
+                    claim(band.id, Claim::Exclusive)?;
+                }
                 if let Some(patch) = &node.patch {
                     claim(patch.id, Claim::Patch(patch))?;
                 }
@@ -66,6 +69,7 @@ impl Command {
                     claim(note.id, Claim::Exclusive)?;
                 }
             }
+            Self::AddBand(_, band) => claim(band.id, Claim::Exclusive)?,
             Self::AddGroup(group) => claim(group.id, Claim::Exclusive)?,
             Self::AddNote(_, note) => claim(note.id, Claim::Exclusive)?,
             Self::AddPlacement(slice) => claim(slice.id, Claim::Exclusive)?,

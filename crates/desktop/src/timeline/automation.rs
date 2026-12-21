@@ -24,7 +24,7 @@ impl Workspace {
             return false;
         }
         let selected = self.value(Target::Node(target.owner(), Param::Effect)) as usize;
-        !Effect::ALL[selected].params().contains(&target.param())
+        !Effect::ALL[selected].owns(target)
     }
 
     pub(super) fn curve_row(&self, axis: Axis, curve: &Curve) -> El {
@@ -52,7 +52,7 @@ impl Workspace {
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
                         match target {
-                            Target::Node(id, _) => s.focus_node(id),
+                            Target::Node(id, _) | Target::Band(id, _, _) => s.focus_node(id),
                             Target::Connection(id, _) => s.inspect(Some(id)),
                         }
                     }),

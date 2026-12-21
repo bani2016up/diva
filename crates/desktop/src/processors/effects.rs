@@ -1,43 +1,174 @@
-use crate::{Workspace, ui::*};
-use diva_domain::{Effect, Id, Param, Target};
-use rune::{El, Shape, canvas, el};
+use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
+use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, Target};
+use rune::{El, Shape, Tx, canvas, el};
 
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
-fn response(effect: Effect, x: f32, a: f32, b: f32) -> f32 {
+fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> f32 {
+    let value = |p| values[&p] as f32;
     match effect {
         Effect::Eq => {
             let hz = 20. * 1000_f32.powf(x);
-            let highpass = hz / (hz * hz + a * a).sqrt();
-            let shelf = b / (1. + (4000. / hz).powi(2));
-            0.5 + (20. * highpass.log10() + shelf) / 30.
+            let cut = value(Param::LowCut);
+            let highpass = hz / (hz * hz + cut * cut).sqrt();
+            let shelf = |freq: f32, gain: f32| gain / (1. + (freq / hz).powi(2));
+            let mut db = 20. * highpass.log10()
+                + shelf(value(Param::ShelfFrequency), value(Param::HighShelf));
+            for &(freq, gain) in bands {
+                db += shelf(freq, gain);
+            }
+            0.5 + db / 30.
         }
         Effect::Compressor => {
+            let threshold = value(Param::Threshold);
             let db = -48. + 48. * x;
-            let out = if db > a { a + (db - a) / b } else { db };
+            let out = if db > threshold {
+                threshold + (db - threshold) / value(Param::Ratio)
+            } else {
+                db
+            };
             (out + 48.) / 48.
         }
         Effect::Saturator => {
-            let drive = 10_f32.powf(a / 20.);
+            let drive = 10_f32.powf(value(Param::Drive) / 20.);
             let input = 2. * x - 1.;
             let wet = (drive * input).tanh();
-            0.5 + 0.46 * (input + (wet - input) * b / 100.)
+            0.5 + 0.46 * (input + (wet - input) * value(Param::SaturatorMix) / 100.)
         }
         Effect::Delay => {
-            let t = x * 3. / (a / 1000.);
-            let envelope = (b / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
+            let t = x * 3. / (value(Param::Time) / 1000.);
+            let envelope =
+                (value(Param::Feedback) / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
             0.5 + 0.45 * envelope * (2. * std::f32::consts::PI * t * 4.).cos()
         }
-        Effect::Reverb => 0.5 + 0.46 * (-6.91 * x * 4. / a).exp() * (x * 180.).sin() * b / 100.,
+        Effect::Reverb => {
+            0.5 + 0.46
+                * (-6.91 * x * 4. / value(Param::Decay)).exp()
+                * (x * 180.).sin()
+                * value(Param::ReverbMix)
+                / 100.
+        }
     }
     .clamp(0.03, 0.97)
 }
 
+// Two dials fit at editing scale. The project keeps all controls, including hidden pages.
+struct Page {
+    title: String,
+    targets: Vec<Target>,
+}
+
+fn pages(node: &Node, effect: Effect) -> Vec<Page> {
+    let mut pages = Vec::new();
+    for (i, keys) in effect.params().chunks(2).enumerate() {
+        pages.push(Page {
+            title: if i == 0 {
+                "Main".into()
+            } else {
+                format!("Page {}", i + 1)
+            },
+            targets: keys.iter().map(|&key| Target::Node(node.id, key)).collect(),
+        });
+    }
+    if effect == Effect::Eq {
+        for (i, band) in node.bands.iter().enumerate() {
+            for keys in EqBand::PARAMS.chunks(2) {
+                pages.push(Page {
+                    title: format!("Band {}", i + 1),
+                    targets: keys
+                        .iter()
+                        .map(|&key| Target::Band(node.id, band.id, key))
+                        .collect(),
+                });
+            }
+        }
+    }
+    pages
+}
+
 impl Workspace {
+    fn effect_menu(&mut self, id: Id, effect: Effect, selected: Target, tx: &mut Tx) {
+        let Some(node) = self.project().node(id) else {
+            return;
+        };
+        let mut menu = Menu::new("Effect controls");
+        for page in pages(node, effect) {
+            let key = page.targets[0];
+            let names = page
+                .targets
+                .iter()
+                .map(|t| t.param().spec().name)
+                .collect::<Vec<_>>()
+                .join(" · ");
+            menu = menu.item(
+                control_id("fx-choose", key),
+                format!("{} · {names}", page.title),
+                key == selected,
+                move |s, _| {
+                    s.effect_pages.insert(id, key);
+                },
+            );
+        }
+        if effect == Effect::Eq {
+            menu = menu.item("add-eq-band", "Add high shelf band", false, move |s, _| {
+                let band = EqBand::default();
+                let target = Target::Band(id, band.id, EqBand::PARAMS[0]);
+                if s.apply(Command::AddBand(id, band)) {
+                    s.effect_pages.insert(id, target);
+                }
+            });
+            if let Target::Band(_, band, _) = selected
+                && let Some(index) = node.bands.iter().position(|b| b.id == band)
+            {
+                if index > 0 {
+                    menu = menu.item(
+                        "move-band-earlier",
+                        "Move band earlier",
+                        false,
+                        move |s, _| {
+                            s.apply(Command::MoveBand(id, band, index - 1));
+                        },
+                    );
+                }
+                if index + 1 < node.bands.len() {
+                    menu = menu.item("move-band-later", "Move band later", false, move |s, _| {
+                        s.apply(Command::MoveBand(id, band, index + 1));
+                    });
+                }
+                menu = menu.item(
+                    "delete-eq-band",
+                    "Delete band and its curves",
+                    false,
+                    move |s, _| {
+                        s.apply(Command::DeleteBand(id, band));
+                    },
+                );
+            }
+        }
+        menu.show(self, tx);
+    }
+
     pub(super) fn fx_controls(&self, id: Id, effect: Effect, width: f32, height: f32) -> El {
-        let [a, b] = effect.params().map(|p| Target::Node(id, p));
-        let color = self.target_tint(a);
-        let w = width - 16.;
+        let node = self.project().node(id).unwrap();
+        let pages = pages(node, effect);
+        let page = pages
+            .iter()
+            .find(|p| self.effect_pages.get(&id) == p.targets.first())
+            .unwrap_or(&pages[0]);
+        let selected = page.targets[0];
+        let color = self.target_tint(selected);
+        let mut body = el().size(width, height);
+        let mut w = width - 16.;
         let h = height - 72.;
+        if pages.len() > 1 {
+            w -= 73.;
+            body = body.child(
+                dropdown(format!("fx-page-{id}"), "Effect controls", &page.title, 68.)
+                    .absolute(13. + w, 6. + (h - 28.) / 2.)
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        s.effect_menu(id, effect, selected, tx)
+                    }),
+            );
+        }
         let mut shape = Shape::new();
         for n in 1..8 {
             shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));
@@ -45,27 +176,44 @@ impl Workspace {
         for n in 1..4 {
             shape = shape.rect([0., n as f32 * h / 4., w, 0.6], rgb(RAISED));
         }
-        let (av, bv) = (self.value(a) as f32, self.value(b) as f32);
+        let values = effect
+            .params()
+            .iter()
+            .map(|&key| (key, self.value(Target::Node(id, key))))
+            .collect();
+        let bands: Vec<_> = node
+            .bands
+            .iter()
+            .filter(|_| effect == Effect::Eq)
+            .map(|band| {
+                let value = |p| self.value(Target::Band(id, band.id, p)) as f32;
+                (value(Param::Frequency), value(Param::Gain))
+            })
+            .collect();
         let points: Vec<_> = (0..=160)
             .map(|i| {
                 let x = i as f32 / 160.;
-                [x * w, h * (1. - response(effect, x, av, bv))]
+                [x * w, h * (1. - response(effect, x, &values, &bands))]
             })
             .collect();
         shape = shape.stroke(points, 1.5, color);
-        let dial = (width - 12.) / 2.;
         let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
-        el().size(width, height)
-            .child(
-                el().absolute(8., 6.)
-                    .size(w, h)
-                    .clip_soft(2.)
-                    .fill(rgb(WELL))
-                    .label("Control response")
-                    .opacity(if bypass { 0.4 } else { 1. })
-                    .child(canvas(shape).absolute(0., 0.).size(w, h)),
-            )
-            .child(self.dial(a, dial).absolute(4., height - 62.))
-            .child(self.dial(b, dial).absolute(8. + dial, height - 62.))
+        body = body.child(
+            el().absolute(8., 6.)
+                .size(w, h)
+                .clip_soft(2.)
+                .fill(rgb(WELL))
+                .label("Control response")
+                .opacity(if bypass { 0.4 } else { 1. })
+                .child(canvas(shape).absolute(0., 0.).size(w, h)),
+        );
+        let spacing = (width - 4.) / page.targets.len() as f32;
+        for (i, &target) in page.targets.iter().enumerate() {
+            body = body.child(
+                self.dial(target, spacing - 4.)
+                    .absolute(4. + spacing * i as f32, height - 62.),
+            );
+        }
+        body
     }
 }
