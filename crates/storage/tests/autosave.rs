@@ -589,3 +589,77 @@ fn autosave_rechecks_project_identity_after_staging_and_before_every_removal() {
         assert_eq!(fs::read(manual).unwrap(), replacement);
     }
 }
+
+#[test]
+fn autosave_does_not_remove_replacements_or_count_lost_snapshots_during_rotation() {
+    for action in ["folder", "replacement", "edited", "lost", "newest"] {
+        let dir = tempdir().unwrap();
+        let (files, mut song) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        files.save(&song).unwrap();
+        song.bpm = 177.;
+        let first = files.autosave(&song, 3, || false).unwrap().unwrap().path;
+        song.bpm = 166.;
+        let latest = files.autosave(&song, 3, || false).unwrap().unwrap().path;
+        let parent = first.parent().unwrap();
+        let replacement = serde_json::to_vec(&Project::new("Other song")).unwrap();
+        let mut calls = 0;
+        let result = files.retry_retention_cancellable(1, || {
+            calls += 1;
+            if calls == 3 && action == "folder" {
+                let moved = dir.path().join("Moved");
+                fs::rename(parent, &moved).unwrap();
+                fs::create_dir(parent).unwrap();
+                fs::copy(moved.join(first.file_name().unwrap()), &first).unwrap();
+            }
+            if calls == 4 {
+                match action {
+                    "replacement" => {
+                        fs::rename(&first, dir.path().join("first")).unwrap();
+                        fs::write(&first, &replacement).unwrap();
+                    }
+                    "edited" => fs::write(&first, &replacement).unwrap(),
+                    "lost" => fs::remove_file(&latest).unwrap(),
+                    "newest" => fs::write(&latest, &replacement).unwrap(),
+                    _ => {}
+                }
+            }
+            false
+        });
+        assert!(result.is_err() && first.is_file(), "{action}: {result:?}");
+        if matches!(action, "replacement" | "edited") {
+            assert_eq!(fs::read(&first).unwrap(), replacement);
+        }
+    }
+}
+
+#[test]
+fn autosave_does_not_replace_a_playable_version_if_a_new_take_vanishes_after_staging() {
+    let dir = tempdir().unwrap();
+    let (mut files, mut song) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&song).unwrap();
+    song.bpm = 177.;
+    let first = files.autosave(&song, 1, || false).unwrap().unwrap().path;
+    let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let asset = files.collect_recording(&sample).unwrap();
+    let path = files.root().unwrap().join(&asset.path);
+    let mut edited = Session::new(song).unwrap();
+    let inst = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+    let id = inst.id;
+    edited
+        .execute(Command::Compound(vec![
+            Command::AddNode(inst),
+            Command::SetRecordings(id, vec![asset.id], vec![asset]),
+        ]))
+        .unwrap();
+    let mut calls = 0;
+    let result = files.autosave(edited.project(), 1, || {
+        calls += 1;
+        if calls == 4 {
+            fs::rename(&path, dir.path().join("moved.wav")).unwrap();
+        }
+        false
+    });
+    assert!(calls >= 4);
+    assert!(result.is_err() && first.is_file(), "{result:?}");
+}

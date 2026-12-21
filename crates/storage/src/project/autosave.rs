@@ -186,16 +186,60 @@ fn directory(root: &Path, create: bool) -> Result<Option<PathBuf>> {
     }
 }
 
+// A cleanup pass can span many large banks. Recheck the filesystem objects
+// it relied on after cancellable work, including in-place manifest edits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+impl Stamp {
+    fn read(path: &Path) -> std::io::Result<Self> {
+        let m = fs::symlink_metadata(path)?;
+        Ok(Self {
+            len: m.len(),
+            modified: m.modified()?,
+            #[cfg(unix)]
+            identity: {
+                use std::os::unix::fs::MetadataExt;
+                (m.dev(), m.ino(), m.ctime(), m.ctime_nsec())
+            },
+        })
+    }
+
+    fn recheck(self, path: &Path) -> std::io::Result<()> {
+        if Self::read(path)? != self {
+            return Err(std::io::Error::other(
+                "The autosave files changed during verification",
+            ));
+        }
+        Ok(())
+    }
+}
+
 // A file checksum alone does not prove that the manifest lists every
 // dependency reachable from an SFZ definition. Reuse a bank check only for
 // the same declaration and its entire membership within this pass.
 #[derive(Default)]
 struct VerifiedAssets {
-    files: HashMap<String, Asset>,
+    files: HashMap<String, (Asset, PathBuf, Stamp)>,
     banks: HashMap<Id, (diva_domain::Patch, Vec<Asset>)>,
 }
 
 impl VerifiedAssets {
+    fn recheck(&self, root: &Path) -> std::io::Result<()> {
+        for (asset, path, stamp) in self.files.values() {
+            if root.join(&asset.path).canonicalize()? != *path {
+                return Err(std::io::Error::other("The asset destination changed"));
+            }
+            stamp.recheck(path)?;
+        }
+        Ok(())
+    }
+
     fn check(
         &mut self,
         project: &Project,
@@ -206,9 +250,13 @@ impl VerifiedAssets {
             if cancelled() {
                 return Err(StorageError::Cancelled);
             }
-            if self.files.get(&asset.path) != Some(asset) {
-                verify(asset, &safe_path(root, &asset.path)?)?;
-                self.files.insert(asset.path.clone(), asset.clone());
+            if self.files.get(&asset.path).map(|v| &v.0) != Some(asset) {
+                let path = safe_path(root, &asset.path)?.canonicalize()?;
+                let stamp = Stamp::read(&path)?;
+                verify(asset, &path)?;
+                stamp.recheck(&path)?;
+                self.files
+                    .insert(asset.path.clone(), (asset.clone(), path, stamp));
             }
         }
         let mut seen = HashSet::new();
@@ -266,12 +314,19 @@ fn rotate(
     // Check each immutable recording only once across all retained
     // versions in this pass. A missing take cannot displace a usable one.
     let mut verified = VerifiedAssets::default();
-    let mut retained = 0;
+    let mut retained = Vec::new();
+    let dir = older[0]
+        .path
+        .parent()
+        .expect("autosave directory")
+        .to_owned();
+    let mut folder = Stamp::read(&dir).map_err(StorageError::Retention)?;
     let interrupted = || StorageError::Retention(std::io::ErrorKind::Interrupted.into());
     for previous in older {
         if cancelled() {
             return Err(interrupted());
         }
+        let stamp = Stamp::read(&previous.path).map_err(StorageError::Retention)?;
         let Some((project, root)) = previous.validated(id) else {
             continue;
         };
@@ -280,13 +335,23 @@ fn rotate(
             Err(StorageError::Cancelled) => return Err(interrupted()),
             Err(_) => continue,
         }
-        if retained >= keep {
-            if cancelled() {
-                return Err(interrupted());
-            }
-            remove(&previous.path).map_err(StorageError::Retention)?;
+        if retained.len() < keep {
+            retained.push((previous.path, stamp));
+            continue;
         }
-        retained += 1;
+        if cancelled() {
+            return Err(interrupted());
+        }
+        verified.recheck(root).map_err(StorageError::Retention)?;
+        for (path, checked) in &retained {
+            checked.recheck(path).map_err(StorageError::Retention)?;
+        }
+        folder.recheck(&dir).map_err(StorageError::Retention)?;
+        stamp
+            .recheck(&previous.path)
+            .map_err(StorageError::Retention)?;
+        remove(&previous.path).map_err(StorageError::Retention)?;
+        folder = Stamp::read(&dir).map_err(StorageError::Retention)?;
     }
     Ok(())
 }
@@ -378,7 +443,7 @@ impl ProjectFiles {
         check_paths(project, &loc.root)?;
         let mut publication = loc.publication.lock().expect("file worker");
         let manual = check_destination(loc)?;
-        let older = self.autosaves(project.id)?;
+        let mut older = self.autosaves(project.id)?;
         let recent = Autosave::latest(&older, project.id);
         let last_auto = recent.map_or(0, |s| s.sequence);
         let latest = if manual.is_some_and(|n| n >= last_auto) {
@@ -409,8 +474,11 @@ impl ProjectFiles {
         let timestamp_ms = order.saved_at_ms;
         let dir = directory(&loc.root, true)?.expect("created directory");
         self.install_assets(project, &publication, &loc.root, &mut cancelled)?;
-        VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
+        let mut checked = VerifiedAssets::default();
+        checked.check(project, &loc.root, &mut cancelled)?;
         let temp = stage_manifest(&dir, project, order, write)?;
+        let folder = Stamp::read(&dir)?;
+        let staged = Stamp::read(temp.path())?;
         if cancelled() {
             return Err(StorageError::Cancelled);
         }
@@ -424,6 +492,9 @@ impl ProjectFiles {
                 "The project changed during autosave. Retry or use Save As.",
             ));
         }
+        checked.recheck(&loc.root)?;
+        folder.recheck(&dir)?;
+        staged.recheck(temp.path())?;
         temp.persist_noclobber(&path)?;
         publication.opened_content = None;
         publication.last_order = sequence;
@@ -432,14 +503,16 @@ impl ProjectFiles {
             .extend(project.assets.iter().map(|a| (a.id, a.clone())));
         // Rotate only complete snapshots of this project. Assets stay available for
         // earlier revisions, references held in Undo, and the manual manifest.
-        rotate(older, project.id, keep - 1, cancelled, |path| {
-            remove_snapshot(loc, path)
-        })?;
-        Ok(Some(Autosave {
+        let published = Autosave {
             path,
             sequence,
             timestamp_ms,
-        }))
+        };
+        older.insert(0, published.clone());
+        rotate(older, project.id, keep, cancelled, |path| {
+            remove_snapshot(loc, path)
+        })?;
+        Ok(Some(published))
     }
 }
 
