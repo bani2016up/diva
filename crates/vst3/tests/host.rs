@@ -172,6 +172,37 @@ fn bundle_aliases(found: &Scan) {
     }
 }
 
+fn native_path_bytes(valid: &Path, found: &Scan) {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let missing = OsStr::from_bytes(b"missing-\xff");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--scan-vst3")
+        .arg(valid)
+        .arg(missing)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report: Scan = serde_json::from_slice(&output.stdout)
+        .expect("one non-UTF-8 path must not suppress the scan report");
+    assert_eq!(report.classes.len(), found.classes.len());
+    assert_eq!(report.failures.len(), 1);
+    assert_eq!(report.failures[0].path, Path::new(missing));
+    assert!(!report.failures[0].reason.is_empty());
+
+    // The probe protocol also transports module paths. Preserve their exact
+    // bytes, even if a mounted filesystem exposes non-UTF-8 names.
+    let mut installed = found.classes[0].clone();
+    installed.module = missing.into();
+    let data = serde_json::to_vec(&installed).unwrap();
+    let decoded: diva_vst3::Installed = serde_json::from_slice(&data).unwrap();
+    assert_eq!(decoded.module, installed.module);
+    let valid_path = serde_json::to_value(&found.classes[0]).unwrap();
+    assert_eq!(
+        valid_path["module"],
+        found.classes[0].module.to_str().unwrap()
+    );
+}
+
 fn invalid_roots(valid: &Path) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("README.md");
@@ -265,6 +296,7 @@ fn main() -> std::process::ExitCode {
     eprintln!("Verified five classes and all four bus directions");
     diagnostics(dir.path());
     invalid_roots(dir.path());
+    native_path_bytes(dir.path(), &found);
     bundle_aliases(&found);
     isolation(&found);
     processing(&found);
