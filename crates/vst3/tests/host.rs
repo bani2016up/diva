@@ -139,6 +139,39 @@ fn diagnostics(root: &Path) {
     );
 }
 
+fn bundle_aliases(found: &Scan) {
+    let target = &found.classes[0].module;
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("NoExtension");
+    std::os::unix::fs::symlink(target, &link).unwrap();
+    bundle(dir.path(), "Alternate");
+    let bare = dir.path().canonicalize().unwrap().join("Bare");
+    fs::rename(dir.path().join("Nested/Alternate.vst3"), &bare).unwrap();
+    let named = dir.path().join("Named.vst3");
+    std::os::unix::fs::symlink(&bare, &named).unwrap();
+    for (bundle, alias) in [
+        (target, target.join("Contents/..")),
+        (target, link),
+        (&bare, named),
+    ] {
+        for roots in [
+            vec![bundle.clone(), alias.clone()],
+            vec![alias.clone(), bundle.clone()],
+            vec![alias],
+        ] {
+            let report = scan(&roots, Duration::from_secs(2));
+            assert!(report.failures.is_empty(), "{:?}", report.failures);
+            assert_eq!(report.classes.len(), found.classes.len(), "{roots:?}");
+            assert!(
+                report
+                    .classes
+                    .iter()
+                    .all(|installed| &installed.module == bundle)
+            );
+        }
+    }
+}
+
 fn invalid_roots(valid: &Path) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("README.md");
@@ -232,6 +265,7 @@ fn main() -> std::process::ExitCode {
     eprintln!("Verified five classes and all four bus directions");
     diagnostics(dir.path());
     invalid_roots(dir.path());
+    bundle_aliases(&found);
     isolation(&found);
     processing(&found);
     states(&found);

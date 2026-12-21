@@ -125,16 +125,22 @@ pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
                 continue;
             }
         };
-        let bundle = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"));
+        // Classify the target before deduplication, including aliases such
+        // as Bundle.vst3/Contents/.. and symlinks with no extension.
+        let bundle = [&resolved, &path].iter().any(|candidate| {
+            candidate
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"))
+        });
         if !bundle && !resolved.is_dir() {
             if explicit {
                 failure("Expected a VST3 bundle or a directory".into());
             }
             continue;
         }
-        if !seen.insert(resolved.clone()) {
+        // A .vst3 symlink can also point to an extensionless directory.
+        // Walking that directory cannot replace probing the named bundle.
+        if !seen.insert((resolved.clone(), bundle)) {
             continue;
         }
         if bundle {
