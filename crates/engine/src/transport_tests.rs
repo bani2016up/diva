@@ -407,6 +407,64 @@ fn gain_ramp_keeps_remaining_frames_after_tempo_changes_in_both_directions() {
 }
 
 #[test]
+fn gain_override_starts_from_the_rendered_curve_after_a_pending_point_edit() {
+    let (project, _, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        let mut p = project.clone();
+        automation(&mut p, target, &[(Time::ZERO, 0.)]);
+        let mut player = Player::new(plan(&p));
+        player.play();
+        assert_eq!(frames(&mut player, 16)[15][0], 1.);
+        // The point edit has no ramp and is never rendered before the override.
+        p.curves[0].points[0].value = -9.;
+        publish(&mut player, &p);
+        p.curves[0].override_value = Some(-20.);
+        publish(&mut player, &p);
+        for (frame, [actual, _]) in frames(&mut player, 241).into_iter().enumerate() {
+            let expected = 1. - 0.9 * (frame as f32 / 240.);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{target:?} frame {frame}: {actual} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cancelling_a_pending_gain_edit_preserves_the_remaining_audition_ramp() {
+    let (project, osc, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        let mut session = Session::new(project.clone()).unwrap();
+        let mut player = Player::new(plan(&project));
+        player.audition(osc, 60, 100);
+        assert_eq!(frames(&mut player, 1)[0][0], 1.);
+        session.execute(Command::SetValue(target, -20.)).unwrap();
+        publish(&mut player, session.project());
+        frames(&mut player, 80);
+        session.execute(Command::SetValue(target, -3.)).unwrap();
+        publish(&mut player, session.project());
+        assert!(session.undo());
+        publish(&mut player, session.project());
+        for (frame, [actual, _]) in frames(&mut player, 161).into_iter().enumerate() {
+            let expected = 1. - 0.9 * ((80 + frame) as f32 / 240.);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{target:?} frame {frame}: {actual} vs {expected}"
+            );
+        }
+        assert_eq!(player.cursor, 0);
+    }
+}
+
+#[test]
 fn gain_return_to_automation_during_audition_targets_the_frozen_curve_position() {
     let (mut project, osc, id) = reference();
     automation(
@@ -490,4 +548,107 @@ fn muted_automation_ends_audition_at_the_exact_sample_and_keeps_other_voices() {
         sound[94][0]
     );
     assert!(player.playing);
+}
+
+#[test]
+fn play_retargets_volume_and_send_returns_from_a_frozen_curve() {
+    let (project, osc, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        for elapsed in [0, 80, 239] {
+            let remaining = 240 - elapsed;
+            let mut p = project.clone();
+            automation(
+                &mut p,
+                target,
+                &[
+                    (Time::ZERO, -20.),
+                    (Time::new(remaining as i64, 96_000), 0.),
+                ],
+            );
+            p.curves[0].override_value = Some(0.);
+            let mut player = Player::new(plan(&p));
+            player.audition(osc, 60, 100);
+            frames(&mut player, 16);
+            p.curves[0].override_value = None;
+            publish(&mut player, &p);
+            frames(&mut player, elapsed);
+            crate::live_tests::no_heap(|| player.play());
+            let start = 1. - 0.9 * (elapsed as f32 / 240.);
+            for (i, [level, _]) in frames(&mut player, remaining + 1).into_iter().enumerate() {
+                let expected = start + (1. - start) * (i as f32 / remaining as f32);
+                assert!(
+                    (level - expected).abs() < 1e-6,
+                    "{target:?} after {elapsed} frames, {i}: {level} vs {expected}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn adding_a_curve_and_undoing_it_preserves_direct_volume_and_send_edits() {
+    let (project, _, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        for elapsed in [0, 16] {
+            let mut session = Session::new(project.clone()).unwrap();
+            let mut player = Player::new(plan(&project));
+            player.play();
+            frames(&mut player, 16);
+            session.execute(Command::SetValue(target, -20.)).unwrap();
+            publish(&mut player, session.project());
+            let mut sound = frames(&mut player, elapsed);
+            session.execute(Command::AddCurve(target)).unwrap();
+            publish(&mut player, session.project());
+            sound.extend(frames(&mut player, 80 - elapsed));
+            assert!(session.undo());
+            publish(&mut player, session.project());
+            sound.extend(frames(&mut player, 161));
+            for (i, [level, _]) in sound.into_iter().enumerate() {
+                let expected = 1. - 0.9 * (i as f32 / 240.);
+                assert!(
+                    (level - expected).abs() < 1e-6,
+                    "{target:?} curve at {elapsed}, frame {i}: {level} vs {expected}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn editing_the_initial_curve_point_ends_the_manual_volume_or_send_ramp() {
+    let (project, _, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        let mut session = Session::new(project.clone()).unwrap();
+        let mut player = Player::new(plan(&project));
+        player.play();
+        session.execute(Command::SetValue(target, -20.)).unwrap();
+        publish(&mut player, session.project());
+        frames(&mut player, 16);
+        session.execute(Command::AddCurve(target)).unwrap();
+        publish(&mut player, session.project());
+        frames(&mut player, 16);
+        session
+            .execute(Command::SetPoint(target, Time::ZERO, -6.))
+            .unwrap();
+        publish(&mut player, session.project());
+        let expected = crate::dsp::amplitude(-6.);
+        for [level, _] in frames(&mut player, 209) {
+            assert!(
+                (level - expected).abs() < 1e-6,
+                "{target:?}: {level} vs {expected}"
+            );
+        }
+    }
 }

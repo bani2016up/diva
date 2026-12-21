@@ -4,8 +4,18 @@ use diva_domain::{
 };
 
 fn direct_pair() -> (Runtime<Workspace>, Id, Id, Id, Id) {
+    direct_pair_with_bands(0)
+}
+
+fn direct_pair_with_bands(count: usize) -> (Runtime<Workspace>, Id, Id, Id, Id) {
     let mut p = Project::new("Parallel");
-    let split = Node::new(NodeKind::Splitter, "Split", 500., 0.);
+    let mut split = Node::new(NodeKind::Splitter, "Split", 500., 0.);
+    for _ in 0..count {
+        let mut band = diva_domain::EqBand::default();
+        band.controls.insert(Param::Frequency, 20.);
+        band.controls.insert(Param::Gain, 9.);
+        split.bands.push(band);
+    }
     // Five grid cells leave enough cable for the spectrum before the bend.
     let blend = Node::new(NodeKind::Blender, "Mix", 960., 0.);
     let a = Connection::new(&split, Port::A, &blend, 0);
@@ -25,11 +35,16 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
     for effect in Effect::ALL {
         click(&mut rt, &selector);
         click(&mut rt, &format!("split-{effect:?}"));
-        let [first, second] = effect.params();
-        for key in [first, second] {
-            assert!(rt.find(&format!("node-{split}-{key:?}")).is_some());
+        for page in effect.params().chunks(2).rev() {
+            if effect.params().len() > 2 {
+                click(&mut rt, &format!("fx-page-{split}"));
+                click(&mut rt, &format!("fx-choose-{split}-{:?}", page[0]));
+            }
+            for key in page {
+                assert!(rt.find(&format!("node-{split}-{key:?}")).is_some());
+            }
         }
-        let dial = format!("node-{split}-{first:?}");
+        let dial = format!("node-{split}-{:?}", effect.params()[0]);
         drag(&mut rt, &dial, 0., -23., false);
         assert!(rt.find(&format!("matches-{blend}")).is_some(), "{effect:?}");
     }
@@ -41,6 +56,71 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
     click(&mut rt, &format!("bypass-{split}"));
     assert!(rt.find(&format!("silent-B-{split}")).is_some());
     assert!(rt.find(&format!("matches-{blend}")).is_some());
+}
+
+#[test]
+fn invalid_comparison_hides_all_three_plots_and_recovers_on_bypass() {
+    let (mut rt, split, blend, _, _) = direct_pair_with_bands(100);
+    for (step, unavailable) in [true, false, true].into_iter().enumerate() {
+        if step > 0 {
+            click(&mut rt, &format!("bypass-{split}"));
+        }
+        let view = rt.a11y_json();
+        for channel in ["A", "B", "Sum"] {
+            assert_eq!(
+                view.contains(&format!("{channel} comparison · ")),
+                !unavailable
+            );
+        }
+        assert_eq!(view.contains("Preview unavailable"), unavailable);
+        assert_eq!(rt.find(&format!("matches-{blend}")).is_some(), !unavailable);
+        assert!(rt.find(&format!("modified-{blend}")).is_none());
+    }
+}
+
+#[test]
+fn both_editors_report_precision_loss_for_finite_outputs_until_bypass() {
+    for bands in [16, 17, 86] {
+        let (mut rt, split, blend, _, _) = direct_pair_with_bands(bands);
+        let view = rt.a11y_json();
+        assert!(!view.contains("A + B = Input"));
+        assert!(!view.contains("Matches input"));
+        assert!(!view.contains("Modified sum"));
+        for node in [split, blend] {
+            assert!(rt.find(&format!("precision-loss-{node}")).is_some());
+        }
+        for channel in ["A", "B", "Sum"] {
+            assert!(view.contains(&format!("{channel} comparison · ")));
+        }
+        click(&mut rt, &format!("bypass-{split}"));
+        let view = rt.a11y_json();
+        assert!(!view.contains("Precision loss"));
+        assert!(view.contains("A + B = Input"));
+        assert!(rt.find(&format!("matches-{blend}")).is_some());
+    }
+}
+
+#[test]
+fn overflow_in_both_sends_hides_only_the_blender_comparison() {
+    let (mut rt, split, blend, a, b) = direct_pair_with_bands(86);
+    rt.update(|s, tx| {
+        for cable in [a, b] {
+            s.apply(Command::SetValue(
+                Target::Connection(cable, Param::Send),
+                12.,
+            ));
+        }
+        tx.instant();
+    });
+    rt.frame(0.);
+    let view = rt.a11y_json();
+    assert!(rt.find(&format!("precision-loss-{split}")).is_some());
+    assert!(rt.find(&format!("precision-loss-{blend}")).is_none());
+    assert!(view.contains("Preview unavailable"));
+    assert!(!view.contains("Sum comparison · "));
+    for channel in ["A", "B"] {
+        assert!(view.contains(&format!("{channel} comparison · ")));
+    }
 }
 
 #[test]

@@ -135,7 +135,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
-| Splitter | One effect selector, bypass, two dials and previews of A and B |
+| Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum and incoming connections |
 
@@ -302,6 +302,30 @@ Trim the second placement from the left. Only this placement starts later. Press
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and an Instrument **Pre/Post** tap where available. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
 
+### Effect controls
+
+The native editor shows up to two dials at once. A menu beside the response plot opens the other controls.
+In EQ, **Main** shows Low cut and High shelf. **Page 2** adjusts the frequency of that shelf.
+**Add high shelf band** creates a flat band and selects its Frequency and Gain.
+The same menu appears in Splitter when EQ is selected.
+
+Select **Band 1** or **Band 2** to edit that band. **Move band earlier** and **Move band later** update the displayed order.
+**Delete band and its curves** removes the selected band in one undoable edit.
+These [structural edits](audio-engine.md#changes-during-playback) pause playback.
+Switching control pages leaves the song running and stays outside Undo.
+
+Right-click Gain or choose **+ Parameter → EQ → Band 1 · Gain**.
+Moving a band updates its row label while keeping its curve. Hover a dial or menu item for its range, default, step and interpolation.
+A manual edit overrides the curve until **Re-enable automation**.
+During playback, band Gain moves to the edited level or back to its curve over 5 ms.
+Adding a curve at the current value keeps the manual transition on time.
+Edit the first point or add another point to start following the curve immediately.
+During a return from an override, editing the curve updates the destination for the remaining transition.
+If you resume playback with **Shift+Space** during an audition, Gain follows the moving curve when the transition ends.
+If you re-enable automation before the next audio block, the pending Gain override leaves its curve uninterrupted.
+The same applies when you re-enable all automation or use Undo and Redo to restore the curve between blocks.
+The curve's scheduled points retain their original timing.
+
 ## Routing examples
 
 ### Input order
@@ -340,11 +364,25 @@ Drag the title to move all members. Drag the lower-right corner to adjust the fr
 
 Click Splitter on the Sub Pulse path. When both outputs run directly to a nearby Blender, the camera frames both nodes together. Each remains independently editable.
 
-Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. Each choice keeps its dial values for this session. A shows the effect output. B shows the input minus A. The waveforms share a scale. Delay and Reverb use a longer time window to show their tails.
+Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. The native project saves each choice’s values, bands and curves. The mock keeps dial values for the session. A shows the effect output. B shows the input minus A. The waveforms share a scale. Delay and Reverb use a longer time window to show their tails.
 
-Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly. **Matches input** means the largest absolute difference is below 10⁻¹⁰ in the preview. **Modified sum** means it exceeds or meets that threshold.
+Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly.
+The native sum plot uses the same 32-bit samples and Send gains as the renderer.
+Hover over the comparison label to see both maximum absolute errors.
 
-The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. See the [signal model](signal-model.md#splitter) for the calculation.
+| Native preview | Meaning |
+| --- | --- |
+| **Matches input** | The plotted sum differs from the input by less than 10⁻⁶. The double-precision reference differs by less than 10⁻¹⁰. |
+| **Modified sum** | The Send gains change the reference sum. |
+| **Precision loss** | The branches fail to recover the input at unity, or the reference matches while the 32-bit samples fail. |
+
+Large EQ boosts can erase quiet samples when the branches cancel. Reduce the boost to improve reconstruction.
+The preview measures its synthetic note. Results for other material can differ.
+
+If a trace exceeds the display range, the native editor hides that comparison and shows **Preview unavailable**.
+Reduce the gain or bypass the effect to restore the preview.
+
+The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz. [Playback and export](audio-engine.md#eq-shelf-frequencies) use the output sample rate. See the [signal model](signal-model.md#splitter) for the calculation.
 
 ## Desktop mockup
 

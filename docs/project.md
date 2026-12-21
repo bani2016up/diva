@@ -4,7 +4,7 @@ V1 lets a musician save a song manually, move its folder and deliver a stereo WA
 
 ## Identity and commands
 
-Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A node parameter uses `(node_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
+Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, EQ bands, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A fixed node parameter uses `(node_id, parameter_key)`. An EQ band parameter uses `(node_id, band_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
 
 | Edit | Identity and consequences |
 | --- | --- |
@@ -14,6 +14,8 @@ Use opaque, immutable, project-local IDs for nodes, connections, patterns, place
 | Resize a placement | Keep its ID and pattern ID. A right-edge extension beyond the source grows the pattern in the same edit. Other placements keep their lengths. |
 | Delete placement | Remove that reference. Keep the catalog entry even at zero uses. |
 | Disconnect | Remove the connection, its controls and attached curves in the same command. Reconnecting creates a fresh connection at defaults. |
+| Add or move an EQ band | Assign a new ID on creation. Reordering keeps the same controls and curve targets. |
+| Delete an EQ band | Remove that band's controls, curves and overrides in one command. Undo restores the original band, order and all attached data. |
 | Delete node | Remove incident connections, owned controls and curves, group membership and any owned row with placements. Keep project patterns. Dissolve groups with fewer than two members. Master cannot be deleted. |
 | Change a patch | Prepare first. Retain the Instrument ID, routes and common controls. Reject incompatible bindings and list them before changing the project. |
 | Undo / redo | Restore the same IDs and references. Fresh edits never reuse retired IDs. |
@@ -72,6 +74,17 @@ Never package plugin binaries, activation data, external content libraries or ma
 **Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
 
 For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+
+### Effect controls
+
+Schema version 1 keeps the existing node keys and numeric Splitter selector values.
+An EQ or Splitter node may store an ordered `bands` array. Each entry has a unique `id` and a `controls` map.
+Each band curve uses the `band` target with the owning node ID, band ID and parameter key in that order.
+A missing or empty array means no additional bands.
+
+Older nodes with `highShelf` and no `shelfFrequency` load with the original 5000 Hz setting.
+Their `lowCut`, `highShelf` and existing automation targets remain unchanged.
+The next manual save writes the frequency. Opening a project never rewrites its manifest.
 
 ### Standalone recordings
 
