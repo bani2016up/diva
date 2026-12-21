@@ -330,3 +330,54 @@ fn cancel_during_save_as_removes_staged_banks_and_allows_the_same_folder_on_retr
     assert!(reopened.check(&portable).is_ready());
     assert_eq!(portable, *s.project());
 }
+
+#[test]
+fn undo_after_save_as_keeps_the_hidden_bank_when_the_previous_project_moves() {
+    let (parent, original, session, owner) = fixture();
+    let old = original.root().unwrap().to_owned();
+    drop((original, session));
+    let (mut files, opened) = ProjectFiles::open(&old).unwrap();
+    let mut session = Session::new(opened).unwrap();
+    session.execute(DeleteNode(owner)).unwrap();
+    files
+        .save_as(session.project(), parent.path(), "Copy")
+        .unwrap();
+    fs::rename(old, parent.path().join("Moved")).unwrap();
+    assert!(session.undo());
+    assert!(files.check(session.project()).is_ready());
+    files.save(session.project()).unwrap();
+    let (fresh, loaded) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert!(fresh.check(&loaded).is_ready());
+    assert!(session.redo());
+    assert!(session.project().assets.is_empty());
+    assert!(session.undo());
+    assert!(files.check(session.project()).is_ready());
+}
+
+#[test]
+fn repairing_an_unresolved_hidden_bank_after_save_as_never_edits_the_previous_project() {
+    let (parent, original, session, owner) = fixture();
+    let old = original.root().unwrap().to_owned();
+    drop((original, session));
+    let (mut files, opened) = ProjectFiles::open(&old).unwrap();
+    let hit = opened
+        .assets
+        .iter()
+        .find(|a| a.kind == AssetKind::Sample)
+        .unwrap()
+        .clone();
+    let lost = old.join(&hit.path);
+    fs::remove_file(&lost).unwrap();
+    let mut session = Session::new(opened).unwrap();
+    session.execute(DeleteNode(owner)).unwrap();
+    files
+        .save_as(session.project(), parent.path(), "Copy")
+        .unwrap();
+    assert!(session.undo());
+    assert!(!files.check(session.project()).is_ready());
+    files.locate(session.project(), hit.id, &sample()).unwrap();
+    assert!(!lost.exists(), "Locate wrote to the previous project");
+    assert!(files.check(session.project()).is_ready());
+    files.save(session.project()).unwrap();
+    assert!(files.root().unwrap().join(hit.path).is_file());
+}

@@ -1,6 +1,6 @@
 use crate::assets::{check_paths, copy_verified, safe_path, verify, verify_bank};
 use crate::{Result, StorageError};
-use diva_domain::{Id, Project};
+use diva_domain::{Asset, Id, Project};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
@@ -21,14 +21,28 @@ pub struct ProjectFiles {
 pub(crate) enum Source {
     Collected(Arc<TempDir>),
     Previous(PathBuf),
+    History(Arc<TempDir>),
 }
 
 impl Source {
     pub fn path(&self) -> &Path {
         match self {
-            Self::Collected(directory) => directory.path(),
+            Self::Collected(directory) | Self::History(directory) => directory.path(),
             Self::Previous(path) => path,
         }
+    }
+
+    fn copy_to(&self, asset: &Asset, root: &Path) -> Result<()> {
+        let from = safe_path(self.path(), &asset.path)?;
+        let to = safe_path(root, &asset.path)?;
+        if !matches!(self, Source::Collected(_))
+            && (!from.try_exists()?
+                || matches!(verify(asset, &from), Err(StorageError::Asset(_, _))))
+        {
+            // Previously saved dependencies remain repairable even when a file is missing.
+            return Ok(());
+        }
+        copy_verified(asset, &from, &to, false)
     }
 }
 
@@ -42,7 +56,7 @@ struct Location {
 #[derive(Debug, Default)]
 struct Publication {
     // Never fall back to a temporary copy when the musician has lost a saved asset.
-    installed: HashSet<Id>,
+    installed: HashMap<Id, Asset>,
     exists: bool,
 }
 
@@ -189,7 +203,7 @@ impl ProjectFiles {
         let project = read_manifest(&manifest)?;
         check_paths(&project, &root)?;
         let publication = Publication {
-            installed: project.assets.iter().map(|a| a.id).collect(),
+            installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
             exists: true,
         };
         let files = Self {
@@ -210,7 +224,7 @@ impl ProjectFiles {
                 .lock()
                 .expect("file worker")
                 .installed
-                .contains(&id)
+                .contains_key(&id)
         {
             return Ok(&location.root);
         }
@@ -231,7 +245,7 @@ impl ProjectFiles {
         project: &Project,
         parent: &Path,
         name: &str,
-        cancelled: impl FnMut() -> bool,
+        mut cancelled: impl FnMut() -> bool,
     ) -> Result<()> {
         project.validate()?;
         let location = destination(parent, name)?;
@@ -241,14 +255,32 @@ impl ProjectFiles {
             location: Some(location),
             sources: self.sources.clone(),
         };
+        let active: HashSet<_> = project.assets.iter().map(|a| a.id).collect();
         if let Some(previous) = &self.location {
             let publication = previous.publication.lock().expect("file worker");
-            for &id in &publication.installed {
+            let source = Source::Previous(previous.root.clone());
+            let mut hidden = None;
+            for (&id, asset) in &publication.installed {
+                if active.contains(&id) {
+                    next.sources.insert(id, source.clone());
+                    continue;
+                }
+                // A later Undo or Locate must never depend on or write back into the old project.
+                if cancelled() {
+                    return Err(StorageError::Cancelled);
+                }
+                if hidden.is_none() {
+                    let parent = std::env::temp_dir().canonicalize()?;
+                    hidden = Some(Arc::new(tempfile::tempdir_in(parent)?));
+                }
+                let directory = hidden.as_ref().unwrap();
+                source.copy_to(asset, directory.path())?;
                 next.sources
-                    .insert(id, Source::Previous(previous.root.clone()));
+                    .insert(id, Source::History(Arc::clone(directory)));
             }
         }
         next.publish(project, Some(staging.path()), cancelled)?;
+        next.sources.retain(|id, _| !active.contains(id));
         *self = next;
         Ok(())
     }
@@ -286,22 +318,13 @@ impl ProjectFiles {
             if cancelled() {
                 return Err(StorageError::Cancelled);
             }
-            if publication.installed.contains(&asset.id) {
+            if publication.installed.contains_key(&asset.id) {
                 continue;
             }
             let source = self.sources.get(&asset.id).ok_or(StorageError::Invalid(
                 "Asset was not collected by this project",
             ))?;
-            let from = safe_path(source.path(), &asset.path)?;
-            let to = safe_path(asset_root, &asset.path)?;
-            if matches!(source, Source::Previous(_))
-                && (!from.try_exists()?
-                    || matches!(verify(asset, &from), Err(StorageError::Asset(_, _))))
-            {
-                // Preserve unresolved dependency metadata on Save As, exactly as on Save.
-                continue;
-            }
-            copy_verified(asset, &from, &to, false)?;
+            source.copy_to(asset, asset_root)?;
             if matches!(source, Source::Collected(_)) {
                 new_patches.extend(asset.patches.iter().copied());
             }
@@ -348,7 +371,7 @@ impl ProjectFiles {
         publication.exists = true;
         publication
             .installed
-            .extend(project.assets.iter().map(|a| a.id));
+            .extend(project.assets.iter().map(|a| (a.id, a.clone())));
         Ok(())
     }
 }

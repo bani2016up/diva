@@ -64,3 +64,13 @@ The frame preview and actual export now share range, minimum frame and RIFF capa
 The suggested filename cannot add path components, and a linked Exports directory is rejected.
 The worker creates Exports only after validating the snapshot, dependencies and render plan.
 All 28 storage tests passed with these two checks.
+
+### Save As and hidden instruments
+
+Two additional review cases reproduced dependency failures after deleting an Instrument, then using Save As.
+Moving the first folder broke Undo. Locating a missing sample after Undo wrote back to the original project.
+
+Save As now keeps assets from earlier revisions in a private temporary directory.
+They stay out of the new manifest and destination until restored by Undo and saved.
+An unresolved asset remains repairable without touching the old project.
+All 30 storage checks and strict adapter Clippy passed. Independent review confirmed the original folder was no longer needed.
