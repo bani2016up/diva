@@ -1,5 +1,5 @@
 use crate::project::Source;
-use crate::{ProjectFiles, Result, StorageError};
+use crate::{ProjectFiles, RecordingWaveform, Result, StorageError};
 use diva_domain::{Asset, AssetKind, Id, Patch, Project};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -25,9 +25,19 @@ pub struct DependencyReport {
     pub paths: BTreeMap<Id, PathBuf>,
     /// Standalone copies keyed by asset ID, shared by every consumer.
     pub recordings: BTreeMap<Id, PathBuf>,
+    pub waveforms: BTreeMap<Id, RecordingWaveform>,
 }
 
 impl DependencyReport {
+    /// Node and asset identities share one project-wide namespace.
+    pub fn render_paths(&self) -> diva_engine::PatchPaths {
+        self.paths
+            .iter()
+            .chain(&self.recordings)
+            .map(|(&id, path)| (id, path.clone()))
+            .collect()
+    }
+
     pub fn is_ready(&self) -> bool {
         self.issues.is_empty()
     }
@@ -95,7 +105,7 @@ fn digest(path: &Path) -> Result<(u64, String)> {
     Ok((bytes, format!("{:x}", hash.finalize())))
 }
 
-pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<()> {
+fn verify_bytes(asset: &Asset, path: &Path) -> Result<()> {
     let meta = fs::metadata(path)?;
     let mismatch = |reason: &str| StorageError::Asset(path.into(), reason.into());
     if !meta.is_file() || meta.len() != asset.bytes {
@@ -104,12 +114,20 @@ pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<()> {
     if !digest(path)?.1.eq_ignore_ascii_case(&asset.checksum) {
         return Err(mismatch("SHA-256 checksum mismatch"));
     }
+    Ok(())
+}
+
+fn invalid_recording(path: &Path, error: io::Error) -> StorageError {
+    StorageError::Asset(
+        path.into(),
+        format!("Invalid or unsupported mono/stereo WAV or FLAC recording. {error}"),
+    )
+}
+
+pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<()> {
+    verify_bytes(asset, path)?;
     if asset.kind == AssetKind::Recording {
-        diva_engine::inspect_recording(path).map_err(|error| {
-            mismatch(&format!(
-                "Invalid or unsupported mono/stereo WAV or FLAC recording. {error}"
-            ))
-        })?;
+        diva_engine::inspect_recording(path).map_err(|error| invalid_recording(path, error))?;
     }
     Ok(())
 }
@@ -295,10 +313,15 @@ impl ProjectFiles {
             let result = self
                 .asset_root(asset)
                 .and_then(|root| safe_path(root, &asset.path))
-                .and_then(|path| verify(asset, &path).map(|_| path));
+                .and_then(|path| verify_bytes(asset, &path).map(|_| path));
             if asset.kind == AssetKind::Recording {
-                match result {
-                    Ok(path) => {
+                match result.and_then(|path| {
+                    let waveform = RecordingWaveform::read(&path)
+                        .map_err(|error| invalid_recording(&path, error))?;
+                    Ok((path, waveform))
+                }) {
+                    Ok((path, waveform)) => {
+                        report.waveforms.insert(asset.id, waveform);
                         report.recordings.insert(asset.id, path);
                     }
                     Err(error) => report.issues.push(DependencyIssue {
