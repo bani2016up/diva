@@ -1,0 +1,17 @@
+[package]
+name = "diva-vst3-fixture"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+malformed-factory = []
+analyzers = []
+instrument-only = []
+invalid-class-ids = []
+
+[dependencies]
+vst3 = "=0.3.0"

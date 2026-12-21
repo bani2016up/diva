@@ -309,10 +309,14 @@ fn application_for(mut workspace: Workspace) -> App<Workspace> {
         .on_key_capture(shortcut)
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    if let Some(status) = diva_vst3::command() {
+        return status;
+    }
     let mut workspace = Workspace::startup();
     if !rune::is_headless() {
         workspace.initialize_output();
     }
     files::file_app(application_for(workspace)).run();
+    std::process::ExitCode::SUCCESS
 }

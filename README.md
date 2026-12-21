@@ -91,6 +91,15 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
 | Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |
 
+### Check the VST3 host
+
+The [macOS VST3 adapter](docs/vst3.md) can scan installed classes and process native test Instruments and Effects.
+Project playback and the Add node browser still use the existing built-ins and SFZ Instruments.
+
+Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
+The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.
+A scan reports malformed factory entries separately and keeps usable classes from the same bundle.
+
 ## Try the desktop mockup
 
 Open [the standalone HTML study](mockup/index.html) in a desktop browser to compare the original interaction design.
