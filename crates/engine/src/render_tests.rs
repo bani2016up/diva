@@ -1640,7 +1640,8 @@ fn bend_segment_elsewhere_does_not_move_a_velocity_jump_across_an_earlier_attack
             (Time::new(3, 4), 30.),
         ],
     );
-    for bend in [0., 0.7] {
+    for (bend, hidden) in [(0., 0.), (0.7, 0.), (0., 0.7)] {
+        p.curves[0].points[0].bend = hidden;
         p.curves[0].points[3].bend = bend;
         p.validate().unwrap();
         let mut player = crate::render::Player::new(plan_at_rate(&p, 48000));
@@ -1652,7 +1653,25 @@ fn bend_segment_elsewhere_does_not_move_a_velocity_jump_across_an_earlier_attack
         assert_eq!(
             player.midi().snapshot()[&osc][0].velocity,
             20,
-            "later bend {bend}"
+            "later bend {bend}, hidden bend {hidden}"
         );
+    }
+}
+
+#[test]
+fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attack() {
+    let (mut p, osc, _) = reference();
+    p.bpm = 240.;
+    let t = Target::Node(osc, Param::VelocityScale);
+    let at = Time::new(48001, 192000);
+    automation(&mut p, t, &[(Time::ZERO, 20.), (at, 20.), (at, 120.)]);
+    for bend in [0., 0.7] {
+        p.curves[0].points[0].bend = bend;
+        p.validate().unwrap();
+        assert_eq!(
+            crate::control_value_at(&p, t, Time::new(1, 4), Some(48000)),
+            Some(20.)
+        );
+        assert_eq!(crate::control_value_at(&p, t, at, Some(48000)), Some(120.));
     }
 }

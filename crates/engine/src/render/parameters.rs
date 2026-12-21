@@ -31,6 +31,16 @@ pub fn control_value_at(
         // their spans. At a rounded boundary the rendered side wins.
         if target.param().timing().is_none() {
             let at = curve.points.partition_point(|p| p.time <= cursor);
+            // Velocity Scale is sampled once per attack. Preserve its musical
+            // timing unless the note falls on an audible bent transition.
+            if target.param() == Param::VelocityScale {
+                let (left, right) = curve.points.split_at(at);
+                if !matches!((left.last(), right.first()),
+                    (Some(a), Some(b)) if a.bend != 0. && a.value != b.value)
+                {
+                    return Some(curve.automated_value(cursor));
+                }
+            }
             if curve.points[..at]
                 .last()
                 .is_none_or(|p| p.bend == 0. && clock.at(p.time).is_ok_and(|f| f < frame))

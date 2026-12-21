@@ -122,16 +122,6 @@ fn oscillator(
     rate: Option<u32>,
 ) -> Result<Vec<Gate>, EngineError> {
     let target = Target::Node(id, Param::VelocityScale);
-    // Straight legacy timing stays musical. Curved velocities follow the
-    // rounded attack frame shared by the device, audition and WAV export.
-    let bend_rate = |time| {
-        rate.filter(|_| {
-            p.curve(target).is_some_and(|lane| {
-                let at = lane.points.partition_point(|point| point.time <= time);
-                at > 0 && at < lane.points.len() && lane.points[at - 1].bend != 0.
-            })
-        })
-    };
     let mut notes = Vec::new();
     for placement in p.placements.iter().filter(|pl| pl.oscillator == id) {
         let pattern = p.pattern(placement.pattern).unwrap();
@@ -163,7 +153,7 @@ fn oscillator(
                     break;
                 }
             }
-            let scale = crate::control_value_at(p, target, start, bend_rate(start)).unwrap();
+            let scale = crate::control_value_at(p, target, start, rate).unwrap();
             let velocity = scale_velocity(note.velocity, scale);
             let key = NoteKey {
                 placement: placement.id,
