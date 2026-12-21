@@ -1,8 +1,8 @@
 //! Storage validates the collected manifest and checksums. Before reusing a
 //! processor, detect in-place edits and same-path replacements of any source.
 use crate::asset::Stamp;
-use crate::{EngineError, PatchPaths, render::Slots, sampler::read_bank};
-use diva_domain::{Id, Project};
+use crate::{EngineError, PatchPaths, render::Slots, sampler::read_bank, with_verified_asset};
+use diva_domain::{Asset, AssetKind, Id, Project};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,12 +13,34 @@ struct Version {
     files: Vec<(PathBuf, Stamp)>,
 }
 
+fn recording(project: &Project, id: Id) -> Option<&Asset> {
+    project
+        .assets
+        .iter()
+        .find(|a| a.id == id && a.kind == AssetKind::Recording)
+}
+
 impl Version {
-    fn inspect(path: &Path, recording: bool) -> Result<Self, EngineError> {
-        if recording {
+    fn inspect(path: &Path, project: &Project, id: Id) -> Result<Self, EngineError> {
+        if let Some(asset) = recording(project, id) {
+            // Placed takes are verified when their PCM is prepared. For every
+            // other take, cache the stamp of the verified file without decoding.
+            let stamp = if project
+                .audio_placements
+                .iter()
+                .any(|clip| clip.recording == id)
+            {
+                Stamp::at(path)?
+            } else {
+                with_verified_asset(asset, path, |file| Ok(Stamp::from(&file.metadata()?)))
+                    .map_err(|error| EngineError::Patch {
+                        path: path.into(),
+                        reason: error.to_string(),
+                    })?
+            };
             return Ok(Self {
                 definition: path.into(),
-                files: vec![(path.into(), Stamp::at(path)?)],
+                files: vec![(path.into(), stamp)],
             });
         }
         let bank = read_bank(path)?;
@@ -49,19 +71,17 @@ impl Sources {
     pub fn inspect(
         project: &Project,
         paths: &PatchPaths,
-        previous: Option<&Self>,
+        previous: Option<(&Self, &Project)>,
     ) -> Result<Self, EngineError> {
+        let same_manifest = previous.is_some_and(|(_, old)| project.assets == old.assets);
         let mut versions = BTreeMap::new();
         for (&id, path) in paths {
-            let version = match previous.and_then(|old| old.0.get(&id)) {
+            let prior = previous
+                .filter(|(_, old)| same_manifest || recording(old, id) == recording(project, id))
+                .and_then(|(sources, _)| sources.0.get(&id));
+            let version = match prior {
                 Some(version) if version.current(path) => Arc::clone(version),
-                _ => {
-                    let recording = project
-                        .assets
-                        .iter()
-                        .any(|a| a.id == id && a.kind == diva_domain::AssetKind::Recording);
-                    Arc::new(Version::inspect(path, recording)?)
-                }
+                _ => Arc::new(Version::inspect(path, project, id)?),
             };
             versions.insert(id, version);
         }

@@ -61,6 +61,9 @@ The file worker builds a waveform with up to 1,024 min/max bins per verified rec
 The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
 All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
 On a cache miss, verify byte length and SHA-256 against the manifest. Decode from the same open file and check for changes before publishing.
+The live worker also checks the length and SHA-256 of unplaced recordings at first preparation or when their path, file identity or manifest entry changes.
+It stores only the verified file identity for those recordings. They need no decoded buffer until placed.
+An invalid replacement rejects the entire update, including an unrelated gain edit.
 Waveform generation uses the same verification. A byte-identical replacement is valid. A different recording at the same path fails preparation and leaves the previous plan intact.
 The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute at 48 kHz.
 A long recording needs proportionally more preparation time and memory. Offline export prepares its own buffers.
