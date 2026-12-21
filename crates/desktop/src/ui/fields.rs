@@ -54,15 +54,16 @@ fn assert_centered_ink(rt: &mut Runtime<Workspace>, id: &str, scale: f32) {
     let image = rt.capture_subtree_pixels(id).unwrap();
     let (w, h) = image.size();
     let pixels = image.rgba();
+    let (rgba, _) = pixels.as_chunks::<4>();
     // Exclude the field edges and empty caret. Include selection fill and text.
-    let mut rows = pixels
-        .chunks_exact(4 * w as usize)
+    let mut rows = rgba
+        .chunks_exact(w as usize)
         .enumerate()
         .filter(|(_, row)| {
-            row.chunks_exact(4)
+            row.iter()
                 .skip((10. * scale) as usize)
                 .take((120. * scale) as usize)
-                .any(|rgba| rgba[2] > 35)
+                .any(|pixel| pixel[2] > 35)
         })
         .map(|(row, _)| row);
     let above = rows.next().expect("visible field content");
