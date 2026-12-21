@@ -1,6 +1,6 @@
 use super::{Camera, Geometry, Rect, groups::group_frame, palette::Tint};
 use crate::{Workspace, ui::*};
-use diva_domain::{Id, Node, NodeKind};
+use diva_domain::{Id, Node, NodeKind, Param};
 use rune::{Color, Cursor, Drag, El, Mods, Phase, Tx, el};
 
 enum NodeTarget {
@@ -216,6 +216,12 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
     }
     let body = ws.processor_view(node, rect.w - 2., rect.h - 2., geometry.incoming(id));
     frame = frame.child(if distant { body.inert() } else { body });
+    // Keep the header switches reachable even when the piano roll is dormant.
+    if node.kind == NodeKind::Oscillator {
+        frame = frame
+            .child(ws.flag("node", id, Param::Mute).absolute(rect.w - 90., 4.))
+            .child(ws.flag("node", id, Param::Solo).absolute(rect.w - 64., 4.));
+    }
     frame = frame.child(
         button(format!("fit-node-{id}"), "Fit node")
             .absolute(rect.w - 31., 1.)

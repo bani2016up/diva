@@ -20,6 +20,31 @@ fn control(id: Id, param: Param) -> String {
 }
 
 #[test]
+fn oscillator_header_and_lane_share_mute_solo_and_history_at_both_zooms() {
+    let (mut rt, id, _) = super::piano::keyboard(vec![], 1);
+    let original = rt.state.project().clone();
+    for focused in [true, false] {
+        if !focused {
+            click(&mut rt, "fit-canvas");
+        }
+        let camera = rt.state.canvas.camera();
+        assert_eq!(camera.zoom >= 0.98, focused);
+        for parameter in [Param::Mute, Param::Solo] {
+            let target = Target::Node(id, parameter);
+            click(&mut rt, &format!("node-{parameter:?}-{id}"));
+            assert_eq!(rt.state.value(target), 1.);
+            click(&mut rt, &format!("lane-{parameter:?}-{id}"));
+            assert_eq!(rt.state.value(target), 0.);
+            click(&mut rt, "undo");
+            assert_eq!(rt.state.value(target), 1.);
+            click(&mut rt, "undo");
+            assert_eq!(rt.state.project(), &original);
+            assert_eq!(rt.state.canvas.camera(), camera);
+        }
+    }
+}
+
+#[test]
 fn instrument_mix_faders_accept_drag_keyboard_cancel_and_one_step_undo() {
     let (mut rt, id) = processor(NodeKind::Instrument);
     let target = Target::Node(id, Param::Pan);

@@ -183,6 +183,7 @@ fn a_linked_node_control_and_the_timeline_share_a_single_target() {
 fn right_clicking_mute_or_solo_adds_one_row_without_latching_the_switch() {
     for (kind, scope) in [
         (NodeKind::Instrument, "node"),
+        (NodeKind::Oscillator, "node"),
         (NodeKind::Oscillator, "lane"),
     ] {
         for parameter in [Param::Mute, Param::Solo] {
