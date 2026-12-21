@@ -264,3 +264,64 @@ fn an_untrimmed_fractional_start_is_already_the_source_limit() {
         assert_eq!(session.project().audio_start_limit(&clip), clip.start);
     }
 }
+
+#[test]
+fn moved_and_copied_recordings_restore_zero_exactly_next_to_a_neighbor() {
+    for (tempo, copy, length) in [
+        (124., false, Time::new(5, 4)),
+        (124., true, Time::new(5, 4)),
+        (110., false, Time::new(5, 4)),
+        (110., true, Time::new(5, 4)),
+        (124., true, Time::new(4, 3)),
+    ] {
+        let (mut session, id, a, b) = player();
+        let voice = AudioPlacement::new(id, a, Time::ZERO, Time::ONE);
+        let neighbor = AudioPlacement::new(id, b, Time::ONE, length);
+        session
+            .execute(Compound(vec![
+                SetTempo(tempo),
+                AddAudioPlacement(voice.clone()),
+                AddAudioPlacement(neighbor.clone()),
+                Trim(voice.id, Time::new(1, 4), Time::ONE),
+            ]))
+            .unwrap();
+        let by = neighbor.end();
+        session
+            .execute(if copy {
+                CopyPlacements(vec![voice.id], by)
+            } else {
+                MovePlacements(vec![voice.id], by)
+            })
+            .unwrap();
+        let target = session.project().audio_placements[if copy { 2 } else { 0 }].clone();
+        assert_eq!(target.start, by + Time::new(1, 4));
+        session
+            .execute(Trim(target.id, neighbor.end(), target.end()))
+            .unwrap();
+        assert_eq!(
+            session
+                .project()
+                .audio_placement(target.id)
+                .unwrap()
+                .offset_nanos,
+            0
+        );
+        assert!(session.undo());
+        assert_eq!(session.project().audio_start_limit(&target), neighbor.end());
+        session
+            .execute(DeletePlacements(vec![neighbor.id]))
+            .unwrap();
+        if length == Time::new(5, 4) {
+            assert_eq!(session.project().audio_start_limit(&target), by);
+        }
+        assert!(
+            session
+                .execute(Trim(
+                    target.id,
+                    neighbor.end() - Time::new(1, 4),
+                    target.end()
+                ))
+                .is_err()
+        );
+    }
+}

@@ -19,18 +19,33 @@ impl Project {
             return clip.start;
         };
         let zero = start.saturating_sub(u128::from(clip.offset_nanos));
+        // Moving or copying a trimmed clip can shift the rounded endpoint
+        // difference by one nanosecond either way. Preserve an adjacent edge
+        // like 7/3 exactly, even when no decimal expansion can represent it.
+        if let Some(edge) = self
+            .audio_placements
+            .iter()
+            .filter(|p| p.player == clip.player && p.end() < clip.start)
+            .map(AudioPlacement::end)
+            .max()
+            .filter(|&t| nanos_at(t, seconds).is_ok_and(|at| at.abs_diff(zero) <= 1))
+        {
+            return edge;
+        }
         let bars = zero as f64 / 1e9 / seconds;
         let mut limit = clip.start;
-        // Prefer exact editor times (up to six decimal places). A manually
-        // entered nanosecond offset may need a finer fraction of a bar.
-        for scale in [1_000_000, 1_000_000_000, 1_000_000_000_000] {
+        // Prefer an editor time within that tolerance. Finer manual offsets
+        // must still match exactly.
+        for (scale, tolerance) in [(1_000_000, 1), (1_000_000_000, 0), (1_000_000_000_000, 0)] {
             let ticks = bars * scale as f64;
             if ticks >= i64::MAX as f64 {
                 break;
             }
             let nearest = Time::new(ticks.round() as i64, scale);
-            if nanos_at(nearest, seconds).ok() == Some(zero) {
-                return nearest.min(clip.start);
+            if nearest < clip.start
+                && nanos_at(nearest, seconds).is_ok_and(|at| at.abs_diff(zero) <= tolerance)
+            {
+                return nearest;
             }
             limit = limit.min(Time::new(ticks.ceil() as i64, scale));
         }
@@ -69,7 +84,11 @@ impl Project {
         let offset = slice.offset_nanos;
         slice.offset_nanos = if start < slice.start {
             // Moving a trimmed window can change the rounded difference by one.
-            (elapsed.saturating_sub(offset) <= 1).then(|| offset.saturating_sub(elapsed))
+            if elapsed.abs_diff(offset) <= 1 {
+                Some(0)
+            } else {
+                offset.checked_sub(elapsed)
+            }
         } else {
             offset.checked_add(elapsed)
         }

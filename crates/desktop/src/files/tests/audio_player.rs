@@ -423,3 +423,38 @@ fn audio_player_click_keeps_an_exact_grid_boundary_and_rounds_up_the_next_frame(
     place_by_click(201_601, Time::bars(2));
     place_by_click(201_600, Time::new(7, 4));
 }
+
+#[test]
+fn audio_player_restores_a_moved_clip_to_the_exact_end_of_its_neighbor() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let voice = diva_domain::AudioPlacement::new(player, a, Time::ZERO, Time::ONE);
+    let neighbor = diva_domain::AudioPlacement::new(player, b, Time::ONE, Time::new(5, 4));
+    let clip = format!("clip-{}", voice.id);
+    rt.update(|s, _| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetTempo(124.),
+            Command::AddAudioPlacement(voice.clone()),
+            Command::AddAudioPlacement(neighbor.clone()),
+        ])));
+    });
+    rt.frame(0.);
+    at(&mut rt, &clip, (0.02, 0.5), (0.25, 0.), false);
+    at(&mut rt, &clip, (0.5, 0.5), (3., 0.), false);
+    assert_eq!(
+        rt.state.project().audio_placement(voice.id).unwrap().start,
+        Time::new(5, 2)
+    );
+    at(&mut rt, &clip, (0.02, 0.5), (-0.4, 0.), false);
+    let restored = rt.state.project().audio_placement(voice.id).unwrap();
+    assert_eq!(
+        (restored.start, restored.offset_nanos),
+        (neighbor.end(), 0),
+        "{:?}",
+        rt.state.notice
+    );
+    assert_eq!(
+        rt.state.project().audio_placement(neighbor.id),
+        Some(&neighbor)
+    );
+}
