@@ -25,6 +25,10 @@ fn explicit_missing_device_leaves_an_editable_project_and_never_uses_default_spe
     assert!(!status.playing);
     assert!(status.device.is_none());
     assert!(status.error.is_some());
+    engine.play_from(Time::new(3, 4));
+    let status = engine.poll();
+    assert_eq!(status.position, 0.75);
+    assert!(!status.playing && status.device.is_none());
     engine.release();
     engine.pause();
     engine.reset_clip();

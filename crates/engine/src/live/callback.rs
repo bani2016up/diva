@@ -42,7 +42,10 @@ impl Callback {
         let Some(graph) = &mut self.graph else { return };
         let player = &mut graph.player;
         match action {
-            Action::Play => {
+            Action::Play | Action::PlayFrom(_) => {
+                if let Action::PlayFrom(at) = action {
+                    player.seek(at);
+                }
                 self.progress.report(None);
                 player.play();
             }
@@ -57,7 +60,11 @@ impl Callback {
             Action::ResetClip => graph.levels.reset_clip(),
             Action::Analysis(_) => unreachable!(),
         }
-        if matches!(action, Action::Stop | Action::Pause | Action::Seek(_)) || !player.active() {
+        if matches!(
+            action,
+            Action::Stop | Action::Pause | Action::Seek(_) | Action::PlayFrom(_)
+        ) || !player.active()
+        {
             self.feed.invalidate();
         }
     }

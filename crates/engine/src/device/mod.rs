@@ -158,7 +158,7 @@ impl<B: Backend> Host<B> {
             active.control.action(action)
         } else {
             match action {
-                Action::Seek(time) => {
+                Action::Seek(time) | Action::PlayFrom(time) => {
                     if let Some((p, _)) = &self.current {
                         self.status.position = time.clamp(Time::ZERO, p.length).as_f64();
                     }
@@ -243,8 +243,13 @@ impl AudioEngine {
     pub fn clear(&mut self) {
         self.host.clear()
     }
+    /// Resume at the current render position.
     pub fn play(&mut self) {
         self.host.action(Action::Play)
+    }
+    /// Seek and start in one callback command, even when the status display lags.
+    pub fn play_from(&mut self, at: Time) {
+        self.host.action(Action::PlayFrom(at))
     }
     pub fn pause(&mut self) {
         self.host.action(Action::Pause)

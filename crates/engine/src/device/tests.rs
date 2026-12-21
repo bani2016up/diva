@@ -266,6 +266,68 @@ fn actual_odd_sized_interleaved_buffers_map_only_the_selected_pair_and_report_ti
 }
 
 #[test]
+fn repeated_starts_retrigger_the_same_sample_even_when_pause_shares_a_callback() {
+    let mut host = Host::new(Fake::new(), usb());
+    let temp = tempdir().unwrap();
+    let (mut project, osc, instrument) = reference();
+    let path = collected(&mut project, instrument, temp.path());
+    host.update(&project, &PatchPaths::from([(instrument, path)]))
+        .unwrap();
+    // At 120 BPM the E4 attack is 130 frames after this marker, in block two.
+    let marker = Time::new(47_870, 96_000);
+    host.action(Action::Seek(marker));
+    for separate_pause in [false, true, false] {
+        host.action(Action::Pause);
+        if separate_pause {
+            tick(&mut host);
+            assert!(!host.poll().playing);
+        }
+        host.action(Action::PlayFrom(marker));
+        let output = &mut host.active.as_mut().unwrap().stream;
+        let mut data = [0i16; 256 * 4];
+        no_heap(|| output.render(&mut data));
+        let (frames, _) = data.as_chunks::<4>();
+        let first = frames.iter().position(|frame| frame[2] != 0);
+        assert_eq!(first, Some(130));
+        let status = host.poll();
+        assert_eq!(status.position, (47_870. + 256.) / 96_000.);
+        assert_eq!(status.midi[&osc][0].pitch, 64);
+        assert!(status.playing);
+        assert!(status.error.is_none());
+    }
+}
+
+#[test]
+fn start_from_a_marker_is_one_queue_action_and_obeys_loop_and_song_end() {
+    let mut host = Host::new(Fake::new(), usb());
+    let (mut p, _, _) = reference();
+    host.update(&p, &PatchPaths::new()).unwrap();
+    tick(&mut host);
+    let marker = Time::new(7, 8);
+    // Leave one command slot in the 64-entry audio queue.
+    for _ in 0..63 {
+        host.action(Action::Release);
+    }
+    host.action(Action::PlayFrom(marker));
+    tick(&mut host);
+    let status = host.poll();
+    assert!(status.error.is_none());
+    assert_eq!(status.position, marker.as_f64() + 128. / 96_000.);
+    host.action(Action::Seek(p.length));
+    tick(&mut host);
+    assert!(!host.poll().playing);
+    host.action(Action::PlayFrom(marker));
+    tick(&mut host);
+    assert_eq!(host.poll().position, marker.as_f64() + 128. / 96_000.);
+    p.loop_range.enabled = true;
+    p.loop_range.start = Time::ONE;
+    host.update(&p, &PatchPaths::new()).unwrap();
+    host.action(Action::PlayFrom(marker));
+    tick(&mut host);
+    assert_eq!(host.poll().position, 96_128. / 96_000.);
+}
+
+#[test]
 fn callback_observes_first_signal_even_after_a_silent_internal_block() {
     let mut host = Host::new(Fake::new(), usb());
     let temp = tempdir().unwrap();

@@ -61,6 +61,7 @@ pub struct AudioStatus {
 #[derive(Copy, Clone)]
 pub(crate) enum Action {
     Play,
+    PlayFrom(Time),
     Pause,
     Stop,
     Seek(Time),
