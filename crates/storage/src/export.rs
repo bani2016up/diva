@@ -96,7 +96,7 @@ impl ProjectFiles {
         let target = self.export_path(target, consent.replace)?;
         let parent = target.parent().expect("absolute export destination");
         update(&mut progress, 0.)?;
-        let DependencyReport { paths, issues } = self.check(project);
+        let DependencyReport { paths, issues, .. } = self.check(project);
         if !issues.is_empty() {
             return Err(StorageError::Unresolved(issues));
         }

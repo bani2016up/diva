@@ -509,3 +509,14 @@ fn horizontal_return_controls_clear_both_expanded_splitter_sockets_at_fit() {
         }
     }
 }
+
+#[test]
+fn command_delete_cannot_act_on_stale_focus_after_cancelling_a_route() {
+    let (mut rt, osc, inst, _) = oscillator_fixture();
+    click(&mut rt, &format!("out-{osc}-Out"));
+    click(&mut rt, &format!("header-{inst}"));
+    key(&mut rt, Key::Escape, Mods::NONE);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert!(rt.state.project().node(inst).is_some());
+    assert!(!rt.state.session.can_undo());
+}

@@ -22,9 +22,13 @@ impl PatchTarget {
 }
 
 fn bindings(p: &Project) -> impl Iterator<Item = (Id, Id)> + '_ {
-    p.nodes
-        .iter()
-        .filter_map(|n| Some((n.id, n.patch.as_ref()?.id)))
+    p.nodes.iter().flat_map(|node| {
+        node.patch
+            .iter()
+            .map(|patch| patch.id)
+            .chain(node.recordings.iter().copied())
+            .map(move |resource| (node.id, resource))
+    })
 }
 
 fn same_bindings(before: &Project, after: &Project) -> bool {

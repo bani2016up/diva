@@ -28,6 +28,31 @@ flowchart TB
 
 The first experiment can run the entire active plan on one audio thread. An offline test uses a separate renderer instance with its own state and requests blocks at its own pace.
 
+### Preparing recordings
+
+Run `inspect_recording` and `decode_recording` on a worker against a [project-owned copy](project.md#standalone-recordings).
+These checks apply to standalone recordings. [SFZ patches](instruments.md#first-personal-library) retain their existing sample checks before sfizz loads them.
+The [shared reader](../crates/engine/src/sampler/audio_file.rs) returns the native sample rate, frame count and mono or stereo layout.
+It accepts RIFF/WAVE PCM at 8, 16, 24 or 32 bits and IEEE float at 32 or 64 bits.
+It checks frame alignment and rejects nonfinite output, including values that overflow during conversion to `f32`.
+
+FLAC support follows Claxon 0.4.3. It decodes frames that specify 8, 12, 16, 20 or 24 bits per sample.
+It rejects 32-bit FLAC and frames that rely on `STREAMINFO` alone for their bit depth.
+Claxon verifies frame checksums. Diva [checks each frame](../crates/engine/src/sampler/audio_file/flac.rs) against `STREAMINFO` before passing its audio to a consumer.
+The rate, bit depth, channel count, size bounds and declared total sample count must agree.
+Check the [signed range](https://www.rfc-editor.org/rfc/rfc9639.html#section-5) of every reconstructed sample before hashing or scaling it.
+For example, an 8-bit channel must stay between −128 and 127 even after stereo reconstruction.
+Check consecutive frame numbers for fixed blocks and consecutive sample offsets for variable blocks.
+Only the final block may fall below the declared minimum. See [FLAC frame headers](https://www.rfc-editor.org/rfc/rfc9639.html#section-9.1).
+
+At end of stream, verify any nonzero `STREAMINFO` MD5 against the decoded PCM as specified by [RFC 9639 §8.2](https://www.rfc-editor.org/rfc/rfc9639.html#section-8.2).
+Use the original signed samples, interleaved by channel and sign-extended to whole little-endian bytes.
+An all-zero digest means the encoder omitted this check. Project asset verification still uses SHA-256 over the entire file.
+
+The reader passes up to 4,096 native-rate stereo frames per call, duplicating mono into both channels.
+Discard all provisional output if decoding fails. A consumer owns resampling, playback state and any buffering needed before rendering.
+A changed recording binding invalidates that node's processor even when another node keeps the same asset alive.
+
 ## One block of audio
 
 During playback, the audio system periodically calls a function to fill its next output buffer. This function is the **audio callback**. The device adapter asks the renderer for a block at a given start frame and frame count.
@@ -106,6 +131,14 @@ Input x ──┬── Effect with 240 frames of latency ──┬──▶ A
 ```
 
 At unity gain, A + B recovers the aligned input within floating-point precision. Compare before clipping. With zero technical latency, the usual rule is `B = x − A`. An intentional echo still appears in A and cancels in the sum.
+
+### External processors
+
+The [post-V1 VST3 adapter](vst3.md#discovery-and-rendering-contract) accepts prepared live and offline instances.
+The caller supplies transport, block-relative notes and the mixed input for an Effect.
+Read each audio output of one processing call before advancing the instance.
+Report technical latency and tail length separately. A failed block exposes no output.
+The [native fixture checks](verification/vst3.md) exercise this boundary independently of the V1 render plan.
 
 ## Changes during playback
 

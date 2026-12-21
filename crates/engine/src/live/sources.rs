@@ -96,6 +96,7 @@ impl Sources {
             };
             if prior.kind != node.kind
                 || prior.patch != node.patch
+                || prior.recordings != node.recordings
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;
@@ -114,5 +115,47 @@ impl Sources {
             reusable.insert(id, slot);
         }
         reusable
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{render::Plan, same_schedule};
+    use diva_domain::{Asset, AssetKind, Connection, Node, NodeKind, Port};
+
+    #[test]
+    fn changing_which_node_uses_a_recording_invalidates_only_that_processor() {
+        let mut old = Project::new("Takes");
+        let mut one = Node::new(NodeKind::Instrument, "Left", 0., 0.);
+        let mut two = Node::new(NodeKind::Instrument, "Right", 0., 0.);
+        let id = Id::new();
+        old.assets.push(Asset {
+            id,
+            kind: AssetKind::Recording,
+            path: format!("Assets/{id}/hit.wav"),
+            bytes: 48,
+            checksum: "a".repeat(64),
+            patches: vec![],
+        });
+        one.recordings.push(id);
+        two.recordings.push(id);
+        let (a, b) = (one.id, two.id);
+        old.connections.extend([
+            Connection::new(&one, Port::Out, old.master(), 0),
+            Connection::new(&two, Port::Out, old.master(), 0),
+        ]);
+        old.nodes.extend([one, two]);
+        let slots = Plan::new(&old, &PatchPaths::new(), 48_000, None)
+            .unwrap()
+            .slots();
+        let mut new = old.clone();
+        new.nodes[1].recordings.clear();
+        new.validate().unwrap();
+        let sources = Sources::default();
+        let reusable = sources.compatible(&new, &sources, &old, &slots);
+        assert!(reusable.contains_key(&b));
+        assert!(!reusable.contains_key(&a));
+        assert!(!same_schedule(&old, &new));
     }
 }

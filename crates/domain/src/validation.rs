@@ -299,6 +299,18 @@ impl Project {
                 "The patch definition is missing from the asset manifest",
             )?;
         }
+        let mut recordings = HashSet::new();
+        for node in self.nodes.iter().filter(|node| !node.recordings.is_empty()) {
+            require(
+                node.kind == NodeKind::Instrument && node.patch.is_none(),
+                "Choose a recording consumer without an SFZ patch",
+            )?;
+            require(
+                unique(&node.recordings),
+                "A node can load each recording only once",
+            )?;
+            recordings.extend(node.recordings.iter().copied());
+        }
         let mut paths = HashSet::new();
         for asset in &self.assets {
             require(
@@ -309,12 +321,22 @@ impl Project {
                 asset.checksum.len() == 64 && asset.checksum.bytes().all(|b| b.is_ascii_hexdigit()),
                 "Invalid SHA-256 asset checksum",
             )?;
+            if asset.kind == AssetKind::Recording {
+                require(
+                    asset.bytes > 0 && asset.patches.is_empty() && recordings.remove(&asset.id),
+                    "A recording needs audio data and a direct consumer",
+                )?;
+                continue;
+            }
             require(
                 !asset.patches.is_empty()
                     && unique(&asset.patches)
                     && asset.patches.iter().all(|id| patches.contains_key(id)),
                 "The asset must reference existing patches",
             )?;
+        }
+        if let Some(id) = recordings.into_iter().next() {
+            return Err(Error::Missing("recording", id));
         }
         for dependency in &self.requirements {
             require(

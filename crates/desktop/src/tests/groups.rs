@@ -125,3 +125,52 @@ fn foreground_lift_preserves_bright_green_and_brightens_deep_violet() {
         assert!((muted >> shift) & 255 > (0x9853d4 >> shift) & 255);
     }
 }
+
+#[test]
+fn command_delete_removes_selected_nodes_in_one_edit_and_preserves_master() {
+    let (mut rt, a, b, _) = group_fixture(true);
+    let master = rt.state.project().master().id;
+    let before = rt.state.project().clone();
+    click(&mut rt, &format!("header-{a}"));
+    modifiers(&mut rt, Mods::SHIFT);
+    for id in [b, master] {
+        click(&mut rt, &format!("header-{id}"));
+    }
+    modifiers(&mut rt, Mods::NONE);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    let p = rt.state.project();
+    assert_eq!(p.nodes.len(), 1);
+    assert_eq!(p.master().id, master);
+    assert!(p.groups.is_empty() && p.connections.is_empty());
+    assert_eq!(rt.state.session.revision(), 1);
+    key(&mut rt, Key::Delete, Mods::CMD);
+    assert_eq!(rt.state.session.revision(), 1);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.project().nodes.len(), 1);
+    click(&mut rt, &format!("header-{master}"));
+    key(&mut rt, Key::Delete, Mods::CMD);
+    assert_eq!(rt.state.project().master().id, master);
+    assert!(rt.state.notice.is_none());
+}
+
+#[test]
+fn command_delete_cannot_act_on_a_former_member_after_group_creation() {
+    let (mut rt, a, b, _) = group_fixture(false);
+    modifiers(&mut rt, Mods::SHIFT);
+    for id in [a, b] {
+        click(&mut rt, &format!("header-{id}"));
+    }
+    modifiers(&mut rt, Mods::NONE);
+    key(&mut rt, Key::Command('g'), Mods::CMD);
+    assert_eq!(rt.state.project().groups.len(), 1);
+    assert!(rt.find("palette").is_some());
+    key(&mut rt, Key::Tab, Mods::NONE);
+    key_event_escape(&mut rt);
+    assert!(rt.find("palette").is_none());
+    let grouped = rt.state.project().clone();
+    key(&mut rt, Key::Home, Mods::NONE);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert_eq!(rt.state.project(), &grouped);
+}
