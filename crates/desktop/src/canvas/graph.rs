@@ -178,7 +178,17 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
         .size(rect.w - 2., header)
         .fill(rgb(RAISED))
         .child(title);
-    frame = frame.child(grip(bar, id)).focusable(true);
+    // Rune's click slop is per axis. Even a diagonal double click must stay
+    // inside the three-point drag threshold.
+    let bar =
+        grip(bar, id)
+            .click_slop(2.)
+            .on_double_press(move |s: &mut Workspace, tx: &mut Tx| {
+                if tx.mods() == rune::Mods::NONE && s.canvas.members == [id] {
+                    focus(s, tx);
+                }
+            });
+    frame = frame.child(bar).focusable(true);
     if node.kind == NodeKind::Instrument {
         frame = frame.child(
             button(format!("swatch-{id}"), "Instrument color")

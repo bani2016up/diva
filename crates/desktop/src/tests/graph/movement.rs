@@ -29,6 +29,51 @@ fn bounds(rt: &Runtime<Workspace>, id: Id) -> [f32; 4] {
 }
 
 #[test]
+fn only_a_deliberate_double_click_on_the_free_title_centers_a_node() {
+    let (mut rt, id) = oscillator_at(0.65);
+    let camera = rt.state.canvas.camera();
+    let [x, y, w, h] = bounds(&rt, id);
+    for (u, v) in [(x + w / 2., y + h + 1.), (x + 0.75 * w, y + 10.)] {
+        rt.pointer_down(u, v);
+        rt.pointer_up(u, v);
+        rt.frame(0.);
+        rt.pointer_down(u, v);
+        rt.frame(0.);
+        assert_eq!(rt.state.canvas.camera(), camera);
+        rt.pointer_up(u, v);
+        rt.frame(0.);
+        if v > y + h {
+            assert_eq!(rt.state.canvas.camera(), camera);
+        }
+    }
+    assert!(rt.state.canvas.camera().zoom > camera.zoom);
+    key_event_escape(&mut rt);
+    assert_eq!(rt.state.canvas.camera(), camera);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn dragging_or_cancelling_the_second_title_press_never_frames_the_node() {
+    for delta in [(3., 0.), (2.5, 2.5), (42., 33.), (0., 0.)] {
+        let (mut rt, id) = oscillator_at(0.5);
+        let camera = rt.state.canvas.camera();
+        let title = format!("header-{id}");
+        click(&mut rt, &title);
+        let (x, y) = rt.find(&title).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + delta.0, y + delta.1);
+        rt.frame(0.);
+        if delta == (0., 0.) {
+            key_event_escape(&mut rt);
+        }
+        rt.pointer_up(x + delta.0, y + delta.1);
+        rt.frame(0.);
+        assert_eq!(rt.state.canvas.camera(), camera, "{delta:?}");
+        assert_eq!(rt.state.session.can_undo(), delta != (0., 0.));
+    }
+}
+
+#[test]
 fn a_neighbors_outer_grip_does_not_cover_fit_on_a_tiny_node() {
     let mut p = Project::new("Compact");
     let left = Node::new(NodeKind::Effect(Effect::Delay), "Delay", 100., 100.);
