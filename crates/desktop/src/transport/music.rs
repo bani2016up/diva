@@ -194,6 +194,11 @@ impl Workspace {
                     }));
                 }),
             );
+        controls = controls.child(if layout.width >= 1350. {
+            self.pulse_indicator(40., 7.).absolute(meter_x + 155., 10.)
+        } else {
+            self.pulse_indicator(50., 2.).absolute(meter_x + 95., 30.)
+        });
         if compact {
             controls = controls.child(
                 tool("scale-options", "Root note and scale", DOWN, false)

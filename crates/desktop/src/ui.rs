@@ -67,7 +67,7 @@ pub const DOWN: &str = "M6 9l6 6 6-6";
 
 pub fn icon(path: &'static str, size: f32, color: Color) -> El {
     let mut shape = Shape::new();
-    if matches!(path, POINTER | START) {
+    if matches!(path, POINTER | START | PLAY | STOP | PAUSE) {
         shape = shape.fill_svg(path, color);
     }
     shape = shape.stroke_svg(path, 1.8, LineCap::Round, color);
@@ -165,3 +165,6 @@ pub const SIGNALS: &str = "M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-10v6";
 pub const MAGNET: &str = "M4 4h5v9a3 3 0 0 0 6 0V4h5v9a8 8 0 0 1-16 0ZM4 8h5m6 0h5";
 pub const TRASH: &str = "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7";
 pub const CURVE: &str = "M2 17h4v-4H2ZM18 11h4V7h-4ZM6 15C13 15 11 9 18 9";
+pub const PLAY: &str = "M6.5 4.5v15L19 12Z";
+pub const STOP: &str = "M5.5 5.5H18.5V18.5H5.5Z";
+pub const PAUSE: &str = "M6 5h4v14H6ZM14 5h4v14h-4Z";

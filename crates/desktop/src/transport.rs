@@ -6,6 +6,7 @@ use crate::ui::*;
 use diva_domain::{Command, LoopRange, Meter, Rhythm, Time};
 
 mod music;
+mod playback;
 use rune::{El, Key, KeyEvent, TextStyle, Tx, text_input};
 use std::collections::VecDeque;
 
@@ -257,6 +258,7 @@ impl Workspace {
 
     pub fn seek(&mut self, time: Time) {
         self.transport.cursor = time.clamp(Time::ZERO, self.project().length);
+        self.flush_activity();
         self.piano
             .reveal(self.session.project(), self.transport.cursor);
     }
@@ -273,6 +275,11 @@ impl Workspace {
         }
         if tx.text_focused() {
             return false;
+        }
+        if matches!(&event.key,Key::Text(c) if c==" ") {
+            tx.instant();
+            self.play_pause();
+            return true;
         }
         if event.is_command('l') {
             self.loop_selection();
@@ -300,6 +307,7 @@ impl Workspace {
                     .absolute(x, 8.)
                     .on_press(|s: &mut Workspace| s.seek(Time::ZERO)),
             )
+            .child(self.playback_controls().absolute(x + 36., 8.))
             .child(Field::Position.show(self, 104.).absolute(x + 125., 8.))
             .child(
                 tool("follow", "Follow playback", FOLLOW, self.transport.follow)
