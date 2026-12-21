@@ -1,6 +1,6 @@
 use crate::{
     Workspace, application,
-    tests::{click, key, piano::keyboard, project_window, run_workspace},
+    tests::{click, key, modifiers, piano::keyboard, project_window, run_workspace},
 };
 use diva_domain::{Connection, Effect, Node, NodeKind, Port, Project, Time};
 use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
@@ -479,5 +479,34 @@ fn keyboard_focus_stays_inside_the_first_middle_and_last_canvas_choices() {
                 assert!(contrast(x, y), "{key_name} at ({x},{y}) in {w}×{h}");
             }
         }
+    }
+}
+
+#[test]
+fn shift_selection_and_project_replacement_preserve_pointer_ownership() {
+    let mut rt = project_window(Project::new("First"));
+    for title in ["First", "Second"] {
+        if title == "Second" {
+            rt.update(|s, tx| {
+                s.replace_project(Project::new("Second"), Time::ZERO);
+                tx.instant();
+            });
+            rt.frame(0.);
+        }
+        let master = rt.state.project().master().id;
+        let (x, y) = rt.find(&format!("header-{master}")).unwrap();
+        rt.pointer_move(x, y);
+        modifiers(&mut rt, Mods::SHIFT);
+        rt.pointer_down(x, y);
+        rt.frame(0.);
+        shift_a(&mut rt);
+        assert!(rt.find("menu").is_none(), "{title}");
+        rt.pointer_up(x, y);
+        rt.frame(0.);
+        modifiers(&mut rt, Mods::NONE);
+        assert_eq!(rt.state.canvas.members, [master]);
+        shift_a(&mut rt);
+        assert!(rt.find("add-osc").is_some());
+        key(&mut rt, Key::Escape, Mods::NONE);
     }
 }

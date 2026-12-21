@@ -148,15 +148,13 @@ fn hotkeys_pan_and_restore_the_exact_anchor() {
 }
 
 pub(crate) fn project_window(project: diva_domain::Project) -> Runtime<Workspace> {
-    let mut rt = application()
-        .with_state(Workspace::for_project(project))
-        .headless_runtime(
-            (1512., 982.),
-            Env {
-                system_dark: true,
-                scale: 2.,
-            },
-        );
+    let mut rt = application_for(Workspace::for_project(project)).headless_runtime(
+        (1512., 982.),
+        Env {
+            system_dark: true,
+            scale: 2.,
+        },
+    );
     rt.frame(0.);
     rt
 }
@@ -318,7 +316,7 @@ fn enter(rt: &mut Runtime<Workspace>, value: &str) {
 
 mod groups;
 
-fn modifiers(rt: &mut Runtime<Workspace>, mods: rune::Mods) {
+pub(crate) fn modifiers(rt: &mut Runtime<Workspace>, mods: rune::Mods) {
     rt.physical_key_input_with_modifier(rune::PhysicalInput::Modifiers(mods), None, None, None);
     rt.frame(0.);
 }
