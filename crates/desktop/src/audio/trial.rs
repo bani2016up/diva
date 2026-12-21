@@ -300,6 +300,7 @@ fn save_frame(window: &mut Window, name: &str) {
 }
 
 fn live_frame(window: &mut Window, source: Id) {
+    window.runtime_mut().pointer_move(2., 2.);
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         std::thread::sleep(Duration::from_millis(32));
@@ -307,6 +308,7 @@ fn live_frame(window: &mut Window, source: Id) {
         let s = window.state();
         let status = &s.status;
         if status.playing
+            && status.midi.values().filter(|held| !held.is_empty()).count() == 3
             && !status.master.spectrum_db.is_empty()
             && status.master.peak_db.iter().any(|d| *d > -60.)
             && status
@@ -343,8 +345,25 @@ fn capture_workspace() {
         .expect("BlackHole 2ch must be available");
     let mut s = Workspace::demo("Night Drive");
     assert!(s.files.ready());
-    let fixture = Fixture::new(&s);
+    let fixture = Fixture {
+        start: Time::bars(12),
+        ..Fixture::new(&s)
+    };
     let source = fixture.source;
+    let sources: Vec<_> = s
+        .project()
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Oscillator)
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(sources.len(), 3);
+    for id in &sources {
+        assert!(
+            s.project().active_placement(*id, fixture.start).is_some(),
+            "every branch needs an active placement at the overview cue"
+        );
+    }
     let group = s
         .project()
         .groups
@@ -371,6 +390,19 @@ fn capture_workspace() {
     window.step_frame().unwrap();
     fixture.set_up(&mut window, Analysis::All, Load::Playback);
     live_frame(&mut window, source);
+    for id in sources {
+        let p = window
+            .state()
+            .project()
+            .active_placement(id, window.state().transport.cursor)
+            .unwrap();
+        assert!(
+            window
+                .runtime()
+                .find(&format!("current-{}", p.id))
+                .is_some()
+        );
+    }
     save_frame(&mut window, "night-drive");
     press(window.runtime_mut(), &format!("header-{source}"));
     live_frame(&mut window, source);
@@ -398,6 +430,7 @@ fn capture_workspace() {
     press(window.runtime_mut(), &format!("header-{instrument}"));
     window.step_frame().unwrap();
     press(window.runtime_mut(), &format!("sound-{instrument}"));
+    window.runtime_mut().pointer_move(2., 2.);
     window.step_frame().unwrap();
     assert!(window.runtime().find("sounds-Drums").is_some());
     save_frame(&mut window, "sounds");
