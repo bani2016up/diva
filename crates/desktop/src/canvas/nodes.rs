@@ -88,6 +88,7 @@ impl Workspace {
         self.canvas.pan_tool = false;
         self.selected.clear();
         self.canvas.members.clear();
+        self.canvas.members.push(id);
     }
 
     pub fn focused_frame(&self, tx: &Tx) -> Option<Id> {
@@ -99,7 +100,19 @@ impl Workspace {
             .map(|node| node.id)
     }
 
-    pub fn delete_node_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    pub fn frame_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if event.key == Key::Enter
+            && event.mods == rune::Mods::NONE
+            && let Some(id) = self.focused_frame(tx)
+            && !self.pointer_held.get()
+            && !self.canvas.pan_tool
+            && !self.canvas.routing.connecting()
+            && self.preview.is_none()
+        {
+            self.canvas.members.clear();
+            self.canvas.members.push(id);
+            return true;
+        }
         if !matches!(event.key, Key::Backspace | Key::Delete) {
             return false;
         }
@@ -124,18 +137,15 @@ impl Workspace {
         let Some(active) = self.focused_frame(tx) else {
             return true;
         };
-        let ids = if self.canvas.members.contains(&active) {
-            self.canvas.members.as_slice()
-        } else if tx.focus_visible() {
-            // Tab navigation and a new Library insertion show a keyboard ring.
-            std::slice::from_ref(&active)
-        } else {
-            // Rune can restore a former frame after a modal closes. A hidden
-            // focus path must never stand in for a cleared canvas selection.
+        // A modal can restore an old focus path. Navigation alone must never
+        // stand in for an explicit, highlighted canvas selection.
+        if !self.canvas.members.contains(&active) {
             return true;
-        };
+        }
         let master = self.project().master().id;
-        let edits: Vec<_> = ids
+        let edits: Vec<_> = self
+            .canvas
+            .members
             .iter()
             .copied()
             .filter(|id| *id != master)

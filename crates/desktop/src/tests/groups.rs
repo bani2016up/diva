@@ -166,9 +166,11 @@ fn command_delete_cannot_act_on_a_former_member_after_group_creation() {
     key(&mut rt, Key::Command('g'), Mods::CMD);
     assert_eq!(rt.state.project().groups.len(), 1);
     assert!(rt.find("palette").is_some());
+    key(&mut rt, Key::Tab, Mods::NONE);
     key_event_escape(&mut rt);
     assert!(rt.find("palette").is_none());
     let grouped = rt.state.project().clone();
+    key(&mut rt, Key::Home, Mods::NONE);
     key(&mut rt, Key::Backspace, Mods::CMD);
     assert_eq!(rt.state.project(), &grouped);
 }

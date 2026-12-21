@@ -456,3 +456,16 @@ fn command_delete_escape_releases_only_frame_focus_and_keeps_a_fader_editable() 
     key(&mut rt, Key::Backspace, Mods::CMD | Mods::LOGO);
     assert!(rt.state.project().node(id).is_some());
 }
+
+#[test]
+fn command_delete_needs_an_explicit_selection_after_keyboard_navigation() {
+    use rune::{Key, Mods};
+    let (mut rt, id) = super::processors::processor(NodeKind::Instrument);
+    rt.update(|_, tx| tx.focus(format!("node-{id}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Delete, Mods::CMD);
+    assert!(rt.state.project().node(id).is_some());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    key(&mut rt, Key::Delete, Mods::CMD);
+    assert!(rt.state.project().node(id).is_none());
+}

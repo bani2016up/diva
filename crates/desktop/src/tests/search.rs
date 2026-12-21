@@ -65,6 +65,7 @@ fn command_delete_cannot_return_to_a_different_node_after_accepting_search() {
     key(&mut rt, Key::Enter, Mods::NONE);
     assert!(rt.find("menu-filter").is_none());
     assert!(rt.find("back-to-graph").is_some());
+    key(&mut rt, Key::Home, Mods::NONE);
     key(&mut rt, Key::Backspace, Mods::CMD);
     assert!(rt.state.project().node(id).is_some());
 }
