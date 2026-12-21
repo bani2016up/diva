@@ -245,6 +245,7 @@ dependencies = [
  "diva-domain",
  "diva-engine",
  "diva-sfz",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",

@@ -1,0 +1,208 @@
+use diva_domain::{Command, Node, NodeKind, Project, Session};
+use diva_storage::{MANIFEST, ProjectFiles, StorageError};
+use std::fs;
+use tempfile::tempdir;
+
+#[test]
+fn autosave_keeps_the_latest_hundred_distinct_commits_and_leaves_other_files_alone() {
+    let dir = tempdir().unwrap();
+    let (files, mut project) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&project).unwrap();
+    let manifest = files.root().unwrap().join(MANIFEST);
+    let initial = fs::read(&manifest).unwrap();
+    let mut first = None;
+    for n in 1..=101 {
+        project.name = format!("Take {n}");
+        let snapshot = files.autosave(&project, 100, || false).unwrap().unwrap();
+        assert_eq!(
+            snapshot.path.parent().unwrap(),
+            files.root().unwrap().join("Autosave")
+        );
+        assert!(snapshot.timestamp_ms > 0);
+        if n == 1 {
+            first = Some(snapshot.path.clone());
+            fs::write(snapshot.path.with_file_name("readme.txt"), "keep").unwrap();
+            fs::write(
+                snapshot.path.with_file_name("unfinished.pending"),
+                "staging",
+            )
+            .unwrap();
+        }
+    }
+    let (reopened, manual) = ProjectFiles::open(&manifest).unwrap();
+    assert_eq!(manual.name, "Song");
+    assert_eq!(fs::read(&manifest).unwrap(), initial);
+    assert!(!first.unwrap().exists());
+    let snapshots = reopened.autosaves(project.id).unwrap();
+    assert_eq!(snapshots.len(), 100);
+    assert_eq!(
+        ProjectFiles::open(&snapshots[0].path).unwrap().1.name,
+        "Take 101"
+    );
+    assert_eq!(
+        ProjectFiles::open(&snapshots[99].path).unwrap().1.name,
+        "Take 2"
+    );
+    assert!(
+        reopened
+            .autosave(&project, 100, || false)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        fs::read_to_string(snapshots[0].path.with_file_name("readme.txt")).unwrap(),
+        "keep"
+    );
+    assert!(
+        snapshots[0]
+            .path
+            .with_file_name("unfinished.pending")
+            .is_file()
+    );
+    project.name = "Reduced".into();
+    reopened.autosave(&project, 2, || false).unwrap();
+    assert_eq!(reopened.autosaves(project.id).unwrap().len(), 2);
+}
+
+#[test]
+fn autosave_cancel_before_publication_preserves_the_manual_save_and_prior_revisions() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.bpm = 123.;
+    let prior = files.autosave(&p, 1, || false).unwrap().unwrap();
+    p.bpm = 132.;
+    let mut calls = 0;
+    let result = files.autosave(&p, 1, || {
+        calls += 1;
+        calls == 2
+    });
+    assert!(matches!(result, Err(StorageError::Cancelled)));
+    assert_eq!(files.autosaves(p.id).unwrap(), vec![prior.clone()]);
+    assert_eq!(ProjectFiles::open(&prior.path).unwrap().1.bpm, 123.);
+    assert_ne!(
+        ProjectFiles::open(files.root().unwrap()).unwrap().1.bpm,
+        132.
+    );
+    assert!(files.autosave(&p, 0, || false).is_err());
+    assert!(prior.path.exists());
+}
+
+#[test]
+fn autosave_requires_a_local_snapshot_directory_and_the_matching_project_identity() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    assert!(
+        files
+            .autosave(&Project::new("Other"), 100, || false)
+            .is_err()
+    );
+    p.bpm = 117.;
+    let outside = tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), files.root().unwrap().join("Autosave")).unwrap();
+    assert!(files.autosave(&p, 100, || false).is_err());
+    assert!(files.autosaves(p.id).is_err());
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn autosave_reuses_project_assets_and_the_old_bank_survives_replacement_and_transfer() {
+    let dir = tempdir().unwrap();
+    let (mut files, p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    let mut session = Session::new(p).unwrap();
+    let instrument = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+    let id = instrument.id;
+    session.execute(Command::AddNode(instrument)).unwrap();
+    let library = tempdir().unwrap();
+    let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    fs::copy(sample, library.path().join("tone.wav")).unwrap();
+    let definition = library.path().join("tone.sfz");
+    let replace = |files: &mut ProjectFiles, session: &mut Session, pitch: u8| {
+        fs::write(&definition, format!("<region> key={pitch} sample=tone.wav")).unwrap();
+        let (patch, assets) = files.collect(&definition, "Instrument", "1").unwrap();
+        session
+            .execute(Command::SetPatch(id, patch, assets))
+            .unwrap();
+    };
+    replace(&mut files, &mut session, 60);
+    let old = session.snapshot();
+    let first = files.autosave(&old, 3, || false).unwrap().unwrap();
+    let first_asset = files.root().unwrap().join(&old.assets[0].path);
+    let meta = fs::metadata(&first_asset).unwrap();
+    session.execute(Command::SetTempo(141.)).unwrap();
+    files.autosave(session.project(), 3, || false).unwrap();
+    assert_eq!(
+        meta.modified().unwrap(),
+        fs::metadata(&first_asset).unwrap().modified().unwrap()
+    );
+    assert!(
+        fs::read_dir(first.path.parent().unwrap())
+            .unwrap()
+            .all(|e| e.unwrap().file_type().unwrap().is_file())
+    );
+    replace(&mut files, &mut session, 72);
+    drop(library);
+    files.autosave(session.project(), 3, || false).unwrap();
+    assert!(session.is_dirty() && session.can_undo());
+    files.save(session.project()).unwrap();
+    assert!(session.undo());
+    assert!(files.check(session.project()).is_ready());
+    let moved = dir.path().join("Another Mac");
+    fs::rename(files.root().unwrap(), &moved).unwrap();
+    drop(files);
+    let (recovered, project) =
+        ProjectFiles::open(&moved.join("Autosave").join(first.path.file_name().unwrap())).unwrap();
+    assert_eq!(recovered.root().unwrap(), moved.canonicalize().unwrap());
+    assert_eq!(&project, &*old);
+    assert!(recovered.check(&project).is_ready());
+    assert_ne!(ProjectFiles::open(&moved).unwrap().1, project);
+    let backup = fs::read(moved.join("Autosave").join(first.path.file_name().unwrap())).unwrap();
+    recovered.save(&project).unwrap();
+    assert_eq!(ProjectFiles::open(&moved).unwrap().1, project);
+    assert_eq!(
+        fs::read(moved.join("Autosave").join(first.path.file_name().unwrap())).unwrap(),
+        backup
+    );
+}
+
+#[test]
+fn autosave_compares_with_the_most_recent_manual_or_automatic_save() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    assert!(files.autosave(&p, 5, || false).unwrap().is_none());
+    p.name = "Keep".into();
+    files.autosave(&p, 5, || false).unwrap().unwrap();
+    p.name = "Manual".into();
+    files.save(&p).unwrap();
+    let (files, _) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert!(files.autosave(&p, 5, || false).unwrap().is_none());
+    p.name = "Keep".into();
+    let newer = files.autosave(&p, 5, || false).unwrap().unwrap();
+    assert_eq!(files.autosaves(p.id).unwrap()[0], newer);
+    assert_eq!(files.autosaves(p.id).unwrap().len(), 2);
+}
+
+#[test]
+fn autosave_never_publishes_or_rotates_a_mismatched_staged_manifest() {
+    let dir = tempdir().unwrap();
+    let (files, mut project) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    project.name = "First".into();
+    let previous = files.autosave(&project, 1, || false).unwrap().unwrap();
+    fs::write(
+        previous.path.with_file_name("Diva-incomplete.diva.json"),
+        b"{",
+    )
+    .unwrap();
+    let bytes = fs::read(&previous.path).unwrap();
+    let mut invalid = project.clone();
+    invalid.bpm = f64::INFINITY;
+    assert!(files.autosave(&invalid, 1, || false).is_err());
+    assert_eq!(files.autosaves(project.id).unwrap(), vec![previous.clone()]);
+    assert_eq!(fs::read(&previous.path).unwrap(), bytes);
+    assert_eq!(ProjectFiles::open(&previous.path).unwrap().1, project);
+    assert!(!files.root().unwrap().join(MANIFEST).exists());
+}

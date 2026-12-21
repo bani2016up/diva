@@ -1,0 +1,248 @@
+//! Immutable, project-relative copies. The manual manifest remains under explicit Save.
+use super::*;
+
+const DIRECTORY: &str = "Autosave";
+const SUFFIX: &str = ".diva.json";
+
+/// The sequence orders successful publications even if the wall clock moves backwards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Autosave {
+    pub path: PathBuf,
+    pub sequence: u64,
+    pub timestamp_ms: u64,
+}
+
+impl Autosave {
+    fn parse(path: &Path, id: Id) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
+        let fields = name
+            .strip_prefix(&format!("Diva-{id}-"))?
+            .strip_suffix(SUFFIX)?;
+        let (order, stamp) = fields.split_once('-')?;
+        if order.len() != 20
+            || stamp.len() != 20
+            || !order
+                .bytes()
+                .chain(stamp.bytes())
+                .all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        Some(Self {
+            path: path.to_owned(),
+            sequence: order.parse().ok()?,
+            timestamp_ms: stamp.parse().ok()?,
+        })
+    }
+}
+
+// Opening an autosave resolves Assets/ from the parent project. Explicit Save targets
+// project.diva.json only if it belongs to the same song. Never overwrite a backup.
+pub(super) fn open_location(path: PathBuf, id: Id) -> Result<(PathBuf, PathBuf, bool)> {
+    let parent = path.parent().expect("manifest has a parent");
+    if parent.file_name() != Some(DIRECTORY.as_ref())
+        || !path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|s| s.starts_with("Diva-") && s.ends_with(SUFFIX))
+    {
+        return Ok((parent.to_owned(), path, true));
+    }
+    if Autosave::parse(&path, id).is_none() {
+        return Err(StorageError::Invalid(
+            "This autosave belongs to another project",
+        ));
+    }
+    let root = parent
+        .parent()
+        .ok_or_else(|| StorageError::UnsafePath(path.clone()))?;
+    let manifest = root.join(MANIFEST);
+    let exists = matching_manifest(&manifest, id)?;
+    Ok((root.to_owned(), manifest, exists))
+}
+
+fn matching_manifest(path: &Path, id: Id) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => Err(StorageError::UnsafePath(path.into())),
+        Ok(_) if read_manifest(path)?.id != id => Err(StorageError::Invalid(
+            "The folder now contains a different project",
+        )),
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn directory(root: &Path, create: bool) -> Result<Option<PathBuf>> {
+    if root.canonicalize()? != root {
+        return Err(StorageError::UnsafePath(root.into()));
+    }
+    let path = root.join(DIRECTORY);
+    if create
+        && let Err(e) = fs::create_dir(&path)
+        && e.kind() != std::io::ErrorKind::AlreadyExists
+    {
+        return Err(e.into());
+    }
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok(Some(path)),
+        Ok(_) => Err(StorageError::UnsafePath(path)),
+        Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+impl ProjectFiles {
+    /// Newest first. Ignore unrelated files, symlinks and unpublished temporary files.
+    pub fn autosaves(&self, id: Id) -> Result<Vec<Autosave>> {
+        let Some(root) = self.root() else {
+            return Ok(Vec::new());
+        };
+        let Some(dir) = directory(root, false)? else {
+            return Ok(Vec::new());
+        };
+        let mut result = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file()
+                && let Some(s) = Autosave::parse(&entry.path(), id)
+            {
+                result.push(s);
+            }
+        }
+        result.sort_unstable_by_key(|s| std::cmp::Reverse((s.sequence, s.timestamp_ms)));
+        Ok(result)
+    }
+
+    /// Returns None when the newest snapshot already contains these edits.
+    pub fn autosave(
+        &self,
+        project: &Project,
+        keep: usize,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Option<Autosave>> {
+        self.autosave_with(project, keep, cancelled, write_manifest)
+    }
+
+    fn autosave_with(
+        &self,
+        project: &Project,
+        keep: usize,
+        mut cancelled: impl FnMut() -> bool,
+        write: impl FnOnce(&mut File, &Project, SaveOrder) -> Result<()>,
+    ) -> Result<Option<Autosave>> {
+        if keep == 0 {
+            return Err(StorageError::Invalid("Keep at least one autosave"));
+        }
+        let loc = self
+            .location
+            .as_ref()
+            .ok_or(StorageError::Invalid("Choose a project folder first"))?;
+        if loc.project_id != project.id {
+            return Err(StorageError::Invalid("Cannot autosave another song here"));
+        }
+        if cancelled() {
+            return Err(StorageError::Cancelled);
+        }
+        project.validate()?;
+        check_paths(project, &loc.root)?;
+        let mut publication = loc.publication.lock().expect("file worker");
+        let manual = if matching_manifest(&loc.manifest, project.id)? {
+            Some(read_order(&loc.manifest)?.save_sequence)
+        } else {
+            None
+        };
+        let older = self.autosaves(project.id)?;
+        let last_auto = older.first().map_or(0, |s| s.sequence);
+        let latest = if manual.is_some_and(|n| n >= last_auto) {
+            Some(&loc.manifest)
+        } else {
+            older.first().map(|s| &s.path)
+        };
+        if let Some(path) = latest
+            && read_manifest(path).is_ok_and(|copy| copy == *project)
+        {
+            return Ok(None);
+        }
+        let order = SaveOrder::next(
+            last_auto
+                .max(manual.unwrap_or(0))
+                .max(publication.last_order),
+        )?;
+        let sequence = order.save_sequence;
+        let timestamp_ms = order.saved_at_ms;
+        let dir = directory(&loc.root, true)?.expect("created directory");
+        self.install_assets(project, &publication, &loc.root, &mut cancelled)?;
+        for asset in &project.assets {
+            if cancelled() {
+                return Err(StorageError::Cancelled);
+            }
+            verify(asset, &safe_path(&loc.root, &asset.path)?)?;
+        }
+        let temp = stage_manifest(&dir, project, order, write)?;
+        if cancelled() {
+            return Err(StorageError::Cancelled);
+        }
+        let path = dir.join(format!(
+            "Diva-{}-{sequence:020}-{timestamp_ms:020}{SUFFIX}",
+            project.id
+        ));
+        temp.persist_noclobber(&path)?;
+        publication.last_order = sequence;
+        publication
+            .installed
+            .extend(project.assets.iter().map(|a| (a.id, a.clone())));
+        // Rotate only complete snapshots of this project. Assets stay available for
+        // earlier revisions, references held in Undo, and the manual manifest.
+        let mut retained = 1;
+        for previous in older {
+            if read_manifest(&previous.path).is_ok_and(|p| p.id == project.id) {
+                if retained >= keep {
+                    fs::remove_file(previous.path)?;
+                }
+                retained += 1;
+            }
+        }
+        Ok(Some(Autosave {
+            path,
+            sequence,
+            timestamp_ms,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn autosave_storage_full_after_a_partial_write_keeps_the_old_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        files.save(&p).unwrap();
+        p.name = "One".into();
+        let first = files.autosave(&p, 1, || false).unwrap().unwrap();
+        p.name = "Two".into();
+        let error = files
+            .autosave_with(
+                &p,
+                1,
+                || false,
+                |temp, _, _| {
+                    temp.write_all(b"{")?;
+                    Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into())
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(error,StorageError::Io(e) if e.kind()==std::io::ErrorKind::StorageFull));
+        assert_eq!(files.autosaves(p.id).unwrap(), vec![first.clone()]);
+        assert_eq!(
+            fs::read_dir(first.path.parent().unwrap()).unwrap().count(),
+            1
+        );
+        assert_eq!(ProjectFiles::open(&first.path).unwrap().1.name, "One");
+        assert_eq!(
+            ProjectFiles::open(files.root().unwrap()).unwrap().1.name,
+            "Song"
+        );
+    }
+}

@@ -1,12 +1,17 @@
 use crate::assets::{check_paths, copy_verified, safe_path, verify, verify_bank};
 use crate::{Result, StorageError};
 use diva_domain::{Asset, Id, Project};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::{NamedTempFile, TempDir};
+
+mod autosave;
+pub use autosave::Autosave;
 
 pub const MANIFEST: &str = "project.diva.json";
 
@@ -50,6 +55,7 @@ impl Source {
 struct Location {
     root: PathBuf,
     manifest: PathBuf,
+    project_id: Id,
     publication: Arc<Mutex<Publication>>,
 }
 
@@ -58,9 +64,10 @@ struct Publication {
     // Never fall back to a temporary copy when the musician has lost a saved asset.
     installed: HashMap<Id, Asset>,
     exists: bool,
+    last_order: u64,
 }
 
-fn destination(parent: &Path, name: &str) -> Result<Location> {
+fn destination(parent: &Path, name: &str, project_id: Id) -> Result<Location> {
     if name.trim().is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', ':', '\0'])
     {
         return Err(StorageError::Invalid("Enter a single project folder name"));
@@ -80,6 +87,7 @@ fn destination(parent: &Path, name: &str) -> Result<Location> {
     Ok(Location {
         manifest: root.join(MANIFEST),
         root,
+        project_id,
         publication: Arc::default(),
     })
 }
@@ -96,11 +104,12 @@ impl ProjectFiles {
     }
 
     pub fn create(parent: &Path, name: &str) -> Result<(Self, Project)> {
+        let project = Project::new(name);
         let files = Self {
-            location: Some(destination(parent, name)?),
+            location: Some(destination(parent, name, project.id)?),
             ..Self::default()
         };
-        Ok((files, Project::new(name)))
+        Ok((files, project))
     }
 
     pub fn root(&self) -> Option<&Path> {
@@ -196,20 +205,23 @@ impl ProjectFiles {
             return Err(StorageError::UnsafePath(manifest));
         }
         let manifest = manifest.canonicalize()?;
-        let root = manifest
-            .parent()
-            .expect("manifest file has a parent")
-            .to_owned();
         let project = read_manifest(&manifest)?;
+        let (root, manifest, exists) = autosave::open_location(manifest, project.id)?;
         check_paths(&project, &root)?;
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
-            exists: true,
+            exists,
+            last_order: if exists {
+                read_order(&manifest)?.save_sequence
+            } else {
+                0
+            },
         };
         let files = Self {
             location: Some(Location {
                 root,
                 manifest,
+                project_id: project.id,
                 publication: Arc::new(Mutex::new(publication)),
             }),
             ..Self::default()
@@ -248,7 +260,7 @@ impl ProjectFiles {
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<()> {
         project.validate()?;
-        let location = destination(parent, name)?;
+        let location = destination(parent, name, project.id)?;
         // A cancelled first save must leave the chosen folder empty so it can be used again.
         let staging = tempfile::tempdir_in(&location.root)?;
         let mut next = Self {
@@ -299,20 +311,13 @@ impl ProjectFiles {
         self.publish(project, None, cancelled)
     }
 
-    fn publish(
+    fn install_assets(
         &self,
         project: &Project,
-        staging: Option<&Path>,
+        publication: &Publication,
+        asset_root: &Path,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<()> {
-        let location = self
-            .location
-            .as_ref()
-            .ok_or(StorageError::Invalid("Choose a project folder first"))?;
-        project.validate()?;
-        check_paths(project, &location.root)?;
-        let asset_root = staging.unwrap_or(&location.root);
-        let mut publication = location.publication.lock().expect("file worker");
         let mut new_patches = HashSet::new();
         for asset in &project.assets {
             if cancelled() {
@@ -336,18 +341,32 @@ impl ProjectFiles {
                 verify_bank(project, patch, asset_root)?;
             }
         }
-        let mut temporary = NamedTempFile::new_in(&location.root)?;
-        {
-            let mut writer = BufWriter::new(temporary.as_file_mut());
-            serde_json::to_writer_pretty(&mut writer, project)?;
-            writer.flush()?;
-        }
-        temporary.as_file().sync_all()?;
-        if &read_manifest(temporary.path())? != project {
-            return Err(StorageError::Invalid(
-                "The staged manifest did not match the saved revision",
-            ));
-        }
+        Ok(())
+    }
+
+    fn publish(
+        &self,
+        project: &Project,
+        staging: Option<&Path>,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<()> {
+        let location = self
+            .location
+            .as_ref()
+            .ok_or(StorageError::Invalid("Choose a project folder first"))?;
+        project.validate()?;
+        check_paths(project, &location.root)?;
+        let asset_root = staging.unwrap_or(&location.root);
+        let mut publication = location.publication.lock().expect("file worker");
+        self.install_assets(project, &publication, asset_root, &mut cancelled)?;
+        // A blocked Autosave directory must never prevent an explicit manual Save.
+        let previous = self
+            .autosaves(project.id)
+            .ok()
+            .and_then(|list| list.first().map(|s| s.sequence))
+            .unwrap_or(0);
+        let order = SaveOrder::next(previous.max(publication.last_order))?;
+        let temporary = stage_manifest(&location.root, project, order, write_manifest)?;
         if cancelled() {
             return Err(StorageError::Cancelled);
         }
@@ -369,9 +388,68 @@ impl ProjectFiles {
             temporary.persist_noclobber(&location.manifest)?;
         }
         publication.exists = true;
+        publication.last_order = order.save_sequence;
         publication
             .installed
             .extend(project.assets.iter().map(|a| (a.id, a.clone())));
         Ok(())
     }
+}
+
+/// File metadata orders a manual save relative to autosaves. It never enters history,
+/// project equality, the audio snapshot or the editable document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct SaveOrder {
+    save_sequence: u64,
+    saved_at_ms: u64,
+}
+
+impl SaveOrder {
+    fn next(previous: u64) -> Result<Self> {
+        Ok(Self {
+            save_sequence: previous
+                .checked_add(1)
+                .ok_or(StorageError::Invalid("The save sequence is full"))?,
+            saved_at_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+        })
+    }
+}
+
+fn read_order(path: &Path) -> Result<SaveOrder> {
+    Ok(serde_json::from_reader(BufReader::new(File::open(path)?))?)
+}
+
+fn write_manifest(target: &mut File, project: &Project, order: SaveOrder) -> Result<()> {
+    #[derive(Serialize)]
+    struct Manifest<'a> {
+        #[serde(flatten)]
+        project: &'a Project,
+        #[serde(flatten)]
+        order: SaveOrder,
+    }
+    let mut writer = BufWriter::new(target);
+    serde_json::to_writer_pretty(&mut writer, &Manifest { project, order })?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn stage_manifest(
+    directory: &Path,
+    project: &Project,
+    order: SaveOrder,
+    write: impl FnOnce(&mut File, &Project, SaveOrder) -> Result<()>,
+) -> Result<NamedTempFile> {
+    let mut temporary = NamedTempFile::new_in(directory)?;
+    write(temporary.as_file_mut(), project, order)?;
+    temporary.as_file().sync_all()?;
+    if &read_manifest(temporary.path())? != project || read_order(temporary.path())? != order {
+        return Err(StorageError::Invalid(
+            "The staged manifest did not match the saved revision",
+        ));
+    }
+    Ok(temporary)
 }

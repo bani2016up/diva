@@ -6,7 +6,7 @@ mod wave;
 
 pub use assets::{DependencyIssue, DependencyReport};
 pub use export::{ExportConsent, ExportOptions, ExportReport};
-pub use project::{MANIFEST, ProjectFiles};
+pub use project::{Autosave, MANIFEST, ProjectFiles};
 pub use wave::WaveFormat;
 
 use std::path::PathBuf;
