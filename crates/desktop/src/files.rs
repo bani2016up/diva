@@ -1,4 +1,6 @@
 //! Native project lifecycle. Workers own all file access and sampler preparation.
+mod autosave;
+pub(crate) use autosave::AutosaveSettings;
 mod dialogs;
 mod export;
 mod issues;
@@ -23,6 +25,7 @@ use worker::{Task, Worker};
 #[derive(Default)]
 pub(crate) struct Files {
     project: ProjectFiles,
+    pub(crate) autosave: autosave::Autosave,
     pub(crate) registry: Registry,
     pub(crate) dependencies: DependencyReport,
     worker: Option<Worker>,
@@ -119,6 +122,7 @@ impl Workspace {
     }
 
     fn install_project(&mut self, loaded: Loaded) {
+        self.files.autosave.reset();
         self.files.project = loaded.files;
         self.files.dependencies = loaded.dependencies;
         self.files.pending_check = None;

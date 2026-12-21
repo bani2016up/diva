@@ -3,6 +3,15 @@
 The [project lifecycle](../project.md) defines the manifest, dependency and export contracts.
 `diva-storage` runs on file workers. An editing session hands it a committed project snapshot.
 
+## Automatic snapshots
+
+Run `cargo test --locked -p diva-storage -p diva-desktop autosave`.
+The [storage suite](../../crates/storage/tests/autosave.rs) checks the 101st distinct save, restart, manual save ordering, cancellation, project identity and an unsafe directory.
+It replaces an SFZ patch, removes the original bank and opens the earlier snapshot after moving the folder.
+The [staging test](../../crates/storage/src/project/autosave.rs) injects a storage-full error after a partial write in a temporary directory.
+The [Rune suite](../../crates/desktop/src/files/tests/autosave.rs) advances the clock, interleaves Save As with edits and checks failure recovery while playback is active.
+[Settings](../../crates/desktop/src/audio/tests/output.rs) cover persistence and defaults when an older preferences file lacks these fields.
+
 ## Portable projects
 
 New projects reserve a new or empty child folder. The first manual save creates `project.diva.json`.

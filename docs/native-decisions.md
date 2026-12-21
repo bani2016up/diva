@@ -12,7 +12,7 @@ The [release report](verification/release.md) records the final app, example che
 | --- | --- | --- |
 | What opens first? | Night Drive starts at 9.3.1 with the reference mix. A new song has only Master. Saved songs reopen stopped at bar 1. | The [workspace](workspace.md#desktop-mockup) shows the demo. The [project contract](project.md#manual-projects) defines New and Open. |
 | How do I rehearse a passage? | Click the ruler to set the [start marker](workspace.md#start-marker). Play or Space returns there. Shift+Space resumes from the pause point. | The native editor keeps a stable start between takes. The HTML study resumes at the playhead. |
-| Which file should I move? | Move the folder containing `project.diva.json` and any `Assets` directory. The HTML study has its own file format. | The native manifest keeps sample dependencies, stable identifiers and rational times. See [storage checks](verification/storage.md). |
+| Which file should I move? | Move the entire folder, including `project.diva.json`, `Assets/` and `Autosave/` when present. The HTML study has its own file format. | The native manifest keeps sample dependencies, stable identifiers and rational times. See [storage checks](verification/storage.md). |
 | How long can a song be? | New songs start at 32 bars. Placements can extend the song to a whole bar. Deletion keeps its length. | The fixed browser length is a [mock limit](workspace.md#project-menu-and-mock-limits). |
 | How short can a loop be? | Its rounded end must fall after its rounded start at the selected device rate. Use 48 kHz when offline. | [Absolute positions](verification/engine.md#loop-preflight) can round to the same frame even when rounding the duration would yield one frame. |
 | Where do the sounds come from? | The bundle carries 27 [FreePats banks](../assets/sounds/README.md) with 917 local sample files. A musician can also choose a local SFZ. | [The six specified banks](instruments.md#starter-selection) cover the reference roles. Extra keys, plucked instruments, winds, pads and percussion support complete arrangements. |
@@ -34,7 +34,10 @@ flowchart LR
     U["Rune editor"] -->|"Edit · Undo · Redo"| C["Session · Command dispatcher"]
     C -->|"Validated change"| P["Immutable project revision"]
     P -->|"Manual save"| S["File worker"]
-    S --> F["Manifest and collected assets"]
+    S --> F["Manual manifest and collected assets"]
+    P -->|"Changed at interval"| AS["Autosave worker"]
+    AS -->|"Verify shared assets"| F
+    AS -->|"Publish before rotation"| V["Autosave manifests"]
     P -->|"Prepare"| B["Diva plan compiler"]
     B -->|"Live instance"| L["Playback renderer"]
     B -->|"Isolated instance"| O["Offline renderer"]
@@ -55,7 +58,7 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Incoming MIDI Combiner ports have indices 0 and 1. Ordered connections preserve tie breaking. Splitter ports use A and B.
 - **History.** One Command dispatcher validates the final candidate for each gesture. Inverse commands keep changed spans and previous settings.
   Canceled and stale previews leave both stacks alone. Nested edits cannot recycle retired IDs.
-  An asynchronous save marks only the revision it actually published. See [domain checks](verification/domain.md).
+  An asynchronous manual save marks only the revision it actually published. [Autosaves](project.md#autosaves) leave the dirty revision unchanged. See [domain checks](verification/domain.md).
 - **New objects.** An Instrument can be wired while awaiting its first patch. A new curve begins with one point at the base value.
   Moving a point onto another replaces the destination and retains the dragged point's identity.
 - **Playing a new sound.** An empty piano roll can start in a playable octave of its connected Instrument.

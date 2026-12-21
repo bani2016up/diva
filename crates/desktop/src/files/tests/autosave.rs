@@ -1,0 +1,180 @@
+use super::*;
+use diva_storage::MANIFEST;
+use std::fs;
+use tempfile::tempdir;
+
+fn project() -> (tempfile::TempDir, Runtime<Workspace>) {
+    let dir = tempdir().unwrap();
+    let (files, p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    let mut rt = run_workspace();
+    rt.update(|s, tx| {
+        s.install_project(Loaded::new(files, p, Time::ZERO));
+        s.check_autosave(0., tx);
+    });
+    (dir, rt)
+}
+
+fn tick(rt: &mut Runtime<Workspace>, now: f64) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        rt.update(|s, tx| {
+            s.check_autosave(now, tx);
+        });
+        if !rt.state.files.autosave.busy() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "autosave stalled");
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+
+fn copies(rt: &Runtime<Workspace>) -> usize {
+    rt.state
+        .files
+        .project
+        .autosaves(rt.state.project().id)
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn autosave_clock_writes_one_snapshot_for_fifteen_idle_minutes_and_no_navigation() {
+    let (_dir, mut rt) = project();
+    assert_eq!(rt.state.files.autosave.settings.minutes, 5);
+    assert_eq!(rt.state.files.autosave.settings.keep, 100);
+    rt.update(|s, _| {
+        s.status.playing = true;
+        s.transport.cursor = Time::ONE;
+        s.apply(Command::RenameProject("Changed".into()));
+    });
+    let revision = rt.state.session.revision();
+    tick(&mut rt, 299.);
+    assert_eq!(copies(&rt), 0);
+    for now in [300., 600., 900.] {
+        tick(&mut rt, now);
+        assert_eq!(copies(&rt), 1);
+    }
+    assert!(rt.state.status.playing && rt.state.session.is_dirty());
+    assert_eq!(rt.state.session.revision(), revision);
+    rt.update(|s, _| {
+        s.apply(Command::RenameProject("Other".into()));
+        s.apply(Command::RenameProject("Changed".into()));
+    });
+    tick(&mut rt, 1200.);
+    assert_eq!(copies(&rt), 1);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(161.));
+    });
+    tick(&mut rt, 1500.);
+    assert_eq!(copies(&rt), 2);
+    rt.update(|s, _| s.history(false));
+    assert_ne!(rt.state.project().bpm, 161.);
+    assert!(rt.state.session.can_redo());
+    let saved = ProjectFiles::open(rt.state.files.project.root().unwrap())
+        .unwrap()
+        .1;
+    assert_eq!(saved.name, "Song");
+}
+
+#[test]
+fn autosave_keeps_the_manual_destination_separate_across_save_as_and_newer_edits() {
+    let (dir, mut rt) = project();
+    let original = rt.state.files.project.root().unwrap().to_owned();
+    tick(&mut rt, 300.);
+    assert_eq!(copies(&rt), 0);
+    rt.update(|s, tx| {
+        s.apply(Command::SetTempo(145.));
+        s.check_autosave(600., tx);
+        assert!(s.files.autosave.busy());
+        s.apply(Command::SetTempo(146.));
+        s.save_snapshot(Some((dir.path().to_owned(), "New".into())), None);
+        s.apply(Command::SetTempo(147.));
+    });
+    drain(&mut rt);
+    tick(&mut rt, 601.);
+    tick(&mut rt, 901.);
+    assert_eq!(rt.state.project().bpm, 147.);
+    assert!(rt.state.session.is_dirty());
+    let new_root = rt.state.files.project.root().unwrap();
+    assert_eq!(new_root, dir.path().join("New").canonicalize().unwrap());
+    assert_eq!(ProjectFiles::open(new_root).unwrap().1.bpm, 146.);
+    let latest = rt
+        .state
+        .files
+        .project
+        .autosaves(rt.state.project().id)
+        .unwrap();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(ProjectFiles::open(&latest[0].path).unwrap().1.bpm, 147.);
+    let (old, manual) = ProjectFiles::open(&original).unwrap();
+    assert_ne!(manual.bpm, 145.);
+    for snapshot in old.autosaves(manual.id).unwrap() {
+        assert_eq!(ProjectFiles::open(&snapshot.path).unwrap().1.bpm, 145.);
+    }
+}
+
+#[test]
+fn autosave_errors_do_not_clear_history_or_halt_playback_and_retry_on_the_next_interval() {
+    let (_dir, mut rt) = project();
+    let root = rt.state.files.project.root().unwrap().to_owned();
+    let manual = fs::read(root.join(MANIFEST)).unwrap();
+    fs::write(root.join("Autosave"), b"occupied").unwrap();
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(145.));
+        s.status.playing = true;
+    });
+    tick(&mut rt, 300.);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|s| s.contains("Autosave failed"))
+    );
+    assert!(rt.state.status.playing && rt.state.session.is_dirty() && rt.state.session.can_undo());
+    assert_eq!(fs::read(root.join(MANIFEST)).unwrap(), manual);
+    fs::rename(root.join("Autosave"), root.join("occupied")).unwrap();
+    tick(&mut rt, 600.);
+    assert_eq!(copies(&rt), 1);
+}
+
+#[test]
+fn autosave_is_driven_by_rune_and_respects_the_configured_interval_without_user_input() {
+    let (_dir, mut rt) = project();
+    rt.update(|s, tx| {
+        s.files.autosave.configure(AutosaveSettings {
+            minutes: 1,
+            keep: 1,
+        });
+        s.apply(Command::RenameProject("Take one".into()));
+        s.poll_files(tx);
+    });
+    rt.frame(59.);
+    assert_eq!(copies(&rt), 0);
+    rt.frame(2.);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.state.files.autosave.busy() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(4));
+        rt.frame(0.06);
+    }
+    assert_eq!(copies(&rt), 1);
+    rt.update(|s, _| {
+        s.apply(Command::RenameProject("Take two".into()));
+    });
+    rt.frame(61.);
+    while rt.state.files.autosave.busy() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(4));
+        rt.frame(0.06);
+    }
+    let snapshots = rt
+        .state
+        .files
+        .project
+        .autosaves(rt.state.project().id)
+        .unwrap();
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(
+        ProjectFiles::open(&snapshots[0].path).unwrap().1.name,
+        "Take two"
+    );
+}

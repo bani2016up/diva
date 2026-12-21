@@ -23,7 +23,7 @@ Build **Command** into the first mutable project model, before native editors or
 2. On release or confirmation, commit one command. A multi-placement move, note stroke, routing change with dependent curves or compound import is one step.
 3. On Escape, failed validation or a no-op, restore the previous state. Leave both stacks intact.
 4. **⌘Z** undoes the last committed edit across the whole project. **⇧⌘Z** redoes it. A new successful edit clears redo. Text fields own shortcuts while editing text.
-5. Keep history across manual saves within the session. A successful save records a clean revision. Returning to it clears the dirty indicator. A new or reopened project starts with empty stacks.
+5. Keep history across manual saves within the session. A successful manual save records a clean revision. Returning to it clears the dirty indicator. A new or reopened project starts with empty stacks.
 
 Include notes, velocity, placements, catalog operations, graph edits, groups, colors, mix, curve edits, overrides, tempo, meter, scale, metronome settings and loop bounds/state. Play, Pause, Stop, seek, audition, selection, Follow, zoom, scroll, editor page, snap, device selection, file operations and export stay outside history. Curve visibility and connection display overrides are saved project preferences with undo. Default display and device preferences belong to the local workspace.
 
@@ -39,6 +39,8 @@ Night Drive/
       patch.sfz
       Includes/...
       Samples/...
+  Autosave/                created on the first automatic snapshot
+    Diva-<id>-<sequence>-<timestamp>.diva.json
   Exports/                 optional destination
 ```
 
@@ -57,11 +59,34 @@ Use an empty requirements list when all resources are local. Record only depende
 
 **Import** copies the entire referenced SFZ tree, nested includes and sample files into Assets. Resolve paths from their definition context. Preserve or rewrite references so moving the root works. Validate the copied patch with the original library unavailable. Distinct banks with equal filenames must coexist. Reject missing or uncollectable files before activating a patch. Keep the previous patch and graph on failure.
 
-**Save** or **⌘S** snapshots a committed revision. Stage new assets and a temporary manifest under the same root. Verify them and atomically replace the manifest last. Never replace referenced assets in place. A failed or canceled save leaves the last readable revision and unsaved edits intact. Keep resources needed by undo. Only mark the saved revision clean. Offer Save, Discard or Cancel before abandoning dirty work. No autosave in V1.
+**Save** or **⌘S** snapshots a committed revision. Stage new assets and a temporary manifest under the same root. Verify them and atomically replace the manifest last. Never replace referenced assets in place. A failed or canceled save leaves the last readable revision and unsaved edits intact. Keep resources needed by undo. Only mark the saved revision clean. Offer Save, Discard or Cancel before abandoning dirty work.
 
 **Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
 
 For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+
+### Autosaves
+
+**⌘, → Autosave…** sets a local check interval and the number of copies to keep per project.
+Defaults are five minutes and 100 copies. The interval menu offers 1, 2, 3, 5, 10, 15, 20, 30 and 60 minutes.
+Retention offers 1, 5, 10, 20, 25, 50, 100, 250, 500 or 1,000 copies. Apply leaves the audio device running.
+
+A project with a reserved folder can autosave before its first manual save. Use **Save As** on a bundled example to give it a folder.
+At each interval Diva considers the last committed revision. It skips clean or unchanged content, previews, playback and navigation.
+A separate worker installs new immutable assets under the project root and verifies the referenced copies.
+It writes a temporary manifest under `Autosave/`, flushes and reads it back, then publishes under a unique final name.
+Each copy shares the project’s `Assets/` folder. Retention removes older complete manifests for this project only after successful publication.
+It preserves assets used by earlier snapshots, Undo and manual saves. A failure shows a notice. Diva retries on the next interval.
+A manual Save or Save As takes precedence over pending automatic work. Successful Save As starts a new snapshot history in the new folder.
+
+`saveSequence` orders manual and automatic publications together. `savedAtMs` is the Unix time in milliseconds.
+These optional file fields default to zero for legacy documents. They stay outside the editable model and Undo history.
+The snapshot filename includes the project ID and both numbers, padded to 20 decimal digits.
+An autosave never changes `project.diva.json`, marks an edit clean or clears Undo or Redo.
+
+To revisit a version, open its JSON file through **Project → Open Project…**.
+Diva resolves assets from the parent project. Opening a copy leaves the manual manifest untouched.
+Choose **Save As** to preserve both versions as separate projects. **Save** explicitly replaces the manual version.
 
 ### Canvas positions
 
@@ -71,7 +96,7 @@ The **Snap to nodes** preference stays on the Mac. Guides belong only to the cur
 
 When opening a validated project, round each coordinate to the nearest multiple of 12 before starting the editor session.
 A tie at six units rounds away from zero. The initial layout is clean and has no undo entries.
-Only a manual save writes the adjusted positions. Reopening that save preserves every coordinate.
+The next saved revision includes the adjusted positions. Reopening that save preserves every coordinate.
 Closely spaced frames may overlap after rounding. Keep the original node order, groups, routing and musical data.
 
 ## Stereo WAV

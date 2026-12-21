@@ -81,6 +81,7 @@ fn interactive_startup_wakes_rune_without_pointer_or_keyboard_input() {
     assert_eq!(rt.state.files.dependencies.paths.len(), 3);
 }
 
+mod autosave;
 mod dependencies;
 mod export;
 mod lifecycle;

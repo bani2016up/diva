@@ -11,6 +11,7 @@ Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback an
 Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starter sounds](docs/playing-sounds.md).
 The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
 Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
+Choose **Autosave…** in the same window to change the [snapshot interval and retention](docs/project.md#autosaves). Diva checks every five minutes and keeps 100 copies by default.
 
 1. Press **Space** to hear Night Drive. Click **Fit** in the **Chords** header to open the piano roll at editing scale. Click a key to audition it.
 2. Select the **Bridge** placement at bar 28. Press **⌘L** to loop it. **Follow playback** advances the piano roll through the four source bars.
@@ -84,7 +85,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
-| Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
+| Collection, dependency repair, manual saves, autosaves and export | [Storage](docs/verification/storage.md) |
 | Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |
 
 ## Try the desktop mockup

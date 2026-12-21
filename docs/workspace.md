@@ -155,6 +155,12 @@ The mockup keeps editors mounted and batches wheel input into one camera update 
 
 The timeline keeps the height the musician chose. Drag its top edge or click **Timeline** to fold it into a compact overview. The transport and seeking remain available at every zoom level.
 
+### Autosave settings
+
+Press **⌘,** and choose **Autosave…**. Select the interval and the number of copies per project, then click **Apply**.
+**Audio Settings** returns to the device controls without applying the autosave draft.
+See [project snapshots](project.md#autosaves) for storage and reopening.
+
 ## Timeline
 
 ![The transport loops Bridge on the Chords row from bar 28 to the start of bar 32](../mockup/timeline.png)

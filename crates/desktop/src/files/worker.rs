@@ -85,6 +85,7 @@ impl Workspace {
     }
 
     pub(crate) fn poll_files(&mut self, tx: &mut Tx) -> bool {
+        let alert = self.check_autosave(tx.clock(), tx);
         let name = &self.session.project().name;
         let dirty = self.session.is_dirty();
         let changed = self
@@ -98,7 +99,7 @@ impl Workspace {
             tx.set_document_edited(dirty);
         }
         let Some(work) = &self.files.worker else {
-            return changed;
+            return changed || alert;
         };
         match work.output.try_recv() {
             Ok(finish) => {
@@ -114,7 +115,7 @@ impl Workspace {
                     tx.instant();
                     return true;
                 }
-                changed
+                changed || alert
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.files.worker = None;
