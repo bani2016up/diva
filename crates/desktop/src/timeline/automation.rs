@@ -17,8 +17,22 @@ fn bend_steps(width: f32, bend: f64, height: f32) -> usize {
     (width / 3.).max(steps as f32).ceil().clamp(4., 128.) as usize
 }
 
-fn bend_command(curve: &Curve, axis: Axis, point: Option<Id>, d: &mut Drag) -> Option<Command> {
-    if curve.stepped() || d.phase == Phase::Down {
+#[derive(Clone, Copy)]
+pub(super) struct Bend {
+    revision: u64,
+    point: Id,
+    original: f64,
+    slope: f64,
+}
+
+fn pressed_bend(
+    curve: &Curve,
+    axis: Axis,
+    point: Option<Id>,
+    d: &Drag,
+    revision: u64,
+) -> Option<Bend> {
+    if curve.stepped() {
         return None;
     }
     // A short segment may sit entirely under the hit boxes of its endpoints.
@@ -45,6 +59,15 @@ fn bend_command(curve: &Curve, axis: Axis, point: Option<Id>, d: &mut Drag) -> O
     if (line_y - y).abs() > 6. {
         return None;
     }
+    Some(Bend {
+        revision,
+        point: a.id,
+        original: a.bend,
+        slope: (b.value - a.value).signum(),
+    })
+}
+
+fn bend_command(target: Target, press: Bend, d: &mut Drag) -> Option<Command> {
     // A click straightens the segment. Returning a drag to the starting
     // position restores the previous shape, including a nonzero bend.
     if d.dx.hypot(d.dy) >= 1. {
@@ -56,10 +79,10 @@ fn bend_command(curve: &Curve, axis: Axis, point: Option<Id>, d: &mut Drag) -> O
         }
         0.
     } else {
-        let amount = 2. * f64::from(d.dy / PLOT) * (b.value - a.value).signum();
-        (a.bend - amount).clamp(-1., 1.)
+        let amount = 2. * f64::from(d.dy / PLOT) * press.slope;
+        (press.original - amount).clamp(-1., 1.)
     };
-    Some(Command::BendSegment(curve.target, a.id, bend))
+    Some(Command::BendSegment(target, press.point, bend))
 }
 
 fn bar_number(time: Time) -> String {
@@ -363,8 +386,21 @@ impl Workspace {
             return;
         };
         if d.press_mods().ctrl {
-            if let Some(command) = bend_command(curve, axis, point, d) {
+            if d.phase == Phase::Down {
+                self.timeline.bend = pressed_bend(curve, axis, point, d, self.session.revision());
+                return;
+            }
+            // Press belongs to the original curve even after a window resize.
+            let press = self.timeline.bend;
+            if d.phase == Phase::Up {
+                self.timeline.bend = None;
+            }
+            if let Some(press) = press.filter(|p| p.revision == self.session.revision())
+                && let Some(command) = bend_command(target, press, d)
+            {
                 self.gesture(command, d);
+            } else if self.preview.take().is_some() {
+                self.refresh_audio();
             }
             return;
         }

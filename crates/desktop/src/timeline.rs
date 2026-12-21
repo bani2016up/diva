@@ -11,6 +11,7 @@ use rune::{El, ScrollSpec, col, el};
 
 pub struct Timeline {
     snap: u8,
+    bend: Option<automation::Bend>,
     seek_origin: Option<TransportPosition>,
     range: Option<edit::Range>,
     edit: Option<edit::Edit>,
@@ -20,6 +21,7 @@ impl Default for Timeline {
     fn default() -> Self {
         Self {
             snap: 4,
+            bend: None,
             seek_origin: None,
             range: None,
             edit: None,

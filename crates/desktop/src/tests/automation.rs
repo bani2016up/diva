@@ -897,3 +897,28 @@ fn bend_segment_control_drag_inside_tightly_spaced_handles_never_moves_endpoints
     }
     assert!(next[0].bend > 0.);
 }
+
+#[test]
+fn bend_segment_keeps_its_pressed_target_when_the_window_resizes() {
+    for cancel in [true, false] {
+        let (mut rt, _, plot) = bend_fixture();
+        let before = rt.state.project().clone();
+        let [x, y, w, h] = rt.presented(&plot).unwrap().0;
+        control_bend(&mut rt);
+        rt.pointer_down(x + w * 0.25, y + h * 0.5);
+        rt.pointer_move(x + w * 0.25, y + h * 0.25);
+        rt.frame(0.);
+        let bent = rt.state.project().clone();
+        assert_ne!(before, bent);
+        rt.set_viewport((960., 982.), 2.);
+        rt.frame(0.);
+        if cancel {
+            key_event_escape(&mut rt);
+        }
+        rt.pointer_up(x + w * 0.25, y + h * 0.25);
+        rt.frame(0.);
+        assert!(rt.state.preview.is_none());
+        assert_eq!(rt.state.project(), if cancel { &before } else { &bent });
+        assert_eq!(rt.state.session.can_undo(), !cancel);
+    }
+}
