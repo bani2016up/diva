@@ -57,7 +57,14 @@ The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. 
 | Assets | ID, type, project-relative path, byte length, SHA-256 checksum and patch IDs for SFZ resources |
 | Requirements | External kind, stable product ID, display name, vendor, required version and affected node IDs. Include state references where applicable. |
 
-Use an empty requirements list when all resources are local. Record only dependencies used by the project. Future plugin metadata can identify VST3 products and external libraries. V1 cannot load hosted plugins. Never package plugin binaries, licenses or machine-specific device paths.
+Use an empty requirements list when all resources are local. Record only dependencies used by the project.
+The [post-V1 VST3 adapter](vst3.md#state-and-editor-boundary) uses one requirement per instance in schema version 1.
+Set `kind` to `VST3`, `productId` to the stable nonzero class ID and `nodes` to the single owning node ID.
+Record the product name, vendor and version. The `state` string contains a versioned JSON object.
+It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.
+A missing `control_voltage` field defaults to false for an older bus record. The host rechecks the installed layout before activation.
+Preserve unresolved data unchanged. The V1 graph still blocks unresolved hosted requirements.
+Never package plugin binaries, activation data, external content libraries or machine-specific paths.
 
 **Import** copies the entire referenced SFZ tree, nested includes and sample files into Assets. Resolve paths from their definition context. Preserve or rewrite references so moving the root works. Validate the copied patch with the original library unavailable. Distinct banks with equal filenames must coexist. Reject missing or uncollectable files before activating a patch. Keep the previous patch and graph on failure.
 
