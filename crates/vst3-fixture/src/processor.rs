@@ -56,10 +56,11 @@ impl<const COMBINED: bool> Processor<COMBINED> {
     fn count(&self, media: i32, dir: i32) -> i32 {
         match (media, dir, self.kind) {
             (AUDIO, OUT, DRUMS) => 3,
+            (AUDIO, OUT, CV_AUX) => 2,
             (AUDIO, OUT, _) => 1,
-            (AUDIO, IN, ECHO) => 2,
-            (AUDIO, IN, HYBRID) => 1,
-            (EVENT, IN, PULSE | DRUMS | HYBRID) => 1,
+            (AUDIO, IN, ECHO | CV_INPUT) => 2,
+            (AUDIO, IN, HYBRID | CV_MAIN | CV_AUX) => 1,
+            (EVENT, IN, PULSE | DRUMS | HYBRID | CV_MAIN | CV_AUX | CV_INPUT) => 1,
             (EVENT, OUT, HYBRID) => 1,
             _ => 0,
         }
@@ -133,6 +134,14 @@ impl<const COMBINED: bool> IComponentTrait for Processor<COMBINED> {
             BusTypes_::kAux
         } as i32;
         out.flags = u32::from(index == 0);
+        if media == AUDIO
+            && matches!(
+                (self.kind, dir, index),
+                (CV_MAIN, OUT, 0) | (CV_AUX, OUT, 1) | (CV_INPUT, IN, 1)
+            )
+        {
+            out.flags |= BusInfo_::BusFlags_::kIsControlVoltage;
+        }
         out.channelCount = match (media, self.kind) {
             (EVENT, _) => 16,
             (AUDIO, SURROUND) => 6,
@@ -141,6 +150,7 @@ impl<const COMBINED: bool> IComponentTrait for Processor<COMBINED> {
         let name = match (media, dir, self.kind, index) {
             (EVENT, IN, _, _) => "Notes",
             (EVENT, OUT, _, _) => "Events",
+            (AUDIO, OUT, CV_AUX, 1) => "Modulation",
             (AUDIO, OUT, DRUMS, n) => ["Kick", "Snare", "Overheads"][n as usize],
             (AUDIO, IN, _, 0) => "Input",
             (AUDIO, IN, _, _) => "Sidechain",
@@ -229,6 +239,7 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         }
     }
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
+        SETUPS.fetch_add(1, Ordering::Relaxed);
         let setup = unsafe { *setup };
         if self.active.get()
             || setup.maxSamplesPerBlock < 1

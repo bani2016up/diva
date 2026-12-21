@@ -98,7 +98,9 @@ impl Active {
         let mut plugin = Component::open(module, &product)?;
         plugin.attach_controller()?;
         let verify = || -> Result<(), String> {
-            if plugin.inspect(&product)? != *class {
+            let current = plugin.inspect(&product)?;
+            current.supports(setup.role)?;
+            if current != *class {
                 return Err("VST3 class or bus layout changed. Rescan before preparing it.".into());
             }
             Ok(())

@@ -319,6 +319,7 @@ impl Component {
                         channels: info.channelCount as u32,
                         auxiliary: info.busType == BusTypes_::kAux as i32,
                         default_active: info.flags & BusInfo_::BusFlags_::kDefaultActive != 0,
+                        control_voltage: info.flags & BusInfo_::BusFlags_::kIsControlVoltage != 0,
                         arrangement,
                     });
                 }
@@ -394,6 +395,14 @@ impl Drop for Component {
 
 impl Class {
     pub fn supports(&self, role: Role) -> Result<(), String> {
+        // A control signal can have the same speaker mask as audible audio.
+        // Reject the whole class, including CV on normally inactive auxiliaries.
+        if let Some(bus) = self.buses.iter().find(|bus| bus.control_voltage) {
+            return Err(format!(
+                "Unsupported VST3 control voltage bus {} ({:?} {})",
+                bus.name, bus.direction, bus.index
+            ));
+        }
         if !self.sample32 {
             return Err("This VST3 class does not support 32-bit floating-point audio".into());
         }

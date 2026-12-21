@@ -17,7 +17,21 @@ const ECHO: usize = 2;
 const HYBRID: usize = 3;
 const SURROUND: usize = 4;
 const CONTROLLER: usize = 5;
-const NAMES: [&str; 6] = ["Pulse", "Drums", "Echo", "Hybrid", "Surround", "Editor"];
+const CV_MAIN: usize = 6;
+const CV_AUX: usize = 7;
+const CV_INPUT: usize = 8;
+const NAMES: &[&str] = &[
+    "Pulse",
+    "Drums",
+    "Echo",
+    "Hybrid",
+    "Surround",
+    "Editor",
+    "CV Main",
+    "CV Auxiliary",
+    "CV Input",
+];
+static SETUPS: AtomicU32 = AtomicU32::new(0);
 static INITIALIZED: AtomicU32 = AtomicU32::new(0);
 static HANDLERS: AtomicU32 = AtomicU32::new(0);
 
@@ -180,4 +194,9 @@ extern "system" fn DivaFixtureActive() -> u32 {
 #[unsafe(no_mangle)]
 extern "system" fn DivaFixtureHandlers() -> u32 {
     HANDLERS.load(Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn DivaFixtureSetups() -> u32 {
+    SETUPS.load(Ordering::Relaxed)
 }

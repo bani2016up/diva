@@ -46,6 +46,17 @@ fn bundle(root: &Path, name: &str) {
     .unwrap();
 }
 
+const CLASS_NAMES: &[&str] = &[
+    "Pulse",
+    "Drums",
+    "Echo",
+    "Hybrid",
+    "Surround",
+    "CV Main",
+    "CV Auxiliary",
+    "CV Input",
+];
+
 fn discovery(found: &Scan) {
     assert!(found.failures.is_empty(), "{:?}", found.failures);
     assert_eq!(
@@ -54,7 +65,7 @@ fn discovery(found: &Scan) {
             .iter()
             .map(|plugin| plugin.class.name.as_str())
             .collect::<Vec<_>>(),
-        ["Pulse", "Drums", "Echo", "Hybrid", "Surround"],
+        CLASS_NAMES,
         "enumerate the audio classes in one nested bundle, excluding the controller"
     );
     let pulse = &found.classes[0].class;
@@ -111,6 +122,58 @@ fn discovery(found: &Scan) {
             .unwrap_err()
             .contains("6 channels")
     );
+}
+
+fn control_voltage(found: &Scan) {
+    let library =
+        unsafe { libloading::Library::new(found.classes[0].module.join("Contents/MacOS/Test")) }
+            .unwrap();
+    let setups =
+        unsafe { library.get::<extern "system" fn() -> u32>(b"DivaFixtureSetups") }.unwrap();
+    let baseline = setups();
+    for (name, dir, index) in [
+        ("CV Main", Direction::Output, 0),
+        ("CV Auxiliary", Direction::Output, 1),
+        ("CV Input", Direction::Input, 1),
+    ] {
+        let plugin = found
+            .classes
+            .iter()
+            .find(|item| item.class.name == name)
+            .unwrap();
+        let bus = plugin
+            .class
+            .buses
+            .iter()
+            .find(|bus| bus.media == Media::Audio && bus.direction == dir && bus.index == index)
+            .unwrap();
+        assert_eq!(
+            bus.channels, 2,
+            "ordinary stereo layout does not imply audio"
+        );
+        for role in [Role::Instrument, Role::Effect] {
+            for mode in [Mode::Live, Mode::Offline] {
+                let reason = plugin
+                    .prepare(Id::new(), Setup { role, mode, ..LIVE })
+                    .err()
+                    .unwrap_or_else(|| panic!("{name} reached activation"));
+                assert!(
+                    reason.contains("control voltage") && reason.contains(&bus.name),
+                    "{reason}"
+                );
+                assert_eq!(setups(), baseline, "reject CV before setupProcessing");
+            }
+            assert!(
+                plugin
+                    .class
+                    .supports(role)
+                    .unwrap_err()
+                    .contains("control voltage")
+            );
+        }
+        let json = serde_json::to_value(bus).unwrap();
+        assert_eq!(json["control_voltage"], true);
+    }
 }
 
 fn diagnostics(root: &Path) {
@@ -232,7 +295,7 @@ fn invalid_roots(valid: &Path) {
     assert!(!output.status.success());
     let report: Scan = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report.failures.len(), 2);
-    assert_eq!(report.classes.len(), 5);
+    assert_eq!(report.classes.len(), CLASS_NAMES.len());
     assert!(
         scan(&[dir.path().to_owned()], Duration::from_secs(2))
             .failures
@@ -267,7 +330,7 @@ fn isolation(open: &Scan) {
     assert_eq!(live.output(0).unwrap(), &[[0.5; 2]]);
     eprintln!("Probe failure matrix took {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(6));
-    assert_eq!(rescanned.classes.len(), 5);
+    assert_eq!(rescanned.classes.len(), CLASS_NAMES.len());
     assert_eq!(rescanned.failures.len(), 3, "{:?}", rescanned.failures);
     for (name, reason) in [
         ("Hang.vst3", "timed out"),
@@ -293,7 +356,11 @@ fn main() -> std::process::ExitCode {
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], Duration::from_secs(2));
     discovery(&found);
-    eprintln!("Verified five classes and all four bus directions");
+    eprintln!(
+        "Verified {} classes and all four bus directions",
+        CLASS_NAMES.len()
+    );
+    control_voltage(&found);
     diagnostics(dir.path());
     invalid_roots(dir.path());
     native_path_bytes(dir.path(), &found);

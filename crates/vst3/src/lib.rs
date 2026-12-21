@@ -45,6 +45,8 @@ pub struct Bus {
     pub channels: u32,
     pub auxiliary: bool,
     pub default_active: bool,
+    #[serde(default)]
+    pub control_voltage: bool,
     pub arrangement: Option<u64>,
 }
 
