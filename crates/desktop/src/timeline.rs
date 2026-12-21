@@ -1,5 +1,6 @@
 //! The arrangement shares one horizontal musical axis across the ruler, rows and overview.
 
+mod automation;
 mod edit;
 mod ruler;
 mod tracks;
@@ -104,6 +105,10 @@ impl Workspace {
         {
             rows = rows.child(self.lane(axis, node, row_height).shrink_by(0.));
         }
+        for curve in self.project().curves.iter().filter(|c| c.visible) {
+            rows = rows.child(self.curve_row(axis, curve));
+        }
+        let dock = dock.child(self.parameter_button());
         let x = (axis.sidebar + axis.x(self.transport.cursor)).min(width - 1.);
         self.selection_controls(dock, width)
             .child(rows)

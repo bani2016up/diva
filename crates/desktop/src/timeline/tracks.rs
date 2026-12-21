@@ -4,7 +4,7 @@ use diva_domain::{Node, Param, Placement};
 use rune::{Cursor, El, Shape, TextStyle, Tx, canvas, el};
 
 impl Axis {
-    fn lane_grid(self, height: f32) -> El {
+    pub(super) fn lane_grid(self, height: f32) -> El {
         let mut shape = Shape::new();
         let stride = self.bar_stride();
         let w = self.x(diva_domain::Time::bars(stride));

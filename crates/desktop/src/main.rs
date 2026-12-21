@@ -78,7 +78,10 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .h_full()
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
-        .child(s.node_controls(s.history_controls(s.canvas.toolbar(layout))))
+        .child(s.automation_button(
+            s.node_controls(s.history_controls(s.canvas.toolbar(layout))),
+            layout.width,
+        ))
         .child(s.transport_bar(layout))
         .child(s.timeline_view(layout))
         .child(layout.resize_handle());

@@ -14,7 +14,7 @@ pub fn source_title(project: &diva_domain::Project, id: Id, port: Port) -> Strin
 }
 
 impl Workspace {
-    pub(super) fn route_title(&self, id: Id) -> String {
+    pub fn route_title(&self, id: Id) -> String {
         let p = self.project();
         let Some(cable) = p.connection(id) else {
             return String::new();

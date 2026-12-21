@@ -265,7 +265,7 @@ impl Routes {
 }
 
 impl Workspace {
-    fn inspect(&mut self, cable: Option<Id>) {
+    pub fn inspect(&mut self, cable: Option<Id>) {
         self.canvas.routing = Routing {
             inspected: cable,
             ..Routing::default()
