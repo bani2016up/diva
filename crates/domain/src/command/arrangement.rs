@@ -1,55 +1,110 @@
 use crate::{AudioPlacement, Error, Id, Pattern, Placement, Project, Time};
 use std::collections::HashSet;
 
-fn nanos_at(at: Time, seconds_per_bar: f64) -> Result<u128, Error> {
-    std::time::Duration::try_from_secs_f64(at.as_f64() * seconds_per_bar)
-        .map(|t| t.as_nanos())
-        .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))
+// Scale a positive fraction one digit at a time, rounding halfway up.
+// Both denominators below are smaller than 2^124. The remainder fits
+// even when multiplying the numerator directly by 10^digits would not.
+fn rounded_ticks(num: u128, den: u128, digits: u32) -> u128 {
+    let (mut value, mut rem) = (num / den, num % den);
+    for _ in 0..digits {
+        rem *= 10;
+        value = value * 10 + rem / den;
+        rem %= den;
+    }
+    value + u128::from(rem * 2 >= den)
+}
+
+fn nanos_at(span: Time, (num, den): (u128, u128)) -> i128 {
+    let nanos = rounded_ticks(
+        u128::from(span.num().unsigned_abs()) * num,
+        span.den() as u128 * den,
+        9,
+    );
+    i128::from(span.num().signum()) * nanos as i128
+}
+
+impl AudioPlacement {
+    pub(crate) fn base_offset(&self, seconds_per_bar: (u128, u128)) -> Result<u64, Error> {
+        let Some(delta) = self.trim_delta else {
+            return Ok(self.offset_nanos);
+        };
+        let base = i128::from(self.offset_nanos) - nanos_at(delta, seconds_per_bar);
+        if base == 0 && delta < Time::ZERO {
+            return Err(Error::Invalid("A trim cannot precede the recording"));
+        }
+        u64::try_from(base).map_err(|_| Error::Invalid("Invalid recording trim origin"))
+    }
 }
 
 impl Project {
-    /// Earliest recoverable left edge. Snap controls the drag delta, never
-    /// the source boundary. Use the same rounded endpoints as `trim_audio`.
-    pub fn audio_start_limit(&self, clip: &AudioPlacement) -> Time {
-        if clip.offset_nanos == 0 {
-            return clip.start;
+    pub(super) fn rebase_audio_trims(&mut self) {
+        for clip in &mut self.audio_placements {
+            clip.trim_delta = None;
         }
-        let seconds = self.seconds_per_bar();
-        let Ok(start) = nanos_at(clip.start, seconds) else {
+    }
+
+    /// The reference point moves with the clip. The signed trim delta
+    /// keeps the original musical edge exact across moves and copies.
+    pub fn audio_start_limit(&self, clip: &AudioPlacement) -> Time {
+        let Ok(seconds) = self.seconds_per_bar_ratio() else {
             return clip.start;
         };
-        let zero = start.saturating_sub(u128::from(clip.offset_nanos));
-        // Moving or copying a trimmed clip can shift the rounded endpoint
-        // difference by one nanosecond either way. Preserve an adjacent edge
-        // like 7/3 exactly, even when no decimal expansion can represent it.
+        let Ok(reference) = clip
+            .start
+            .checked_sub(clip.trim_delta.unwrap_or(Time::ZERO))
+        else {
+            return clip.start;
+        };
+        let Ok(base) = clip.base_offset(seconds) else {
+            return clip.start;
+        };
+        if base == 0 {
+            return reference.max(Time::ZERO);
+        }
+        let base = i128::from(base);
+        if reference <= Time::ZERO || nanos_at(reference, seconds) <= base {
+            return Time::ZERO;
+        }
+        // A manually set offset may meet a neighboring fractional edge
+        // exactly in source nanoseconds. Retain the exact shared boundary.
         if let Some(edge) = self
             .audio_placements
             .iter()
-            .filter(|p| p.player == clip.player && p.end() < clip.start)
+            .filter(|p| p.player == clip.player)
             .map(AudioPlacement::end)
+            .filter(|&t| t < clip.start)
             .max()
-            .filter(|&t| nanos_at(t, seconds).is_ok_and(|at| at.abs_diff(zero) <= 1))
+            .filter(|&t| {
+                reference
+                    .checked_sub(t)
+                    .is_ok_and(|span| nanos_at(span, seconds) == base)
+            })
         {
             return edge;
         }
-        let bars = zero as f64 / 1e9 / seconds;
-        let mut limit = clip.start;
-        // Prefer an editor time within that tolerance. Finer manual offsets
-        // must still match exactly.
-        for (scale, tolerance) in [(1_000_000, 1), (1_000_000_000, 0), (1_000_000_000_000, 0)] {
-            let ticks = bars * scale as f64;
-            if ticks >= i64::MAX as f64 {
-                break;
-            }
-            let nearest = Time::new(ticks.round() as i64, scale);
-            if nearest < clip.start
-                && nanos_at(nearest, seconds).is_ok_and(|at| at.abs_diff(zero) <= tolerance)
-            {
-                return nearest;
-            }
-            limit = limit.min(Time::new(ticks.ceil() as i64, scale));
+        // The exact binary tempo ratio also preserves recurring fractions
+        // like one second at 80 BPM in 4/4 (one third of a bar).
+        let num = base as u128 * seconds.1;
+        let den = 1_000_000_000 * seconds.0;
+        if let Ok(span) = Time::reduce(num as i128, den as i128)
+            && let Ok(origin) = reference.checked_sub(span)
+        {
+            return origin.max(Time::ZERO).min(clip.start);
         }
-        limit
+        // An exact fraction may exceed the manifest's i64 time components.
+        // Accept a decimal only if it round-trips to the requested nanosecond.
+        for digits in [6, 9, 12] {
+            let Ok(ticks) = i64::try_from(rounded_ticks(num, den, digits)) else {
+                break;
+            };
+            let span = Time::new(ticks, 10i64.pow(digits));
+            if nanos_at(span, seconds) == base
+                && let Ok(origin) = reference.checked_sub(span)
+            {
+                return origin.max(Time::ZERO).min(clip.start);
+            }
+        }
+        clip.start
     }
 
     pub(super) fn pattern_mut(&mut self, id: Id) -> Result<&mut Pattern, Error> {
@@ -74,27 +129,24 @@ impl Project {
     }
 
     pub(super) fn trim_audio(&mut self, id: Id, start: Time, end: Time) -> Result<(), Error> {
-        let seconds = self.seconds_per_bar();
+        let seconds = self.seconds_per_bar_ratio()?;
         let slice = self.audio_placement_mut(id)?;
-        // Round absolute endpoints so adjacent trims telescope exactly. Rounding
-        // each drag separately can put a later restore a nanosecond before zero.
-        let elapsed = nanos_at(start, seconds)?.abs_diff(nanos_at(slice.start, seconds)?);
-        let elapsed = u64::try_from(elapsed)
-            .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))?;
-        let offset = slice.offset_nanos;
-        slice.offset_nanos = if start < slice.start {
-            // Moving a trimmed window can change the rounded difference by one.
-            if elapsed.abs_diff(offset) <= 1 {
-                Some(0)
-            } else {
-                offset.checked_sub(elapsed)
+        if start != slice.start {
+            // Derive the original integer offset, then round the total
+            // displacement just once. A move changes neither value.
+            let base = slice.base_offset(seconds)?;
+            let previous = slice.trim_delta.unwrap_or(Time::ZERO);
+            let delta = previous.checked_add(start.checked_sub(slice.start)?)?;
+            if base == 0 && delta < Time::ZERO {
+                return Err(Error::Invalid("A trim cannot precede the recording"));
             }
-        } else {
-            offset.checked_add(elapsed)
+            let next = i128::from(base) + nanos_at(delta, seconds);
+            slice.offset_nanos = u64::try_from(next)
+                .map_err(|_| Error::Invalid("Keep the trim within the recording time range"))?;
+            // Preserve a positive sub-nanosecond displacement from source zero.
+            // Fully revealing a manual offset establishes a new zero reference.
+            slice.trim_delta = (delta != Time::ZERO && (next != 0 || base == 0)).then_some(delta);
         }
-        .ok_or(Error::Invalid(
-            "Keep the trim within the recording time range",
-        ))?;
         slice.start = start;
         slice.duration = end.checked_sub(start)?;
         Ok(())

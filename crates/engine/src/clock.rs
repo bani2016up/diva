@@ -18,22 +18,15 @@ impl Clock {
 
     // Recording rates can fall outside the supported output device range.
     fn at_rate(project: &Project, rate: u32) -> Result<Self, EngineError> {
-        let meter = project.meter;
-        if !(40.0..=240.0).contains(&project.bpm)
-            || rate == 0
-            || meter.beats == 0
-            || meter.denominator == 0
-        {
+        if rate == 0 {
             return Err(EngineError::Timing);
         }
-        // Decompose the stored tempo into an exact binary ratio. For 40–240 BPM
-        // the significand uses 53 bits and the denominator uses at most 48 bits.
-        let bits = project.bpm.to_bits();
-        let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
-        let exponent = 1075 - (bits >> 52);
+        let (seconds, denominator) = project
+            .seconds_per_bar_ratio()
+            .map_err(|_| EngineError::Timing)?;
         Ok(Self {
-            numerator: (u128::from(rate) * 60 * 4 * u128::from(meter.beats)) << exponent,
-            denominator: u128::from(meter.denominator) * u128::from(mantissa),
+            numerator: u128::from(rate) * seconds,
+            denominator,
         })
     }
 

@@ -1,6 +1,6 @@
 use crate::{
-    AudioPlacement, Connection, Curve, Group, LoopRange, Meter, Metronome, Mode, Node, NodeKind,
-    Pattern, Placement, PlacementWindow, Rhythm, Scale, Target, Time,
+    AudioPlacement, Connection, Curve, Error, Group, LoopRange, Meter, Metronome, Mode, Node,
+    NodeKind, Pattern, Placement, PlacementWindow, Rhythm, Scale, Target, Time,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -191,6 +191,24 @@ impl Project {
 
     pub fn seconds_per_bar(&self) -> f64 {
         240. * f64::from(self.meter.beats) / (self.bpm * f64::from(self.meter.denominator))
+    }
+
+    /// Exact seconds per bar for converting between musical and source time.
+    /// The stored tempo uses a 53-bit significand and at most 48 fraction bits.
+    pub fn seconds_per_bar_ratio(&self) -> Result<(u128, u128), Error> {
+        if !(40.0..=240.0).contains(&self.bpm)
+            || self.meter.beats == 0
+            || self.meter.denominator == 0
+        {
+            return Err(Error::Invalid("Invalid tempo or meter"));
+        }
+        let bits = self.bpm.to_bits();
+        let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
+        let exponent = 1075 - (bits >> 52);
+        Ok((
+            (240 * u128::from(self.meter.beats)) << exponent,
+            u128::from(self.meter.denominator) * u128::from(mantissa),
+        ))
     }
 
     pub fn pattern(&self, id: Id) -> Option<&Pattern> {

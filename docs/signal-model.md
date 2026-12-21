@@ -136,6 +136,21 @@ Tempo or meter edits move the musical boundaries while playback keeps its natura
 Stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
 There is no automatic stretch, repeat or wrap at file end. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
 
+For example, take a two-bar recording window at 124 BPM in 4/4. These positions count bars from zero.
+
+```text
+operation             window           net left trim
+place                 [0.50, 2.50)     0
+trim left to 1        [1.00, 2.50)     0.50
+move by 0.50          [1.50, 3.00)     0.50
+trim left to 2.25     [2.25, 3.00)     1.25
+move by 0.25          [2.50, 3.25)     1.25
+restore left edge     [1.25, 3.25)     0
+```
+
+The [net trim](project.md#reversible-left-trims) of 1.25 bars corresponds to 2,419,354,839 ns.
+Moving the clip leaves that value unchanged. The restored edge meets a neighbor ending at 1.25 exactly.
+
 ### Project MIDI patterns
 
 | Entity | Owns |

@@ -36,7 +36,7 @@ impl Time {
     }
 
     // Two signed 64-bit products and their sum fit in 128 bits because denominators are positive.
-    fn reduce(num: i128, den: i128) -> Result<Self, TimeError> {
+    pub(crate) fn reduce(num: i128, den: i128) -> Result<Self, TimeError> {
         if den == 0 {
             return Err(TimeError::ZeroDenominator);
         }

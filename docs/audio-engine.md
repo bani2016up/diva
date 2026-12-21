@@ -70,7 +70,9 @@ A failed update can leave the previous plan playing. The workspace and control w
 The worker checks even starts queued behind the failed update. Pause, Stop, seek and note release remain available.
 After restoring a damaged recording, use **Project → Dependencies → Recheck**. Preparing the verified project enables playback again without starting it automatically.
 
-For click placement, convert the native frame count directly to grid steps using the renderer's exact tempo ratio.
+The editor and renderer share the exact ratio of seconds per bar derived from the stored tempo and meter.
+The renderer reads only `offsetNanos` for the source offset. The [net left trim](project.md#reversible-left-trims) belongs to the editor.
+For click placement, convert the native frame count directly to grid steps using the same ratio.
 Round up once. With quarter-bar snap at 100 BPM in 4/4, 201,600 frames at 48 kHz occupy seven beats. One additional frame requires eight.
 
 Sort each row's windows by rounded absolute output frame. Find the first intersecting window by binary search.

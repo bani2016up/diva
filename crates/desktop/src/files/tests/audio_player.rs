@@ -672,3 +672,38 @@ fn audio_player_uses_the_whole_natural_window_when_one_grid_step_would_overflow(
         }
     }
 }
+
+#[test]
+fn audio_player_restores_the_original_edge_after_two_trims_and_moves() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let voice = diva_domain::AudioPlacement::new(player, a, Time::new(1, 2), Time::bars(2));
+    let neighbor = diva_domain::AudioPlacement::new(player, b, Time::ZERO, Time::new(5, 4));
+    let id = voice.id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetTempo(124.),
+            Command::AddAudioPlacement(voice),
+            Command::Trim(id, Time::ONE, Time::new(5, 2)),
+            Command::MovePlacements(vec![id], Time::new(1, 2)),
+            Command::Trim(id, Time::new(9, 4), Time::bars(3)),
+            Command::MovePlacements(vec![id], Time::new(1, 4)),
+            Command::AddAudioPlacement(neighbor.clone()),
+        ])));
+    });
+    rt.frame(0.);
+    let before = rt.state.session.snapshot();
+    let key = format!("clip-{id}");
+    at(&mut rt, &key, (0.02, 0.5), (-2., 0.), true);
+    assert_eq!(rt.state.session.snapshot(), before);
+    at(&mut rt, &key, (0.02, 0.5), (-2., 0.), false);
+    let p = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(
+        (p.start, p.duration, p.offset_nanos),
+        (neighbor.end(), Time::bars(2), 0),
+        "{:?}",
+        rt.state.notice
+    );
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), before);
+}

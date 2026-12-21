@@ -93,8 +93,18 @@ impl Command {
                 }
             }
             Self::RenameProject(name) => p.name = name,
-            Self::SetTempo(bpm) => p.bpm = bpm,
-            Self::SetMeter(meter) => p.meter = meter,
+            Self::SetTempo(bpm) => {
+                if bpm != p.bpm {
+                    p.rebase_audio_trims();
+                    p.bpm = bpm;
+                }
+            }
+            Self::SetMeter(meter) => {
+                if meter != p.meter {
+                    p.rebase_audio_trims();
+                    p.meter = meter;
+                }
+            }
             Self::SetLoop(range) => p.loop_range = range,
             Self::SetScale(scale) => p.scale = scale,
             Self::SetMetronome(metronome) => p.metronome = metronome,
@@ -168,9 +178,16 @@ impl Command {
                 if slice.recording != recording {
                     slice.recording = recording;
                     slice.offset_nanos = 0;
+                    slice.trim_delta = None;
                 }
             }
-            Self::SetRecordingOffset(id, nanos) => p.audio_placement_mut(id)?.offset_nanos = nanos,
+            Self::SetRecordingOffset(id, nanos) => {
+                let slice = p.audio_placement_mut(id)?;
+                if slice.offset_nanos != nanos {
+                    slice.offset_nanos = nanos;
+                    slice.trim_delta = None;
+                }
+            }
             Self::PlaceRange(oscillator, pattern, start, end) => {
                 p.place_range(oscillator, pattern, start, end)?
             }

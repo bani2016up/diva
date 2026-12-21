@@ -215,7 +215,9 @@ impl Project {
             disjoint(&mut gates, "Notes at the same pitch cannot overlap")?;
         }
         let mut slices = Vec::with_capacity(self.placements.len() + self.audio_placements.len());
+        let seconds = self.seconds_per_bar_ratio()?;
         for placement in &self.audio_placements {
+            placement.base_offset(seconds)?;
             let player = self
                 .node(placement.player)
                 .ok_or(Error::Missing("Audio Player", placement.player))?;

@@ -164,6 +164,10 @@ pub struct AudioPlacement {
     pub start: Time,
     pub duration: Time,
     pub offset_nanos: u64,
+    /// Exact net left trim since the last offset or clock change. Playback
+    /// reads only offset_nanos. This preserves the rounding phase for edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_delta: Option<Time>,
 }
 
 impl AudioPlacement {
@@ -175,6 +179,7 @@ impl AudioPlacement {
             start,
             duration,
             offset_nanos: 0,
+            trim_delta: None,
         }
     }
 

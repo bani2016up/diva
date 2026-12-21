@@ -131,11 +131,38 @@ An empty array is omitted. Existing MIDI `placements` keep their original repres
 | `recording` | Asset ID present in that player's `recordings` |
 | `start`, `duration` | Nonnegative song start and positive musical window in bars |
 | `offsetNanos` | Unsigned source offset in nanoseconds, independent of tempo and device rate |
+| `trimDelta` | Optional net left trim in bars, a signed reduced `Time` fraction. Absence means zero. |
 
 A recording can have several placements. Each window is independent. A left trim can advance past file end into silence.
-Changing one placement's recording resets its offset. Undo restores both the previous ID and offset.
+Changing one placement's recording resets its offset and trim. Undo restores all three fields.
 Waveforms, decoded audio and the idle choice for the next placement stay outside the manifest.
 See [recording gestures](workspace.md#place-a-recording) and [round-trip checks](verification/audio-player.md).
+
+#### Reversible left trims
+
+Playback and export read only `offsetNanos`. The editor uses `trimDelta` to preserve the exact musical displacement across saves, moves, copies and repeats.
+A right trim leaves both values intact. A new manual offset, tempo or meter clears the displacement and keeps the selected source time in nanoseconds.
+A placement saved with only `offsetNanos` starts with that value as its base.
+A trim of 1.25 bars uses `"trimDelta": {"num": 5, "den": 4}`. Both components are signed 64-bit integers. The denominator must be positive.
+
+```text
+nanos(bars)     = round(bars × secondsPerBar × 1,000,000,000)
+baseNanos       = offsetNanos − nanos(trimDelta)
+nextDelta       = trimDelta + (newStart − start)
+nextOffsetNanos = baseNanos + nanos(nextDelta)
+```
+
+Use the [renderer's exact tempo ratio](audio-engine.md#audio-player-scheduling). Round the total displacement once per edit, with half nanoseconds rounded away from zero.
+Reject a base or result outside the unsigned 64-bit range. Reject negative displacement from a zero base even at subnanosecond precision.
+Omit a zero displacement. A positive displacement below half a nanosecond still counts toward the next trim.
+Fully revealing a manually entered offset establishes a new zero base.
+
+The musical reference point is `start − trimDelta`. For a zero base, this is the original source edge.
+Stop at song zero if the source begins before the song. Keep any source time that still precedes that point.
+For a nonzero base, preserve a neighboring edge if the distance to the reference point converts to exactly the base nanoseconds.
+Otherwise subtract the base duration in bars as a reduced fraction.
+If the fraction exceeds the signed 64-bit time format, try six, nine and twelve decimal places in bars.
+Accept only a duration that converts back to the exact base nanoseconds. If no candidate fits, keep the current edge.
 
 ### Canvas positions
 

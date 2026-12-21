@@ -325,3 +325,434 @@ fn moved_and_copied_recordings_restore_zero_exactly_next_to_a_neighbor() {
         );
     }
 }
+
+fn reopen(session: &Session) -> Session {
+    let saved = serde_json::to_string(session.project()).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    for placement in value["audioPlacements"].as_array().unwrap() {
+        let fields = placement.as_object().unwrap();
+        assert_eq!(
+            fields.len(),
+            6 + usize::from(fields.contains_key("trimDelta"))
+        );
+        assert!(placement["offsetNanos"].is_u64());
+    }
+    let project = serde_json::from_str(&saved).unwrap();
+    assert_eq!(session.project(), &project);
+    Session::new(project).unwrap()
+}
+
+fn restore_after_two_moves(initial: Time, first_move: Time, second_cut: Time, second_move: Time) {
+    let (mut session, id, a, b) = player();
+    let clip = AudioPlacement::new(id, a, initial, Time::bars(2));
+    let half = Time::new(1, 2);
+    let zero = initial + first_move + second_move;
+    let neighbor = AudioPlacement::new(id, b, Time::ZERO, zero);
+    session
+        .execute(Compound(vec![
+            SetTempo(124.),
+            AddAudioPlacement(clip.clone()),
+            Trim(clip.id, initial + half, clip.end()),
+            MovePlacements(vec![clip.id], first_move),
+            Trim(clip.id, second_cut, clip.end() + first_move),
+            MovePlacements(vec![clip.id], second_move),
+            AddAudioPlacement(neighbor.clone()),
+        ]))
+        .unwrap();
+    let mut session = reopen(&session);
+    let before = session.snapshot();
+    let trimmed = before.audio_placement(clip.id).unwrap();
+    let limit = before.audio_start_limit(trimmed);
+    assert_eq!(limit, zero);
+    session.execute(Trim(clip.id, zero, trimmed.end())).unwrap();
+    let restored = session.project().audio_placement(clip.id).unwrap();
+    assert_eq!(
+        (restored.start, restored.duration, restored.offset_nanos),
+        (zero, clip.duration, 0)
+    );
+    assert_eq!(
+        session.project().audio_placement(neighbor.id),
+        Some(&neighbor)
+    );
+    assert!(session.undo());
+    assert_eq!(session.snapshot(), before);
+}
+
+#[test]
+fn two_moves_never_leave_the_source_before_the_neighbor() {
+    restore_after_two_moves(
+        Time::new(1, 2),
+        Time::new(1, 2),
+        Time::new(9, 4),
+        Time::new(1, 4),
+    );
+}
+
+#[test]
+fn two_moves_never_leave_the_source_after_the_neighbor() {
+    restore_after_two_moves(
+        Time::ZERO,
+        Time::new(3, 4),
+        Time::new(3, 2),
+        Time::new(3, 4),
+    );
+}
+
+#[test]
+fn repeated_moves_copies_and_trims_keep_the_exact_source_duration() {
+    for bpm in [124., 110., 123.45] {
+        let (mut session, id, a, _) = player();
+        let start = Time::new(1, 3);
+        let clip = AudioPlacement::new(id, a, start, Time::bars(64));
+        session
+            .execute(Compound(vec![
+                SetTempo(bpm),
+                AddAudioPlacement(clip.clone()),
+            ]))
+            .unwrap();
+        let mut current = clip.id;
+        let mut origin = start;
+        let mut trimmed = Time::ZERO;
+        for i in 0..96 {
+            let previous = session.project().audio_placement(current).unwrap().clone();
+            let step = Time::new(1 + i % 3, 8);
+            let shift = Time::new(1 + i % 5, 8);
+            trimmed = trimmed + step;
+            origin = origin + shift;
+            let end = previous.end() + Time::new(1, 4);
+            session
+                .execute(Compound(vec![
+                    Trim(current, previous.start, end),
+                    Trim(current, previous.start + step, end),
+                    MovePlacements(vec![current], shift),
+                ]))
+                .unwrap();
+            if i == 31 {
+                let by = Time::bars(128);
+                session.execute(CopyPlacements(vec![current], by)).unwrap();
+                current = session.project().audio_placements.last().unwrap().id;
+                origin = origin + by;
+            }
+            if i % 16 == 15 {
+                session = reopen(&session);
+            }
+            let p = session.project();
+            let moved = p.audio_placement(current).unwrap();
+            let nanos = (trimmed.as_f64() * p.seconds_per_bar() * 1e9).round() as u64;
+            assert_eq!(moved.offset_nanos, nanos, "tempo {bpm} step {i}");
+            assert_eq!(p.audio_start_limit(moved), origin, "tempo {bpm} step {i}");
+        }
+        let end = session.project().audio_placement(current).unwrap().end();
+        session.execute(Trim(current, origin, end)).unwrap();
+        assert_eq!(
+            session
+                .project()
+                .audio_placement(current)
+                .unwrap()
+                .offset_nanos,
+            0
+        );
+    }
+}
+
+#[test]
+fn a_manual_source_offset_survives_moving_trimming_and_changing_the_clock() {
+    let (mut session, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::bars(20));
+    let manual = 123_456_789;
+    session
+        .execute(Compound(vec![
+            SetTempo(124.),
+            AddAudioPlacement(clip.clone()),
+            SetRecordingOffset(clip.id, manual),
+        ]))
+        .unwrap();
+    let quarter = Time::new(1, 4);
+    for _ in 0..32 {
+        let p = session.project().audio_placement(clip.id).unwrap().clone();
+        session
+            .execute(Compound(vec![
+                Trim(clip.id, p.start + quarter, p.end()),
+                MovePlacements(vec![clip.id], quarter),
+                Trim(clip.id, p.start + quarter, p.end() + quarter),
+            ]))
+            .unwrap();
+    }
+    let last = session.project().audio_placement(clip.id).unwrap().clone();
+    assert_eq!(last.offset_nanos, manual);
+    session
+        .execute(Compound(vec![
+            SetTempo(120.),
+            SetMeter(Meter {
+                beats: 7,
+                denominator: 8,
+            }),
+            MovePlacements(vec![clip.id], quarter),
+        ]))
+        .unwrap();
+    let mut session = reopen(&session);
+    let p = session.project().audio_placement(clip.id).unwrap().clone();
+    assert_eq!(p.offset_nanos, manual);
+    session
+        .execute(Trim(clip.id, p.start + quarter, p.end()))
+        .unwrap();
+    let changed = session.project().audio_placement(clip.id).unwrap();
+    assert_eq!(changed.offset_nanos, manual + 437_500_000);
+    let zero = session.project().audio_start_limit(changed);
+    session.execute(Trim(clip.id, zero, p.end())).unwrap();
+    assert_eq!(
+        session
+            .project()
+            .audio_placement(clip.id)
+            .unwrap()
+            .offset_nanos,
+        0
+    );
+}
+
+#[test]
+fn sub_tick_offsets_are_reversible_even_one_nanosecond_from_the_source_edge() {
+    for bpm in [124., 110., 123.45] {
+        for manual in [1, 2, 8748, 12000, 29999, 30000, 30001, 33871, 123456789] {
+            let (mut session, id, a, _) = player();
+            let clip = AudioPlacement::new(id, a, Time::ONE, Time::bars(2));
+            let quarter = Time::new(1, 4);
+            session
+                .execute(Compound(vec![
+                    SetTempo(bpm),
+                    AddAudioPlacement(clip.clone()),
+                    SetRecordingOffset(clip.id, manual),
+                    Trim(clip.id, clip.start + quarter, clip.end()),
+                    MovePlacements(vec![clip.id], quarter),
+                ]))
+                .unwrap();
+            let mut session = reopen(&session);
+            session
+                .execute(Trim(clip.id, clip.start + quarter, clip.end() + quarter))
+                .unwrap();
+            let restored = session.project().audio_placement(clip.id).unwrap();
+            assert_eq!(restored.offset_nanos, manual, "tempo {bpm} offset {manual}");
+            let zero = session.project().audio_start_limit(restored);
+            assert!(zero < restored.start);
+            session
+                .execute(Trim(clip.id, zero, clip.end() + quarter))
+                .unwrap();
+            assert_eq!(
+                session
+                    .project()
+                    .audio_placement(clip.id)
+                    .unwrap()
+                    .offset_nanos,
+                0
+            );
+        }
+    }
+}
+
+#[test]
+fn the_trim_delta_round_trips_and_rebases_when_source_time_changes() {
+    let (mut session, id, a, b) = player();
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::bars(3));
+    let quarter = Time::new(1, 4);
+    let shifted = clip.start + quarter;
+    session
+        .execute(Compound(vec![
+            SetTempo(124.),
+            AddAudioPlacement(clip.clone()),
+            SetRecordingOffset(clip.id, 30000),
+            Trim(clip.id, shifted, clip.end()),
+            SetTempo(124.),
+            SetMeter(Meter {
+                beats: 4,
+                denominator: 4,
+            }),
+            Trim(clip.id, shifted, clip.end() + quarter),
+        ]))
+        .unwrap();
+    let project = session.project();
+    let current = project.audio_placement(clip.id).unwrap().offset_nanos;
+    assert_eq!(current, 30000 + 483_870_968);
+    let saved = serde_json::to_value(project).unwrap();
+    assert_eq!(saved["audioPlacements"][0]["trimDelta"], json!(quarter));
+    for command in [
+        SetTempo(120.),
+        SetMeter(Meter {
+            beats: 7,
+            denominator: 8,
+        }),
+        SetRecordingOffset(clip.id, 30000),
+        ReplaceRecording(clip.id, b),
+    ] {
+        let expected = match command {
+            SetRecordingOffset(..) => 30000,
+            ReplaceRecording(..) => 0,
+            _ => current,
+        };
+        let mut edited = reopen(&session);
+        edited.execute(command).unwrap();
+        let data = serde_json::to_value(edited.project()).unwrap();
+        let placement = &data["audioPlacements"][0];
+        assert_eq!(placement["offsetNanos"], json!(expected));
+        assert!(placement.get("trimDelta").is_none());
+        assert!(edited.undo());
+        assert_eq!(edited.snapshot(), session.snapshot());
+    }
+    let mut legacy = saved;
+    legacy["audioPlacements"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("trimDelta");
+    let old: Project = serde_json::from_value(legacy.clone()).unwrap();
+    old.validate().unwrap();
+    assert_eq!(serde_json::to_value(old).unwrap(), legacy);
+}
+
+#[test]
+fn an_impossible_trim_delta_cannot_create_a_negative_or_overflowed_base_offset() {
+    let (mut session, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::bars(3));
+    session.execute(AddAudioPlacement(clip.clone())).unwrap();
+    for (offset, delta) in [
+        (0, Time::ONE),
+        (u64::MAX, Time::bars(-1)),
+        (2, Time::bars(i64::MAX)),
+    ] {
+        let mut saved = serde_json::to_value(session.project()).unwrap();
+        saved["audioPlacements"][0]["offsetNanos"] = json!(offset);
+        saved["audioPlacements"][0]["trimDelta"] = json!(delta);
+        let invalid: Project = serde_json::from_value(saved).unwrap();
+        assert!(
+            invalid.validate().is_err(),
+            "offset {offset}, delta {delta:?}"
+        );
+    }
+    session
+        .execute(SetRecordingOffset(clip.id, u64::MAX))
+        .unwrap();
+    let before = session.snapshot();
+    assert!(
+        session
+            .execute(Trim(clip.id, Time::bars(2), clip.end()))
+            .is_err()
+    );
+    assert_eq!(session.snapshot(), before);
+}
+
+#[test]
+fn restoring_to_song_zero_preserves_material_that_still_precedes_the_song() {
+    let (mut session, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::ZERO, Time::bars(3));
+    let by = Time::new(-1, 2);
+    session
+        .execute(Compound(vec![
+            SetTempo(124.),
+            AddAudioPlacement(clip.clone()),
+            Trim(clip.id, Time::ONE, clip.end()),
+            MovePlacements(vec![clip.id], by),
+        ]))
+        .unwrap();
+    let mut session = reopen(&session);
+    let p = session.project().audio_placement(clip.id).unwrap();
+    assert_eq!(session.project().audio_start_limit(p), Time::ZERO);
+    session
+        .execute(Trim(clip.id, Time::ZERO, clip.end() + by))
+        .unwrap();
+    assert_eq!(
+        session
+            .project()
+            .audio_placement(clip.id)
+            .unwrap()
+            .offset_nanos,
+        967_741_935
+    );
+    session
+        .execute(Compound(vec![
+            MovePlacements(vec![clip.id], Time::new(1, 2)),
+            Trim(clip.id, Time::ZERO, clip.end()),
+        ]))
+        .unwrap();
+    assert_eq!(session.project().audio_placement(clip.id), Some(&clip));
+}
+
+#[test]
+fn the_source_origin_remains_exact_when_each_trim_is_shorter_than_a_nanosecond() {
+    let (mut session, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::ONE);
+    let tiny = Time::new(1, 8_000_000_000);
+    session.execute(AddAudioPlacement(clip.clone())).unwrap();
+    for i in 1..=4 {
+        let start = clip.start + tiny * Time::bars(i);
+        session.execute(Trim(clip.id, start, clip.end())).unwrap();
+        session = reopen(&session);
+        let p = session.project().audio_placement(clip.id).unwrap();
+        assert_eq!(session.project().audio_start_limit(p), clip.start);
+    }
+    assert_eq!(
+        session
+            .project()
+            .audio_placement(clip.id)
+            .unwrap()
+            .offset_nanos,
+        1
+    );
+    assert!(
+        session
+            .execute(Trim(clip.id, clip.start - tiny, clip.end()))
+            .is_err()
+    );
+    session
+        .execute(Trim(clip.id, clip.start, clip.end()))
+        .unwrap();
+    assert_eq!(session.project().audio_placement(clip.id), Some(&clip));
+}
+
+#[test]
+fn a_manual_second_recovers_an_exact_third_of_a_bar() {
+    let (mut session, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::ONE);
+    session
+        .execute(Compound(vec![
+            SetTempo(80.),
+            AddAudioPlacement(clip.clone()),
+            SetRecordingOffset(clip.id, 1_000_000_000),
+            Trim(clip.id, Time::new(5, 4), clip.end()),
+            MovePlacements(vec![clip.id], Time::new(1, 3)),
+        ]))
+        .unwrap();
+    let mut session = reopen(&session);
+    let p = session.project().audio_placement(clip.id).unwrap();
+    let origin = session.project().audio_start_limit(p);
+    assert_eq!(origin, Time::ONE);
+    session.execute(Trim(clip.id, origin, p.end())).unwrap();
+    assert_eq!(
+        session
+            .project()
+            .audio_placement(clip.id)
+            .unwrap()
+            .offset_nanos,
+        0
+    );
+}
+
+#[test]
+fn exact_half_nanoseconds_round_once_in_the_direction_of_the_trim() {
+    for whole in [0, 1_000_000_000] {
+        let (mut session, id, a, _) = player();
+        let clip = AudioPlacement::new(id, a, Time::ZERO, Time::bars(whole + 2));
+        let span = Time::bars(whole) + Time::new(3, 4_000_000_000);
+        session.execute(AddAudioPlacement(clip.clone())).unwrap();
+        session.execute(Trim(clip.id, span, clip.end())).unwrap();
+        let mut session = reopen(&session);
+        let placement = session.project().audio_placement(clip.id).unwrap();
+        let expected = 2_000_000_000 * whole as u64 + 2;
+        assert_eq!(placement.offset_nanos, expected);
+        session
+            .execute(SetRecordingOffset(clip.id, expected + 5))
+            .unwrap();
+        session
+            .execute(Trim(clip.id, Time::ZERO, clip.end()))
+            .unwrap();
+        let placement = session.project().audio_placement(clip.id).unwrap();
+        assert_eq!(placement.offset_nanos, 5);
+    }
+}
