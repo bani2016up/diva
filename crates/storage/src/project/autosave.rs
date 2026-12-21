@@ -56,7 +56,11 @@ impl Autosave {
 
 // Opening an autosave resolves Assets/ from the parent project. Explicit Save targets
 // project.diva.json only if it belongs to the same song. Never overwrite a backup.
-pub(super) fn open_location(path: PathBuf, id: Id) -> Result<(PathBuf, PathBuf, bool)> {
+pub(super) fn open_location(
+    path: PathBuf,
+    id: Id,
+    order: SaveOrder,
+) -> Result<(PathBuf, PathBuf, bool)> {
     let parent = path.parent().expect("manifest has a parent");
     if parent.file_name() != Some(DIRECTORY.as_ref())
         || !path
@@ -66,9 +70,12 @@ pub(super) fn open_location(path: PathBuf, id: Id) -> Result<(PathBuf, PathBuf, 
     {
         return Ok((parent.to_owned(), path, true));
     }
-    if Autosave::parse(&path, id).is_none() {
+    let snapshot = Autosave::parse(&path, id).ok_or(StorageError::Invalid(
+        "This autosave belongs to another project",
+    ))?;
+    if snapshot.sequence != order.save_sequence || snapshot.timestamp_ms != order.saved_at_ms {
         return Err(StorageError::Invalid(
-            "This autosave belongs to another project",
+            "The autosave filename and saved order disagree. Open another copy.",
         ));
     }
     let root = parent

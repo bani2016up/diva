@@ -104,6 +104,9 @@ An autosave never changes `project.diva.json`, marks an edit clean or clears Und
 
 To revisit a version, open its JSON file through **Project → Open Project…**.
 Diva resolves assets from the parent project. Opening a copy leaves the manual manifest untouched.
+Open verifies the timestamp and sequence against the filename. A mismatch rejects that copy.
+The opened copy counts as unsaved until a manual save, even after Undo returns to the opened state.
+Simply opening a snapshot does not create another snapshot. A later Undo can republish the opened state if rotation removed it.
 When the adjacent manual file is malformed or contains an unsafe asset path, the copy can still open and autosave. Choose **Save As** to keep the damaged file intact.
 A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup even after Undo or an in-place Save. A return to the manual version only retries cleanup.
 A changed limit applies to a dirty revision on its next check without creating an identical copy.

@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub struct Session {
     project: Arc<Project>,
     revision: u64,
-    saved: u64,
+    saved: Option<u64>,
     serial: u64,
     live: HashSet<Id>,
     retired: HashSet<Id>,
@@ -42,7 +42,7 @@ impl Session {
         Ok(Self {
             project: Arc::new(project),
             revision: 0,
-            saved: 0,
+            saved: Some(0),
             serial: 0,
             live,
             retired: HashSet::new(),
@@ -65,11 +65,16 @@ impl Session {
 
     /// Call with the revision handed to the file worker, even if editing continued during Save.
     pub fn mark_saved(&mut self, revision: u64) {
-        self.saved = revision;
+        self.saved = Some(revision);
+    }
+
+    /// A recovered snapshot is not the manual save, even before its first edit.
+    pub fn mark_recovered(&mut self) {
+        self.saved = None;
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.revision != self.saved
+        Some(self.revision) != self.saved
     }
 
     pub fn can_undo(&self) -> bool {

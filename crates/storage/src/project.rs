@@ -68,6 +68,7 @@ struct Publication {
     installed: HashMap<Id, Asset>,
     exists: bool,
     last_order: u64,
+    opened: Option<PathBuf>,
 }
 
 fn destination(parent: &Path, name: &str, project_id: Id) -> Result<Location> {
@@ -114,6 +115,17 @@ impl ProjectFiles {
             ..Self::default()
         };
         Ok((files, project))
+    }
+
+    pub fn opened_snapshot(&self) -> bool {
+        self.location.as_ref().is_some_and(|location| {
+            location
+                .publication
+                .lock()
+                .expect("file worker")
+                .opened
+                .is_some()
+        })
     }
 
     pub fn needs_save_as(&self) -> bool {
@@ -214,13 +226,16 @@ impl ProjectFiles {
         }
         let manifest = manifest.canonicalize()?;
         let project = read_manifest(&manifest)?;
-        let selected_order = read_order(&manifest)?.save_sequence;
-        let (root, manifest, exists) = autosave::open_location(manifest, project.id)?;
+        let selected = manifest.clone();
+        let order = read_order(&manifest)?;
+        let selected_order = order.save_sequence;
+        let (root, manifest, exists) = autosave::open_location(manifest, project.id, order)?;
         let protected = !exists && manifest.try_exists()?;
         check_paths(&project, &root)?;
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
             exists,
+            opened: (selected != manifest).then_some(selected),
             last_order: if exists {
                 selected_order.max(read_order(&manifest)?.save_sequence)
             } else {

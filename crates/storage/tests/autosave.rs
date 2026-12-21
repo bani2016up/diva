@@ -347,3 +347,23 @@ fn autosave_keeps_the_order_after_an_absent_directory_on_a_first_manual_save() {
         );
     }
 }
+
+#[test]
+fn autosave_open_rejects_an_order_or_timestamp_inconsistent_with_the_filename() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.bpm = 167.;
+    let copy = files.autosave(&p, 1, || false).unwrap().unwrap();
+    let bytes = fs::read(&copy.path).unwrap();
+    for key in ["saveSequence", "savedAtMs"] {
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        json[key] = u64::MAX.into();
+        fs::write(&copy.path, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(ProjectFiles::open(&copy.path).is_err(), "{key}");
+    }
+    fs::write(&copy.path, bytes).unwrap();
+    let (reopened, original) = ProjectFiles::open(&copy.path).unwrap();
+    assert_eq!(original, p);
+    reopened.save(&original).unwrap();
+}

@@ -79,6 +79,10 @@ impl Autosave {
         };
     }
 
+    pub(super) fn loaded_snapshot(&mut self, revision: u64) {
+        self.last_revision = Some(revision);
+    }
+
     pub(super) fn manual_save(&mut self) {
         // Save changes the newest revision on disk. A pending cleanup
         // belongs to this folder and must survive an in-place publication.

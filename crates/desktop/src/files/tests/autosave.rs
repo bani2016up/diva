@@ -216,3 +216,50 @@ fn autosave_applies_lower_retention_even_without_a_new_edit() {
         vec![latest]
     );
 }
+
+#[test]
+fn autosave_undo_to_a_rotated_copy_still_prompts_for_save_and_can_be_snapshotted() {
+    let (_dir, mut rt) = project();
+    let manual = rt.state.project().clone();
+    let path = rt.state.files.project.root().unwrap().join(MANIFEST);
+    let initial = fs::read(&path).unwrap();
+    let mut a = manual.clone();
+    a.bpm = 130.;
+    let mut b = manual.clone();
+    b.bpm = 140.;
+    let files = rt.state.files.project.clone();
+    let first = files.autosave(&a, 2, || false).unwrap().unwrap();
+    let next = files.autosave(&b, 2, || false).unwrap().unwrap();
+    rt.update(|s, tx| {
+        s.files.autosave.configure(AutosaveSettings {
+            minutes: 5,
+            keep: 1,
+        });
+        s.change(Change::Open(first.path.clone()), tx);
+    });
+    drain(&mut rt);
+    tick(&mut rt, 0.);
+    tick(&mut rt, 300.);
+    assert_eq!(rt.state.project(), &a);
+    assert_eq!(
+        files.autosaves(a.id).unwrap(),
+        [next, first.clone()],
+        "No duplicate on open"
+    );
+    rt.update(|s, _| assert!(s.apply(Command::SetTempo(142.))));
+    tick(&mut rt, 600.);
+    assert!(!first.path.exists());
+    assert_eq!(copies(&rt), 1);
+    rt.update(|s, _| s.history(false));
+    assert_eq!(rt.state.project(), &a);
+    assert!(rt.state.session.is_dirty());
+    tick(&mut rt, 900.);
+    let latest = files.autosaves(a.id).unwrap().remove(0);
+    assert_eq!(ProjectFiles::open(&latest.path).unwrap().1, a);
+    assert_eq!(fs::read(path).unwrap(), initial);
+    rt.update(|s, tx| s.change(Change::Close, tx));
+    assert!(matches!(
+        rt.state.files.dialog,
+        Some(Dialog::Unsaved(Change::Close))
+    ));
+}
