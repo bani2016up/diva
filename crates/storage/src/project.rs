@@ -1,0 +1,242 @@
+use crate::assets::{check_paths, copy_verified, safe_path, verify, verify_bank};
+use crate::{Result, StorageError};
+use diva_domain::{Id, Project};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tempfile::{NamedTempFile, TempDir};
+
+pub const MANIFEST: &str = "project.diva.json";
+
+/// Clones used by a worker keep all staged banks alive, including resources retained for Undo.
+#[derive(Default, Debug, Clone)]
+pub struct ProjectFiles {
+    location: Option<Location>,
+    pub(crate) sources: HashMap<Id, Source>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Source {
+    Collected(Arc<TempDir>),
+    Previous(PathBuf),
+}
+
+impl Source {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Collected(directory) => directory.path(),
+            Self::Previous(path) => path,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Location {
+    root: PathBuf,
+    manifest: PathBuf,
+    publication: Arc<Mutex<Publication>>,
+}
+
+#[derive(Debug, Default)]
+struct Publication {
+    // Never fall back to a temporary copy when the musician has lost a saved asset.
+    installed: HashSet<Id>,
+    exists: bool,
+}
+
+fn destination(parent: &Path, name: &str) -> Result<Location> {
+    if name.trim().is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', ':', '\0'])
+    {
+        return Err(StorageError::Invalid("Enter a single project folder name"));
+    }
+    let root = parent.canonicalize()?.join(name);
+    match fs::create_dir(&root) {
+        Ok(()) => (),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if !fs::symlink_metadata(&root)?.is_dir() || fs::read_dir(&root)?.next().is_some() {
+                return Err(StorageError::Invalid(
+                    "Choose a new or empty project folder",
+                ));
+            }
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(Location {
+        manifest: root.join(MANIFEST),
+        root,
+        publication: Arc::default(),
+    })
+}
+
+fn read_manifest(path: &Path) -> Result<Project> {
+    let project: Project = serde_json::from_reader(BufReader::new(File::open(path)?))?;
+    project.validate()?;
+    Ok(project)
+}
+
+impl ProjectFiles {
+    pub fn scratch() -> Self {
+        Self::default()
+    }
+
+    pub fn create(parent: &Path, name: &str) -> Result<(Self, Project)> {
+        let files = Self {
+            location: Some(destination(parent, name)?),
+            ..Self::default()
+        };
+        Ok((files, Project::new(name)))
+    }
+
+    pub fn root(&self) -> Option<&Path> {
+        self.location
+            .as_ref()
+            .map(|location| location.root.as_path())
+    }
+
+    pub fn open(path: &Path) -> Result<(Self, Project)> {
+        let manifest = if path.is_dir() {
+            path.join(MANIFEST)
+        } else {
+            path.to_owned()
+        };
+        if !fs::symlink_metadata(&manifest)?.is_file() {
+            return Err(StorageError::UnsafePath(manifest));
+        }
+        let manifest = manifest.canonicalize()?;
+        let root = manifest
+            .parent()
+            .expect("manifest file has a parent")
+            .to_owned();
+        let project = read_manifest(&manifest)?;
+        check_paths(&project, &root)?;
+        let publication = Publication {
+            installed: project.assets.iter().map(|a| a.id).collect(),
+            exists: true,
+        };
+        let files = Self {
+            location: Some(Location {
+                root,
+                manifest,
+                publication: Arc::new(Mutex::new(publication)),
+            }),
+            ..Self::default()
+        };
+        Ok((files, project))
+    }
+
+    pub(crate) fn asset_root(&self, id: Id) -> Result<&Path> {
+        if let Some(location) = &self.location
+            && location
+                .publication
+                .lock()
+                .expect("file worker")
+                .installed
+                .contains(&id)
+        {
+            return Ok(&location.root);
+        }
+        self.sources
+            .get(&id)
+            .map(Source::path)
+            .ok_or(StorageError::Invalid(
+                "Asset was not collected by this project",
+            ))
+    }
+
+    pub fn save_as(&mut self, project: &Project, parent: &Path, name: &str) -> Result<()> {
+        project.validate()?;
+        let mut next = Self {
+            location: Some(destination(parent, name)?),
+            sources: self.sources.clone(),
+        };
+        if let Some(previous) = &self.location {
+            let publication = previous.publication.lock().expect("file worker");
+            for &id in &publication.installed {
+                next.sources
+                    .insert(id, Source::Previous(previous.root.clone()));
+            }
+        }
+        next.save(project)?;
+        *self = next;
+        Ok(())
+    }
+
+    pub fn save(&self, project: &Project) -> Result<()> {
+        self.save_cancellable(project, || false)
+    }
+
+    /// Publish immutable asset copies before the manifest. Earlier revisions remain readable
+    /// if a worker fails or is cancelled after preparing only some of the new files.
+    pub fn save_cancellable(
+        &self,
+        project: &Project,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<()> {
+        let location = self
+            .location
+            .as_ref()
+            .ok_or(StorageError::Invalid("Choose a project folder first"))?;
+        project.validate()?;
+        check_paths(project, &location.root)?;
+        let mut publication = location.publication.lock().expect("file worker");
+        let mut new_patches = HashSet::new();
+        for asset in &project.assets {
+            if cancelled() {
+                return Err(StorageError::Cancelled);
+            }
+            if publication.installed.contains(&asset.id) {
+                continue;
+            }
+            let source = self.sources.get(&asset.id).ok_or(StorageError::Invalid(
+                "Asset was not collected by this project",
+            ))?;
+            let from = safe_path(source.path(), &asset.path)?;
+            let to = safe_path(&location.root, &asset.path)?;
+            if matches!(source, Source::Previous(_))
+                && (!from.try_exists()?
+                    || matches!(verify(asset, &from), Err(StorageError::Asset(_, _))))
+            {
+                // Preserve unresolved dependency metadata on Save As, exactly as on Save.
+                continue;
+            }
+            copy_verified(asset, &from, &to, false)?;
+            if matches!(source, Source::Collected(_)) {
+                new_patches.extend(asset.patches.iter().copied());
+            }
+        }
+        for node in &project.nodes {
+            if let Some(patch) = &node.patch
+                && new_patches.remove(&patch.id)
+            {
+                verify_bank(project, patch, &location.root)?;
+            }
+        }
+        let mut temporary = NamedTempFile::new_in(&location.root)?;
+        {
+            let mut writer = BufWriter::new(temporary.as_file_mut());
+            serde_json::to_writer_pretty(&mut writer, project)?;
+            writer.flush()?;
+        }
+        temporary.as_file().sync_all()?;
+        if &read_manifest(temporary.path())? != project {
+            return Err(StorageError::Invalid(
+                "The staged manifest did not match the saved revision",
+            ));
+        }
+        if cancelled() {
+            return Err(StorageError::Cancelled);
+        }
+        if publication.exists {
+            temporary.persist(&location.manifest)?;
+        } else {
+            temporary.persist_noclobber(&location.manifest)?;
+        }
+        publication.exists = true;
+        publication
+            .installed
+            .extend(project.assets.iter().map(|a| a.id));
+        Ok(())
+    }
+}
