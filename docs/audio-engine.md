@@ -64,8 +64,10 @@ At higher zoom, each bin keeps its projected position and width. A window beyond
 The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
 All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
 On a cache miss, verify byte length and SHA-256 against the manifest. Decode from the same open file and check for changes before publishing.
-Each live update requires a path for every recording in the manifest, including loaded recordings without placements.
-A missing path rejects the update before the worker can reuse a previous plan.
+Each live update requires a nonempty path keyed by asset ID for every recording in the manifest, including loaded recordings without placements.
+[AudioEngine::update](../crates/engine/src/device/mod.rs) checks those bindings even when the selected output is unavailable.
+A missing binding leaves the last accepted project and playhead intact.
+Without an output, the engine defers file access until it prepares the live plan on reconnection.
 The live worker checks the length and SHA-256 of unplaced recordings at first preparation or when their path, file identity or manifest entry changes.
 It stores only the verified file identity for those recordings. They need no decoded buffer until placed.
 An invalid replacement rejects the entire update, including an unrelated gain edit.

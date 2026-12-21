@@ -20,6 +20,24 @@ fn recording(project: &Project, id: Id) -> Option<&Asset> {
         .find(|a| a.id == id && a.kind == AssetKind::Recording)
 }
 
+/// A live revision needs a binding for every recording, even before an
+/// output is available. File inspection happens when preparing a live plan.
+pub(crate) fn require_recording_paths(
+    project: &Project,
+    paths: &PatchPaths,
+) -> Result<(), EngineError> {
+    for asset in &project.assets {
+        if asset.kind == AssetKind::Recording
+            && paths
+                .get(&asset.id)
+                .is_none_or(|path| path.as_os_str().is_empty())
+        {
+            return Err(EngineError::Dependency(format!("Recording {}", asset.id)));
+        }
+    }
+    Ok(())
+}
+
 impl Version {
     fn inspect(path: &Path, project: &Project, id: Id) -> Result<Self, EngineError> {
         if let Some(asset) = recording(project, id) {
@@ -73,15 +91,7 @@ impl Sources {
         paths: &PatchPaths,
         previous: Option<(&Self, &Project)>,
     ) -> Result<Self, EngineError> {
-        // A missing path must not bypass verification for a loaded recording
-        // that has no placements and therefore needs no PCM buffer.
-        if let Some(missing) = project
-            .assets
-            .iter()
-            .find(|asset| asset.kind == AssetKind::Recording && !paths.contains_key(&asset.id))
-        {
-            return Err(EngineError::Dependency(format!("Recording {}", missing.id)));
-        }
+        require_recording_paths(project, paths)?;
         let same_manifest = previous.is_some_and(|(_, old)| project.assets == old.assets);
         let mut versions = BTreeMap::new();
         for (&id, path) in paths {

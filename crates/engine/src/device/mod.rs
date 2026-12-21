@@ -7,7 +7,7 @@ mod tests;
 
 use crate::{
     Analysis, AudioStatus, DeviceSettings, EngineError, PatchPaths,
-    live::{Action, Controller},
+    live::{Action, Controller, require_recording_paths},
 };
 #[cfg(test)]
 use cpal::{ErrorKind, SampleFormat};
@@ -131,6 +131,7 @@ impl<B: Backend> Host<B> {
             if let Some(req) = project.requirements.first() {
                 return Err(EngineError::Dependency(req.name.clone()));
             }
+            require_recording_paths(project, patches)?;
             for node in &project.nodes {
                 if let Some(patch) = &node.patch
                     && !patches.contains_key(&node.id)

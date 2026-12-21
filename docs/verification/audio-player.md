@@ -5,7 +5,7 @@ The [Audio Player](../signal-model.md#audio-placements) uses the same scheduling
 
 ```sh
 cargo test --locked --offline -p diva-domain --test audio_player
-cargo test --locked --offline -p diva-engine --lib -- audio_player
+cargo test --locked --offline -p diva-engine --lib --test device_api -- audio_player
 cargo test --locked --offline -p diva-storage --test audio_player
 cargo test --locked --offline -p diva-desktop -- audio_player repeated_placements_draw_each_clip_once
 ```
@@ -26,6 +26,7 @@ cargo test --locked --offline -p diva-desktop -- audio_player repeated_placement
 | Callback work | Prepare two minutes of stereo audio, remove the source directory, then start near the end. The test checks the final markers and counts Rust heap operations during rendering and clear. |
 | File changes | [Live controller test](../../crates/engine/src/live/control.rs) replaces a file at its original path. Different bytes fail even at the same length. An identical copy passes while a second recording retains its buffer. |
 | Unplaced files | Place A, start playback and replace unplaced B with another WAV of the same size. Two consecutive gain edits must fail. A must continue at its original gain and position. Pause and restore B. Verify no PCM buffer for B. Test a mismatched manifest before and after a successful update. Omit B's path and verify that both a valid manifest and a mismatched one fail without replacing the active plan. |
+| Missing output | With an unavailable output, call [AudioEngine::update](../../crates/engine/tests/device_api.rs) for placed and unplaced recordings. Reject missing, empty and node-keyed paths. Accept the path keyed by asset ID. [Simulate USB loss](../../crates/engine/src/device/tests.rs) and verify that a rejected update preserves the project and playhead for reconnection. |
 | Failed preparation | [Mailbox tests](../../crates/desktop/src/audio/tests/preparation.rs) replace an unplaced WAV after opening, then select that recording. Check that Play, resume and audition stay blocked until preparation succeeds. Exercise Recheck and preserve playback during a failed live edit. |
 | Relocation | [Storage tests](../../crates/storage/tests/audio_player.rs) use two identically named WAV files. Save As, move the folder, reopen and inspect samples in full and partial WAV exports. |
 | Import with a missing recording | Open a project without A, then import B on the same node. Check Undo, redo and B’s waveform. Play must wait for A to be repaired. |
