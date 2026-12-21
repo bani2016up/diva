@@ -206,3 +206,43 @@ fn autosave_never_publishes_or_rotates_a_mismatched_staged_manifest() {
     assert_eq!(ProjectFiles::open(&previous.path).unwrap().1, project);
     assert!(!files.root().unwrap().join(MANIFEST).exists());
 }
+#[test]
+fn autosave_can_be_opened_and_copied_out_even_with_a_corrupt_manual_file() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.bpm = 178.;
+    let copy = files.autosave(&p, 3, || false).unwrap().unwrap();
+    let manual = files.root().unwrap().join(MANIFEST);
+    fs::write(&manual, b"{").unwrap();
+    let (mut restored, project) = ProjectFiles::open(&copy.path).unwrap();
+    assert_eq!(project, p);
+    assert!(restored.needs_save_as());
+    assert!(restored.save(&project).is_err());
+    assert_eq!(fs::read(&manual).unwrap(), b"{");
+    let mut continuation = project.clone();
+    continuation.name = "Recovered phrase".into();
+    assert!(
+        restored
+            .autosave(&continuation, 3, || false)
+            .unwrap()
+            .is_some()
+    );
+    restored.save_as(&project, dir.path(), "Rescued").unwrap();
+    assert_eq!(ProjectFiles::open(restored.root().unwrap()).unwrap().1, p);
+    assert_eq!(fs::read(&manual).unwrap(), b"{");
+}
+
+#[test]
+fn autosave_retries_retention_after_publication_without_writing_duplicate_snapshots() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    for tempo in [103., 121., 163.] {
+        p.bpm = tempo;
+        files.autosave(&p, 3, || false).unwrap();
+    }
+    let newest = files.autosaves(p.id).unwrap()[0].clone();
+    assert!(files.autosave(&p, 1, || false).unwrap().is_none());
+    assert_eq!(files.autosaves(p.id).unwrap(), vec![newest]);
+}

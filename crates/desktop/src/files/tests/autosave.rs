@@ -136,6 +136,7 @@ fn autosave_errors_do_not_clear_history_or_halt_playback_and_retry_on_the_next_i
     fs::rename(root.join("Autosave"), root.join("occupied")).unwrap();
     tick(&mut rt, 600.);
     assert_eq!(copies(&rt), 1);
+    assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
 }
 
 #[test]

@@ -57,18 +57,24 @@ pub(super) fn open_location(path: PathBuf, id: Id) -> Result<(PathBuf, PathBuf, 
         .parent()
         .ok_or_else(|| StorageError::UnsafePath(path.clone()))?;
     let manifest = root.join(MANIFEST);
-    let exists = matching_manifest(&manifest, id)?;
+    // A broken sibling manifest must not prevent opening a healthy copy.
+    // The caller protects that file and offers Save As instead of replacing it.
+    let exists = match matching_order(&manifest, id) {
+        Ok(order) => order.is_some(),
+        Err(StorageError::Json(_) | StorageError::Domain(_)) => false,
+        Err(error) => return Err(error),
+    };
     Ok((root.to_owned(), manifest, exists))
 }
 
-fn matching_manifest(path: &Path, id: Id) -> Result<bool> {
+fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => Err(StorageError::UnsafePath(path.into())),
         Ok(_) if read_manifest(path)?.id != id => Err(StorageError::Invalid(
             "The folder now contains a different project",
         )),
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Ok(_) => Ok(Some(read_order(path)?.save_sequence)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
 }
@@ -90,6 +96,34 @@ fn directory(root: &Path, create: bool) -> Result<Option<PathBuf>> {
         Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+// Retry a previous incomplete rotation even when this interval has no
+// new content. Never count unrelated, unreadable or partial snapshots.
+fn rotate(
+    older: Vec<Autosave>,
+    id: Id,
+    keep: usize,
+    mut remove: impl FnMut(&Path) -> std::io::Result<()>,
+) -> Result<()> {
+    if older.len() <= keep {
+        return Ok(());
+    }
+    let mut retained = 0;
+    for previous in older {
+        if read_manifest(&previous.path).is_ok_and(|p| p.id == id)
+            && read_order(&previous.path).is_ok_and(|order| {
+                order.save_sequence == previous.sequence
+                    && order.saved_at_ms == previous.timestamp_ms
+            })
+        {
+            if retained >= keep {
+                remove(&previous.path).map_err(StorageError::Retention)?;
+            }
+            retained += 1;
+        }
+    }
+    Ok(())
 }
 
 impl ProjectFiles {
@@ -147,10 +181,10 @@ impl ProjectFiles {
         project.validate()?;
         check_paths(project, &loc.root)?;
         let mut publication = loc.publication.lock().expect("file worker");
-        let manual = if matching_manifest(&loc.manifest, project.id)? {
-            Some(read_order(&loc.manifest)?.save_sequence)
-        } else {
-            None
+        let manual = match matching_order(&loc.manifest, project.id) {
+            Ok(order) => order,
+            Err(StorageError::Json(_) | StorageError::Domain(_)) if loc.protected => None,
+            Err(error) => return Err(error),
         };
         let older = self.autosaves(project.id)?;
         let last_auto = older.first().map_or(0, |s| s.sequence);
@@ -162,6 +196,7 @@ impl ProjectFiles {
         if let Some(path) = latest
             && read_manifest(path).is_ok_and(|copy| copy == *project)
         {
+            rotate(older, project.id, keep, |path| fs::remove_file(path))?;
             return Ok(None);
         }
         let order = SaveOrder::next(
@@ -194,15 +229,7 @@ impl ProjectFiles {
             .extend(project.assets.iter().map(|a| (a.id, a.clone())));
         // Rotate only complete snapshots of this project. Assets stay available for
         // earlier revisions, references held in Undo, and the manual manifest.
-        let mut retained = 1;
-        for previous in older {
-            if read_manifest(&previous.path).is_ok_and(|p| p.id == project.id) {
-                if retained >= keep {
-                    fs::remove_file(previous.path)?;
-                }
-                retained += 1;
-            }
-        }
+        rotate(older, project.id, keep - 1, |path| fs::remove_file(path))?;
         Ok(Some(Autosave {
             path,
             sequence,
@@ -214,6 +241,22 @@ impl ProjectFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn autosave_reports_an_incomplete_rotation_separately_and_retries_the_same_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        let original = files.autosave(&p, 2, || false).unwrap().unwrap();
+        p.name = "New".into();
+        let current = files.autosave(&p, 2, || false).unwrap().unwrap();
+        let result = rotate(files.autosaves(p.id).unwrap(), p.id, 1, |path| {
+            assert_eq!(path, original.path);
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(matches!(result, Err(StorageError::Retention(_))));
+        assert_eq!(files.autosaves(p.id).unwrap().len(), 2);
+        assert!(files.autosave(&p, 1, || false).unwrap().is_none());
+        assert_eq!(files.autosaves(p.id).unwrap(), vec![current]);
+    }
     #[test]
     fn autosave_storage_full_after_a_partial_write_keeps_the_old_snapshot() {
         let dir = tempfile::tempdir().unwrap();

@@ -58,6 +58,7 @@ struct Location {
     root: PathBuf,
     manifest: PathBuf,
     project_id: Id,
+    protected: bool,
     publication: Arc<Mutex<Publication>>,
 }
 
@@ -90,6 +91,7 @@ fn destination(parent: &Path, name: &str, project_id: Id) -> Result<Location> {
         manifest: root.join(MANIFEST),
         root,
         project_id,
+        protected: false,
         publication: Arc::default(),
     })
 }
@@ -112,6 +114,10 @@ impl ProjectFiles {
             ..Self::default()
         };
         Ok((files, project))
+    }
+
+    pub fn needs_save_as(&self) -> bool {
+        self.location.as_ref().is_none_or(|loc| loc.protected)
     }
 
     pub fn root(&self) -> Option<&Path> {
@@ -209,6 +215,7 @@ impl ProjectFiles {
         let manifest = manifest.canonicalize()?;
         let project = read_manifest(&manifest)?;
         let (root, manifest, exists) = autosave::open_location(manifest, project.id)?;
+        let protected = !exists && manifest.try_exists()?;
         check_paths(&project, &root)?;
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
@@ -224,6 +231,7 @@ impl ProjectFiles {
                 root,
                 manifest,
                 project_id: project.id,
+                protected,
                 publication: Arc::new(Mutex::new(publication)),
             }),
             recordings: project
@@ -373,6 +381,11 @@ impl ProjectFiles {
             .location
             .as_ref()
             .ok_or(StorageError::Invalid("Choose a project folder first"))?;
+        if location.protected {
+            return Err(StorageError::Invalid(
+                "The manual file is damaged. Use Save As to preserve it.",
+            ));
+        }
         project.validate()?;
         check_paths(project, &location.root)?;
         let asset_root = staging.unwrap_or(&location.root);

@@ -57,6 +57,7 @@ pub(crate) struct Autosave {
     due: Option<f64>,
     last_revision: Option<u64>,
     pending: Option<Pending>,
+    warning: Option<String>,
 }
 
 impl Autosave {
@@ -80,7 +81,7 @@ impl Autosave {
         self.pending.is_some()
     }
 
-    fn poll(&mut self) -> Option<String> {
+    fn poll(&mut self) -> Option<StorageError> {
         let job = self.pending.as_ref()?;
         let error = match job.reply.try_recv() {
             Ok(Ok(())) => {
@@ -88,8 +89,10 @@ impl Autosave {
                 None
             }
             Ok(Err(StorageError::Cancelled)) => None,
-            Ok(Err(error)) => Some(error.to_string()),
-            Err(mpsc::TryRecvError::Disconnected) => Some("The autosave worker stopped.".into()),
+            Ok(Err(error)) => Some(error),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(StorageError::Invalid("The autosave worker stopped."))
+            }
             Err(mpsc::TryRecvError::Empty) => return None,
         };
         self.pending = None;
@@ -103,7 +106,18 @@ impl Workspace {
             return false;
         }
         let state = &mut self.files.autosave;
+        let was_busy = state.busy();
         let mut failure = state.poll();
+        let recovered = was_busy
+            && !state.busy()
+            && failure.is_none()
+            && state
+                .warning
+                .take()
+                .is_some_and(|last| self.notice.as_ref() == Some(&last));
+        if recovered {
+            self.notice = None;
+        }
         let interval = f64::from(state.settings.minutes) * 60.;
         let due = *state.due.get_or_insert(now + interval);
         if now >= due && !state.busy() {
@@ -133,7 +147,7 @@ impl Workspace {
                                 reply,
                             })
                         }
-                        Err(error) => failure = Some(error.to_string()),
+                        Err(error) => failure = Some(StorageError::Io(error)),
                     }
                 }
             } else {
@@ -147,11 +161,17 @@ impl Workspace {
             state.due.unwrap_or(now + interval)
         });
         if let Some(reason) = failure {
-            self.notice = Some(format!(
-                "Autosave failed. {reason} Check free space and project access, or use Save As."
-            ));
+            let warning = if matches!(reason, StorageError::Retention(_)) {
+                format!("{reason} Check access to Autosave. Retrying next interval.")
+            } else {
+                format!(
+                    "Autosave failed. {reason} Check free space and project access, or use Save As."
+                )
+            };
+            state.warning = Some(warning.clone());
+            self.notice = Some(warning);
             return true;
         }
-        false
+        recovered
     }
 }

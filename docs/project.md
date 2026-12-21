@@ -95,6 +95,8 @@ An autosave never changes `project.diva.json`, marks an edit clean or clears Und
 
 To revisit a version, open its JSON file through **Project → Open Project…**.
 Diva resolves assets from the parent project. Opening a copy leaves the manual manifest untouched.
+When the adjacent manual file is malformed, the copy can still open and autosave. Choose **Save As** to keep the damaged file intact.
+A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup without creating an identical copy.
 Choose **Save As** to preserve both versions as separate projects. **Save** explicitly replaces the manual version.
 
 ### Standalone recordings

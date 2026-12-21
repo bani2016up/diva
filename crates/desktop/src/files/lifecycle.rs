@@ -148,7 +148,7 @@ impl Workspace {
     }
 
     pub(super) fn save_project(&mut self, next: Option<Change>, tx: &mut Tx) {
-        if self.files.project.root().is_none() {
+        if self.files.project.needs_save_as() {
             self.choose_parent(Folder::Save(next), tx);
         } else {
             self.save_snapshot(None, next);
