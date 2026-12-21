@@ -7,15 +7,24 @@ use diva_domain::{Command, Division, Id, Param, Target};
 use rune::{El, Tx};
 
 impl Workspace {
+    fn control_time(&self, target: Target) -> diva_domain::Time {
+        diva_engine::sync_step_time(
+            self.project(),
+            target,
+            self.transport.cursor,
+            self.playback_rate(),
+        )
+    }
+
     pub fn value(&self, target: Target) -> f64 {
         self.project()
-            .value(target, self.transport.cursor)
+            .value(target, self.control_time(target))
             .unwrap_or_default()
     }
 
     fn control_value(&self, target: Target) -> f64 {
         self.project()
-            .control_value(target, self.transport.cursor)
+            .control_value(target, self.control_time(target))
             .unwrap_or_default()
     }
 

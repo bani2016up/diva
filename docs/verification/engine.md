@@ -169,6 +169,12 @@ Both node and automation menus move the checkmark to 1/2. Seeking back restores 
 At 128 BPM, choosing Free or opening the numeric prompt reads 937.5 ms. Both previously captured 468.75 ms when the menu opened.
 A Free ramp from 300 to 600 ms kept moving after choosing Free at its midpoint.
 The [automation test](../../crates/desktop/src/tests/automation.rs) now verifies a 450 ms hold, Undo, Redo and a return to 600 ms on resume.
+At 124 BPM in 4/4, a 512-frame loop at 48 kHz starts at frame 92,903 and ends just before 93,415.
+After each block the controller reports about 0.999997569 bars. The 1/2 step at one bar already applies throughout that loop.
+The [Rune test](../../crates/desktop/src/audio/tests/replay.rs) previously showed 1/4 there. Both menus now show 1/2 and Free holds about 967.742 ms.
+A paused edit at the same fractional position still selects 1/4.
+In 7/8 at 143 BPM, the [Splitter and Blender](../../crates/desktop/src/tests/splitter.rs) follow frame 64,762 at 44.1 kHz.
+Checking that position at 48 kHz would select the previous step.
 The [domain checks](../../crates/domain/tests/tempo_sync.rs) cover both override directions, legacy curves, history and one cycle per period in Hz.
 The Hz check exercises the shared rate conversion. It uses no LFO node or device output.
 Both starter songs were saved, reopened and rendered using `render_songs`.

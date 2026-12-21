@@ -70,8 +70,14 @@ impl Comparisons {
 
 impl Workspace {
     fn comparison(&self, id: Id, blend: Option<Id>) -> Option<Rc<SplitPreview>> {
-        let values =
-            SplitPreviewSettings::capture(self.project(), id, blend, self.transport.cursor).ok()?;
+        let values = SplitPreviewSettings::capture_at_rate(
+            self.project(),
+            id,
+            blend,
+            self.transport.cursor,
+            self.playback_rate(),
+        )
+        .ok()?;
         let key = (id, blend);
         let mut cache = self.comparisons.0.borrow_mut();
         if let Some(hit) = cache.get(&key).filter(|e| e.values == values) {

@@ -103,6 +103,12 @@ The [score compiler](../crates/engine/src/render/parameters.rs) resolves [Sync](
 It holds each Sync point until the next point's exact frame. Free curves interpolate in physical units.
 The editor uses `Project::value` for physical units and `Project::control_value` for the stored control units.
 
+During playback, [the clock](../crates/engine/src/clock.rs) maps the reported playhead and active Sync points to frames at the output rate.
+Converting a frame to bars can put the cursor just before a point that already took effect.
+When several Sync points round to one frame, the last point wins. Node controls, automation rows and Free entry use that same division.
+The Splitter and Blender comparisons select the division at the output rate before rendering their synthetic note at 8 kHz.
+Paused or stopped edits, continuous Free curves and manual overrides keep the exact musical cursor.
+
 A tempo change or division edit swaps the prepared score at the next block boundary.
 Sync Delay uses the transport clock to round the duration to the nearest frame, with ties upward.
 Choosing Free keeps that tap even when the change lands on the first echo.

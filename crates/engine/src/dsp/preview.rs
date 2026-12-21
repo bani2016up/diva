@@ -1,5 +1,5 @@
 use super::{EffectValues, RenderRate, Splitter};
-use crate::{EngineError, clock::Clock};
+use crate::{EngineError, clock::Clock, sync_step_time};
 use diva_domain::{Controls, Effect, EqBand, Id, NodeKind, Param, Port, Project, Target, Time};
 
 /// Only this plot uses a synthetic input. Meters in the workspace inspect the render plan.
@@ -53,6 +53,17 @@ impl SplitPreviewSettings {
         blender: Option<Id>,
         time: Time,
     ) -> Result<Self, EngineError> {
+        Self::capture_at_rate(project, splitter, blender, time, None)
+    }
+
+    /// Resolve Sync steps at the live output rate before drawing the 8 kHz comparison.
+    pub fn capture_at_rate(
+        project: &Project,
+        splitter: Id,
+        blender: Option<Id>,
+        time: Time,
+        playback_rate: Option<u32>,
+    ) -> Result<Self, EngineError> {
         let invalid = || {
             EngineError::Project(diva_domain::Error::Invalid(
                 "Choose a Splitter with a direct Blender pair",
@@ -72,9 +83,11 @@ impl SplitPreviewSettings {
             .ok_or_else(invalid)?;
         let mut controls = Controls::new();
         for &key in kind.params() {
-            let mut v = value(key)?;
+            let target = Target::Node(splitter, key);
+            let at = sync_step_time(project, target, time, playback_rate);
+            let mut v = project.value(target, at).ok_or_else(invalid)?;
             if key == Param::Time {
-                if let Some(division) = project.division(Target::Node(splitter, key), time) {
+                if let Some(division) = project.division(target, at) {
                     v = Clock::new(project, RenderRate::Preview.hz())?.delay_ms(division)?;
                 }
                 // The echo offset determines the size of the preview buffers.

@@ -170,8 +170,23 @@ fn tempo_sync_prepares_all_timed_lanes_with_exact_step_boundaries_and_override_m
             read(s.project(), 22_500),
             if key == Param::Time { 1. } else { 0.5 }
         );
+        let cursor = Time::new(249_999, 1_000_000);
+        let at = |p: &Project, time| crate::sync_step_time(p, target, time, Some(48_000));
+        assert_eq!(at(s.project(), cursor), cursor, "Free override");
         s.execute(ResumeAutomation(None)).unwrap();
         assert_eq!(read(s.project(), 22_500), 0.15625 * factor);
+        assert_eq!(at(s.project(), cursor), Time::new(1, 4));
+        // Two distinct positions round to frame 22,500. Only the last is heard.
+        let last = Time::new(250_001, 1_000_000);
+        s.execute(SetPoint(target, last, 0.25)).unwrap();
+        for (time, frame) in [(Time::new(22_499, 90_000), 22_499), (cursor, 22_500)] {
+            let at = at(s.project(), time);
+            assert_eq!(
+                s.project().value(target, at),
+                Some(read(s.project(), frame))
+            );
+        }
+        assert_eq!(at(s.project(), cursor), last);
     }
 }
 
@@ -367,4 +382,56 @@ fn tempo_sync_default_attack_and_delay_pass_a_native_sfz_preview_to_master() {
     assert!(output[..15_484].iter().all(|&f| f == [0.; 2]));
     assert!(output[15_484..18_240].iter().any(|f| f[0].abs() > 0.05));
     assert_eq!(output[18_240], [0.; 2]);
+}
+
+#[test]
+fn tempo_sync_repeated_loop_status_and_compiled_points_share_a_frame() {
+    use crate::{
+        AudioStatus, PatchPaths,
+        live::{Action, Controller},
+    };
+    let (mut session, target) = echo(false);
+    session
+        .execute(Compound(vec![
+            SetTempo(124.),
+            SetMeter(Meter {
+                beats: 4,
+                denominator: 4,
+            }),
+            SetLoop(LoopRange {
+                start: Time::ONE,
+                end: Time::new(100_551, 100_000),
+                enabled: true,
+            }),
+            SetDivision(target, Division::try_from([1, 4]).unwrap()),
+            AddCurve(target),
+            SetPoint(target, Time::ONE, 0.5),
+        ]))
+        .unwrap();
+    let p = session.project();
+    let clock = Clock::new(p, 48_000).unwrap();
+    assert_eq!(
+        clock.loop_frames(p.loop_range).unwrap(),
+        Some((92_903, 93_415))
+    );
+    let lane = Parameters::node(p, p.node(target.owner()).unwrap(), clock).unwrap();
+    assert_eq!(lane.at(Param::Time, 92_902), 23_226. / 48.);
+    for frame in 92_903..93_415 {
+        assert_eq!(lane.at(Param::Time, frame), 46_452. / 48.);
+    }
+    let (mut control, mut audio) = Controller::channel(48_000).unwrap();
+    control.update(p, &PatchPaths::new()).unwrap();
+    control.action(Action::PlayFrom(Time::ONE));
+    let mut status = AudioStatus::default();
+    for _ in 0..3 {
+        no_heap(|| audio.render(&mut [[0.; 2]; 512]));
+        control.poll(&mut status);
+        assert!(status.playing && status.position < 1.);
+        let cursor = Time::new((status.position * 1e9).round() as i64, 1_000_000_000);
+        assert_eq!(clock.at(cursor).unwrap(), 92_903);
+        let at = crate::sync_step_time(p, target, cursor, Some(48_000));
+        assert_eq!(p.value(target, at), Some(120_000. / 124.));
+        assert_eq!(crate::sync_step_time(p, target, cursor, None), cursor);
+        assert_eq!(p.value(target, cursor), Some(60_000. / 124.));
+    }
 }

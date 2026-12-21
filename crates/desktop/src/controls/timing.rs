@@ -54,7 +54,7 @@ impl Workspace {
         if key.timing().is_none() {
             return self.reading(target);
         }
-        let division = self.project().division(target, self.transport.cursor);
+        let division = self.project().division(target, self.control_time(target));
         let short = if let Some(d) = division {
             format!("Sync {}", fraction(d))
         } else {
@@ -87,7 +87,7 @@ impl Workspace {
         let Some(timing) = key.timing() else { return };
         let bpm = self.project().bpm;
         let mut menu = Menu::new(format!("{} · Sync at {bpm} BPM", spec.name))
-            .checked_item(move |s| timing_id(s.project().division(target, s.transport.cursor)));
+            .checked_item(move |s| timing_id(s.project().division(target, s.control_time(target))));
         for &division in Division::ALL.iter().rev() {
             let physical = timing.unit.resolve(Some(division), spec.default, bpm);
             menu = menu.item(
