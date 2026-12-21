@@ -80,7 +80,17 @@ impl Autosave {
         };
     }
 
+    pub(super) fn opened(&mut self) {
+        self.reset();
+        // Keep may have changed just before Close or in another project.
+        // Perform one retention pass without requiring a new song edit.
+        self.cleanup_due = true;
+    }
+
     pub(super) fn loaded_snapshot(&mut self, revision: u64) {
+        // Keep the opened historical document available until an edit is
+        // published or the user explicitly changes Keep in this session.
+        self.cleanup_due = false;
         self.last_revision = Some(revision);
     }
 

@@ -119,7 +119,10 @@ When the adjacent manual file is malformed or contains an unsafe asset path, the
 If the manual file is unreadable, belongs to another project or uses an unsupported schema, the copy can still open.
 Use **Save As** before resuming autosaves or rotating snapshots to avoid writing into an unrelated project folder.
 A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup even after Undo or an in-place Save. A return to the manual version only retries cleanup.
-Changing **Keep** schedules cleanup on the next interval, including after manual Save or opening a clean project.
+Changing **Keep** schedules cleanup on the next interval, including after a manual Save.
+Opening the manual manifest schedules one check against the current limit. Closing before that check cannot discard a changed limit.
+An opened historical snapshot stays on disk until a new snapshot is published or Keep changes while it is open.
+An access failure on a recording interrupts cleanup and schedules a retry. Missing or corrupt files never count toward the limit.
 If a potentially newer snapshot cannot be read, Diva retries later before assigning a sequence or completing cleanup.
 Readable malformed documents never establish publication order. Explicit manual Save remains available.
 Opening an older copy and changing this limit leaves newer versions first.

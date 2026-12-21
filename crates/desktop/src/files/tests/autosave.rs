@@ -399,3 +399,32 @@ fn autosave_lower_keep_applies_after_manual_save_and_on_reopened_clean_projects(
         assert!(!rt.state.session.is_dirty());
     }
 }
+
+#[test]
+fn autosave_clean_open_reconciles_keep_changed_before_the_timer_fired() {
+    let (_dir, mut rt) = project();
+    for (now, bpm) in [(300., 143.), (600., 158.)] {
+        rt.update(|s, _| assert!(s.apply(Command::SetTempo(bpm))));
+        tick(&mut rt, now);
+    }
+    rt.update(|s, _| s.save_snapshot(None, None));
+    drain(&mut rt);
+    let files = rt.state.files.project.clone();
+    let path = files.root().unwrap().join(MANIFEST);
+    let original = fs::read(&path).unwrap();
+    let latest = files.autosaves(rt.state.project().id).unwrap()[0].clone();
+    assert_eq!(copies(&rt), 2);
+    rt.update(|s, tx| {
+        s.files.autosave.configure(AutosaveSettings {
+            minutes: 5,
+            keep: 1,
+        });
+        s.change(Change::Open(path.clone()), tx);
+    });
+    drain(&mut rt);
+    tick(&mut rt, 601.);
+    tick(&mut rt, 901.);
+    assert_eq!(files.autosaves(rt.state.project().id).unwrap(), [latest]);
+    assert_eq!(fs::read(path).unwrap(), original);
+    assert!(!rt.state.session.is_dirty());
+}

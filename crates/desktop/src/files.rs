@@ -122,7 +122,7 @@ impl Workspace {
     }
 
     fn install_project(&mut self, loaded: Loaded) {
-        self.files.autosave.reset();
+        self.files.autosave.opened();
         self.files.project = loaded.files;
         self.files.dependencies = loaded.dependencies;
         self.files.pending_check = None;
