@@ -298,6 +298,14 @@ fn bend_segment_point_edits_keep_only_valid_outgoing_shapes() {
         assert_eq!((p[0].bend, p[1].bend, p[2].bend), (0., 1., 0.));
         assert!(s.undo());
     }
+    s.execute(MovePoint(t, c, Time::new(1, 2), -8.)).unwrap();
+    let points = &s.project().curves[0].points;
+    assert_eq!((points[0].id, points[1].id, points[2].id), (a, c, b));
+    assert_eq!(
+        (points[0].bend, points[1].bend, points[2].bend),
+        (-1., 0., 0.)
+    );
+    assert!(s.undo());
     s.execute(DeletePoint(t, c)).unwrap();
     assert_eq!(s.project().curves[0].points[1].bend, 0.);
     s.execute(MovePoint(t, a, Time::bars(3), -3.)).unwrap();

@@ -142,6 +142,8 @@ impl Curve {
         {
             self.points[slot].bend = 0.;
         }
+        // Moving the last handle left can strand the old penultimate bend.
+        self.points.last_mut().expect("point inserted").bend = 0.;
         Ok(())
     }
 
