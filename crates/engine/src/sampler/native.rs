@@ -4,7 +4,12 @@ use libloading::Library;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+
+// sfizz 1.2.3's WavetableMulti::getSilenceWavetable uses an unsynchronized
+// process-global initialization flag. Only control threads create, prepare and
+// retire synths. Audio threads never enter this critical section.
+static LIFECYCLE: Mutex<()> = Mutex::new(());
 
 type Handle = *mut c_void;
 type Note = unsafe extern "C" fn(Handle, c_int, c_int, c_int);
@@ -92,6 +97,7 @@ unsafe impl Send for Synth {}
 
 impl Drop for Synth {
     fn drop(&mut self) {
+        let _lifecycle = LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: This is the unique owner of the handle created by create_synth.
         unsafe { (self.api.free)(self.handle.as_ptr()) }
     }
@@ -107,12 +113,16 @@ impl Synth {
         let filename = CString::new(path.as_os_str().as_encoded_bytes())
             .map_err(|_| reject("invalid filename"))?;
         let text = CString::new(text).map_err(|_| reject("invalid SFZ text"))?;
+        // Declare the new owner first. On rejection Rust drops the guard before
+        // this synth, so the destructor can acquire the same lifecycle lock.
+        let result;
+        let _lifecycle = LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: No other thread can reach this new synth. Strings remain valid
         // through synchronous preparation. sfizz owns the resulting sample data.
         unsafe {
             let handle =
                 NonNull::new((api.create)()).ok_or_else(|| reject("sfizz failed to start"))?;
-            let result = Self { api, handle };
+            result = Self { api, handle };
             let ptr = handle.as_ptr();
             (api.set_block)(ptr, BLOCK as i32);
             (api.set_rate)(ptr, rate as f32);

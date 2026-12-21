@@ -192,3 +192,75 @@ fn accepts_an_explicit_patch_filename_without_a_parent_directory() {
     let name = std::path::Path::new(sfz.path().file_name().unwrap());
     assert_eq!(inspect_patch(name).unwrap().regions, 1);
 }
+
+#[test]
+fn parallel_sampler_lifecycle_is_safe_at_cold_start_and_during_playback() {
+    // sfizz 1.2.3 initializes a process-global silence wavetable on the first
+    // Synth construction. A static initialized by another test masks that race.
+    let binary = std::env::current_exe().unwrap();
+    for trial in 0..5 {
+        let run = std::process::Command::new(&binary)
+            .args([
+                "--ignored",
+                "--exact",
+                "sampler_tests::parallel_sampler_child",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "Cold start {trial} failed with {}\n{}\n{}",
+            run.status,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(String::from_utf8_lossy(&run.stdout).contains("1 passed"));
+    }
+}
+
+#[test]
+#[ignore = "spawned by the cold-start lifecycle regression"]
+fn parallel_sampler_child() {
+    use crate::{
+        Offline, PatchPaths,
+        fixtures::{collected, reference},
+    };
+    use diva_domain::Time;
+    use std::{sync::Barrier, thread};
+    let temp = tempdir().unwrap();
+    let (mut project, _, id) = reference();
+    let path = collected(&mut project, id, temp.path());
+    let patches = PatchPaths::from([(id, path.clone())]);
+    let barrier = Barrier::new(12);
+    thread::scope(|scope| {
+        for worker in 0..12 {
+            let (path, barrier, project, patches) = (&path, &barrier, &project, &patches);
+            scope.spawn(move || {
+                barrier.wait();
+                if worker == 0 {
+                    let mut live = Sampler::load(path, 48_000).unwrap();
+                    live.note_on(60, 110, 0., 0.);
+                    for _ in 0..260 {
+                        assert!(peak(&render(&mut live, 128)) > 0.01);
+                    }
+                    live.reset();
+                } else if worker < 4 {
+                    let mut offline =
+                        Offline::new(project, patches, 44_100, Time::ZERO, Time::ONE, 0.).unwrap();
+                    let mut block = [[0.; 2]; 127];
+                    while offline.read(&mut block).unwrap() > 0 {
+                        assert!(block.iter().flatten().all(|v| v.is_finite()));
+                    }
+                    assert!(offline.peak() > 0.01);
+                } else {
+                    for _ in 0..3 {
+                        let mut voice = Sampler::load(path, 48_000).unwrap();
+                        voice.note_on(60, 100, 0., 0.);
+                        assert!(peak(&render(&mut voice, 128)) > 0.01);
+                        voice.note_off(60);
+                    }
+                }
+            });
+        }
+    });
+}

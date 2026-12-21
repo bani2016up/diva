@@ -172,3 +172,18 @@ A forced event overflow cleared the buffer and required explicit Play.
 A key previews its pitch once per connected Instrument through its normal audio paths.
 Oscillator velocity, Mute and Solo and the Instrument mix apply at the cursor. A scheduled note takes priority over an identical preview pitch.
 The preview stops on release or after 380 ms, including when playback is paused. It never advances the paused cursor.
+
+## Parallel sampler lifecycle
+
+An independent storage run trapped in sfizz's silence wavetable initialization.
+The pinned Wavetables.cpp uses a plain static flag around that shared allocation.
+The new cold-start regression reproduced two allocator aborts during sfizz_create_synth.
+The first failed on trial 22 and the second on trial 211.
+The fix serializes native creation, preparation and destruction. The rendering and MIDI APIs never take this lock.
+An early preparation error releases the guard before destroying its newly created synth.
+
+`cargo test --offline -p diva-engine --lib sampler_tests` passed, including invalid replacements.
+The lifecycle test explicitly starts its ignored child test in five fresh processes.
+Repeating that test 100 times passed 500 cold starts with 12 workers each.
+Each process created one playback synth, three offline renderers and 24 short-lived synths, totaling 14,000 lifecycles.
+The separate storage review passed 20 rounds across four integration processes with eight test threads, including 500 checks.
