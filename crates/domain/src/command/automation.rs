@@ -1,4 +1,4 @@
-use crate::{Curve, Error, Id, Point, Project, Target, Time};
+use crate::{Curve, Division, Error, Id, Point, Project, Target, Time};
 
 impl Project {
     pub(super) fn curve_mut(&mut self, target: Target) -> Result<&mut Curve, Error> {
@@ -8,12 +8,31 @@ impl Project {
             .ok_or(Error::Invalid("The parameter has no curve"))
     }
 
-    pub(super) fn set_value(&mut self, target: Target, value: f64) -> Result<(), Error> {
+    pub(super) fn set_value(
+        &mut self,
+        target: Target,
+        value: f64,
+        division: Option<Division>,
+    ) -> Result<(), Error> {
+        if division.is_some()
+            && (!matches!(target, Target::Node(..)) || target.param().timing().is_none())
+        {
+            return Err(Error::Invalid("This control cannot follow tempo"));
+        }
         if let Some(curve) = self.curves.iter_mut().find(|curve| curve.target == target) {
             curve.override_value = Some(value);
+            curve.override_synced = division.is_some();
         } else {
             let controls = match target {
-                Target::Node(id, _) => &mut self.node_mut(id)?.controls,
+                Target::Node(id, key) => {
+                    let node = self.node_mut(id)?;
+                    if let Some(division) = division {
+                        node.sync.insert(key, division);
+                        return Ok(());
+                    }
+                    node.sync.remove(&key);
+                    &mut node.controls
+                }
                 Target::Connection(id, _) => &mut self.connection_mut(id)?.controls,
                 Target::Band(id, band, _) => {
                     &mut self
@@ -39,13 +58,20 @@ impl Project {
         if let Some(curve) = self.curves.iter_mut().find(|curve| curve.target == target) {
             curve.visible = true;
         } else {
-            self.curves.push(Curve::new(target, base));
+            let mut curve = Curve::new(target, base);
+            curve.synced = self.base_division(target).is_some();
+            self.curves.push(curve);
         }
         Ok(())
     }
 }
 
 impl Curve {
+    pub(super) fn resume(&mut self) {
+        self.override_value = None;
+        self.override_synced = false;
+    }
+
     pub(super) fn set_point(&mut self, time: Time, value: f64) {
         let end = self.points.partition_point(|p| p.time <= time);
         if end > 0 && self.points[end - 1].time == time {
@@ -56,7 +82,7 @@ impl Curve {
     }
 
     pub(super) fn insert_point(&mut self, time: Time, value: f64) {
-        if self.target.param().stepped() {
+        if self.stepped() {
             self.set_point(time, value);
         } else {
             let end = self.points.partition_point(|p| p.time <= time);
@@ -75,7 +101,7 @@ impl Curve {
         // earlier in the song becomes the incoming value.
         let from_left = point.time < time;
         point.time = time;
-        let stepped = self.target.param().stepped();
+        let stepped = self.stepped();
         let slot = self
             .points
             .partition_point(|p| p.time < time || (!stepped && !from_left && p.time == time));

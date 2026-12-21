@@ -97,6 +97,37 @@ Sample active continuous curves at full precision in parameter units. Preserve t
 
 A note edit affects future onsets at the next block. Match held notes by placement and note ID. Release deleted, retuned or newly out-of-range notes immediately. Recalculate a changed remaining duration. A backward start edit never creates a late attack. Apply the same rules on undo and redo.
 
+### Tempo-synced controls
+
+The [score compiler](../crates/engine/src/render/parameters.rs) resolves [Sync](signal-model.md#musical-durations-and-repetition-rates) bases, points and overrides to processor units before playback or export.
+It holds each Sync point until the next point's exact frame. Free curves interpolate in physical units.
+
+During playback, [the clock](../crates/engine/src/clock.rs) maps the playhead and timing points to frames at the output rate.
+Converting a frame to bars can put the cursor just before a point that already took effect.
+The editor and renderer share the same search and interpolation in `value_at_frame`.
+Sync selects the active division. Free interpolates using the number of frames between points.
+For several points on one frame, a ramp approaches the first value and takes the last value on that frame.
+
+The editor calls `control_value_at` for the node control, automation row, Free prompt and manual override.
+The Splitter and Blender comparisons use this same value before rendering their synthetic note at 8 kHz.
+Paused or stopped edits read `Project::control_value` at the exact musical cursor. A manual override stays fixed until automation resumes.
+
+A tempo change or division edit swaps the prepared score at the next block boundary.
+Sync Delay uses the transport clock to round the duration to the nearest frame, with ties upward.
+Choosing Free keeps that tap even when the change lands on the first echo.
+At a half-frame boundary the [millisecond conversion](../crates/domain/src/timing.rs) preserves the clock’s rounding direction across supported output rates.
+Existing Free values still use their original millisecond calculation.
+Delay reads the new tap from the existing ring. Moving the tap can skip or repeat part of the stored signal.
+Each Delay and Splitter reserves six seconds per stereo line before processing, enough for a whole note at 40 BPM.
+At 48 kHz this is 288,000 stereo frames. The echo still contributes zero technical latency.
+
+Reverb updates its feedback coefficients from Decay in seconds. Each Instrument samples Attack and Release at scheduled note onset.
+A tempo edit affects subsequent attacks. Held voices keep their original envelope settings.
+The short keyboard audition uses the current Attack and its own quick release.
+While stopped or paused, releasing the key or reaching 380 ms clears the processor state, including the delay ring.
+The default 1/6 echo arrives inside that window at 124 and 128 BPM. At slower tempos or longer settings it can arrive too late.
+The [playback and WAV checks](verification/engine.md#tempo-sync) compare echo positions across six musical durations.
+
 ### Effect parameter preparation
 
 The score compiler resolves fixed parameter keys and each band ID to indexed automation lanes.

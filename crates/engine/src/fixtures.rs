@@ -93,6 +93,7 @@ pub fn collected(p: &mut Project, inst: Id, root: &Path) -> PathBuf {
     });
     let node = node_mut(p, inst);
     node.patch = Some(patch);
+    node.sync.remove(&Param::Attack);
     node.controls.insert(Param::Attack, 0.);
     path
 }

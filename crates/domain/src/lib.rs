@@ -7,6 +7,7 @@ mod history;
 mod model;
 mod parameter;
 mod time;
+mod timing;
 mod topology;
 mod validation;
 
@@ -17,4 +18,5 @@ pub use history::{Prepared, Session};
 pub use model::*;
 pub use parameter::*;
 pub use time::{Time, TimeError};
+pub use timing::*;
 pub use validation::Error;

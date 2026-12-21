@@ -335,6 +335,7 @@ fn an_unsaved_project_always_prompts_for_a_target_and_for_clipping_before_public
     let source = Node::new(NodeKind::Oscillator, "Hit", 0., 0.);
     let mut kit = Node::new(NodeKind::Instrument, "Drums", 160., 0.);
     kit.patch = Some(patch);
+    kit.sync.remove(&Param::Attack);
     kit.controls.insert(Param::Attack, 0.);
     kit.controls.insert(Param::Volume, 6.);
     kit.controls.insert(Param::Pan, -100.);

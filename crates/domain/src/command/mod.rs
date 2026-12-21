@@ -6,8 +6,8 @@ mod identities;
 mod routing;
 
 use crate::{
-    Asset, Connection, EqBand, Error, Group, Id, LoopRange, Meter, Metronome, Node, NodeKind, Note,
-    Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
+    Asset, Connection, Division, EqBand, Error, Group, Id, LoopRange, Meter, Metronome, Node,
+    NodeKind, Note, Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +58,7 @@ pub enum Command {
     MoveBand(Id, Id, usize),
     DeleteBand(Id, Id),
     SetValue(Target, f64),
+    SetDivision(Target, Division),
     AddCurve(Target),
     SetPoint(Target, Time, f64),
     InsertPoint(Target, Time, f64),
@@ -194,7 +195,10 @@ impl Command {
                 bands.remove(index);
                 p.curves.retain(|curve| !matches!(curve.target, Target::Band(owner, b, _) if owner == id && b == band));
             }
-            Self::SetValue(target, value) => p.set_value(target, value)?,
+            Self::SetValue(target, value) => p.set_value(target, value, None)?,
+            Self::SetDivision(target, division) => {
+                p.set_value(target, division.fraction(), Some(division))?
+            }
             Self::AddCurve(target) => p.add_curve(target)?,
             Self::SetPoint(target, time, value) => p.curve_mut(target)?.set_point(time, value),
             Self::InsertPoint(target, time, value) => {
@@ -209,10 +213,10 @@ impl Command {
                 p.curve_mut(target)?;
                 p.curves.retain(|curve| curve.target != target);
             }
-            Self::ResumeAutomation(Some(target)) => p.curve_mut(target)?.override_value = None,
+            Self::ResumeAutomation(Some(target)) => p.curve_mut(target)?.resume(),
             Self::ResumeAutomation(None) => {
                 for curve in &mut p.curves {
-                    curve.override_value = None;
+                    curve.resume();
                 }
             }
         }
