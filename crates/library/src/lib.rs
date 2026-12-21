@@ -27,6 +27,9 @@ pub struct Sound {
     pub id: String,
     pub name: String,
     pub category: String,
+    /// Alternate names and abbreviations for library search.
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub version: String,
     pub sfz: PathBuf,
     pub low: u8,

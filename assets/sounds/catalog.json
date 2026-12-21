@@ -2,6 +2,7 @@
   {
     "id": "upright-piano",
     "name": "Upright Piano",
+    "aliases": ["acoustic piano"],
     "category": "Keys",
     "version": "2022-02-21",
     "sfz": "upright-piano/patch.sfz",
@@ -11,6 +12,7 @@
   {
     "id": "fm-piano",
     "name": "FM Piano",
+    "aliases": ["electric piano", "ep"],
     "category": "Keys",
     "version": "2016-11-12",
     "sfz": "fm-piano/patch.sfz",
@@ -94,6 +96,7 @@
   {
     "id": "nylon-guitar",
     "name": "Nylon Guitar",
+    "aliases": ["classical guitar", "acoustic guitar"],
     "category": "Guitar",
     "version": "2019-06-18",
     "sfz": "nylon-guitar/patch.sfz",
@@ -271,6 +274,7 @@
   {
     "id": "studio-kit",
     "name": "Studio Kit",
+    "aliases": ["drum kit", "drumset"],
     "category": "Drums",
     "version": "2022-07-18",
     "sfz": "studio-kit/patch.sfz",

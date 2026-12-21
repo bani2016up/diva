@@ -68,6 +68,24 @@ test -s "$work/workspace.png"
 # Exercise the exact bundled sfizz lookup from a temporary sibling executable
 # only after the clean relocated application has passed signing and startup.
 cp "$root/target/debug/examples/bank_probe" "$app/Contents/MacOS/check-sounds"
-"$app/Contents/MacOS/check-sounds" "$resources"/sounds/*/patch.sfz > "$work/sounds.tsv"
-test "$(find "$resources/sounds" -name patch.sfz | wc -l | tr -d ' ')" = 27
-echo "Relocated app launched and rendered all 27 bundled sound banks"
+python3 - "$app/Contents/MacOS/check-sounds" "$resources/sounds" "$work/sounds.tsv" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+probe, folder, report = sys.argv[1:]
+root = Path(folder).resolve()
+catalog = json.loads((root / "catalog.json").read_text())
+if len(catalog) < 27:
+    raise SystemExit("Missing starter banks")
+paths = []
+for bank in catalog:
+    path = (root / bank["sfz"]).resolve(strict=True)
+    path.relative_to(root)
+    paths.append(path)
+with open(report, "wb") as output:
+    for start in range(0, len(paths), 100):
+        subprocess.run([probe, *paths[start:start + 100]], stdout=output, check=True)
+print(f"Relocated app launched and rendered all {len(paths)} catalog banks")
+PY

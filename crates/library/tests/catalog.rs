@@ -8,7 +8,7 @@ use tempfile::tempdir;
 #[test]
 fn keyboard_guides_cover_real_notes_including_sparse_maps_and_named_hits() {
     let library = Library::bundled().unwrap();
-    assert_eq!(library.sounds.len(), 27);
+    assert!(library.sounds.len() >= 27, "missing starter banks");
     let hang = library.sound("hang").unwrap();
     assert!(hang.supports(57) && hang.supports(74));
     assert!(!hang.supports(60));
@@ -24,6 +24,28 @@ fn keyboard_guides_cover_real_notes_including_sparse_maps_and_named_hits() {
             assert!(drums.hits.contains_key(&key), "{} key {key}", drums.name);
         }
     }
+}
+
+#[test]
+fn new_categories_and_search_aliases_are_catalog_data() {
+    let root = tempdir().unwrap();
+    fs::write(root.path().join("existing.sfz"), "").unwrap();
+    fs::write(root.path().join("new.sfz"), "").unwrap();
+    fs::write(
+        root.path().join("catalog.json"),
+        r#"[
+            {"id":"existing","name":"Existing","category":"Keys","version":"1",
+             "sfz":"existing.sfz","low":0,"high":127},
+            {"id":"new","name":"Cello","category":"Bowed strings","version":"1",
+             "sfz":"new.sfz","low":32,"high":84,"aliases":["violoncello","vc"]}
+        ]"#,
+    )
+    .unwrap();
+    let library = Library::open(root.path()).unwrap();
+    assert!(library.sound("existing").unwrap().aliases.is_empty());
+    let cello = library.sound("new").unwrap();
+    assert_eq!(cello.category, "Bowed strings");
+    assert_eq!(cello.aliases, ["violoncello", "vc"]);
 }
 
 #[test]
