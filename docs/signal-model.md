@@ -209,7 +209,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 
 The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
-EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate linearly before display rounding.
+EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate in parameter units before display rounding.
 The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
 
 ```text
@@ -221,7 +221,12 @@ EQ or Splitter
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 
-Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values in their own units at full precision. The default shape is linear. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+
+Each point owns the shape leading to the next time. Use a normalized position `u` between 0 and 1.
+For a bend in [−1, 1], set `k = 0.8 × bend` and interpolate with `u × (1 + k) / (1 + k × (2 × u − 1))`.
+This keeps endpoints fixed, preserves monotonicity and gives a 10% or 90% midpoint at the extremes.
+A positive bend advances a transition. A negative bend delays it. On a falling segment, dragging upward therefore makes the bend negative.
 
 A continuous curve can have two points at one time. Their order in the project is significant.
 The preceding segment ends at the incoming value. At the shared time, the outgoing value takes effect and starts the next segment.

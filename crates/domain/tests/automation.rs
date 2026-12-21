@@ -187,3 +187,119 @@ fn vertical_jump_orders_an_arrival_from_the_left_and_rejects_invalid_manifests()
     invalid.curves[1].points.push(Point::new(Time::ZERO, 0.));
     assert!(invalid.validate().is_err());
 }
+
+#[test]
+fn bend_segment_anchors_both_slopes_and_the_correct_side_of_a_jump() {
+    let mut s = Session::new(Project::new("Bend")).unwrap();
+    let t = Target::Node(s.project().master().id, Param::Volume);
+    s.execute(Compound(vec![
+        AddCurve(t),
+        SetPoint(t, Time::ONE, -10.),
+        SetPoint(t, Time::bars(2), 0.),
+    ]))
+    .unwrap();
+    let before = s.snapshot();
+    let a = before.curves[0].points[0].id;
+    let b = before.curves[0].points[1].id;
+    let mid = Time::new(1, 2);
+    assert_eq!(before.value(t, mid), Some(-5.));
+    let legacy = serde_json::to_string(&*before).unwrap();
+    assert!(!legacy.contains("\"bend\""));
+    s.execute(BendSegment(t, a, -0.5)).unwrap();
+    assert_eq!(s.project().value(t, Time::ZERO), Some(0.));
+    assert_eq!(s.project().value(t, Time::ONE), Some(-10.));
+    assert!((s.project().value(t, mid).unwrap() + 3.).abs() < 1e-12);
+    s.execute(BendSegment(t, b, 0.5)).unwrap();
+    s.execute(InsertPoint(t, Time::ONE, -30.)).unwrap();
+    let lane = &s.project().curves[0];
+    assert_eq!(lane.points[1].bend, 0.);
+    assert_eq!(lane.points[2].bend, 0.5);
+    let next = lane.points[2].id;
+    assert!((lane.value(Time::new(999, 1000)) + 10.).abs() < 0.03);
+    assert_eq!(lane.value(Time::ONE), -30.);
+    assert!((lane.value(Time::new(3, 2)) + 9.).abs() < 1e-12);
+    assert_eq!(lane.value(Time::bars(2)), 0.);
+    let saved = s.snapshot();
+    let roundtrip: Project =
+        serde_json::from_slice(&serde_json::to_vec(s.project()).unwrap()).unwrap();
+    roundtrip.validate().unwrap();
+    assert_eq!(roundtrip, *saved);
+    s.execute(SetValue(t, -4.)).unwrap();
+    assert_eq!(s.project().value(t, mid), Some(-4.));
+    s.execute(ResumeAutomation(None)).unwrap();
+    assert_eq!(s.snapshot(), saved);
+    s.execute(DeletePoint(t, next)).unwrap();
+    assert_eq!(s.project().curves[0].points[1].bend, 0.5);
+    s.execute(BendSegment(t, b, 0.)).unwrap();
+    s.execute(BendSegment(t, a, 0.)).unwrap();
+    assert_eq!(s.snapshot(), before);
+    assert!(s.undo());
+    assert_eq!(s.project().curves[0].points[0].bend, -0.5);
+    assert!(s.redo());
+    assert_eq!(s.snapshot(), before);
+}
+
+#[test]
+fn bend_segment_rejects_malformed_shapes_steps_and_empty_spans_atomically() {
+    let mut s = Session::new(Project::new("Discrete")).unwrap();
+    let master = s.project().master().id;
+    let t = Target::Node(master, Param::Volume);
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let mute = Target::Node(osc.id, Param::Mute);
+    s.execute(Compound(vec![
+        AddNode(osc),
+        AddCurve(t),
+        InsertPoint(t, Time::ZERO, -6.),
+        SetPoint(t, Time::ONE, -12.),
+        AddCurve(mute),
+        SetPoint(mute, Time::ONE, 1.),
+    ]))
+    .unwrap();
+    let before = s.snapshot();
+    let points = &before.curves[0].points;
+    for command in [
+        BendSegment(t, points[0].id, 0.5),
+        BendSegment(t, points[2].id, 0.5),
+        BendSegment(t, points[1].id, f64::NAN),
+        BendSegment(t, points[1].id, -1.01),
+        BendSegment(t, points[1].id, 1.01),
+        BendSegment(mute, before.curves[1].points[0].id, -0.5),
+    ] {
+        assert!(s.execute(command).is_err());
+        assert_eq!(s.snapshot(), before);
+    }
+    for (curve, index, bend) in [(0, 0, 0.25), (0, 1, 1.1), (0, 2, 0.1), (1, 0, 0.2)] {
+        let mut malformed = (*before).clone();
+        malformed.curves[curve].points[index].bend = bend;
+        assert!(malformed.validate().is_err());
+    }
+}
+
+#[test]
+fn bend_segment_point_edits_keep_only_valid_outgoing_shapes() {
+    let mut s = Session::new(Project::new("Ownership")).unwrap();
+    let t = Target::Node(s.project().master().id, Param::Volume);
+    s.execute(Compound(vec![
+        AddCurve(t),
+        SetPoint(t, Time::ONE, -6.),
+        SetPoint(t, Time::bars(2), -12.),
+    ]))
+    .unwrap();
+    let [a, b, c] = std::array::from_fn(|i| s.project().curves[0].points[i].id);
+    s.execute(Compound(vec![
+        BendSegment(t, a, -1.),
+        BendSegment(t, b, 1.),
+    ]))
+    .unwrap();
+    for moving in [a, b] {
+        let at = if moving == a { Time::ONE } else { Time::ZERO };
+        s.execute(MovePoint(t, moving, at, -4.)).unwrap();
+        let p = &s.project().curves[0].points;
+        assert_eq!((p[0].bend, p[1].bend, p[2].bend), (0., 1., 0.));
+        assert!(s.undo());
+    }
+    s.execute(DeletePoint(t, c)).unwrap();
+    assert_eq!(s.project().curves[0].points[1].bend, 0.);
+    s.execute(MovePoint(t, a, Time::bars(3), -3.)).unwrap();
+    assert!(s.project().curves[0].points.iter().all(|p| p.bend == 0.));
+}
