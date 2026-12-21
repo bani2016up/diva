@@ -196,3 +196,63 @@ fn unexpected_overflow_silences_and_flushes_the_block_until_explicit_play() {
     player.render(&mut out, &mut ()).unwrap();
     assert_eq!(out[0][0], 1.);
 }
+
+#[test]
+fn metronome_accents_first_beat_and_stays_out_of_master_and_export() {
+    use crate::{Offline, PatchPaths, render::Observer};
+    #[derive(Default)]
+    struct Capture {
+        peak: f32,
+    }
+    impl Observer for Capture {
+        fn master(&mut self, frames: &[[f32; 2]]) {
+            for frame in frames {
+                self.peak = self.peak.max(frame[0].abs())
+            }
+        }
+    }
+    let (mut p, _, _) = reference();
+    p.placements.clear();
+    p.metronome.enabled = true;
+    p.meter = Meter {
+        beats: 3,
+        denominator: 4,
+    };
+    let mut player = Player::new(plan(&p));
+    player.play();
+    let mut out = vec![[0.; 2]; 73_000];
+    let mut monitor = Capture::default();
+    for block in out.chunks_mut(193) {
+        player.render(block, &mut monitor).unwrap()
+    }
+    let peak = |frames: &[[f32; 2]]| frames.iter().map(|f| f[0].abs()).fold(0., f32::max);
+    assert!(peak(&out[..1_000]) > peak(&out[24_000..25_000]));
+    assert!(peak(&out[24_000..25_000]) > 0.005);
+    assert_eq!(&out[24_000..25_000], &out[48_000..49_000]);
+    assert_eq!(&out[..1_000], &out[72_000..]);
+    assert_eq!(peak(&out[1_000..24_000]), 0.);
+    assert_eq!(monitor.peak, 0.);
+    assert!(out.iter().all(|f| f[0] == f[1]));
+    let mut offline =
+        Offline::new(&p, &PatchPaths::new(), 48_000, Time::ZERO, Time::ONE, 0.).unwrap();
+    let n = offline.read(&mut out).unwrap();
+    assert_eq!(peak(&out[..n]), 0.);
+    for (rhythm, step) in [(Rhythm::Sixteenths, 6_000), (Rhythm::Eighths, 12_000)] {
+        p.metronome.rhythm = rhythm;
+        player
+            .refresh(&mut Score::new(&p, 48_000, None).unwrap())
+            .unwrap();
+        player.seek(Time::ZERO);
+        player.render(&mut out[..step + 1000], &mut ()).unwrap();
+        assert_eq!(peak(&out[1_000..step]), 0.);
+        assert!(peak(&out[step..step + 1000]) > 0.005);
+    }
+    player.seek(Time::new(1, 72_000));
+    player.render(&mut out[..1000], &mut ()).unwrap();
+    assert_eq!(peak(&out[..1000]), 0.);
+    player.seek(Time::ZERO);
+    player.render(&mut out[..25], &mut ()).unwrap();
+    player.stop();
+    player.render(&mut out[..1000], &mut ()).unwrap();
+    assert_eq!(peak(&out[..1000]), 0.);
+}

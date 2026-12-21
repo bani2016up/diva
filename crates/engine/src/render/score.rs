@@ -92,6 +92,7 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) click: Option<super::metronome::Click>,
     pub(super) audition: BTreeMap<Id, Audition>,
 }
 
@@ -222,6 +223,8 @@ impl Score {
             loop_range,
             ops,
             audition,
+            click: (range.is_none() && project.metronome.enabled)
+                .then(|| super::metronome::Click::new(project, rate)),
             topology: Topology::new(project),
         })
     }

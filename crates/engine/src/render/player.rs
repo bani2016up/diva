@@ -174,6 +174,15 @@ impl Player {
                 out.fill([0.; 2]);
                 return Err(fault);
             }
+            if self.playing
+                && let Some(click) = &self.plan.score.click
+            {
+                click.mix(
+                    self.plan.score.clock,
+                    window,
+                    &mut out[offset..offset + size],
+                );
+            }
             offset += size;
             if self.remaining == size as u64 {
                 self.release();

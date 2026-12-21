@@ -187,3 +187,12 @@ The lifecycle test explicitly starts its ignored child test in five fresh proces
 Repeating that test 100 times passed 500 cold starts with 12 workers each.
 Each process created one playback synth, three offline renderers and 24 short-lived synths, totaling 14,000 lifecycles.
 The separate storage review passed 20 rounds across four integration processes with eight test threads, including 500 checks.
+
+## Monitoring metronome
+
+The mock shows a visual pulse. The native Stop and export contracts also name the metronome as separately audible.
+A quiet 16.7 ms click now plays after Master only while transport runs. The first pulse of a bar is higher and louder.
+Auto uses the meter's beat count. The other modes divide musical time into eighths or sixteenths.
+The initial metronome test failed on a silent first beat. All eight transport tests now pass.
+At 120 BPM in 3/4, accents repeat after 72,000 frames. Eighths and sixteenths repeat at 12,000 and 6,000 frames.
+A mid-click seek and Stop clear the click. Both Master measurements and offline export remain silent in the isolated test.

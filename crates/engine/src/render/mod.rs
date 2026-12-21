@@ -1,5 +1,6 @@
 //! An editable project never enters the audio callback. A score describes when
 //! and how to play. The plan holds the mutable, preallocated processor state.
+mod metronome;
 mod offline;
 mod parameters;
 mod player;
