@@ -56,6 +56,9 @@ pub struct Class {
     pub name: String,
     pub vendor: String,
     pub version: String,
+    /// Pipe-delimited factory subcategories in their original order.
+    #[serde(default)]
+    pub subcategories: Vec<String>,
     pub sample32: bool,
     pub buses: Vec<Bus>,
 }

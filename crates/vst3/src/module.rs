@@ -1,6 +1,6 @@
 //! COM object ownership and capability discovery on the macOS main thread.
 use crate::host::Host;
-use crate::{Bus, Class, Direction, Media, Role, bundle::Bundle};
+use crate::{Bus, Class, Direction, Media, Mode, Role, bundle::Bundle};
 use objc2::MainThreadMarker;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -26,6 +26,15 @@ fn ascii(value: &[char8]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+fn subcategories(value: &[char8]) -> Vec<String> {
+    ascii(value)
+        .split('|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn wide(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..value.iter().position(|&ch| ch == 0).unwrap_or(value.len())])
 }
@@ -46,6 +55,7 @@ pub(super) struct Product {
     pub name: String,
     vendor: String,
     version: String,
+    subcategories: Vec<String>,
 }
 
 impl Product {
@@ -113,6 +123,7 @@ impl Module {
                         name: wide(&modern.name),
                         vendor: wide(&modern.vendor),
                         version: wide(&modern.version),
+                        subcategories: subcategories(&modern.subCategories),
                     },
                 )
             } else if let Some(factory) = &detailed
@@ -125,6 +136,7 @@ impl Module {
                         name: ascii(&extra.name),
                         vendor: ascii(&extra.vendor),
                         version: ascii(&extra.version),
+                        subcategories: subcategories(&extra.subCategories),
                     },
                 )
             } else {
@@ -140,6 +152,7 @@ impl Module {
                         name: ascii(&info.name),
                         vendor: String::new(),
                         version: String::new(),
+                        subcategories: Vec::new(),
                     },
                 )
             };
@@ -330,6 +343,7 @@ impl Component {
             name: product.name.clone(),
             vendor: product.vendor.clone(),
             version: product.version.clone(),
+            subcategories: product.subcategories.clone(),
             sample32: unsafe {
                 self.audio
                     .canProcessSampleSize(SymbolicSampleSizes_::kSample32 as i32)
@@ -394,7 +408,25 @@ impl Drop for Component {
 }
 
 impl Class {
+    /// Check whether this class can run in a live graph.
     pub fn supports(&self, role: Role) -> Result<(), String> {
+        self.supports_mode(role, Mode::Live)
+    }
+
+    /// Check advertised restrictions before attempting native setup.
+    pub fn supports_mode(&self, role: Role, mode: Mode) -> Result<(), String> {
+        for tag in &self.subcategories {
+            match (tag.as_str(), mode) {
+                ("OnlyARA", _) => return Err("VST3 OnlyARA requires an ARA host".into()),
+                ("OnlyOfflineProcess", Mode::Live) => {
+                    return Err("VST3 OnlyOfflineProcess excludes live processing".into());
+                }
+                ("NoOfflineProcess" | "OnlyRT", Mode::Offline) => {
+                    return Err(format!("VST3 {tag} excludes offline processing"));
+                }
+                _ => {}
+            }
+        }
         // A control signal can have the same speaker mask as audible audio.
         // Reject the whole class, including CV on normally inactive auxiliaries.
         if let Some(bus) = self.buses.iter().find(|bus| bus.control_voltage) {

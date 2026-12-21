@@ -55,6 +55,10 @@ const CLASS_NAMES: &[&str] = &[
     "CV Main",
     "CV Auxiliary",
     "CV Input",
+    "Score",
+    "Batch",
+    "Stream",
+    "Monitor",
 ];
 
 fn discovery(found: &Scan) {
@@ -171,8 +175,68 @@ fn control_voltage(found: &Scan) {
                     .contains("control voltage")
             );
         }
-        let json = serde_json::to_value(bus).unwrap();
-        assert_eq!(json["control_voltage"], true);
+        assert!(bus.control_voltage);
+        let mut stale = plugin.clone();
+        for bus in &mut stale.class.buses {
+            bus.control_voltage = false;
+        }
+        let reason = stale.prepare(Id::new(), LIVE).err().unwrap();
+        assert!(reason.contains("control voltage"), "{reason}");
+        assert_eq!(setups(), baseline, "verify native bus flags before setup");
+    }
+}
+
+const RESTRICTIONS: &[(&str, &str, bool, bool)] = &[
+    ("Score", "OnlyARA", false, false),
+    ("Batch", "OnlyOfflineProcess", false, true),
+    ("Stream", "NoOfflineProcess", true, false),
+    ("Monitor", "OnlyRT", true, false),
+    ("Hybrid", "OnlyRTPreview", true, true),
+];
+
+fn processing_modes(found: &Scan) {
+    let library =
+        unsafe { libloading::Library::new(found.classes[0].module.join("Contents/MacOS/Test")) }
+            .unwrap();
+    let setups =
+        unsafe { library.get::<extern "system" fn() -> u32>(b"DivaFixtureSetups") }.unwrap();
+    for &(name, token, live, offline) in RESTRICTIONS {
+        let plugin = found
+            .classes
+            .iter()
+            .find(|item| item.class.name == name)
+            .unwrap();
+        for role in [Role::Instrument, Role::Effect] {
+            for (mode, supported) in [(Mode::Live, live), (Mode::Offline, offline)] {
+                let before = setups();
+                assert_eq!(plugin.class.supports_mode(role, mode).is_ok(), supported);
+                let result = plugin.prepare(Id::new(), Setup { role, mode, ..LIVE });
+                if supported {
+                    let mut instance = result.unwrap();
+                    assert_eq!(setups(), before + 1);
+                    let block = [[0.; 2]];
+                    let input = (role == Role::Effect).then_some(block.as_slice());
+                    instance
+                        .process(TIME, 1, input, &[note(0, 60, 127)])
+                        .unwrap();
+                    assert_eq!(instance.output(0).unwrap()[0][0], 0.5);
+                } else {
+                    let reason = result
+                        .err()
+                        .unwrap_or_else(|| panic!("{token} allowed {mode:?}"));
+                    assert!(reason.contains(token), "{reason}");
+                    let mut stale = plugin.clone();
+                    stale.class.subcategories.clear();
+                    let reason = stale
+                        .prepare(Id::new(), Setup { role, mode, ..LIVE })
+                        .err()
+                        .unwrap();
+                    assert!(reason.contains(token), "{reason}");
+                    assert_eq!(setups(), before, "reject {token} before setupProcessing");
+                }
+            }
+            assert_eq!(plugin.class.supports(role).is_ok(), live);
+        }
     }
 }
 
@@ -184,6 +248,36 @@ fn diagnostics(root: &Path) {
         .unwrap();
     assert!(output.status.success());
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    for &(name, token, live, offline) in RESTRICTIONS {
+        let entry = json["classes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["class"]["name"] == name)
+            .unwrap();
+        let tags = entry["class"]["subcategories"].as_array().unwrap();
+        assert!(tags.iter().any(|tag| tag == token));
+        for category in ["Fx", "Instrument"] {
+            assert!(tags.iter().any(|tag| tag == category));
+        }
+        for role in ["Instrument", "Effect"] {
+            for (key, supported) in [("roles", live), ("offline_roles", offline)] {
+                assert_eq!(entry[key][role]["supported"], supported, "{name} {key}");
+                if !supported {
+                    assert!(entry[key][role]["reason"].as_str().unwrap().contains(token));
+                }
+            }
+        }
+    }
+    for item in &json["classes"].as_array().unwrap()[5..8] {
+        let flags = item["class"]["buses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|bus| bus["control_voltage"] == true)
+            .count();
+        assert_eq!(flags, 1);
+    }
     let hybrid = &json["classes"][3]["roles"];
     assert_eq!(hybrid["Instrument"]["supported"], true);
     assert_eq!(hybrid["Effect"]["supported"], true);
@@ -330,7 +424,12 @@ fn isolation(open: &Scan) {
     assert_eq!(live.output(0).unwrap(), &[[0.5; 2]]);
     eprintln!("Probe failure matrix took {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(6));
-    assert_eq!(rescanned.classes.len(), CLASS_NAMES.len());
+    assert_eq!(
+        rescanned.classes.len(),
+        CLASS_NAMES.len(),
+        "{:?}",
+        rescanned.failures
+    );
     assert_eq!(rescanned.failures.len(), 3, "{:?}", rescanned.failures);
     for (name, reason) in [
         ("Hang.vst3", "timed out"),
@@ -361,6 +460,7 @@ fn main() -> std::process::ExitCode {
         CLASS_NAMES.len()
     );
     control_voltage(&found);
+    processing_modes(&found);
     diagnostics(dir.path());
     invalid_roots(dir.path());
     native_path_bytes(dir.path(), &found);
@@ -674,6 +774,15 @@ fn states(scan: &Scan) {
         serde_json::from_str(edited.state.as_ref().unwrap()).unwrap();
     assert_eq!(payload["component"], STANDARD.encode([0xff, 0, 50]));
     assert_eq!(payload["controller"], STANDARD.encode([0xfe, 0, 77]));
+    let mut legacy = payload.clone();
+    for bus in legacy["buses"].as_array_mut().unwrap() {
+        bus.as_object_mut().unwrap().remove("control_voltage");
+    }
+    let mut old = edited.clone();
+    old.state = Some(legacy.to_string());
+    plugin
+        .restore(b_id, LIVE, &old)
+        .expect("a pre-CV audio layout remains readable");
     payload["component"] = STANDARD.encode([0xff, 0, 25]).into();
     payload["controller"] = STANDARD.encode([0xfe, 0, 128]).into();
     edited.state = Some(payload.to_string());

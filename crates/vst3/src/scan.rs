@@ -1,5 +1,5 @@
 use crate::{
-    Failure, Installed, Role, Scan,
+    Failure, Installed, Mode, Role, Scan,
     module::{Component, Module},
 };
 use objc2::MainThreadMarker;
@@ -54,11 +54,13 @@ pub fn command() -> Option<ExitCode> {
 fn diagnostics(scan: &Scan) -> serde_json::Result<()> {
     let mut report = serde_json::to_value(scan)?;
     for (index, plugin) in scan.classes.iter().enumerate() {
-        for (key, role) in [("Instrument", Role::Instrument), ("Effect", Role::Effect)] {
-            let reason = plugin.class.supports(role).err();
-            report["classes"][index]["roles"][key] = serde_json::json!({
-                "supported": reason.is_none(), "reason": reason,
-            });
+        for (field, mode) in [("roles", Mode::Live), ("offline_roles", Mode::Offline)] {
+            for (key, role) in [("Instrument", Role::Instrument), ("Effect", Role::Effect)] {
+                let reason = plugin.class.supports_mode(role, mode).err();
+                report["classes"][index][field][key] = serde_json::json!({
+                    "supported": reason.is_none(), "reason": reason,
+                });
+            }
         }
     }
     serde_json::to_writer_pretty(io::stdout(), &report)

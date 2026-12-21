@@ -20,6 +20,10 @@ const CONTROLLER: usize = 5;
 const CV_MAIN: usize = 6;
 const CV_AUX: usize = 7;
 const CV_INPUT: usize = 8;
+const SCORE: usize = 9;
+const BATCH: usize = 10;
+const STREAM: usize = 11;
+const MONITOR: usize = 12;
 const NAMES: &[&str] = &[
     "Pulse",
     "Drums",
@@ -30,6 +34,10 @@ const NAMES: &[&str] = &[
     "CV Main",
     "CV Auxiliary",
     "CV Input",
+    "Score",
+    "Batch",
+    "Stream",
+    "Monitor",
 ];
 static SETUPS: AtomicU32 = AtomicU32::new(0);
 static INITIALIZED: AtomicU32 = AtomicU32::new(0);
@@ -70,7 +78,7 @@ impl IPluginFactoryTrait for Factory {
 
     unsafe fn getClassInfo(&self, index: i32, out: *mut PClassInfo) -> tresult {
         let index = index as usize;
-        if index == HYBRID {
+        if matches!(index, HYBRID | SCORE) {
             return kNotImplemented;
         }
         let Some(name) = NAMES.get(index) else {
@@ -103,8 +111,9 @@ impl IPluginFactoryTrait for Factory {
         };
         let object = if index == CONTROLLER {
             ComWrapper::new(Controller::default()).to_com_ptr::<FUnknown>()
-        } else if index == HYBRID {
-            ComWrapper::new(Processor::<true>::new(index)).to_com_ptr::<FUnknown>()
+        } else if matches!(index, HYBRID | SCORE | BATCH | STREAM | MONITOR) {
+            // Identical processors isolate restrictions in the factory metadata.
+            ComWrapper::new(Processor::<true>::new(HYBRID)).to_com_ptr::<FUnknown>()
         } else {
             ComWrapper::new(Processor::<false>::new(index)).to_com_ptr::<FUnknown>()
         }
@@ -128,6 +137,15 @@ impl IPluginFactory2Trait for Factory {
         out.category = info.category;
         out.cardinality = info.cardinality;
         out.name = info.name;
+        ascii(
+            &mut out.subCategories,
+            match index as usize {
+                BATCH => "Fx|OnlyOfflineProcess|Instrument",
+                STREAM => "NoOfflineProcess|Fx|Instrument",
+                MONITOR => "Fx|Instrument|OnlyRT",
+                _ => "",
+            },
+        );
         ascii(&mut out.vendor, "Diva Tests");
         ascii(&mut out.version, env!("CARGO_PKG_VERSION"));
         kResultOk
@@ -136,14 +154,23 @@ impl IPluginFactory2Trait for Factory {
 
 impl IPluginFactory3Trait for Factory {
     unsafe fn getClassInfoUnicode(&self, index: i32, out: *mut PClassInfoW) -> tresult {
-        if index as usize != HYBRID {
+        let index = index as usize;
+        if !matches!(index, HYBRID | SCORE) {
             return kNotImplemented;
         }
         let out = unsafe { &mut *out };
-        out.cid = id(HYBRID);
+        out.cid = id(index);
         out.cardinality = i32::MAX;
         ascii(&mut out.category, "Audio Module Class");
-        wide(&mut out.name, NAMES[HYBRID]);
+        ascii(
+            &mut out.subCategories,
+            if index == SCORE {
+                "Fx|OnlyARA|Instrument"
+            } else {
+                "Fx|Instrument|OnlyRTPreview"
+            },
+        );
+        wide(&mut out.name, NAMES[index]);
         wide(&mut out.vendor, "Diva Tests 音");
         wide(&mut out.version, env!("CARGO_PKG_VERSION"));
         kResultOk

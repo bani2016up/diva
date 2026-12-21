@@ -88,7 +88,7 @@ impl Active {
         main: MainThreadMarker,
     ) -> Result<Self, String> {
         let class = &installed.class;
-        class.supports(setup.role)?;
+        class.supports_mode(setup.role, setup.mode)?;
         let module = Module::open(&installed.module, main)?;
         let product = module
             .products()?
@@ -99,7 +99,7 @@ impl Active {
         plugin.attach_controller()?;
         let verify = || -> Result<(), String> {
             let current = plugin.inspect(&product)?;
-            current.supports(setup.role)?;
+            current.supports_mode(setup.role, setup.mode)?;
             if current != *class {
                 return Err("VST3 class or bus layout changed. Rescan before preparing it.".into());
             }
