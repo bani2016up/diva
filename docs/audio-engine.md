@@ -104,6 +104,11 @@ The renderer reads only the selected processor's controls at each frame.
 Each EQ band has its own prepared stereo filter history. The effect node and Splitter use the same processor.
 No parameter discovery, band allocation or disposal occurs inside the callback.
 
+The compiler also prepares band slots in ID order for live Gain changes. The filter chain keeps its signal order.
+Turning a band's Gain dial or releasing an override starts a 5 ms linear amplitude ramp from the current level.
+The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.
+At the endpoint the shelf reads the exact scheduled dB value. Frequency and the original High shelf control keep their existing timing.
+
 The synthetic Splitter comparison uses the selected effect, bypass, its fixed controls, ordered band IDs and values, and both direct send gains.
 A change to any of these inputs invalidates the cached plot. Editing an inactive effect keeps the plot.
 

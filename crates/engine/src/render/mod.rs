@@ -16,7 +16,7 @@ pub(crate) use player::Player;
 pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};
 
-use crate::dsp::{DelayLine, EffectUnit, Frame, Splitter, alignment, balance};
+use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Instrument, Sampler};
 use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use score::Operation;
@@ -392,24 +392,16 @@ impl Processing {
             }
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let at = window.at(i);
-                    *sample = fx.process(
-                        *sample,
-                        (controls, at),
-                        controls.at(Param::Bypass, at) == 1.,
-                    );
+                    let values = controls.effect_values(window, i);
+                    *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let at = window.at(i);
-                    let kind = Effect::ALL[controls.at(Param::Effect, at) as usize];
-                    (*sample, self.other[i]) = split.process(
-                        *sample,
-                        kind,
-                        (controls, at),
-                        controls.at(Param::Bypass, at) == 1.,
-                    );
+                    let values = controls.effect_values(window, i);
+                    let kind = Effect::ALL[values.value(Param::Effect) as usize];
+                    (*sample, self.other[i]) =
+                        split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
             }
             Stage::Master => {

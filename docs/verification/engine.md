@@ -478,6 +478,12 @@ Idle edits take effect before the next note. Audible edits ramp over 5 ms, inclu
 The regressions cover Instrument Volume, cable Send, Master Volume and faster or slower tempo changes.
 All four passed with the full engine suite and strict Clippy.
 
+The [EQ band Gain tests](../../crates/engine/src/render_tests.rs) cover both a manual change and a return from override in EQ and Splitter.
+After 16 frames at 0 dB, a 20 Hz band moves to +9 dB.
+At 48 kHz, both stereo channels match a sample-by-sample reference ramp over 240 frames within 10⁻⁶.
+The test changes tempo after 80 ramp frames and checks for Rust heap activity during both refresh and rendering.
+Other checks cover frozen audition, retargeting, reset, reordered band IDs and joining a moving curve at 44.1, 48 and 96 kHz.
+
 ## Preview and source audibility
 
 Two `transport_tests::muted_` regressions reproduced a stale audition after source mute.

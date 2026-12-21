@@ -684,7 +684,8 @@ fn a_reordered_band_keeps_its_own_automation_lane_and_override() {
     let clock = Clock::new(&p, 48000).unwrap();
     let read = |p: &Project| {
         let lanes = Parameters::node(p, p.node(id).unwrap(), clock).unwrap();
-        [0, 1].map(|i| (&lanes, 48000).band(i, Param::Gain))
+        let values = lanes.effect_values(Window::running(48000, 0), 0);
+        [0, 1].map(|i| values.band(i, Param::Gain))
     };
     assert_eq!(read(&p), [4.5, -3.]);
     node_mut(&mut p, id).bands.swap(0, 1);
@@ -908,6 +909,168 @@ fn shelf_automation_near_nyquist_stays_finite_at_low_device_rates() {
                     .iter()
                     .all(|v| v.is_finite() && v.abs() < 8.)
             );
+        }
+    }
+}
+
+fn check_live_band_gain(kind: NodeKind, release: bool, audition: bool) {
+    use crate::{live_tests::no_heap, render::Player};
+    let (mut project, instrument, frequency) = shelf_project(kind, true, 20., 0.);
+    let fx = node_mut(&mut project, frequency.owner());
+    let gain = Target::Band(fx.id, fx.bands[0].id, Param::Gain);
+    // Balance TestVoice's [1, -0.5] to [0.25, -0.5].
+    node_mut(&mut project, instrument)
+        .controls
+        .insert(Param::Pan, 0.25f64.acos() * 200. / std::f64::consts::PI);
+    if release {
+        automation(&mut project, gain, &[(Time::ZERO, 9.), (Time::ONE, 9.)]);
+        project.curves[0].override_value = Some(0.);
+    }
+    let mut live = Player::new(plan(&project));
+    if audition {
+        live.audition(project.connections[0].from, 60, 100);
+    } else {
+        live.play();
+    }
+    let mut actual = [[0.; 2]; 257];
+    live.render(&mut actual[..16], &mut ()).unwrap();
+    if release {
+        project.curves[0].override_value = None;
+    } else {
+        node_mut(&mut project, gain.owner()).bands[0]
+            .controls
+            .insert(Param::Gain, 9.);
+    }
+    let mut next = Score::new(&project, 48_000, None).unwrap();
+    let mut slower = project.clone();
+    slower.bpm = 80.;
+    let mut tempo = Score::new(&slower, 48_000, None).unwrap();
+    no_heap(|| {
+        live.refresh(&mut next).unwrap();
+        live.render(&mut actual[16..96], &mut ()).unwrap();
+        live.refresh(&mut tempo).unwrap();
+        live.render(&mut actual[96..], &mut ()).unwrap();
+    });
+    if audition {
+        assert_eq!(live.cursor, 0);
+    }
+
+    // An explicit point per sample independently specifies a linear amplitude
+    // transition. The shelf's response includes its previous filter history.
+    let points: Vec<_> = (0..=240)
+        .map(|i| {
+            let amplitude = 1. + (10f64.powf(9. / 20.) - 1.) * i as f64 / 240.;
+            (Time::new(16 + i, 96_000), (20. * amplitude.log10()).min(9.))
+        })
+        .collect();
+    project.curves.clear();
+    automation(&mut project, gain, &points);
+    let mut scheduled = Player::new(plan(&project));
+    scheduled.play();
+    let mut expected = [[0.; 2]; 257];
+    scheduled.render(&mut expected, &mut ()).unwrap();
+    for (i, (frame, reference)) in actual.into_iter().zip(expected).enumerate() {
+        for channel in 0..2 {
+            assert!(
+                (frame[channel] - reference[channel]).abs() < 1e-6,
+                "{kind:?} release={release}, frame {i}: {frame:?} vs {reference:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn live_eq_band_gain_ramps_for_manual_edits() {
+    check_live_band_gain(NodeKind::Effect(Effect::Eq), false, false);
+}
+
+#[test]
+fn live_eq_band_gain_ramps_when_releasing_an_override() {
+    check_live_band_gain(NodeKind::Effect(Effect::Eq), true, false);
+}
+
+#[test]
+fn live_splitter_band_gain_ramps_for_manual_edits() {
+    check_live_band_gain(NodeKind::Splitter, false, false);
+}
+
+#[test]
+fn live_splitter_band_gain_ramps_when_releasing_an_override() {
+    check_live_band_gain(NodeKind::Splitter, true, false);
+}
+
+#[test]
+fn band_gain_ramps_while_the_audition_cursor_is_frozen() {
+    check_live_band_gain(NodeKind::Splitter, true, true);
+}
+
+#[test]
+fn band_gain_ramp_follows_the_band_id_across_prepared_lane_order() {
+    use crate::dsp::EffectValues;
+    let (mut project, _, target) = shelf_project(NodeKind::Splitter, true, 20., 0.);
+    let id = target.owner();
+    let mut other = EqBand::default();
+    other.controls.insert(Param::Gain, -9.);
+    node_mut(&mut project, id).bands.push(other);
+    let clock = Clock::new(&project, 48_000).unwrap();
+    let compile = |p: &Project| Parameters::node(p, p.node(id).unwrap(), clock).unwrap();
+    let old = compile(&project);
+    let node = node_mut(&mut project, id);
+    node.bands.swap(0, 1);
+    node.bands[1].controls.insert(Param::Gain, 9.);
+    let mut next = compile(&project);
+    crate::live_tests::no_heap(|| next.transition(&old, 0, Window::running(0, 0), 48_000));
+    for elapsed in [0, 1, 120, 239, 240, 241] {
+        let values = next.effect_values(Window::running(0, 0), elapsed);
+        assert_eq!(values.band(0, Param::Gain), -9.);
+        let expected = 1. + (amplitude(9.) - 1.) * (elapsed.min(240) as f32 / 240.);
+        assert!((amplitude(values.band(1, Param::Gain)) - expected).abs() < 1e-6);
+    }
+    node_mut(&mut project, id).bands[1]
+        .controls
+        .insert(Param::Gain, -9.);
+    let mut retargeted = compile(&project);
+    retargeted.transition(&next, 120, Window::running(120, 0), 48_000);
+    let halfway = (1. + amplitude(9.)) * 0.5;
+    let read = |lanes: &Parameters| {
+        lanes
+            .effect_values(Window::running(120, 0), 0)
+            .band(1, Param::Gain)
+    };
+    assert!((amplitude(read(&retargeted)) - halfway).abs() < 1e-6);
+    retargeted.reset();
+    assert_eq!(read(&retargeted), -9.);
+}
+
+#[test]
+fn band_gain_release_joins_the_running_curve_at_the_device_rate() {
+    use crate::dsp::EffectValues;
+    let (mut project, _, target) = shelf_project(NodeKind::Effect(Effect::Eq), true, 500., 0.);
+    let id = target.owner();
+    let gain = Target::Band(id, project.node(id).unwrap().bands[0].id, Param::Gain);
+    // At 120 BPM these points are ten milliseconds apart.
+    automation(
+        &mut project,
+        gain,
+        &[(Time::ZERO, -9.), (Time::new(1, 200), 9.)],
+    );
+    let mut overridden = project.clone();
+    overridden.curves[0].override_value = Some(6.);
+    for (rate, duration) in [(44_100, 221), (48_000, 240), (96_000, 480)] {
+        let clock = Clock::new(&project, rate).unwrap();
+        let compile = |p: &Project| Parameters::node(p, p.node(id).unwrap(), clock).unwrap();
+        let old = compile(&overridden);
+        let mut next = compile(&project);
+        let window = Window::running(0, 0);
+        next.transition(&old, 0, window, rate);
+        let db = |i| next.effect_values(window, i).band(0, Param::Gain);
+        let reference = |i: usize| -9. + 18. * i as f64 / (rate / 100) as f64;
+        let end = amplitude(reference(duration));
+        let penultimate =
+            amplitude(6.) + (end - amplitude(6.)) * ((duration - 1) as f32 / duration as f32);
+        assert!((amplitude(db(duration - 1)) - penultimate).abs() < 1e-6);
+        for i in [duration, duration + 1, duration + 2] {
+            assert!((db(i) - reference(i)).abs() < 1e-12);
         }
     }
 }

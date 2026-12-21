@@ -1,7 +1,11 @@
 //! Control-side compilation of automation. Rendering reads immutable point arrays.
 use super::Window;
-use crate::{EngineError, clock::Clock, dsp::amplitude};
-use diva_domain::{Connection, Controls, Node, Param, Project, Target};
+use crate::{
+    EngineError,
+    clock::Clock,
+    dsp::{EffectValues, amplitude},
+};
+use diva_domain::{Connection, Controls, Id, Node, Param, Project, Target};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
@@ -55,7 +59,7 @@ impl Lane {
             source,
             base,
             static_gain: match target.param() {
-                Param::Volume | Param::Send => amplitude(base),
+                Param::Volume | Param::Send | Param::Gain => amplitude(base),
                 _ => 1.,
             },
             points,
@@ -79,14 +83,17 @@ impl Lane {
         a + (b - a) * ((frame - start) as f64 / (end - start) as f64)
     }
 
+    fn ramped_gain(&self, rendered: u64) -> Option<f32> {
+        let ramp = self.ramp?;
+        let elapsed = rendered.checked_sub(ramp.start)?;
+        (elapsed < ramp.duration)
+            .then(|| ramp.from + (ramp.to - ramp.from) * (elapsed as f32 / ramp.duration as f32))
+    }
+
     fn gain(&self, frame: u64, rendered: u64) -> f32 {
-        if let Some(ramp) = self.ramp
-            && let Some(elapsed) = rendered.checked_sub(ramp.start)
-            && elapsed < ramp.duration
-        {
-            return ramp.from + (ramp.to - ramp.from) * (elapsed as f32 / ramp.duration as f32);
-        }
-        if self.points.is_empty() {
+        if let Some(value) = self.ramped_gain(rendered) {
+            value
+        } else if self.points.is_empty() {
             self.static_gain
         } else {
             amplitude(self.at(frame))
@@ -123,6 +130,9 @@ pub(crate) struct Parameters {
     slots: Box<[usize]>,
     lanes: Box<[Lane]>,
     bands: Box<[Parameters]>,
+    // DSP reads bands in signal order. Score changes pair them in stable ID
+    // order, prepared here to avoid sorting or searching on the audio thread.
+    band_slots: Box<[(Id, usize)]>,
 }
 
 impl Parameters {
@@ -140,6 +150,13 @@ impl Parameters {
                 )
             })
             .collect::<Result<_, _>>()?;
+        result.band_slots = n
+            .bands
+            .iter()
+            .enumerate()
+            .map(|(slot, band)| (band.id, slot))
+            .collect();
+        result.band_slots.sort_unstable_by_key(|&(id, _)| id);
         Ok(result)
     }
     pub fn connection(p: &Project, c: &Connection, clock: Clock) -> Result<Self, EngineError> {
@@ -166,6 +183,7 @@ impl Parameters {
             slots,
             lanes: lanes.into_boxed_slice(),
             bands: Box::default(),
+            band_slots: Box::default(),
         })
     }
     fn get(&self, key: Param) -> &Lane {
@@ -178,10 +196,25 @@ impl Parameters {
         self.get(key)
             .gain(window.at(index), window.rendered + index as u64)
     }
+    pub fn effect_values(&self, window: Window, index: usize) -> impl EffectValues + '_ {
+        FrameValues {
+            controls: self,
+            frame: window.at(index),
+            rendered: window.rendered + index as u64,
+        }
+    }
+
     pub fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         for lane in &mut self.lanes {
-            if matches!(lane.key, Param::Volume | Param::Send) {
+            if matches!(lane.key, Param::Volume | Param::Send | Param::Gain) {
                 lane.transition(old.get(lane.key), from, window, rate);
+            }
+        }
+        // Plan::refresh requires the same band identities. Structural edits
+        // get a new plan and never inherit another band's gain history.
+        for (&(id, slot), &(previous, old_slot)) in self.band_slots.iter().zip(&old.band_slots) {
+            if id == previous {
+                self.bands[slot].transition(&old.bands[old_slot], from, window, rate);
             }
         }
     }
@@ -189,15 +222,33 @@ impl Parameters {
         for lane in &mut self.lanes {
             lane.ramp = None;
         }
+        for band in &mut self.bands {
+            band.reset();
+        }
     }
 }
 
-impl crate::dsp::EffectValues for (&Parameters, u64) {
+#[derive(Clone, Copy)]
+struct FrameValues<'a> {
+    controls: &'a Parameters,
+    frame: u64,
+    rendered: u64,
+}
+
+impl EffectValues for FrameValues<'_> {
     fn value(self, key: Param) -> f64 {
-        self.0.at(key, self.1)
+        self.controls.at(key, self.frame)
     }
     fn band(self, index: usize, key: Param) -> f64 {
-        self.0.bands[index].at(key, self.1)
+        let lane = self.controls.bands[index].get(key);
+        if key == Param::Gain
+            && let Some(gain) = lane.ramped_gain(self.rendered)
+        {
+            // The shelf expects dB. Only an active manual transition is in
+            // linear amplitude. Scheduled points retain their full precision.
+            return 20. * f64::from(gain).log10();
+        }
+        lane.at(self.frame)
     }
 }
 
