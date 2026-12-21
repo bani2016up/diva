@@ -85,8 +85,8 @@ impl Param {
             Self::Bypass => Spec::discrete("Bypass", &["Off", "On"]),
             Self::Volume => Spec::range("Volume", "dB", -30., 6., 0., 1),
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
-            Self::Attack => Spec::range("Attack", "ms", 0., 300., 40., 0),
-            Self::Release => Spec::range("Release", "ms", 0., 1200., 640., 0),
+            Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
+            Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
@@ -94,9 +94,9 @@ impl Param {
             Self::ShelfFrequency => Spec::range("Shelf freq", "Hz", 20., 10000., 5000., 0),
             Self::Frequency => Spec::range("Frequency", "Hz", 20., 10000., 1000., 0),
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
-            Self::Decay => Spec::range("Decay", "s", 0.2, 8., 2.4, 1),
+            Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
-            Self::Time => Spec::range("Time", "ms", 40., 900., 324., 0),
+            Self::Time => Spec::range("Time", "ms", 1., 6000., 324., 0),
             Self::Feedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
@@ -164,6 +164,12 @@ pub struct Curve {
     pub visible: bool,
     /// None means active automation. A manual override never alters the base or the points.
     pub override_value: Option<f64>,
+    /// Base and points are whole-note fractions in Sync, physical values otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub synced: bool,
+    /// Switching the linked control's mode affects only its manual override.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub override_synced: bool,
 }
 
 impl Curve {
@@ -175,9 +181,16 @@ impl Curve {
             points: vec![Point::new(Time::ZERO, base)],
             visible: true,
             override_value: None,
+            synced: false,
+            override_synced: false,
         }
     }
 
+    pub fn stepped(&self) -> bool {
+        self.synced || self.target.param().stepped()
+    }
+
+    /// Evaluate in the active control's native units. Project::value resolves physical units.
     pub fn value(&self, time: Time) -> f64 {
         self.override_value
             .unwrap_or_else(|| self.automated_value(time))
@@ -190,7 +203,7 @@ impl Curve {
             ([], [first, ..]) => first.value,
             ([.., last], []) => last.value,
             ([.., a], [b, ..]) => {
-                if self.target.param().stepped() {
+                if self.stepped() {
                     return a.value;
                 }
                 // Subtract before converting to avoid losing tiny intervals late in a song.

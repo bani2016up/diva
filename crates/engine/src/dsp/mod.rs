@@ -90,7 +90,11 @@ impl EffectUnit {
         let processor = match effect {
             Effect::Eq => Processor::Eq(eq::Eq::new(output, bands)),
             Effect::Reverb => Processor::Reverb(Box::new(reverb::Room::new(rate))),
-            Effect::Delay => Processor::Delay(DelayLine::new(rate as usize)),
+            Effect::Delay => {
+                // A whole note at 40 BPM needs six seconds even on an inactive Splitter.
+                let frames = (f64::from(rate) * Param::Time.spec().max / 1000.).ceil();
+                Processor::Delay(DelayLine::new(frames as usize))
+            }
             Effect::Compressor => Processor::Compressor {
                 envelope: 0.,
                 attack: time_constant(0.002),

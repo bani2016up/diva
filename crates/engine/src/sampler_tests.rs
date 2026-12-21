@@ -345,3 +345,26 @@ fn concurrent_live_and_offline_random_takes_match_an_isolated_export() {
         }
     });
 }
+
+#[test]
+fn tempo_sync_sfz_envelope_can_exceed_the_old_300_and_1200_ms_limits() {
+    let (_temp, path) = patch(
+        1,
+        &format!("{SIMPLE} loop_mode=loop_continuous loop_start=0 loop_end=47999"),
+    );
+    let mut sampler = Sampler::load(&path, 48_000).unwrap();
+    sampler.note_on(69, 127, 3000., 3000.);
+    let attack = render(&mut sampler, 150_000);
+    let at = |n: usize| peak(&attack[n - 480..n]);
+    let full = at(148_000);
+    assert!(full > 0.05);
+    assert!(
+        (0.08..0.12).contains(&(at(14_400) / full)),
+        "attack ratio {}",
+        at(14_400) / full
+    );
+    assert!((0.48..0.52).contains(&(at(72_000) / full)));
+    sampler.note_off(69);
+    let tail = render(&mut sampler, 90_000);
+    assert!(peak(&tail[72_000..]) > 0.001 * full);
+}

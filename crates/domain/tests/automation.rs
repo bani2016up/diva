@@ -85,6 +85,7 @@ fn splitters_keep_unused_curves_and_reject_nonintegral_selector_points() {
         AddNode(split),
         AddCurve(selection),
         SetPoint(selection, Time::ONE, 1.),
+        SetValue(decay, 2.4),
         AddCurve(decay),
         SetPoint(decay, Time::ONE, 4.),
     ]))

@@ -118,6 +118,22 @@ Before saving over an existing manual file from an opened copy, Diva rechecks it
 If the file disappeared, became unreadable or now belongs to another project, choose **Save As**.
 Use **Save As** to keep both versions. With a healthy manual manifest, **Save** explicitly replaces it.
 
+### Musical timing
+
+Schema version 1 keeps the original parameter keys. Each node stores its physical values in `controls`.
+An optional `sync` map selects [musical durations](signal-model.md#musical-durations-and-repetition-rates) by key.
+For example, `"sync": {"time": [1, 12]}` selects an eighth-note triplet.
+Absent entries select Free. Older projects and the authored Night Drive and First Light arrangements keep their physical settings and curves.
+
+`SetDivision` selects Sync. `SetValue` selects a physical value. Each command is one Undo step.
+Adding a curve captures the current mode in `synced`. Its base and points use numeric whole-note fractions in Sync, with full-precision round trips.
+Free curves keep their physical values, interpolation and ordered jump endpoints.
+Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
+
+A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
+Re-enabling automation clears both override fields and resumes the original mode at the playhead.
+Missing mode flags default to false. Reject unsupported fractions, mismatched bases, stray override flags and timing modes on unrelated controls.
+
 ### Effect controls
 
 Schema version 1 keeps the existing node keys and numeric Splitter selector values.

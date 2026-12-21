@@ -1,7 +1,7 @@
 use super::*;
 use diva_domain::{
-    Command, Connection, Effect, Node, NodeKind, Note, Param, Pattern, Placement, Port, Target,
-    Time,
+    Command, Connection, Division, Effect, Node, NodeKind, Note, Param, Pattern, Placement, Port,
+    Target, Time,
 };
 use rune::{Key, Mods};
 
@@ -253,5 +253,221 @@ fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
         assert_eq!(rt.state.project().curve(gain).unwrap().id, curve);
         click(&mut rt, "undo");
         assert!(rt.state.project().curve(other).is_some());
+    }
+}
+
+#[test]
+fn tempo_sync_offers_fractions_with_current_equivalents_and_exact_free_entry() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    rt.update(|s, tx| {
+        s.apply(Command::SetTempo(128.));
+        tx.instant();
+    });
+    rt.frame(0.);
+    let target = Target::Node(id, Param::Time);
+    let edit = format!("node-timing-{id}-Time");
+    click(&mut rt, &edit);
+    let menu = rt.a11y_json();
+    for label in [
+        "1/2 · 937.5 ms",
+        "1/4 · 468.75 ms",
+        "1/6 · 312.5 ms",
+        "1/8 · 234.375 ms",
+        "1/12 · 156.25 ms",
+        "1/16 · 117.1875 ms",
+    ] {
+        assert!(menu.contains(label), "{label}");
+    }
+    click(&mut rt, "division-1-2");
+    assert_eq!(rt.state.value(target), 937.5);
+    click(&mut rt, &edit);
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.value(target), 937.5);
+    rt.update(|s, tx| {
+        s.apply(Command::SetTempo(64.));
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.value(target), 937.5);
+    click(&mut rt, &edit);
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "223.75");
+    assert_eq!(rt.state.value(target), 223.75);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.value(target), 937.5);
+}
+
+#[test]
+fn tempo_sync_all_native_timing_controls_and_only_those_offer_editable_divisions() {
+    for (kind, keys) in [
+        (NodeKind::Instrument, vec![Param::Attack, Param::Release]),
+        (NodeKind::Effect(Effect::Delay), vec![Param::Time]),
+        (NodeKind::Effect(Effect::Reverb), vec![Param::Decay]),
+        (NodeKind::Splitter, vec![Param::Decay, Param::Time]),
+    ] {
+        let (mut rt, id) = processor(kind);
+        for p in [
+            Param::LowCut,
+            Param::ShelfFrequency,
+            Param::Volume,
+            Param::Feedback,
+        ] {
+            assert!(rt.find(&format!("node-timing-{id}-{p:?}")).is_none());
+        }
+        for p in keys {
+            if kind == NodeKind::Splitter {
+                click(&mut rt, &format!("split-effect-{id}"));
+                click(
+                    &mut rt,
+                    if p == Param::Decay {
+                        "split-Reverb"
+                    } else {
+                        "split-Delay"
+                    },
+                );
+            }
+            let target = Target::Node(id, p);
+            let edit = format!("node-timing-{id}-{p:?}");
+            let original = rt.state.project().division(target, Time::ZERO).unwrap();
+            click(&mut rt, &edit);
+            let menu = rt.a11y_json();
+            assert!(menu.contains("dotted 1/8"));
+            assert!(menu.contains("1/8 triplet"));
+            click(&mut rt, "division-3-16");
+            assert_eq!(
+                rt.state
+                    .project()
+                    .division(target, Time::ZERO)
+                    .unwrap()
+                    .parts(),
+                (3, 16)
+            );
+            click(&mut rt, "undo");
+            assert_eq!(
+                rt.state.project().division(target, Time::ZERO),
+                Some(original)
+            );
+            click(&mut rt, &edit);
+            click(&mut rt, "timing-entry");
+            enter(&mut rt, "NaN");
+            assert!(rt.state.notice.is_some());
+            assert_eq!(
+                rt.state.project().division(target, Time::ZERO),
+                Some(original)
+            );
+        }
+    }
+}
+
+#[test]
+fn tempo_sync_drag_keys_reset_and_cancellation_keep_sync() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    let target = Target::Node(id, Param::Time);
+    let key_id = control(id, Param::Time);
+    let read = |rt: &Runtime<Workspace>| {
+        rt.state
+            .project()
+            .division(target, Time::ZERO)
+            .unwrap()
+            .parts()
+    };
+    drag(&mut rt, &key_id, 0., -42., true);
+    assert_eq!(read(&rt), (1, 6));
+    assert!(!rt.state.session.can_undo());
+    click(&mut rt, &key_id);
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(read(&rt), (1, 8));
+    key(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(read(&rt), (1, 6));
+    drag(&mut rt, &key_id, 0., -50., false);
+    assert_ne!(read(&rt), (1, 6));
+    rt.frame(1.);
+    click(&mut rt, &key_id);
+    click(&mut rt, &key_id);
+    assert_eq!(read(&rt), (1, 6));
+}
+
+fn timing_menu_across_a_playing_point(scope: &str) -> (Runtime<Workspace>, Target) {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    let target = Target::Node(id, Param::Time);
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetTempo(128.),
+            Command::SetDivision(target, Division::try_from([1, 4]).unwrap()),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ONE, 0.5),
+        ])));
+        tx.instant();
+    });
+    rt.frame(0.);
+    click(&mut rt, "play");
+    assert!(rt.state.status.playing);
+    assert_eq!(rt.state.value(target), 468.75);
+    click(&mut rt, &format!("{scope}-timing-{id}-Time"));
+    // The playhead crosses a step while the menu stays open.
+    rt.update(|s, tx| {
+        s.transport.cursor = Time::ONE;
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.state.status.playing);
+    assert_eq!(rt.state.value(target), 937.5);
+    (rt, target)
+}
+
+#[test]
+fn tempo_sync_free_menu_holds_the_value_at_click_during_playback() {
+    let (mut rt, target) = timing_menu_across_a_playing_point("node");
+    let labels = rt.a11y_json();
+    let before = rt.state.project().clone();
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.value(target), 937.5);
+    assert!(!rt.state.project().synced(target));
+    assert!(labels.contains("Free · Keep current value"));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn tempo_sync_free_entry_uses_the_playhead_when_the_prompt_opens() {
+    let (mut rt, target) = timing_menu_across_a_playing_point("curve");
+    click(&mut rt, "timing-entry");
+    assert_eq!(rt.state.input.text, "937.5");
+    click(&mut rt, "prompt-ok");
+    assert!(!rt.state.project().synced(target));
+    assert_eq!(rt.state.value(target), 937.5);
+}
+
+#[test]
+fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
+    // The checkmark and its raised row are rendered by the same menu branch.
+    let checked = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "menuitem" && e.fill == ui::rgb(ui::RAISED))
+            .filter_map(|e| e.key)
+            .collect::<Vec<_>>()
+    };
+    for scope in ["node", "curve"] {
+        let (mut rt, target) = timing_menu_across_a_playing_point(scope);
+        assert_eq!(checked(&rt), ["division-1-2"]);
+        rt.update(|s, tx| {
+            s.seek(Time::ZERO);
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(checked(&rt), ["division-1-4"]);
+        rt.update(|s, tx| {
+            assert!(s.apply(Command::SetValue(target, 300.)));
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(checked(&rt), ["timing-free"]);
+        rt.update(|s, tx| {
+            assert!(s.apply(Command::ResumeAutomation(Some(target))));
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(checked(&rt), ["division-1-4"]);
     }
 }

@@ -81,7 +81,10 @@ For SFZ samples, validate WAV metadata and whole audio frames. A trailing fragme
 For FLAC, decode every block with Claxon and check the declared sample count when present.
 Keep these checks separate from the [standalone recording checks](audio-engine.md#preparing-recordings). Existing patches can play FLAC samples whose first frame number is nonzero.
 
-Collect SFZ definitions, nested includes and samples under the project root. Resolve the saved patch from its collected copy. Keep the original bank name and version for diagnosis. Two nodes can share the asset tree while retaining independent voice state. In V1 the Instrument owns Attack and Release. The pattern supplies note duration and velocity. Apply the [mixing rules](signal-model.md#stereo-mixing) to its output.
+Collect SFZ definitions, nested includes and samples under the project root. Resolve the saved patch from its collected copy. Keep the original bank name and version for diagnosis. Two nodes can share the asset tree while retaining independent voice state. In V1 the Instrument owns Attack and Release. Both envelope controls use the [shared timing menu](workspace.md#sync-and-free).
+The SFZ adapter samples them in milliseconds at scheduled note onset. Its two high-resolution controllers cover the longest Sync choice of six seconds.
+Release values from zero to 6 ms in Free keep [sfizz’s shortest exponential release](verification/engine.md).
+The pattern supplies note duration and velocity. Apply the [mixing rules](signal-model.md#stereo-mixing) to its output.
 
 ### Starter selection
 

@@ -12,7 +12,7 @@ mod render;
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
-pub use render::{Fault, Offline, PatchPaths, validate_schedule};
+pub use render::{Fault, Offline, PatchPaths, control_value_at, validate_schedule};
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording, inspect_patch,
     inspect_recording,
@@ -73,5 +73,7 @@ mod render_tests;
 mod sampler_tests;
 #[cfg(test)]
 mod schedule_tests;
+#[cfg(test)]
+mod tempo_sync_tests;
 #[cfg(test)]
 mod transport_tests;

@@ -31,6 +31,7 @@ fn phrase() -> Phrase {
     let osc = Node::new(NodeKind::Oscillator, "Hits", 0., 0.);
     let mut hit = Node::new(NodeKind::Instrument, "Sample", 0., 0.);
     hit.patch = Some(patch);
+    hit.sync.remove(&Param::Attack);
     hit.controls.insert(Param::Attack, 0.);
     hit.controls.insert(Param::Pan, -100.);
     p.assets = assets;
@@ -208,6 +209,7 @@ fn exclusive_export_boundary_omits_next_attack_but_keeps_delay_in_the_tail() {
     let raw = fs::read(&target).unwrap();
     assert!(payload(&raw)[192_000 * 6..].iter().all(|&b| b == 0));
     let mut delay = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    delay.sync.remove(&Param::Time);
     delay.controls.insert(Param::Time, 180.);
     delay.controls.insert(Param::Feedback, 0.);
     project.connections.pop();
@@ -675,6 +677,79 @@ fn legacy_eq_reopens_with_its_curves_and_new_bands_export_to_float_wav() {
             }
         }
     }
+}
+
+#[test]
+fn tempo_sync_exports_each_division_at_128_bpm_and_reopens_a_slow_automated_echo() {
+    use Command::*;
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    project.bpm = 128.;
+    let dir = tempdir().unwrap();
+    let export = |files: &ProjectFiles, project: &Project, name: &str| {
+        let options = ExportOptions {
+            format: WaveFormat::Float32,
+            end: Time::ONE,
+            ..two_bars(project)
+        };
+        let path = dir.path().join(name);
+        files
+            .export(project, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    let dry = export(&files, &project, "Dry.wav");
+    assert!(dry[..8_000].iter().any(|b| *b != 0));
+    let mut delay = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    delay.controls.insert(Param::Feedback, 0.);
+    let target = Target::Node(delay.id, Param::Time);
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &delay, 0),
+        Connection::new(&delay, Port::Out, project.master(), 0),
+    ]);
+    project.nodes.push(delay);
+    let mut s = Session::new(project).unwrap();
+    for (den, frames) in [
+        (2, 45_000),
+        (4, 22_500),
+        (6, 15_000),
+        (8, 11_250),
+        (12, 7_500),
+        (16, 5_625),
+    ] {
+        let division = Division::try_from([1, den]).unwrap();
+        s.execute(SetDivision(target, division)).unwrap();
+        let wet = export(&files, s.project(), &format!("Wet-{den}.wav"));
+        let offset = frames * 8;
+        assert!(wet[..offset].iter().all(|b| *b == 0));
+        assert!(wet[offset..] == dry[..dry.len() - offset], "1/{den}");
+    }
+    s.execute(Compound(vec![
+        SetTempo(40.),
+        SetMeter(Meter {
+            beats: 7,
+            denominator: 8,
+        }),
+        AddCurve(target),
+        SetPoint(target, Time::ZERO, 0.5),
+        SetPoint(target, Time::new(4, 5), 0.25),
+        SetValue(target, 500.125),
+    ]))
+    .unwrap();
+    files.save_as(s.project(), dir.path(), "Slow").unwrap();
+    let (reopened, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(s.project(), &project);
+    let mut s = Session::new(project).unwrap();
+    assert_eq!(s.project().value(target, Time::ZERO), Some(500.125));
+    s.execute(ResumeAutomation(None)).unwrap();
+    let wet = export(&reopened, s.project(), "Slow.wav");
+    let offset = 144_000 * 8;
+    assert!(wet[..offset].iter().all(|b| *b == 0));
+    assert!(wet[offset..offset + 8_000] == dry[..8_000]);
 }
 
 #[test]
