@@ -136,8 +136,14 @@ The following checks run with `cargo test --locked --workspace`.
 | [Band edits](../../crates/domain/tests/effect_parameters.rs) | Reordering keeps each Gain target. Undo restores deleted bands and their exact curves. Invalid owners, IDs and controls fail validation. |
 | [Native controls](../../crates/desktop/src/tests/processors.rs) | Both EQ editors expose the third fixed control. Right-click, **+ Parameter**, override, resume, effect switching and Undo use the same targets. |
 | [Renderer](../../crates/engine/src/render_tests.rs) | An older High shelf curve reproduces eight recorded reference samples within 10⁻⁶. Identical stereo input gives identical output with 1, 7, 31, 64, 127 and 128 frames. |
+| [Shelf tuning](../../crates/engine/src/dsp/eq.rs) | A settled stereo level survives jumps between 20 Hz and 10 kHz at both gain limits. |
 | [Live callback](../../crates/engine/src/live_tests.rs) | Compare live and offline output at matching 31, 128 and 511 frame requests. Check bypass, A + B, live edits and zero Rust heap events during rendering. |
 | [WAV export](../../crates/storage/tests/export.rs) | Reopen a schema 1 project, add two bands, reorder and save. Float WAV samples match 128 and 512 frame offline reads at 44.1 and 48 kHz. |
+
+The frequency automation fixture drives the main shelf and an additional band separately with the same 440 Hz sample.
+At 48 kHz, the frequency jumps from 20 Hz to 5 kHz for one frame every 480 frames.
+After two and forty pulses, the +3 dB shelf boosts the peak by less than a factor of two.
+Each comparison uses the same 128-frame reads and the same 5 kHz baseline.
 
 The WAV writer requests 4096 frames. The renderer splits these and the 512 frame reads into 128 frame blocks.
 The block independence check uses a deterministic test voice.

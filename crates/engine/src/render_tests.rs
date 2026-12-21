@@ -739,3 +739,64 @@ fn effect_samples_are_block_independent_with_an_identical_input() {
         assert_eq!(render(size), expected);
     }
 }
+
+fn check_rapid_shelf_tuning(repeated: bool) {
+    let (mut project, _, instrument) = reference();
+    let dir = tempfile::tempdir().unwrap();
+    let path = collected(&mut project, instrument, dir.path());
+    let paths = PatchPaths::from([(instrument, path)]);
+    let mut fx = Node::new(NodeKind::Effect(Effect::Eq), "Shelves", 0., 0.);
+    let target = if repeated {
+        fx.controls.insert(Param::HighShelf, 0.);
+        let mut band = EqBand::default();
+        band.controls.insert(Param::Frequency, 5000.);
+        band.controls.insert(Param::Gain, 3.);
+        let target = Target::Band(fx.id, band.id, Param::Frequency);
+        fx.bands.push(band);
+        target
+    } else {
+        Target::Node(fx.id, Param::ShelfFrequency)
+    };
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, project.master(), 0),
+    ]);
+    project.nodes.push(fx);
+    // One 5 kHz sample every 10 ms. The shelf otherwise stays at 20 Hz.
+    let points: Vec<_> = (0..40)
+        .flat_map(|i| {
+            let start = 480 * i;
+            [(start, 5000.), (start + 1, 20.), (start + 479, 20.)]
+        })
+        .map(|(frame, hz)| (Time::new(frame, 96_000), hz))
+        .collect();
+    let peak = |project: &Project| {
+        let mut render =
+            Offline::new(project, &paths, 48_000, Time::ZERO, Time::new(1, 2), 0.).unwrap();
+        let mut buffer = [[0.; 2]; 128];
+        while render.read(&mut buffer).unwrap() > 0 {}
+        render.peak()
+    };
+    let original = peak(&project);
+    for pulses in [2, 40] {
+        let mut automated = project.clone();
+        automation(&mut automated, target, &points[..3 * pulses - 1]);
+        let actual = peak(&automated);
+        // Moving the +3 dB shelf below the 440 Hz tone should boost it modestly.
+        assert!(
+            (1.05..2.).contains(&(actual / original)),
+            "{pulses} pulses changed the peak from {original} to {actual}"
+        );
+    }
+}
+
+#[test]
+fn rapid_shelf_frequency_automation_stays_bounded() {
+    check_rapid_shelf_tuning(false);
+}
+
+#[test]
+fn rapid_band_frequency_automation_stays_bounded() {
+    check_rapid_shelf_tuning(true);
+}

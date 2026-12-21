@@ -98,6 +98,7 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Direct Core Audio input and output via AUHAL remains a candidate for a future recording workflow.
 - **DSP choices.** EQ combines a second-order Butterworth low cut with a high shelf that defaults to 5 kHz at delivery rates.
   Additional bands reuse that shelf filter with independent Frequency and Gain. Existing projects start with no additional bands.
+  Retuning a shelf rescales its stereo filter state before the next sample. The 5 kHz reference preserves existing High shelf gain curves.
   Compressor follows the louder channel with a 2 ms attack and 80 ms recovery. Saturator mixes in a hyperbolic tangent waveshaper.
   Reverb uses eight damped feedback delay lines. See the [impulse and mix tests](verification/engine.md#d9-d11-and-d15-processors).
 - **Precision.** Playback and WAV rendering use stereo 32-bit floating-point frames.
