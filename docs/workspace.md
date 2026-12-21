@@ -298,6 +298,10 @@ Each verified recording shows its portion of the waveform. The empty remainder o
 If a recording is missing or damaged, select its placement to see the stored **Offset** and edit **Window** in bars.
 Direct offset entry requires the verified file duration. Use **Project → Dependencies → Locate** or restore the original copy and choose **Recheck**.
 Repairing the file preserves the placement and its edits.
+
+If export finds a missing file, Diva checks the current project again. Close **Dependencies** to continue arranging.
+Other verified recordings keep their waveforms, placement controls and click placement.
+Playback, audition and export wait until all resources are available. Retry the export after repair.
 Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
 
 ### Place a pattern

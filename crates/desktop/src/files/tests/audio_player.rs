@@ -940,3 +940,77 @@ fn audio_player_missing_wav_keeps_offset_visible_and_window_editable_until_locat
         20_000_000
     );
 }
+
+#[test]
+fn audio_player_missing_export_dependency_keeps_other_verified_waveforms_and_click_placement() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    click(&mut rt, &format!("recording-{player}"));
+    click(&mut rt, &format!("use-recording-{a}"));
+    let first = draw(&mut rt, player, a, 1., 1.);
+    let wave_a = rt.state.files.dependencies.waveforms[&a].clone();
+    let natural = wave_a.info.snapped_duration(rt.state.project(), 4).unwrap();
+    let path_a = rt.state.files.dependencies.recordings[&a].clone();
+    let path_b = rt.state.files.dependencies.recordings[&b].clone();
+    let temp = tempdir().unwrap();
+    let saved_b = temp.path().join("B.flac");
+    let saved_a = temp.path().join("A.flac");
+    let output = temp.path().join("Master.wav");
+    fs::rename(&path_b, &saved_b).unwrap();
+    assert!(rt.state.files.ready());
+    let before = rt.state.session.snapshot();
+    recording_shortcut(&mut rt, 'e');
+    click(&mut rt, "wave-choose");
+    rt.resolve_file_dialog(Some(output.clone())).unwrap();
+    rt.frame(0.);
+    click(&mut rt, "wave-render");
+    drain(&mut rt);
+    assert!(!output.exists());
+    assert!(rt.find(&format!("locate-{b}")).is_some());
+    assert!(!rt.state.files.ready());
+    assert!(rt.state.files.dependencies.render_paths().is_empty());
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, "file-close");
+    assert!(rt.find(&format!("waveform-{player}")).is_some());
+    assert!(rt.find(&format!("source-region-{player}")).is_some());
+    assert!(!disabled(&rt, &format!("source-offset-{player}")));
+    assert!(!disabled(&rt, &format!("window-duration-{player}")));
+    let waves = &rt.state.files.dependencies.waveforms;
+    assert_eq!(waves.len(), 1);
+    assert_eq!(waves[&a].peaks, wave_a.peaks);
+    at(
+        &mut rt,
+        &format!("lane-{player}"),
+        (5.1 / 32., 0.5),
+        (0., 0.),
+        false,
+    );
+    let second = rt.state.selected[0];
+    assert_ne!(second, first, "{:?}", rt.state.notice);
+    let clip = rt.state.project().audio_placement(second).unwrap();
+    assert_eq!(
+        (clip.recording, clip.start, clip.duration),
+        (a, Time::bars(5), natural)
+    );
+    assert!(!rt.state.files.ready());
+    recording_shortcut(&mut rt, 'e');
+    assert!(rt.find("file-export").is_none());
+    assert!(rt.find("file-dependencies").is_some());
+    fs::rename(&saved_b, &path_b).unwrap();
+    fs::rename(&path_a, &saved_a).unwrap();
+    click(&mut rt, "file-recheck");
+    drain(&mut rt);
+    assert!(rt.find(&format!("locate-{a}")).is_some());
+    let waves = &rt.state.files.dependencies.waveforms;
+    assert_eq!(waves.len(), 1);
+    assert!(waves.contains_key(&b));
+    assert!(rt.state.files.dependencies.render_paths().is_empty());
+    fs::rename(&saved_a, &path_a).unwrap();
+    click(&mut rt, "file-recheck");
+    drain(&mut rt);
+    assert!(rt.state.files.ready());
+    assert_eq!(rt.state.files.dependencies.render_paths().len(), 2);
+    assert_eq!(rt.state.files.dependencies.waveforms.len(), 2);
+    assert!(rt.find(&format!("source-region-{player}")).is_some());
+    assert!(!output.exists());
+}
