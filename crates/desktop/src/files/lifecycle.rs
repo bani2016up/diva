@@ -37,11 +37,11 @@ pub(super) fn quit_request(s: &mut Workspace, tx: &mut Tx) -> QuitResponse {
 
 impl Workspace {
     fn guard(&mut self, next: Change, tx: &mut Tx) -> bool {
-        if self.files.worker.is_some() || self.files.dialog.is_some() {
+        if self.files.active_modal() || self.output.active_modal() {
             if matches!(next, Change::Quit) {
                 tx.cancel_quit();
             }
-            self.notice = Some("Finish the current file operation first".into());
+            self.notice = Some("Close the current dialog first".into());
             return true;
         }
         if !self.session.is_dirty() {

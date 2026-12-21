@@ -261,3 +261,19 @@ fn failed_save_never_abandons_an_unsaved_project() {
         "Keep"
     );
 }
+
+#[test]
+fn closing_a_dirty_project_with_output_settings_open_defers_without_stacking_a_second_modal() {
+    let mut rt = run_workspace();
+    rt.update(|s, tx| {
+        s.apply(Command::RenameProject("Keep this draft".into()));
+        s.open_output(tx);
+        assert_eq!(close_request(s, tx), rune::CloseResponse::Defer);
+        assert!(s.files.dialog.is_none());
+        assert_eq!(quit_request(s, tx), rune::QuitResponse::Defer);
+        assert!(s.files.dialog.is_none());
+    });
+    rt.frame(0.);
+    assert!(rt.find("audio-settings").is_some());
+    assert!(rt.state.session.is_dirty());
+}

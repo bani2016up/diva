@@ -30,6 +30,12 @@ pub(crate) struct Files {
     pending_check: Option<bool>,
 }
 
+impl Files {
+    pub(crate) fn active_modal(&self) -> bool {
+        self.worker.is_some() || self.dialog.is_some()
+    }
+}
+
 pub(crate) fn file_app(app: App<Workspace>) -> App<Workspace> {
     menu::native(app)
         .on_close_request(close_request)

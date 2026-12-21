@@ -85,7 +85,7 @@ impl Workspace {
     }
 
     pub(crate) fn file_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.files.dialog.is_some() || self.files.worker.is_some() {
+        if self.files.active_modal() {
             if event.key == Key::Escape {
                 self.cancel_file(tx);
                 return true;
@@ -115,8 +115,8 @@ impl Workspace {
     }
 
     fn file_action(&mut self, action: Action, tx: &mut Tx) {
-        if self.files.worker.is_some()
-            || self.files.dialog.is_some()
+        if self.files.active_modal()
+            || self.output.active_modal()
             || self.prompt.is_some()
             || tx.text_focused()
         {
@@ -144,4 +144,19 @@ impl Workspace {
             Action::Dependencies => self.files.dialog = Some(super::Dialog::Dependencies(None)),
         }
     }
+}
+
+#[test]
+fn native_file_actions_cannot_stack_above_output_settings() {
+    let mut rt = crate::tests::run_workspace();
+    rt.update(|s, tx| {
+        s.open_output(tx);
+        assert!(s.output.active_modal());
+        s.file_action(Action::Export, tx);
+        assert!(s.files.dialog.is_none());
+        s.file_action(Action::Open, tx);
+    });
+    rt.frame(0.);
+    assert!(rt.file_dialog().is_none());
+    assert!(rt.find("audio-settings").is_some());
 }
