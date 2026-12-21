@@ -434,3 +434,13 @@ It adopts only previously active note identities. An active pitch accepts inters
 The display publishes one atomic gate index per pitch. Final release clears that pitch regardless of which contribution started it.
 All four chain tests passed, including the control case where seeking past an initial attack stays silent.
 The engine suite passed 71 tests and its child process. Strict Clippy passed for every engine target.
+
+## Loop preflight
+
+The independent loop trial found an enabled 0.000001-bar loop at 124 BPM whose endpoints both rounded to frame zero at 48 kHz.
+Two `loop_tests` cases first failed because the renderer reported an unrelated WAV export error. The editor lacked a shared preflight.
+Both editor and score preparation now use the same absolute-frame calculation. Invalid active loops return `ShortLoop` before activation.
+At 124 BPM in 4/4, [0.000003, 0.000006) spans one frame. [0.000006, 0.000012) collapses despite its greater duration.
+The tests cover 8–384 kHz, tempo and meter changes, one-frame wrapping, first Play, edits and structural replacement.
+Failed preparation retained the working transport. Disabled bounds remain usable. Full-song and custom exports ignore the active loop.
+All three tests and strict Clippy passed. The one-frame transport test observed no Rust heap work.

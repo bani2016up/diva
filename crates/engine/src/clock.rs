@@ -1,6 +1,6 @@
 //! Musical positions become absolute sample boundaries once, at plan preparation.
 use crate::EngineError;
-use diva_domain::{Project, Time};
+use diva_domain::{LoopRange, Project, Time};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clock {
@@ -59,12 +59,31 @@ impl Clock {
             .ok_or(EngineError::Timing)
     }
 
+    pub fn loop_frames(self, range: LoopRange) -> Result<Option<(u64, u64)>, EngineError> {
+        if !range.enabled {
+            return Ok(None);
+        }
+        // Absolute endpoints can round differently from the duration.
+        let start = self.at(range.start)?;
+        let end = self.at(range.end)?;
+        if start >= end {
+            return Err(EngineError::ShortLoop);
+        }
+        Ok(Some((start, end)))
+    }
+
     pub fn frames_per_bar(self) -> f64 {
         self.numerator as f64 / self.denominator as f64
     }
     pub fn bars(self, frame: u64) -> f64 {
         frame as f64 / self.frames_per_bar()
     }
+}
+
+/// Preflight a validated project's active loop before committing a transport edit.
+pub fn validate_loop(project: &Project, rate: u32) -> Result<(), EngineError> {
+    Clock::new(project, rate)?.loop_frames(project.loop_range)?;
+    Ok(())
 }
 
 /// Number of stereo frames in a bounded export. Round the total including tail once.

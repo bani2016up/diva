@@ -116,6 +116,11 @@ impl Score {
             return Err(EngineError::Dependency(req.name.clone()));
         }
         let clock = Clock::new(project, rate)?;
+        let loop_range = if range.is_none() {
+            clock.loop_frames(project.loop_range)?
+        } else {
+            None
+        };
         let mut sequence = Sequence::compile(project)?;
         if let Some((start, end)) = range {
             for notes in sequence.gates.values_mut() {
@@ -123,18 +128,6 @@ impl Score {
             }
         }
         let end = clock.at(project.length)?;
-        let loop_range = if project.loop_range.enabled && range.is_none() {
-            let (start, end) = (
-                clock.at(project.loop_range.start)?,
-                clock.at(project.loop_range.end)?,
-            );
-            if start >= end {
-                return Err(EngineError::InvalidRange);
-            }
-            Some((start, end))
-        } else {
-            None
-        };
         let order = project.topological_order()?;
         let mut live = HashSet::from([project.master().id]);
         for &id in order.iter().rev() {

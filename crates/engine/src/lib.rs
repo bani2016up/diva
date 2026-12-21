@@ -11,7 +11,7 @@ pub use dsp::{SplitPreview, splitter_preview};
 mod render;
 mod sampler;
 mod schedule;
-pub use clock::frames_for_range;
+pub use clock::{frames_for_range, validate_loop};
 pub use render::{Fault, Offline, PatchPaths};
 pub use sampler::{Instrument, Layout, PatchInfo, Sampler, inspect_patch};
 pub use schedule::{MidiGate, midi_preview};
@@ -33,6 +33,8 @@ pub enum EngineError {
     Time(#[from] diva_domain::TimeError),
     #[error("This time, tempo, meter or rate cannot be rendered")]
     Timing,
+    #[error("Loop must span distinct sample frames at the current tempo and output rate")]
+    ShortLoop,
     #[error("Select a positive song range, 44.1 or 48 kHz and a tail of 0–30 seconds")]
     InvalidRange,
     #[error("The schedule exceeds {limit} MIDI transitions in a processing block")]
@@ -56,6 +58,8 @@ mod dsp_tests;
 mod fixtures;
 #[cfg(test)]
 mod live_tests;
+#[cfg(test)]
+mod loop_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
