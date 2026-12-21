@@ -389,6 +389,23 @@ An isolated test executable beside that copy then loaded the packaged sfizz and 
 The application executable and the sampler only linked system libraries. The sampler carries its own @rpath install name.
 This is a local ad-hoc signature. Distribution signing and notarization were outside scope.
 
+### Native window check
+
+Launch Services opened `dist/Diva.app` without arguments in a separate process with a temporary home.
+The test did not activate another application or change device settings.
+A capture of this process's window showed Night Drive, Glass Keys, Lately Bass and Studio Kit, with Project clear of the macOS window controls.
+The app reported ready and exited cleanly on request.
+
+A second run used Rune's `--window-script` in a real window. The script file lived in a temporary directory.
+It opened Export WAV through Project, cancelled, opened Audio Settings with `⌘,`, refreshed devices and closed the panel.
+It then selected Blank canvas, added an Oscillator and sent ⌘Z.
+The [independent editor review](review-desktop.md) covers the related click targets, keyboard shortcuts and graph checks.
+
+Rune injected the events into the test window. Its separate headless menu test exercised the registered Export, Settings and Dependencies callbacks.
+Accessibility permission was absent. The checks did not send physical clicks to the macOS menu bar or invoke Finder.
+The harness captured only Diva's window using existing screen capture access.
+An earlier script path under Documents stalled during script loading. No extra access was requested. Ordinary launch needed no external script.
+
 ## Native random take isolation
 
 Review found mutable file-scope random generators in sfizz 1.2.3.
@@ -520,6 +537,8 @@ The isolated repeat observed 14 of 3,472, all for one-frame cycles. Its highest 
 All 2,232 calls at 2, 4 and 16 frames met the deadline in that repeat.
 These are elapsed overruns of a release test function. They do not measure physical device dropouts.
 Independent review also verified the original seven-layer rejection, nine complete or partial exports, six device rates and 28 brute-force MIDI schedule comparisons.
+An independent sweep simulated every 128-frame phase for 2,100 combinations of rate, period, sampler count and attack placement.
+The shared preflight agreed in every case.
 
 ## Callback signal timing
 
