@@ -93,3 +93,235 @@ fn selecting_one_placement_opens_its_source_and_shows_shared_uses() {
     assert_eq!(rt.state.roll(id).pattern, Some(b));
     key(&mut rt, Key::Escape, Mods::NONE);
 }
+
+fn bar_width(rt: &Runtime<Workspace>) -> f32 {
+    rt.presented("ruler").unwrap().0[2] / rt.state.project().length.as_f64() as f32
+}
+
+#[test]
+fn empty_click_places_once_inside_the_free_interval_and_delete_keeps_the_pattern() {
+    let (mut rt, id, _, a, _) = arrangement();
+    let lane = format!("lane-{id}");
+    let count = rt.state.project().placements.len();
+    at(&mut rt, &lane, (5.5 / 32., 0.5), (0., 0.), false);
+    assert_eq!(rt.state.project().placements.len(), count + 1);
+    let slice = rt
+        .state
+        .project()
+        .active_placement(id, Time::bars(4))
+        .unwrap();
+    assert_eq!(slice.pattern, a);
+    assert_eq!(slice.duration, Time::bars(2));
+    assert_eq!(rt.state.selected, [slice.id]);
+    key(&mut rt, Key::Backspace, Mods::NONE);
+    assert_eq!(rt.state.project().placements.len(), count);
+    assert!(rt.state.project().pattern(a).is_some());
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().placements.len(), count + 1);
+}
+
+#[test]
+fn range_menu_clips_long_patterns_and_leaves_space_after_shorter_sources() {
+    let (mut rt, id, _, a, b) = arrangement();
+    let lane = format!("lane-{id}");
+    at(&mut rt, &lane, (10. / 32., 0.5), (4. / 32., 0.), true);
+    assert!(rt.find("menu").is_none());
+    at(&mut rt, &lane, (10. / 32., 0.5), (4. / 32., 0.), false);
+    click(&mut rt, &format!("choose-{b}"));
+    let bridge = rt
+        .state
+        .project()
+        .active_placement(id, Time::bars(10))
+        .unwrap();
+    assert_eq!((bridge.pattern, bridge.duration), (b, Time::bars(4)));
+    assert_eq!(rt.state.project().pattern(b).unwrap().length, Time::bars(6));
+    click(&mut rt, "dismiss-notice");
+    at(&mut rt, &lane, (24. / 32., 0.5), (-8. / 32., 0.), false);
+    click(&mut rt, &format!("choose-{a}"));
+    let p = rt.state.project();
+    let slice = p.active_placement(id, Time::bars(16)).unwrap();
+    assert_eq!((slice.pattern, slice.duration), (a, Time::bars(2)));
+    assert!(p.active_placement(id, Time::bars(21)).is_none());
+    key(
+        &mut rt,
+        Key::Command('d'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    let repeated = rt
+        .state
+        .project()
+        .active_placement(id, Time::bars(18))
+        .unwrap();
+    assert_eq!(repeated.pattern, a);
+    assert_eq!(rt.state.selected, [repeated.id]);
+    click(&mut rt, "selected-pattern");
+    click(&mut rt, "independent");
+    assert_ne!(
+        rt.state
+            .project()
+            .active_placement(id, Time::bars(18))
+            .unwrap()
+            .pattern,
+        a
+    );
+    assert_eq!(
+        rt.state
+            .project()
+            .active_placement(id, Time::bars(16))
+            .unwrap()
+            .pattern,
+        a
+    );
+}
+
+#[test]
+fn snapped_move_copy_and_repeat_use_new_ids_and_extend_the_song_when_needed() {
+    let (mut rt, osc, id, pattern, _) = arrangement();
+    let click_id = format!("clip-{id}");
+    let bar = bar_width(&rt);
+    drag(&mut rt, &click_id, bar * 2., 0., false);
+    assert_eq!(rt.state.project().placement(id).unwrap().start, Time::ZERO);
+    assert!(rt.state.notice.is_some());
+    click(&mut rt, "dismiss-notice");
+    drag(&mut rt, &click_id, bar * 10.51, 0., true);
+    assert_eq!(rt.state.project().placement(id).unwrap().start, Time::ZERO);
+    drag(&mut rt, &click_id, bar * 10.51, 0., false);
+    assert_eq!(
+        rt.state.project().placement(id).unwrap().start,
+        Time::new(21, 2)
+    );
+    modifiers(
+        &mut rt,
+        Mods {
+            alt: true,
+            ..Mods::NONE
+        },
+    );
+    drag(&mut rt, &click_id, bar * 19.5, 0., false);
+    modifiers(&mut rt, Mods::NONE);
+    let p = rt.state.project();
+    let copy = p.active_placement(osc, Time::bars(30)).unwrap();
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.pattern, pattern);
+    assert_eq!(rt.state.selected, [copy.id]);
+    assert_eq!(p.placement(id).unwrap().start, Time::new(21, 2));
+    click(&mut rt, "duplicate");
+    assert_eq!(rt.state.project().length, Time::bars(34));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().length, Time::bars(32));
+}
+
+#[test]
+fn both_trim_edges_and_rate_preserve_the_slice_and_escape_restores_the_original() {
+    let (mut rt, _, id, _, _) = arrangement();
+    let bar = bar_width(&rt);
+    let clip = format!("clip-{id}");
+    let w = rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.02, 0.5), (bar / w * 0.5, 0.), false);
+    let p = rt.state.project().placement(id).unwrap();
+    assert_eq!(
+        (p.start, p.offset, p.duration),
+        (Time::new(1, 2), Time::new(1, 2), Time::new(3, 2))
+    );
+    let w = rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.98, 0.5), (-bar / w * 0.5, 0.), false);
+    assert_eq!(
+        rt.state.project().placement(id).unwrap().duration,
+        Time::ONE
+    );
+    click(&mut rt, "rate");
+    click(&mut rt, "rate-double");
+    let p = rt.state.project().placement(id).unwrap();
+    assert_eq!(
+        (p.rate, p.offset, p.duration),
+        (Time::bars(2), Time::new(1, 2), Time::new(1, 2))
+    );
+    let w = rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.02, 0.5), (-bar / w * 0.25, 0.), true);
+    assert_eq!(
+        rt.state.project().placement(id).unwrap().offset,
+        Time::new(1, 2)
+    );
+    at(&mut rt, &clip, (0.02, 0.5), (-bar / w * 0.25, 0.), false);
+    assert_eq!(rt.state.project().placement(id).unwrap().offset, Time::ZERO);
+    click(&mut rt, "rate");
+    click(&mut rt, "rate-half");
+    assert_eq!(
+        rt.state.project().placement(id).unwrap().rate,
+        Time::bars(2)
+    );
+    assert!(rt.state.notice.is_some());
+}
+
+#[test]
+fn shift_selection_spans_multiple_rows_preserves_gaps_and_rejects_the_whole_move() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement, Project};
+    let mut p = Project::new("Duet");
+    let a = Node::new(NodeKind::Oscillator, "Piano", 0., 0.);
+    let b = Node::new(NodeKind::Oscillator, "Bass", 0., 340.);
+    let pattern = Pattern::new("Duet", Time::ONE);
+    let x = Placement::new(a.id, &pattern, Time::bars(2));
+    let y = Placement::new(b.id, &pattern, Time::bars(6));
+    let z = Placement::new(b.id, &pattern, Time::bars(9));
+    let (xid, yid) = (x.id, y.id);
+    p.nodes.extend([a, b]);
+    p.patterns.push(pattern);
+    p.placements.extend([x, y, z]);
+    let mut rt = project_window(p);
+    let bar = bar_width(&rt);
+    let cx = format!("clip-{xid}");
+    let cy = format!("clip-{yid}");
+    click(&mut rt, &cx);
+    modifiers(
+        &mut rt,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    for _ in 0..3 {
+        click(&mut rt, &cy);
+    }
+    modifiers(&mut rt, Mods::NONE);
+    assert_eq!(rt.state.selected.len(), 2);
+    assert!(rt.find("rate").is_none());
+    click(&mut rt, "selection-loop");
+    let current = rt.state.project().loop_range;
+    assert_eq!((current.start, current.end), (Time::bars(2), Time::bars(7)));
+    drag(&mut rt, &cx, bar * 3., 34., false);
+    assert_eq!(
+        rt.state.project().placement(xid).unwrap().start,
+        Time::bars(2)
+    );
+    assert_eq!(
+        rt.state.project().placement(yid).unwrap().start,
+        Time::bars(6)
+    );
+    assert!(rt.state.notice.is_some());
+    click(&mut rt, "dismiss-notice");
+    drag(&mut rt, &cy, bar * 4., -38., false);
+    assert_eq!(
+        rt.state.project().placement(xid).unwrap().start,
+        Time::bars(6)
+    );
+    assert_eq!(
+        rt.state.project().placement(yid).unwrap().start,
+        Time::bars(10)
+    );
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().placement(xid).unwrap().start,
+        Time::bars(2)
+    );
+    assert_eq!(
+        rt.state.project().placement(yid).unwrap().start,
+        Time::bars(6)
+    );
+    key(&mut rt, Key::Delete, Mods::NONE);
+    assert_eq!(rt.state.project().placements.len(), 1);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().placements.len(), 3);
+}

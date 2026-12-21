@@ -1,5 +1,6 @@
 //! The arrangement shares one horizontal musical axis across the ruler, rows and overview.
 
+mod edit;
 mod ruler;
 mod tracks;
 
@@ -10,6 +11,8 @@ use rune::{El, ScrollSpec, col, el};
 pub struct Timeline {
     snap: u8,
     seek_origin: Option<Time>,
+    range: Option<edit::Range>,
+    edit: Option<edit::Edit>,
 }
 
 impl Default for Timeline {
@@ -17,6 +20,8 @@ impl Default for Timeline {
         Self {
             snap: 4,
             seek_origin: None,
+            range: None,
+            edit: None,
         }
     }
 }

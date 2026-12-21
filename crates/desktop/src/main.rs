@@ -128,6 +128,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.close_route(&event.key) || s.group_key(event, tx) {
         return true;
     }
+    if s.placement_key(event) {
+        return true;
+    }
     if event.is_command('z') {
         s.history(event.mods.shift);
         return true;

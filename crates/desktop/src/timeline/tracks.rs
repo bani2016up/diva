@@ -34,6 +34,8 @@ impl Workspace {
             .clip_soft(0.)
             .fill(rgb(WELL))
             .child(axis.lane_grid(h))
+            .cursor(Cursor::Crosshair)
+            .on_drag(move |s: &mut Workspace, d, tx| s.empty_drag(axis, id, d, tx))
             .opacity(if active { 1. } else { 0.38 });
         for p in self
             .project()
@@ -42,6 +44,14 @@ impl Workspace {
             .filter(|p| p.oscillator == id)
         {
             row = row.child(self.clip(axis, p, h));
+        }
+        if let Some(range) = self.timeline.range.as_ref().filter(|r| r.oscillator == id) {
+            row = row.child(
+                el().absolute(axis.x(range.start), 2.)
+                    .size(axis.x(range.end - range.start), h - 5.)
+                    .border(1., tint)
+                    .fill(tint.alpha(0.18)),
+            );
         }
         el().size(axis.width + axis.sidebar, h)
             .fill(rgb(0x2b2c31))
@@ -119,10 +129,7 @@ impl Workspace {
             .cursor(Cursor::Grab)
             .fill(rgb(WELL).mix(tint, if selected { 0.36 } else { 0.2 }))
             .child(canvas(shape).absolute(0., 0.).size(w, height))
-            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                tx.instant();
-                s.select_placement(id);
-            });
+            .on_drag(move |s: &mut Workspace, d, tx| s.clip_drag(axis, id, d, tx));
         if w >= 72. {
             clip = clip.child(
                 label(&pattern.name)
@@ -133,6 +140,16 @@ impl Workspace {
         }
         if selected {
             clip = clip.border(2., tint);
+            if self.selected.len() == 1 && w > 12. {
+                for x in [2., w - 7.] {
+                    clip = clip.child(
+                        el().absolute(x, height * 0.28)
+                            .size(2., height * 0.4)
+                            .fill(tint)
+                            .inert(),
+                    );
+                }
+            }
         }
         if shared {
             clip = clip.child(
@@ -147,6 +164,17 @@ impl Workspace {
 
     pub(super) fn selection_controls(&self, mut dock: El, width: f32) -> El {
         let left = 310.;
+        if self.selected.len() > 1 {
+            return dock
+                .child(
+                    label(format!(
+                        "{} placements  ·  Drag together or Shift-click to toggle",
+                        self.selected.len()
+                    ))
+                    .absolute(left, 10.),
+                )
+                .child(self.remove_control(left + 330.));
+        }
         let [id] = self.selected.as_slice() else {
             return dock.child(
                 label("Drag in empty space to choose a pattern")
@@ -173,32 +201,33 @@ impl Workspace {
         }
         let start = position(p.start, self.project().meter);
         let end = position(p.end(), self.project().meter);
-        dock.child(
-            self.pattern_trigger(oscillator, Some(placement), "selected-pattern", w)
-                .absolute(x, 6.),
-        )
-        .child(
-            mono(start)
-                .absolute(x + w + 10., 3.)
-                .font(TextStyle::new(10., 500.).mono()),
-        )
-        .child(
-            mono(end)
-                .absolute(x + w + 10., 17.)
-                .font(TextStyle::new(10., 500.).mono())
-                .color(rgb(MUTED)),
-        )
-        .child(
-            button("edit-pattern", "Edit selected placement")
-                .absolute(x + w + 88., 4.)
-                .size(56., 28.)
-                .fill(rgb(RAISED))
-                .child(label("Edit"))
-                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                    tx.instant();
-                    s.show_placement(placement);
-                    s.focus_node(oscillator);
-                }),
-        )
+        dock.child(self.edit_controls(placement, p.rate, x + w + 154., wide))
+            .child(
+                self.pattern_trigger(oscillator, Some(placement), "selected-pattern", w)
+                    .absolute(x, 6.),
+            )
+            .child(
+                mono(start)
+                    .absolute(x + w + 10., 3.)
+                    .font(TextStyle::new(10., 500.).mono()),
+            )
+            .child(
+                mono(end)
+                    .absolute(x + w + 10., 17.)
+                    .font(TextStyle::new(10., 500.).mono())
+                    .color(rgb(MUTED)),
+            )
+            .child(
+                button("edit-pattern", "Edit selected placement")
+                    .absolute(x + w + 88., 4.)
+                    .size(56., 28.)
+                    .fill(rgb(RAISED))
+                    .child(label("Edit"))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.show_placement(placement);
+                        s.focus_node(oscillator);
+                    }),
+            )
     }
 }

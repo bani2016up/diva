@@ -1,0 +1,270 @@
+//! Row gestures read the committed revision for every delta. Only release can publish a candidate.
+
+use super::Axis;
+use crate::{Workspace, menu::Menu, ui::*};
+use diva_domain::{Command, Id, Time};
+use rune::{Drag, El, Key, KeyEvent, Phase, Tx, el};
+
+pub(super) struct Range {
+    pub oscillator: Id,
+    pub start: Time,
+    pub end: Time,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Edit {
+    Start,
+    End,
+    Copy,
+    Move,
+}
+
+impl Workspace {
+    pub fn placement_key(&mut self, event: &KeyEvent) -> bool {
+        if self.selected.is_empty() {
+            return false;
+        }
+        if event.is_command('d') {
+            self.repeat();
+            return true;
+        }
+        if matches!(event.key, Key::Delete | Key::Backspace) {
+            self.remove_selected();
+            return true;
+        }
+        false
+    }
+
+    fn remove_selected(&mut self) {
+        self.apply(Command::DeletePlacements(self.selected.clone()));
+    }
+
+    fn repeat(&mut self) {
+        let [id] = self.selected.as_slice() else {
+            self.notice = Some("Choose one placement to repeat.".into());
+            return;
+        };
+        if self.apply(Command::Repeat(*id))
+            && let Some(p) = self.project().placements.last()
+        {
+            self.select_placement(p.id);
+        }
+    }
+
+    pub(super) fn remove_control(&self, x: f32) -> El {
+        tool("remove-clip", "Delete selected placements", TRASH, false)
+            .absolute(x, 4.)
+            .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                tx.instant();
+                s.remove_selected();
+            })
+    }
+
+    pub(super) fn edit_controls(&self, id: Id, rate: Time, x: f32, wide: bool) -> El {
+        let w = if wide { 164. } else { 105. };
+        let rate_name = |value: Time| format!("{}×", value.as_f64());
+        el().absolute(x, 0.)
+            .size(w + 140., 36.)
+            .child(label("Rate").absolute(0., 10.).color(rgb(MUTED)))
+            .child(
+                dropdown("rate", "Playback rate", rate_name(rate), 55.)
+                    .absolute(32., 4.)
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        let mut menu = Menu::new("Playback rate");
+                        for (suffix, value) in [
+                            ("half", Time::new(1, 2)),
+                            ("normal", Time::ONE),
+                            ("double", Time::bars(2)),
+                        ] {
+                            menu = menu.item(
+                                format!("rate-{suffix}"),
+                                rate_name(value),
+                                value == rate,
+                                move |s, _| {
+                                    s.apply(Command::SetRate(id, value));
+                                },
+                            );
+                        }
+                        menu.show(s, tx);
+                    }),
+            )
+            .child(
+                button("duplicate", "Repeat placement (⌘D)")
+                    .absolute(94., 4.)
+                    .size(w, 28.)
+                    .fill(rgb(RAISED))
+                    .child(label(if wide {
+                        "Repeat placement   ⌘D"
+                    } else {
+                        "Repeat   ⌘D"
+                    }))
+                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.repeat();
+                    }),
+            )
+            .child(self.remove_control(100. + w))
+    }
+
+    pub(super) fn empty_drag(&mut self, axis: Axis, id: Id, d: &mut Drag, tx: &mut Tx) {
+        tx.instant();
+        self.timeline.range = None;
+        if d.cancelled() {
+            return;
+        }
+        let at = f64::from(d.start_x / axis.width) * axis.length.as_f64();
+        let mut left = Time::ZERO;
+        let mut right = axis.length;
+        for clip in self
+            .session
+            .project()
+            .placements
+            .iter()
+            .filter(|p| p.oscillator == id)
+        {
+            if clip.end().as_f64() <= at {
+                left = left.max(clip.end());
+            } else if clip.start.as_f64() >= at {
+                right = right.min(clip.start);
+            } else {
+                return;
+            }
+        }
+        if right <= left {
+            return;
+        }
+        if d.phase == Phase::Down {
+            self.selected.clear();
+            return;
+        }
+        let step = axis.step().min(right - left);
+        if d.dx.abs() < 4. {
+            if d.phase != Phase::Up {
+                return;
+            }
+            let origin = Time::new((at * axis.snap as f64).floor() as i64, axis.snap);
+            let Some(pattern) = self
+                .roll(id)
+                .pattern
+                .and_then(|pid| self.project().pattern(pid))
+            else {
+                self.pattern_menu(
+                    id,
+                    None,
+                    Some((origin.clamp(left, right - step), right)),
+                    tx,
+                );
+                return;
+            };
+            let length = pattern.length.min(right - left);
+            let start = origin.clamp(left, right - length);
+            if self.apply(Command::PlaceRange(id, pattern.id, start, start + length))
+                && let Some(p) = self.project().active_placement(id, start)
+            {
+                self.select_placement(p.id);
+            }
+            return;
+        }
+        let origin = axis.snapped(d.start_x).clamp(left, right);
+        let edge = axis.snapped(d.x).clamp(left, right);
+        let start = origin.min(edge).min(right - step);
+        let end = origin.max(edge).max(start + step);
+        if d.phase == Phase::Up {
+            self.pattern_menu(id, None, Some((start, end)), tx);
+        } else {
+            self.timeline.range = Some(Range {
+                oscillator: id,
+                start,
+                end,
+            });
+        }
+    }
+
+    pub(super) fn clip_drag(&mut self, axis: Axis, id: Id, d: &mut Drag, tx: &mut Tx) {
+        tx.instant();
+        if d.phase == Phase::Down {
+            let multi = self.selected.contains(&id) && self.selected.len() > 1;
+            let grip = 10_f32.min(d.w * 0.27);
+            let edit = if d.press_mods().alt {
+                Edit::Copy
+            } else if !multi && d.start_x < grip {
+                Edit::Start
+            } else if !multi && d.w - d.start_x < grip {
+                Edit::End
+            } else {
+                Edit::Move
+            };
+            self.timeline.edit = Some(edit);
+            return;
+        }
+        if d.cancelled() {
+            self.preview = None;
+            self.timeline.edit = None;
+            return;
+        }
+        let Some(edit) = self.timeline.edit else {
+            return;
+        };
+        if d.phase == Phase::Up {
+            self.timeline.edit = None;
+        }
+        if d.dx.abs() < 3. {
+            self.preview = None;
+            if d.phase == Phase::Up {
+                if d.press_mods().shift {
+                    if let Some(position) = self.selected.iter().position(|v| *v == id) {
+                        self.selected.remove(position);
+                    } else {
+                        self.selected.push(id);
+                    }
+                    if let [key] = self.selected.as_slice() {
+                        self.show_placement(*key);
+                    }
+                } else {
+                    self.select_placement(id);
+                }
+            }
+            return;
+        }
+        if !self.selected.contains(&id) {
+            if d.press_mods().shift {
+                self.selected.push(id);
+            } else {
+                self.select_placement(id);
+            }
+        }
+        let original = self.session.project();
+        let Some(p) = original.placement(id) else {
+            return;
+        };
+        let delta = axis.snapped(d.dx);
+        let count = original.placements.len();
+        let step = axis.step().min(p.duration);
+        let command = match edit {
+            Edit::Move => Command::MovePlacements(self.selected.clone(), delta),
+            Edit::Copy => Command::CopyPlacements(self.selected.clone(), delta),
+            Edit::Start => {
+                let earliest = (p.start - p.offset / p.rate).max(Time::ZERO);
+                let start = (p.start + delta).clamp(earliest, p.end() - step);
+                Command::Trim(id, start, p.end())
+            }
+            Edit::End => {
+                let pattern = original.pattern(p.pattern).expect("validated placement");
+                let maximum = p.start + (pattern.length - p.offset) / p.rate;
+                let end = (p.end() + delta).clamp(p.start + step, maximum);
+                Command::Trim(id, p.start, end)
+            }
+        };
+        if self.gesture(command, d) {
+            if edit == Edit::Copy {
+                self.selected = self.project().placements[count..]
+                    .iter()
+                    .map(|p| p.id)
+                    .collect();
+            }
+            if let [key] = self.selected.as_slice() {
+                self.show_placement(*key);
+            }
+        }
+    }
+}
