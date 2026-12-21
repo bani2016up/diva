@@ -260,3 +260,55 @@ fn valid_new_entries_audition_when_enabled_and_deletions_are_silent() {
 }
 
 mod output;
+
+#[test]
+fn a_device_rate_change_blocks_an_invalid_loop_and_reinstalls_a_valid_plan() {
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    let mail = rt.state.audio.as_ref().unwrap().mail.clone();
+    let rate = |s: &mut Workspace, rate| {
+        let device = diva_engine::DeviceInfo {
+            rate,
+            ..Default::default()
+        };
+        let mut m = mail.lock().unwrap();
+        let generation = m.generation;
+        m.publish(
+            generation,
+            AudioStatus {
+                device: Some(device),
+                ..Default::default()
+            },
+        );
+        drop(m);
+        s.read_audio();
+    };
+    rate(&mut rt.state, 96_000);
+    assert!(rt.state.apply(Command::SetLoop(diva_domain::LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(3, 1_000_000)
+    })));
+    assert!(
+        pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Update(..)))
+    );
+    rate(&mut rt.state, 48_000);
+    assert!(
+        pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Clear))
+    );
+    click(&mut rt, "play");
+    assert!(!rt.state.status.playing);
+    assert!(pending(&rt.state).is_empty());
+    rate(&mut rt.state, 96_000);
+    assert!(
+        pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Update(..)))
+    );
+    click(&mut rt, "play");
+    assert!(rt.state.status.playing);
+}

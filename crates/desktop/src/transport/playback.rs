@@ -21,6 +21,9 @@ impl Workspace {
             self.pause();
             return;
         }
+        if !self.check_live_loop() {
+            return;
+        }
         if self.output.suspended() {
             self.notice = Some("Choose an audio output in Audio Settings.".into());
             return;

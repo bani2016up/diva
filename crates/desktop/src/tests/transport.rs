@@ -272,3 +272,75 @@ fn compact_scale_uses_submenus_for_root_and_mode() {
     click(&mut rt, "root-1");
     assert_eq!(rt.state.project().scale.root, 1);
 }
+
+#[test]
+fn disabled_subframe_loop_is_editable_but_enabling_does_not_commit_a_zero_frame_interval() {
+    let mut rt = run_workspace();
+    click(&mut rt, "play");
+    set_field(&mut rt, "loop-length", "0.000001", Key::Enter);
+    let bounds = rt.state.project().loop_range;
+    assert!(!bounds.enabled);
+    assert_eq!(bounds.end, Time::new(1, 1_000_000));
+    let revision = rt.state.session.revision();
+    click(&mut rt, "loop");
+    assert_eq!(rt.state.project().loop_range, bounds);
+    assert_eq!(rt.state.session.revision(), revision);
+    assert!(rt.state.status.playing);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.contains("sample frames"))
+    );
+}
+
+#[test]
+fn rounded_absolute_loop_boundaries_govern_active_tempo_meter_and_length_edits() {
+    let mut rt = run_workspace();
+    set_field(&mut rt, "loop-length", "0.000006", Key::Enter);
+    click(&mut rt, "loop");
+    assert!(rt.state.project().loop_range.enabled);
+    let before = rt.state.project().clone();
+    set_field(&mut rt, "bpm", "240", Key::Enter);
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, "meter");
+    click(&mut rt, "meter-3-4");
+    assert_eq!(rt.state.project(), &before);
+    set_field(&mut rt, "loop-start", "1.000006", Key::Enter);
+    assert_eq!(rt.state.project(), &before);
+    set_field(&mut rt, "loop-start", "1.000003", Key::Enter);
+    set_field(&mut rt, "loop-length", "0.000003", Key::Enter);
+    let range = rt.state.project().loop_range;
+    assert_eq!(range.start, Time::new(3, 1_000_000));
+    assert_eq!(range.end, Time::new(6, 1_000_000));
+}
+
+#[test]
+fn a_loaded_loop_can_be_repaired_and_history_never_plays_an_invalid_revision() {
+    let mut p = Project::new("Incompatible clock");
+    p.loop_range.enabled = true;
+    p.loop_range.end = Time::new(1, 1_000_000);
+    let mut rt = project_window(p);
+    click(&mut rt, "play");
+    assert!(!rt.state.status.playing);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.contains("sample frames"))
+    );
+    click(&mut rt, "loop");
+    assert!(!rt.state.project().loop_range.enabled);
+    click(&mut rt, "play");
+    assert!(rt.state.status.playing);
+    click(&mut rt, "undo");
+    assert!(rt.state.project().loop_range.enabled);
+    assert!(!rt.state.status.playing);
+    click(&mut rt, "redo");
+    click(&mut rt, "loop");
+    assert!(!rt.state.project().loop_range.enabled);
+    set_field(&mut rt, "loop-length", "1", Key::Enter);
+    click(&mut rt, "loop");
+    click(&mut rt, "play");
+    assert!(rt.state.status.playing);
+}

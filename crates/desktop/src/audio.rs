@@ -120,17 +120,43 @@ impl Workspace {
         }
     }
 
+    pub fn loop_error(&self, project: &Project) -> Option<String> {
+        if !project.loop_range.enabled {
+            return None;
+        }
+        let rate = self
+            .status
+            .device
+            .as_ref()
+            .map(|d| d.rate)
+            .filter(|r| *r != 0)
+            .unwrap_or(48_000);
+        diva_engine::validate_loop(project, rate)
+            .err()
+            .map(|e| e.to_string())
+    }
+
+    pub fn check_live_loop(&mut self) -> bool {
+        if let Some(error) = self.loop_error(self.project()) {
+            self.notice = Some(error);
+            return false;
+        }
+        true
+    }
+
     pub fn refresh_audio(&mut self) {
-        let Some(bridge) = &mut self.audio else {
-            return;
-        };
-        if !self.files.ready() {
-            bridge.detached = true;
+        if !self.files.ready() || !self.check_live_loop() {
+            if let Some(bridge) = &mut self.audio {
+                bridge.detached = true;
+            }
             self.status.playing = false;
             self.flush_activity();
             self.send_audio(Request::Clear);
             return;
         }
+        let Some(bridge) = &mut self.audio else {
+            return;
+        };
         let needs_position = std::mem::take(&mut bridge.detached);
         let project = self
             .preview
@@ -201,7 +227,19 @@ impl Workspace {
                     .reveal(self.session.project(), self.transport.cursor);
             }
         }
+        let output_changed =
+            old.device.as_ref().map(|d| d.rate) != status.device.as_ref().map(|d| d.rate);
+        let old_loop_error = output_changed
+            .then(|| self.loop_error(self.project()))
+            .flatten();
         self.status = status;
+        if output_changed && (old_loop_error.is_some() || self.loop_error(self.project()).is_some())
+        {
+            if self.notice == old_loop_error {
+                self.notice = None;
+            }
+            self.refresh_audio();
+        }
         changed
     }
 

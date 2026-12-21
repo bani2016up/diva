@@ -51,7 +51,17 @@ impl Workspace {
     }
 
     fn commit(&mut self, prepared: diva_domain::Prepared) -> bool {
-        let previous = self.session.project().loop_range;
+        let current = self.session.project();
+        let candidate = prepared.project();
+        let previous = current.loop_range;
+        if (previous != candidate.loop_range
+            || current.meter != candidate.meter
+            || current.bpm != candidate.bpm)
+            && let Some(message) = self.loop_error(candidate)
+        {
+            self.notice = Some(message);
+            return false;
+        }
         match self.session.commit(prepared) {
             Ok(changed) => {
                 if changed {
