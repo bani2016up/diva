@@ -329,6 +329,7 @@ mod night_drive;
 mod playback;
 mod processors;
 pub(crate) mod retained;
+mod session;
 mod sounds;
 mod splitter;
 
