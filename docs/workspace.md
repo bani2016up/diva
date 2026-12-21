@@ -331,7 +331,9 @@ Select a fraction to return to Sync. Both the mode and the value change together
 Set the mode before adding a curve. Sync points hold their division until the next point. Free points interpolate in their physical units.
 Free curves support vertical jumps. Option-drag a handle to add its outgoing value.
 On a Sync curve, Option-drag moves the same handle. Placing a division at an occupied time replaces the existing division.
-Selecting another mode on a linked control creates an override. Editing points keeps the original curve mode.
+Choosing a fraction or **Free · Keep current value** on a linked control creates an override, even in its current mode.
+For example, choose Free halfway through a 300–600 ms Free ramp to hold 450 ms. The ramp’s points remain intact.
+Editing points keeps the original curve mode.
 **Re-enable automation** restores that mode and resumes the curve at the playhead.
 
 ### Effect controls

@@ -102,10 +102,8 @@ impl Workspace {
             "Free · Keep current value",
             current.is_none(),
             move |s, _| {
-                if s.project().synced(target) {
-                    // Playback can cross an automation point with the menu open.
-                    s.apply(Command::SetValue(target, s.value(target)));
-                }
+                // Capture at click time, including on an active Free curve.
+                s.apply(Command::SetValue(target, s.value(target)));
             },
         )
         .item(

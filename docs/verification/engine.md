@@ -159,6 +159,8 @@ After a 1/8 Sync override ends, the outgoing tap produces the first echo at fram
 The [timeline tests](../../crates/desktop/src/tests/automation.rs) verify Option-drag under both opposite-mode overrides.
 Two [menu tests](../../crates/desktop/src/tests/processors.rs) advance the playhead from 1/4 to 1/2 while the menu stays open.
 At 128 BPM, choosing Free or opening the numeric prompt reads 937.5 ms. Both previously captured 468.75 ms when the menu opened.
+A Free ramp from 300 to 600 ms kept moving after choosing Free at its midpoint.
+The [automation test](../../crates/desktop/src/tests/automation.rs) now verifies a 450 ms hold, Undo, Redo and a return to 600 ms on resume.
 The [domain checks](../../crates/domain/tests/tempo_sync.rs) cover both override directions, legacy curves, history and one cycle per period in Hz.
 The Hz check exercises the shared rate conversion. It uses no LFO node or device output.
 Both starter songs were saved, reopened and rendered using `render_songs`.
