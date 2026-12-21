@@ -29,6 +29,7 @@ In an EQ node or a Splitter set to EQ, open **Main** beside the response plot.
 Choose **Page 2** for the shelf frequency or **Add high shelf band** for a separate Frequency and Gain.
 Right-click a dial or use **+ Parameter** to [automate a band](docs/workspace.md#effect-controls).
 Moving a band keeps its curves attached.
+If the [Splitter preview](docs/workspace.md#splitter-and-blender) reports **Precision loss**, reduce the EQ boost and check the sum again.
 
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.

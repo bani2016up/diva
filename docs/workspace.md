@@ -345,7 +345,18 @@ Click Splitter on the Sub Pulse path. When both outputs run directly to a nearby
 
 Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. The native project saves each choice’s values, bands and curves. The mock keeps dial values for the session. A shows the effect output. B shows the input minus A. The waveforms share a scale. Delay and Reverb use a longer time window to show their tails.
 
-Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly. **Matches input** means the largest absolute difference is below 10⁻¹⁰ in the preview. **Modified sum** means it exceeds or meets that threshold.
+Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly.
+The native sum plot uses the same 32-bit samples and Send gains as the renderer.
+Hover over the comparison label to see both maximum absolute errors.
+
+| Native preview | Meaning |
+| --- | --- |
+| **Matches input** | The plotted sum differs from the input by less than 10⁻⁶. The double-precision reference differs by less than 10⁻¹⁰. |
+| **Modified sum** | The Send gains change the reference sum. |
+| **Precision loss** | The branches fail to recover the input at unity, or the reference matches while the 32-bit samples fail. |
+
+Large EQ boosts can erase quiet samples when the branches cancel. Reduce the boost to improve reconstruction.
+The preview measures its synthetic note. Results for other material can differ.
 
 If a trace exceeds the display range, the native editor hides that comparison and shows **Preview unavailable**.
 Reduce the gain or bypass the effect to restore the preview.

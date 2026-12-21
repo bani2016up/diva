@@ -244,7 +244,7 @@ fn comparison_rejects_non_finite_samples_before_reporting_a_match() {
 }
 
 #[test]
-fn comparison_rejects_overflow_when_converting_the_weighted_sum_to_f32() {
+fn comparison_rejects_unequal_sends_that_overflow_the_f32_sum() {
     let (mut project, split, blend) = boosted_splitter(86);
     let branch = splitter_preview(&project, split, None, Time::ZERO).unwrap();
     assert!(branch.a.iter().chain(&branch.b).all(|x| x.is_finite()));
@@ -254,4 +254,82 @@ fn comparison_rejects_overflow_when_converting_the_weighted_sum_to_f32() {
         splitter_preview(&project, split, Some(blend), Time::ZERO),
         Err(crate::EngineError::NonFinitePreview)
     ));
+}
+
+#[test]
+fn comparison_detects_finite_cancellation_in_the_actual_splitter_outputs() {
+    for bands in [16, 17, 86] {
+        let (project, split, blend) = boosted_splitter(bands);
+        for pair in [None, Some(blend)] {
+            let plot = splitter_preview(&project, split, pair, Time::ZERO).unwrap();
+            assert!(plot.sum.iter().all(|sample| sample.is_finite()));
+            assert!(
+                plot.sum
+                    .iter()
+                    .zip(&plot.input)
+                    .any(|(&sum, &input)| sum == 0. && input != 0.)
+            );
+            for i in 0..plot.input.len() {
+                assert_eq!(plot.sum[i], plot.a[i] + plot.b[i]);
+            }
+            // With 16 bands only the f32 comparison detects the loss.
+            assert_eq!(plot.difference < 1e-10, bands == 16);
+            assert!(plot.precision_loss && !plot.matches_input, "{bands} bands");
+        }
+    }
+}
+
+#[test]
+fn comparison_rejects_overflow_of_equal_sends_even_if_the_double_sum_cancels() {
+    let (mut project, split, blend) = boosted_splitter(86);
+    for edge in &mut project.connections {
+        edge.controls.insert(Param::Send, 12.);
+    }
+    assert!(matches!(
+        splitter_preview(&project, split, Some(blend), Time::ZERO),
+        Err(crate::EngineError::NonFinitePreview)
+    ));
+}
+
+#[test]
+fn comparison_plots_the_actual_weighted_samples_for_ordinary_bands() {
+    let (mut project, split, blend) = boosted_splitter(2);
+    let unity = splitter_preview(&project, split, Some(blend), Time::ZERO).unwrap();
+    assert!(unity.matches_input && !unity.precision_loss);
+    project.connections[0].controls.insert(Param::Send, -6.);
+    project.connections[1].controls.insert(Param::Send, -12.);
+    let edited = splitter_preview(&project, split, Some(blend), Time::ZERO).unwrap();
+    assert!(!edited.matches_input && !edited.precision_loss);
+    for i in 0..edited.input.len() {
+        assert_eq!(
+            edited.sum[i],
+            amplitude(-6.) * edited.a[i] + amplitude(-12.) * edited.b[i]
+        );
+    }
+}
+
+#[test]
+fn comparison_checks_both_precision_thresholds_without_capping_gain() {
+    for bands in [4, 5] {
+        let (project, split, blend) = boosted_splitter(bands);
+        let plot = splitter_preview(&project, split, Some(blend), Time::ZERO).unwrap();
+        let max_error = plot
+            .a
+            .iter()
+            .zip(&plot.b)
+            .zip(&plot.input)
+            .map(|((a, b), input)| (a + b - input).abs())
+            .fold(0., f32::max);
+        assert!(plot.difference < 1e-10);
+        assert_eq!(plot.sample_difference, max_error);
+        assert_eq!(max_error < 1e-6, bands == 4);
+        assert_eq!(plot.matches_input, max_error < 1e-6);
+    }
+    // A very small Send edit rounds to unity in f32 but changes the reference sum.
+    let (mut project, split, blend) = boosted_splitter(0);
+    project.connections[0].controls.insert(Param::Send, 1e-7);
+    let plot = splitter_preview(&project, split, Some(blend), Time::ZERO).unwrap();
+    assert_eq!(amplitude(1e-7), 1.);
+    assert!(plot.difference >= 1e-10 && plot.sample_difference < 1e-6);
+    assert!(!plot.matches_input && !plot.precision_loss);
 }

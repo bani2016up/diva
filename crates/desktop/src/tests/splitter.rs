@@ -79,6 +79,51 @@ fn invalid_comparison_hides_all_three_plots_and_recovers_on_bypass() {
 }
 
 #[test]
+fn both_editors_report_precision_loss_for_finite_outputs_until_bypass() {
+    for bands in [16, 17, 86] {
+        let (mut rt, split, blend, _, _) = direct_pair_with_bands(bands);
+        let view = rt.a11y_json();
+        assert!(!view.contains("A + B = Input"));
+        assert!(!view.contains("Matches input"));
+        assert!(!view.contains("Modified sum"));
+        for node in [split, blend] {
+            assert!(rt.find(&format!("precision-loss-{node}")).is_some());
+        }
+        for channel in ["A", "B", "Sum"] {
+            assert!(view.contains(&format!("{channel} comparison · ")));
+        }
+        click(&mut rt, &format!("bypass-{split}"));
+        let view = rt.a11y_json();
+        assert!(!view.contains("Precision loss"));
+        assert!(view.contains("A + B = Input"));
+        assert!(rt.find(&format!("matches-{blend}")).is_some());
+    }
+}
+
+#[test]
+fn overflow_in_both_sends_hides_only_the_blender_comparison() {
+    let (mut rt, split, blend, a, b) = direct_pair_with_bands(86);
+    rt.update(|s, tx| {
+        for cable in [a, b] {
+            s.apply(Command::SetValue(
+                Target::Connection(cable, Param::Send),
+                12.,
+            ));
+        }
+        tx.instant();
+    });
+    rt.frame(0.);
+    let view = rt.a11y_json();
+    assert!(rt.find(&format!("precision-loss-{split}")).is_some());
+    assert!(rt.find(&format!("precision-loss-{blend}")).is_none());
+    assert!(view.contains("Preview unavailable"));
+    assert!(!view.contains("Sum comparison · "));
+    for channel in ["A", "B"] {
+        assert!(view.contains(&format!("{channel} comparison · ")));
+    }
+}
+
+#[test]
 fn blender_gain_and_inspector_send_share_one_parameter_and_restore_sample_identity() {
     let (mut rt, _, blend, a, _) = direct_pair();
     let gain = Target::Connection(a, Param::Send);

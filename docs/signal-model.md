@@ -90,6 +90,7 @@ Input x ──┬──▶ Effect F ──┬────────▶ A = F(x
 ```
 
 - **Recombination.** Adding A and B at unity gain recovers x within floating-point precision. Compare the samples before clipping or other downstream processing.
+  When A is much larger than x, rounding B to float32 can erase x. The [native comparison](workspace.md#splitter-and-blender) checks the rounded sum.
 - **Bypass.** A carries x. B carries silence. No cables move.
 - **Delay.** With a single impulse and a fully wet delay without feedback, A carries the delayed impulse. B carries the original impulse and a negative delayed impulse. The latter cancels when summed with A.
 - **EQ.** B contains whatever the EQ changed, including any phase or gain differences. A fixed high or low label would be misleading.

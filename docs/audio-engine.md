@@ -81,7 +81,10 @@ No parameter discovery, band allocation or disposal occurs inside the callback.
 
 The synthetic Splitter comparison uses the selected effect, bypass, its fixed controls, ordered band IDs and values, and both direct send gains.
 A change to any of these inputs invalidates the cached plot. Editing an inactive effect keeps the plot.
-The engine checks both branches and the weighted sum at display precision before measuring the double-precision difference.
+
+The plot uses the renderer's float32 operations on both branches. Each Send multiplies its branch once before addition.
+The double-precision reference computes B from the input and A before applying the Send gains.
+A match requires maximum absolute errors below 10⁻⁶ for the plotted samples and 10⁻¹⁰ for the reference.
 A nonfinite sample returns `EngineError::NonFinitePreview`. The editor caches that result until the settings change.
 
 ## From connections to a render plan
@@ -117,7 +120,10 @@ Input x ──┬── Effect with 240 frames of latency ──┬──▶ A
           └── Delay by 240 frames ─────────────▶ Subtract ──▶ B
 ```
 
-At unity gain, A + B recovers the aligned input within floating-point precision. Compare before clipping. With zero technical latency, the usual rule is `B = x − A`. An intentional echo still appears in A and cancels in the sum.
+At unity gain, A + B recovers the aligned input within floating-point precision.
+With extreme EQ boosts, rounding B can discard part of the input before the two branches meet.
+The [Splitter preview](workspace.md#splitter-and-blender) reports the loss on its test signal. It does not change the audio or limit the controls.
+Compare before clipping. With zero technical latency, the usual rule is `B = x − A`. An intentional echo still appears in A and cancels in the sum.
 
 ## Changes during playback
 

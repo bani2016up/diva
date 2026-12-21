@@ -114,9 +114,9 @@ A 3,000-note sparse track passes. A 3,000-note burst fails preparation.
 ## D9, D11 and D15 processors
 
 `cargo test --offline -p diva-engine --lib dsp_tests` first reported unresolved DSP and Splitter preview modules.
-Eight tests now cover mono pan, stereo balance, EQ bands, linked compression, saturator mix, stereo reverb decay and delay cancellation.
+The DSP tests cover mono pan, stereo balance, EQ bands, linked compression, saturator mix, stereo reverb decay and delay cancellation.
 They include a two-stage Splitter chain, bypass, reset on selection, a simulated 240-frame lookahead and a 1,920-frame intentional echo.
-The 8 kHz, 1.5-second synthetic display compares Blender's direct sends in double precision at the documented 10⁻¹⁰ threshold.
+The 8 kHz, 1.5-second synthetic display checks the actual float32 sum against 10⁻⁶ and the double-precision reference against 10⁻¹⁰.
 Live and offline signals use stereo 32-bit floating-point frames.
 
 Diva's five processors have zero technical latency. EQ uses a second-order Butterworth low cut and a high shelf that defaults to 5 kHz at delivery rates.
@@ -137,10 +137,15 @@ The following checks run with `cargo test --locked --workspace`.
 | [Native controls](../../crates/desktop/src/tests/processors.rs) | Both EQ editors expose the third fixed control. Right-click, **+ Parameter**, override, resume, effect switching and Undo use the same targets. |
 | [Renderer](../../crates/engine/src/render_tests.rs) | An older High shelf curve reproduces eight recorded reference samples within 10⁻⁶. Identical stereo input gives identical output with 1, 7, 31, 64, 127 and 128 frames. |
 | [Shelf tuning](../../crates/engine/src/dsp/eq.rs) | A settled stereo level survives jumps between 20 Hz and 10 kHz at both gain limits. |
-| [Splitter comparison](../../crates/engine/src/dsp_tests.rs) | Reject overflowing branches with 100 boosted bands. At 86 bands, both branches remain finite while +12 and −48 dB sends push the sum beyond float32 range. |
-| [Preview recovery](../../crates/desktop/src/tests/splitter.rs) | Hide invalid traces and the match indicator. Bypass restores all three plots and the comparison. |
+| [Splitter comparison](../../crates/engine/src/dsp_tests.rs) | Check both precision thresholds. Apply the two Send gains once in float32. Reject overflow in either branch or the sum. |
+| [Preview recovery](../../crates/desktop/src/tests/splitter.rs) | Keep finite traces visible with a precision warning. Hide invalid traces. Bypass restores all three plots and the comparison. |
 | [Live callback](../../crates/engine/src/live_tests.rs) | Compare live and offline output at matching 31, 128 and 511 frame requests. Check bypass, A + B, live edits and zero Rust heap events during rendering. |
 | [WAV export](../../crates/storage/tests/export.rs) | Reopen a schema 1 project, add two bands, reorder and save. Float WAV samples match 128 and 512 frame offline reads at 44.1 and 48 kHz. |
+
+The Splitter fixture stacks +9 dB shelves at 20 Hz. With 16 bands, the double-precision reference passes while the actual sum loses nonzero samples.
+The 16-band preview measured peak errors of 5.82 × 10⁻¹¹ for the reference and 0.249 for the plotted samples.
+With 17 bands, both checks fail. At 86 bands, the branches remain finite until +12 dB sends overflow, even with equal gains.
+At 100 bands, the branches themselves overflow. These cases test the computation without setting a limit on band count.
 
 The frequency automation fixture drives the main shelf and an additional band separately with the same 440 Hz sample.
 At 48 kHz, the frequency jumps from 20 Hz to 5 kHz for one frame every 480 frames.

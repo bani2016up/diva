@@ -102,7 +102,8 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Compressor follows the louder channel with a 2 ms attack and 80 ms recovery. Saturator mixes in a hyperbolic tangent waveshaper.
   Reverb uses eight damped feedback delay lines. See the [impulse and mix tests](verification/engine.md#d9-d11-and-d15-processors).
 - **Precision.** Playback and WAV rendering use stereo 32-bit floating-point frames.
-  The synthetic Splitter comparison uses double precision for its specified 10⁻¹⁰ error threshold.
+  The synthetic Splitter comparison checks the double-precision reference against 10⁻¹⁰ and the actual float32 sum against the renderer's 10⁻⁶ tolerance.
+  Both thresholds apply to maximum absolute sample error.
 - **Work per block.** Preparation rejects more than 4,096 elementary transitions in a 128-frame window.
   Checks cover each MIDI feed and the [combined event load](verification/engine.md#held-midi-observation-and-total-event-density).
   Playback counts [every loop wrap](verification/engine.md#density-at-the-loop-boundary), including releases at the boundary.

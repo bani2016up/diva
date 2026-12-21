@@ -22,6 +22,13 @@ pub fn direct_splitter(project: &Project, blend: Id) -> Option<Id> {
     (project.node(a.from)?.kind == NodeKind::Splitter).then_some(a.from)
 }
 
+fn comparison_help(plot: &SplitPreview) -> String {
+    format!(
+        "Synthetic note · maximum error · f32 samples {:.4e} · f64 reference {:.4e}",
+        plot.sample_difference, plot.difference
+    )
+}
+
 fn comparison_plot(
     channel: &str,
     effect: Effect,
@@ -124,7 +131,17 @@ impl Workspace {
                     .color(rgb(MUTED)),
             );
         };
-        body = body.child(mono("A + B = Input").absolute(192., 8.).color(rgb(MUTED)));
+        let status = if plot.matches_input {
+            mono("A + B = Input")
+        } else {
+            mono("Precision loss").key(format!("precision-loss-{id}"))
+        };
+        body = body.child(
+            status
+                .absolute(192., 8.)
+                .color(rgb(MUTED))
+                .help(comparison_help(&plot)),
+        );
         let scale = plot
             .a
             .iter()
@@ -216,6 +233,8 @@ impl Workspace {
             };
             let (key, title) = if plot.matches_input {
                 ("matches", "Matches input")
+            } else if plot.precision_loss {
+                ("precision-loss", "Precision loss")
             } else {
                 ("modified", "Modified sum")
             };
@@ -226,10 +245,7 @@ impl Workspace {
                         .key(format!("{key}-{id}"))
                         .absolute(91., y + 5.)
                         .color(color)
-                        .help(format!(
-                            "Synthetic comparison · maximum difference {:.4e}",
-                            plot.difference
-                        )),
+                        .help(comparison_help(&plot)),
                 )
                 .child(
                     comparison_plot("Sum", effect, &plot.sum, [w - 16., 40.], color, 1.)

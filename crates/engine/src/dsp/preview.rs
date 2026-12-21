@@ -9,8 +9,12 @@ pub struct SplitPreview {
     pub a: Vec<f32>,
     pub b: Vec<f32>,
     pub sum: Vec<f32>,
+    /// Peak error of the double-precision reference sum.
     pub difference: f64,
+    /// Peak error of the plotted sum using the actual f32 branch samples.
+    pub sample_difference: f32,
     pub matches_input: bool,
+    pub precision_loss: bool,
 }
 
 /// All inputs to one synthetic comparison. The editor caches by these values,
@@ -122,13 +126,16 @@ impl SplitPreviewSettings {
         const RATE: u32 = 8000;
         const N: usize = 12000;
         let mut fx = Splitter::new(RATE, self.bands.len());
+        let [gain_a, gain_b] = self.gains.map(|gain| gain as f32);
         let mut plot = SplitPreview {
             input: Vec::with_capacity(N),
             a: Vec::with_capacity(N),
             b: Vec::with_capacity(N),
             sum: Vec::with_capacity(N),
             difference: 0.,
+            sample_difference: 0.,
             matches_input: false,
+            precision_loss: false,
         };
         for frame in 0..N {
             let seconds = frame as f32 / RATE as f32;
@@ -139,22 +146,30 @@ impl SplitPreviewSettings {
                 + 0.09 * (phase * 15.).sin();
             let input = 0.45 * wave * (seconds / 0.008).min(1.) * (-seconds / 0.16).exp();
             let (a, b) = fx.process([input; 2], self.kind, self, self.bypass);
-            // Use the documented double-precision preview law independently of device quantization.
+            // Keep the double-precision reference, but plot the renderer's two
+            // f32 sends. Recomputing B in f64 can hide cancellation in the pair.
             let remainder = f64::from(input) - f64::from(a[0]);
-            let sum = f64::from(a[0]) * self.gains[0] + remainder * self.gains[1];
-            // The weighted sum may be finite in f64 but overflow the f32 trace.
+            let reference = f64::from(a[0]) * self.gains[0] + remainder * self.gains[1];
+            let sample = a[0] * gain_a + b[0] * gain_b;
             // Reject invalid samples before max() can silently discard a NaN.
-            let sample = sum as f32;
-            if !a.into_iter().chain(b).all(f32::is_finite) || !sample.is_finite() {
+            if !a.into_iter().chain(b).all(f32::is_finite)
+                || !sample.is_finite()
+                || !reference.is_finite()
+            {
                 return Err(EngineError::NonFinitePreview);
             }
             plot.input.push(input);
             plot.a.push(a[0]);
             plot.b.push(b[0]);
             plot.sum.push(sample);
-            plot.difference = plot.difference.max((sum - f64::from(input)).abs());
+            plot.difference = plot.difference.max((reference - f64::from(input)).abs());
+            plot.sample_difference = plot.sample_difference.max((sample - input).abs());
         }
-        plot.matches_input = plot.difference < 1e-10;
+        // Both the reference law and the live renderer's reconstruction
+        // tolerance must hold. At unity no Send edit can explain a mismatch.
+        let reference_matches = plot.difference < 1e-10;
+        plot.matches_input = reference_matches && plot.sample_difference < 1e-6;
+        plot.precision_loss = !plot.matches_input && (reference_matches || self.gains == [1., 1.]);
         Ok(plot)
     }
 }
