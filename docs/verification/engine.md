@@ -326,3 +326,13 @@ A deadline comparison alone cannot establish uninterrupted audible playback.
 Night Drive's longest observed rewire preparation fell from 342.795 to 17.799 ms under the same debug profile.
 First Light had one 126.887 ms control-side stall. Its largest observed audio callback remained under 3 ms.
 USB output, physical reconnect and changing the system default were not tried on this Mac.
+
+## Deployment floor
+
+The pinned Rune bundle CLI uses 13.0 by default. Its GPU policy also names macOS 13 as the presentation policy floor.
+Both local binaries initially reported macOS 11.0, failing the new target checks.
+Cargo now supplies MACOSX_DEPLOYMENT_TARGET 13.0 in development and release.
+The sfizz build adjusts the upstream unconditional CMake 10.9 value to the same floor.
+`scripts/macos/check-target.sh target/debug/diva target/release/diva target/sfizz/arm64/lib/libsfizz.1.dylib` passed.
+The binary load commands and the bundle declare macOS 13.0. Runtime verification used macOS 27.2 on arm64.
+No macOS 13 or Intel test machine was available.

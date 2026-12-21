@@ -18,6 +18,10 @@ if [ ! -f "$archive" ]; then
 fi
 printf '%s  %s\n' "$sha" "$archive" | shasum -a 256 -c -
 tar -xzf "$archive" -C "$root"
+# The upstream configuration unconditionally sets 10.9 after CMake options.
+# Use the same deployment floor as Rune and the Rust application.
+sed -i '' 's/set(CMAKE_OSX_DEPLOYMENT_TARGET "10.9")/set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0")/' \
+    "$root/sfizz-$version/cmake/SfizzConfig.cmake"
 # In the pinned release hint_ram_based falls through into hint_stealing.
 # Finish that case so preloading a patch does not emit a false diagnostic.
 sed -i '' 's/filePool.setRamLoading(member.read(Default::ramBased));/& break;/' \

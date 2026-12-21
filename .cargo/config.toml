@@ -1,0 +1,3 @@
+# Match the pinned Rune bundle policy in development and release artifacts.
+[env]
+MACOSX_DEPLOYMENT_TARGET = { value = "13.0", force = true }
