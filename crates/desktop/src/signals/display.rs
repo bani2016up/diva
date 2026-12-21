@@ -60,6 +60,7 @@ impl Workspace {
                         s.apply(Command::SetDisplay(id, Some(mode)));
                     } else {
                         s.default_display = mode;
+                        s.persist_preferences();
                     }
                 },
             );

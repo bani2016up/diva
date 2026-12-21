@@ -258,3 +258,5 @@ fn valid_new_entries_audition_when_enabled_and_deletions_are_silent() {
             .any(|r| matches!(r, Request::Audition(..)))
     );
 }
+
+mod output;

@@ -9,6 +9,8 @@ name = "diva"
 path = "src/main.rs"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 diva-domain.workspace = true
 diva-engine = { path = "../engine" }
 diva-storage = { path = "../storage" }

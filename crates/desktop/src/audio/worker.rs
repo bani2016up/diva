@@ -42,6 +42,23 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                 Request::ResetClip => engine.reset_clip(),
                 Request::Audition(id, pitch, velocity) => engine.audition(id, pitch, velocity),
                 Request::Release => engine.release(),
+                Request::ListDevices => {
+                    let devices = diva_engine::list_devices().map_err(|error| error.to_string());
+                    mail.lock().expect("audio mailbox").devices = Some(devices);
+                }
+                Request::SelectDevice(settings) => {
+                    let result = engine
+                        .select_device(settings.clone())
+                        .map(|()| settings)
+                        .map_err(|error| error.to_string());
+                    mail.lock().expect("audio mailbox").configured = Some(result);
+                }
+                Request::Persist(path, saved) => {
+                    if let Err(error) = saved.store(&path) {
+                        mail.lock().expect("audio mailbox").error =
+                            Some(format!("Could not save audio settings. {error}"));
+                    }
+                }
                 #[cfg(test)]
                 Request::Analysis(mode) => engine.set_analysis(mode),
             }

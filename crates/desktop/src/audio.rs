@@ -1,9 +1,11 @@
 //! Rune exchanges bounded requests and the newest status with a control worker.
 //! The audio callback is owned entirely by diva-engine. It never uses this mailbox.
 
+mod output;
 #[cfg(test)]
 mod tests;
 mod worker;
+pub(crate) use output::Output;
 
 use crate::Workspace;
 use diva_domain::{Project, Time};
@@ -22,6 +24,9 @@ pub(crate) enum Request {
     ResetClip,
     Audition(diva_domain::Id, u8, u8),
     Release,
+    ListDevices,
+    SelectDevice(DeviceSettings),
+    Persist(std::path::PathBuf, output::Preferences),
     #[cfg(test)]
     Analysis(diva_engine::Analysis),
 }
@@ -33,6 +38,8 @@ struct Mailbox {
     status: Option<AudioStatus>,
     error: Option<String>,
     overflow: bool,
+    devices: Option<Result<Vec<diva_engine::DeviceInfo>, String>>,
+    configured: Option<Result<DeviceSettings, String>>,
     #[cfg(test)]
     timings: Vec<diva_engine::CallbackTiming>,
 }
@@ -101,7 +108,9 @@ impl Workspace {
         let mut mail = bridge.mail.lock().expect("audio mailbox");
         mail.push(request);
         if mail.overflow {
-            self.notice = Some("Playback paused. The audio control queue was full.".into());
+            let message = "Playback paused. The audio control queue was full.";
+            self.output.reject_if_applying(message);
+            self.notice = Some(message.into());
             self.status.playing = false;
             bridge.detached = true;
         }
@@ -138,6 +147,24 @@ impl Workspace {
     }
 
     fn read_audio(&mut self) -> bool {
+        let Some(bridge) = &self.audio else {
+            return false;
+        };
+        let (devices, configured) = {
+            let mut mail = bridge.mail.lock().expect("audio mailbox");
+            (mail.devices.take(), mail.configured.take())
+        };
+        let changed = devices.is_some() || configured.is_some();
+        if let Some(reply) = devices {
+            self.got_devices(reply);
+        }
+        if let Some(reply) = configured {
+            self.configured(reply);
+        }
+        self.read_status() || changed
+    }
+
+    fn read_status(&mut self) -> bool {
         let Some(bridge) = &mut self.audio else {
             return false;
         };

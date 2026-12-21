@@ -31,6 +31,7 @@ struct Workspace {
     comparisons: processors::Comparisons,
     status: diva_engine::AudioStatus,
     audio: Option<audio::Bridge>,
+    output: audio::Output,
     scheduled: std::collections::BTreeMap<Id, Vec<diva_engine::MidiGate>>,
     selected: Vec<Id>,
     notice: Option<String>,
@@ -53,13 +54,32 @@ impl Workspace {
         let display = self.default_display;
         let files = std::mem::take(&mut self.files);
         let audio = self.audio.take();
+        let output = std::mem::take(&mut self.output);
         *self = Self::for_project(project);
         self.files = files;
         self.audio = audio;
+        self.output = output;
+        if self.output.suspended() {
+            self.notice = Some(
+                "Audio settings could not be loaded. Choose an output in Audio Settings.".into(),
+            );
+        }
         self.send_audio(audio::Request::Clear);
         self.refresh_audio();
         self.default_display = display;
         self.seek(position);
+    }
+
+    fn toolbar(&self, layout: Layout) -> El {
+        let bar = self
+            .canvas
+            .toolbar(layout)
+            .child(self.output_status(layout));
+        let bar = self.history_controls(bar);
+        let bar = self.node_controls(bar);
+        let bar = self.display_control(bar, layout.width);
+        let bar = self.automation_button(bar, layout.width);
+        self.file_controls(bar, layout)
     }
 
     fn for_project(project: Project) -> Self {
@@ -69,6 +89,7 @@ impl Workspace {
             comparisons: Default::default(),
             status: Default::default(),
             audio: None,
+            output: Default::default(),
             scheduled: diva_engine::midi_preview(&project).unwrap_or_default(),
             files: Default::default(),
             session: Session::new(project).expect("new or validated project"),
@@ -94,16 +115,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .h_full()
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
-        .child(s.file_controls(
-            s.automation_button(
-                s.display_control(
-                    s.node_controls(s.history_controls(s.canvas.toolbar(layout))),
-                    layout.width,
-                ),
-                layout.width,
-            ),
-            layout,
-        ))
+        .child(s.toolbar(layout))
         .child(s.transport_bar(layout))
         .child(s.timeline_view(layout))
         .child(layout.resize_handle());
@@ -136,6 +148,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(prompt) = s.prompt_view(layout) {
         surface = surface.child(prompt);
     }
+    if let Some(output) = s.output_overlay(layout) {
+        surface = surface.child(output);
+    }
     if let Some(menu) = &s.menu {
         surface = surface.child(menu.view(s, layout));
     }
@@ -156,6 +171,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.output_key(event, tx) {
+        return true;
+    }
     if s.file_key(event, tx) {
         return true;
     }
@@ -202,13 +220,18 @@ fn application() -> App<Workspace> {
         poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
     })
+    .menu_item(
+        rune::MenuItem::new("Audio Settings…", Workspace::open_output)
+            .id("audio-settings")
+            .key_equivalent("mod+,".parse().expect("settings shortcut")),
+    )
     .on_key_capture(shortcut)
 }
 
 fn main() {
     let mut workspace = Workspace::startup();
     if !rune::is_headless() {
-        workspace.connect_audio(Default::default());
+        workspace.initialize_output();
     }
     files::file_app(application().with_state(workspace)).run();
 }
