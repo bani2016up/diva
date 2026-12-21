@@ -72,6 +72,7 @@ impl Endpoint {
             .max_by_key(|f| (f.channels, f.format == SampleFormat::F32));
         let Some(format) = best else {
             let channels = self.formats.iter().map(|f| f.channels).max().unwrap_or(0);
+            let unit = if channels == 1 { "channel" } else { "channels" };
             let buffers = self
                 .formats
                 .iter()
@@ -81,7 +82,7 @@ impl Endpoint {
                     |r| format!("{}–{} frames", r.start(), r.end()),
                 );
             return Err(EngineError::Device(format!(
-                "{} supports {channels} output channels. Available rates for this pair in Hz {rates:?}. Buffer {buffers}.",
+                "{} supports {channels} output {unit}. Available rates for this pair in Hz {rates:?}. Buffer {buffers}.",
                 self.name
             )));
         };

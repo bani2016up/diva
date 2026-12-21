@@ -112,6 +112,31 @@ fn first_launch_uses_system_format_and_follows_changes_until_explicit_selection(
 }
 
 #[test]
+fn rejected_system_default_reports_the_available_channel_count() {
+    for (channels, first_channel, label) in [
+        (0, 0, "0 output channels"),
+        (2, 2, "2 output channels"),
+        (1, 0, "1 output channel"),
+    ] {
+        let mut backend = Fake::new();
+        backend.connected[0].formats[0].channels = channels;
+        let settings = DeviceSettings {
+            first_channel,
+            ..DeviceSettings::default()
+        };
+        let mut host = Host::new(backend, settings);
+        assert!(host.backend.opened.is_empty());
+        let status = host.poll();
+        assert!(status.device.is_none());
+        let error = status.error.as_deref().unwrap();
+        assert!(
+            error.contains(&format!("Mac output supports {label}.")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn hotplug_never_falls_back_to_speakers_and_reopens_paused_at_the_same_position() {
     let mut host = Host::new(Fake::new(), usb());
     let p = Project::new("Playback");
