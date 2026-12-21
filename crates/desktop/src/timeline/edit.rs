@@ -19,8 +19,8 @@ pub(super) enum Edit {
     Move,
 }
 
-// Try the requested interval first. A fractional source can fit exactly
-// at the pointer even if the latest possible start overflows Time.
+// Use the full gap when the pattern is longer. Otherwise try the requested
+// interval before evaluating an unneeded, potentially unrepresentable bound.
 fn fit_gap(
     origin: Time,
     length: Time,
@@ -51,8 +51,8 @@ fn trim_edges(
     delta: Time,
     step: Time,
 ) -> Result<Command, diva_domain::TimeError> {
-    // Only calculate a limit when dragging toward it. A fractional source
-    // can put the unused opposite limit outside Time's exact range.
+    // Compare the drag against the step before touching a fine-grained
+    // duration. Even a very large overshoot must clamp to the final cell.
     let (start, end) = if edit == Edit::Start {
         let start = if delta < Time::ZERO {
             let earliest = p
@@ -60,14 +60,16 @@ fn trim_edges(
                 .checked_sub(p.offset.checked_div(p.rate)?)?
                 .max(Time::ZERO);
             p.start.checked_add(delta)?.max(earliest)
-        } else if p.duration.checked_sub(delta)? < step {
+        } else if step == p.duration || step.checked_add(delta)? >= p.duration {
             p.end().checked_sub(step)?
         } else {
             p.start.checked_add(delta)?
         };
         (start, p.end())
     } else {
-        let end = if delta < Time::ZERO && p.duration.checked_add(delta)? < step {
+        let end = if delta < Time::ZERO
+            && (step == p.duration || step.checked_sub(delta)? >= p.duration)
+        {
             p.start.checked_add(step)?
         } else {
             p.end().checked_add(delta)?

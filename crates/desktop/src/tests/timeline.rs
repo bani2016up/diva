@@ -558,3 +558,39 @@ fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_e
         assert_eq!(rt.state.project(), &before);
     }
 }
+
+#[test]
+fn overdragging_either_grip_clamps_before_a_large_fraction_can_overflow() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    let duration = Time::new(6_000_000_000_000_000_001, 4_000_000_000_000_000_000);
+    for left in [true, false] {
+        let mut p = Project::new("Hard limits");
+        let osc = Node::new(NodeKind::Oscillator, "Grid", 0., 12.);
+        let pattern = Pattern::new("Shared", duration);
+        let start = if left {
+            Time::ZERO
+        } else {
+            Time::bars(2) - duration
+        };
+        let slice = Placement::new(osc.id, &pattern, start);
+        let clip = format!("clip-{}", slice.id);
+        p.placements.push(slice);
+        p.patterns.push(pattern);
+        p.nodes.push(osc);
+        let mut rt = project_window(p);
+        let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+        let (x, bars) = if left { (0.02, 4.) } else { (0.98, -4.) };
+        at(&mut rt, &clip, (x, 0.5), (unit * bars, 0.), false);
+        let changed = &rt.state.project().placements[0];
+        assert_eq!(changed.duration, Time::new(1, 4), "left {left}");
+        assert_eq!(
+            changed.start,
+            if left {
+                duration - Time::new(1, 4)
+            } else {
+                start
+            }
+        );
+        assert_eq!(rt.state.project().patterns[0].length, duration);
+    }
+}
