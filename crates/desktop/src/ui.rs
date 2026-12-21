@@ -3,6 +3,8 @@
 use rune::{Color, Cursor, El, LineCap, Shape, TextStyle, canvas, el, text};
 
 #[cfg(test)]
+mod contrast;
+#[cfg(test)]
 mod fields;
 
 pub const BAR: u32 = 0x232428;

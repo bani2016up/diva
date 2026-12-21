@@ -1,6 +1,6 @@
 use super::Roll;
 use crate::{Workspace, menu::Menu, ui::*};
-use diva_domain::{Id, Pattern, Time};
+use diva_domain::{Id, Pattern, Scale, Time};
 use rune::{Color, Cursor, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 pub(super) const W: f32 = 494.;
@@ -17,6 +17,20 @@ pub fn pitch_name(pitch: u8) -> String {
 
 pub(super) fn tiny(value: impl Into<String>) -> El {
     label(value).font(TextStyle::new(10., 500.))
+}
+
+fn scale_degree(scale: Scale, pitch: u8) -> Option<u8> {
+    let degree = (pitch % 12 + 12 - scale.root) % 12;
+    (pitch <= 127 && scale.enabled && scale.mode.intervals().contains(&degree)).then_some(degree)
+}
+
+fn scale_rows(note: Color) -> (Color, Color) {
+    // Keep at least 3:1 after rasterization without changing the assigned note fill.
+    let base = rgb(WELL);
+    let limit = (note.luminance() + 0.05) / 3.1 - 0.05;
+    let amount = (limit - base.luminance()) / (note.luminance() - base.luminance());
+    let root = base.mix(note, amount.clamp(0., 0.20));
+    (root, base.mix(root, 0.6))
 }
 
 impl Workspace {
@@ -187,7 +201,8 @@ impl Workspace {
             let pitch = roll.base() + 11 - row;
             let name = pitch_name(pitch);
             let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
-            let root = scale.enabled && pitch % 12 == scale.root;
+            let degree = scale_degree(scale, pitch);
+            let root = degree == Some(0);
             let white = rgb(0xb8bac1);
             let key = button(format!("key-{id}-{pitch}"), hint(pitch))
                 .absolute(0., f32::from(row) * row_height)
@@ -221,20 +236,41 @@ impl Workspace {
             } else {
                 key
             };
-            if pitch <= 127 {
-                key = key.child(
-                    tiny(name)
-                        .absolute(if black { 4. } else { 31. }, (row_height - 12.) / 2.)
-                        .color(if black && !root { rgb(TEXT) } else { rgb(WELL) }),
-                );
-            }
-            if self.held_pitch(id, pitch) || self.piano.held == Some((id, pitch)) {
+            let held = self.held_pitch(id, pitch) || self.piano.held == Some((id, pitch));
+            if held {
                 key = key.child(
                     el().key(format!("held-{id}-{pitch}"))
                         .absolute(0., 0.)
                         .size(KEYS, row_height - 0.6)
                         .fill(rgb(ACCENT).alpha(0.55))
                         .border(1., rgb(ACCENT))
+                        .inert(),
+                );
+            }
+            if pitch <= 127 {
+                let label_x = match (black, roll.octave) {
+                    (true, _) => 4.,
+                    (_, -1) => 27.,
+                    _ => 31.,
+                };
+                let ink = match (black && !root, held) {
+                    (true, true) => Color::WHITE,
+                    (true, false) => rgb(TEXT),
+                    _ => rgb(WELL),
+                };
+                key = key.child(
+                    tiny(name)
+                        .absolute(label_x, (row_height - 12.) / 2.)
+                        .color(ink),
+                );
+            }
+            if degree.is_some() {
+                let height = if root { row_height - 4. } else { 3. };
+                key = key.child(
+                    el().absolute(KEYS - 5.5, (row_height - height) / 2.)
+                        .size(3., height)
+                        .radius(1.5)
+                        .fill(rgb(WELL))
                         .inert(),
                 );
             }
@@ -246,20 +282,18 @@ impl Workspace {
     fn roll_grid(&self, id: Id, roll: Roll, pattern: &Pattern, h: f32) -> El {
         let steps = roll.steps(self.project().meter);
         let row_height = h / 12.;
-        let branch = self.project().branch_color(id);
-        let color = rgb(assigned(branch));
+        let color = rgb(assigned(self.project().branch_color(id)));
         let scale = self.project().scale;
+        let (root, member) = scale_rows(color);
         let mut grid = Shape::new();
         for row in 0..12u8 {
             let pitch = roll.base() + 11 - row;
             let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
-            let degree = (pitch % 12 + 12 - scale.root) % 12;
-            let shade = if pitch > 127 {
-                rgb(WELL)
-            } else if scale.enabled && scale.mode.intervals().contains(&degree) {
-                rgb(SURFACE).mix(tint(branch), if degree == 0 { 0.24 } else { 0.12 })
-            } else {
-                rgb(if black { 0x191a1d } else { 0x212226 })
+            let shade = match scale_degree(scale, pitch) {
+                Some(0) => root,
+                Some(_) => member,
+                None if pitch > 127 => rgb(WELL),
+                None => rgb(if black { 0x191a1d } else { 0x212226 }),
             };
             grid = grid.rect(
                 [0., f32::from(row) * row_height, GRID, row_height - 0.8],
@@ -289,11 +323,13 @@ impl Workspace {
             let top = f32::from(roll.base() + 11 - n.pitch) * row_height;
             let w = (end - begin).max(1.);
             let paired = self.piano.stem == Some((id, n.id));
+            let active = self.active_note(id, roll, n);
+            let fill = if active { rgb(TEXT) } else { color };
             let mut block = el()
                 .key(format!("note-{id}-{}", n.id))
                 .absolute(begin, top)
                 .size(w, row_height)
-                .fill(color)
+                .fill(fill)
                 .border(
                     if paired { 1.4 } else { 0.7 },
                     rgb(if paired { TEXT } else { WELL }),
@@ -301,10 +337,15 @@ impl Workspace {
                 .radius(2.)
                 .center();
             if w >= 18. {
-                block = block.child(tiny(pitch_name(n.pitch)).color(rgb(WELL)));
+                let ink = if fill.luminance() < 0.18 {
+                    Color::WHITE
+                } else {
+                    rgb(WELL)
+                };
+                block = block.child(tiny(pitch_name(n.pitch)).color(ink));
             }
-            if self.active_note(id, roll, n) {
-                block = block.fill(rgb(TEXT)).border(1., rgb(ACCENT)).child(
+            if active {
+                block = block.border(1., rgb(ACCENT)).child(
                     el().key(format!("sounding-{id}-{}", n.id))
                         .absolute(0., row_height - 2.)
                         .size(w, 2.)
