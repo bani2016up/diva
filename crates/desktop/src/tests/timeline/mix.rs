@@ -44,6 +44,23 @@ fn solo_replaces_the_selection_and_command_toggles_one_member() {
 }
 
 #[test]
+fn solo_uses_command_at_pointer_down_even_if_released_before_mouse_up() {
+    let (project, [a, b, _]) = sources();
+    let mut rt = project_window(project);
+    click(&mut rt, &format!("lane-Solo-{a}"));
+    modifiers(&mut rt, Mods::CMD);
+    let (x, y) = rt.find(&format!("node-Solo-{b}")).unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(0.);
+    modifiers(&mut rt, Mods::NONE);
+    rt.pointer_up(x, y);
+    rt.frame(0.);
+    for id in [a, b] {
+        assert_eq!(rt.state.value(Target::Node(id, Param::Solo)), 1.);
+    }
+}
+
+#[test]
 fn narrowing_solo_only_overrides_the_automation_that_changes() {
     let (mut project, [a, b, _]) = sources();
     let [first, second] = [a, b].map(|id| Target::Node(id, Param::Solo));

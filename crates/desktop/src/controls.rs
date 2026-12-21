@@ -69,24 +69,26 @@ impl Workspace {
         } else {
             button(key, title).fill(rgb(RAISED))
         };
-        let switch = if parameter == Param::Solo {
-            switch.help("Solo · ⌘-click to add or remove one source")
-        } else {
-            switch
-        };
-        switch
+        let switch = switch
             .size(24., 24.)
             .child(label(letter).color(rgb(if on { WELL } else { TEXT })))
             .child(self.curve_mark(target).absolute(14., 14.))
-            .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
-            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                tx.instant();
-                if parameter == Param::Solo && !tx.mods().cmd {
+            .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx));
+        let toggle = move |s: &mut Workspace, tx: &mut Tx| {
+            tx.instant();
+            s.toggle(target);
+        };
+        if parameter == Param::Solo {
+            switch
+                .help("Solo · ⌘-click to add or remove one source")
+                .on_press_with(rune::Mods::CMD, toggle)
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    tx.instant();
                     s.solo_only(target);
-                } else {
-                    s.toggle(target);
-                }
-            })
+                })
+        } else {
+            switch.on_press(toggle)
+        }
     }
 }
 
