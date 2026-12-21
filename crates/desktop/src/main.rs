@@ -6,6 +6,7 @@ mod controls;
 mod editor;
 mod files;
 mod layout;
+mod library;
 mod menu;
 mod piano;
 mod processors;
@@ -40,6 +41,8 @@ struct Workspace {
     notice: Option<String>,
     transport: transport::Transport,
     menu: Option<menu::Menu>,
+    browser: Option<library::Browser>,
+    library_history: library::History,
     input: rune::TextEdit,
     dock: Dock,
     timeline: timeline::Timeline,
@@ -57,6 +60,7 @@ impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
         let display = self.default_display;
         let snap_to_nodes = self.snap_to_nodes;
+        let history = std::mem::take(&mut self.library_history);
         let menu_handle = self.menu_handle.take();
         let files = std::mem::take(&mut self.files);
         let audio = self.audio.take();
@@ -76,6 +80,7 @@ impl Workspace {
         self.refresh_audio();
         self.default_display = display;
         self.snap_to_nodes = snap_to_nodes;
+        self.library_history = history;
         self.menu_handle = menu_handle;
         self.seek(position);
     }
@@ -114,6 +119,8 @@ impl Workspace {
             notice: None,
             transport: transport::Transport::default(),
             menu: None,
+            browser: None,
+            library_history: Default::default(),
             input: ui::field(""),
             dock: Dock::default(),
             timeline: timeline::Timeline::default(),
@@ -169,6 +176,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(menu) = &s.menu {
         surface = surface.child(menu.view(s, layout));
     }
+    if let Some(browser) = &s.browser {
+        surface = surface.child(browser.view(s, layout));
+    }
     if let Some(overlay) = s.file_overlay(layout) {
         surface = surface.child(overlay);
     }
@@ -191,6 +201,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.browser.is_some() {
+        return s.library_key(event, tx);
+    }
     if s.output_key(event, tx) {
         return true;
     }

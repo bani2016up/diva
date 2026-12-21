@@ -9,20 +9,21 @@ mod resources;
 mod tests;
 mod worker;
 
-use crate::Workspace;
+use crate::{Workspace, library::Registry};
 use dialogs::Dialog;
 use diva_domain::{Project, Time};
 use diva_library::{Library, LibraryError};
 use diva_storage::{DependencyReport, ProjectFiles};
 use lifecycle::{Change, Folder, close_request, quit_request};
 pub(crate) use menu::file_items;
+pub(crate) use resources::PatchTarget;
 use rune::App;
 use worker::{Task, Worker};
 
 #[derive(Default)]
 pub(crate) struct Files {
     project: ProjectFiles,
-    pub(crate) library: Option<Library>,
+    pub(crate) registry: Registry,
     pub(crate) dependencies: DependencyReport,
     worker: Option<Worker>,
     dialog: Option<Dialog>,
@@ -60,7 +61,7 @@ impl Loaded {
         }
     }
 
-    fn demo(name: &str) -> Result<(Library, Loaded), LibraryError> {
+    fn demo(name: &str) -> Result<(Registry, Loaded), LibraryError> {
         let library = Library::bundled()?;
         let mut files = ProjectFiles::scratch();
         let (project, position) = match name {
@@ -69,7 +70,7 @@ impl Loaded {
             "Blank canvas" => (Project::new("Untitled"), Time::ZERO),
             _ => return Err(LibraryError::Entry(name.to_owned())),
         };
-        Ok((library, Self::new(files, project, position)))
+        Ok((library.into(), Self::new(files, project, position)))
     }
 }
 
@@ -107,10 +108,10 @@ impl Workspace {
         );
     }
 
-    fn finish_demo(&mut self, result: Result<(Library, Loaded), LibraryError>) {
+    fn finish_demo(&mut self, result: Result<(Registry, Loaded), LibraryError>) {
         match result {
-            Ok((library, loaded)) => {
-                self.files.library = Some(library);
+            Ok((registry, loaded)) => {
+                self.files.registry = registry;
                 self.install_project(loaded);
             }
             Err(error) => self.notice = Some(error.to_string()),

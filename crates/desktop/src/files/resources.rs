@@ -1,10 +1,25 @@
 //! Prepare a collected patch before the one global editing command becomes visible.
 use super::{Dialog, Files, Task, Workspace};
-use diva_domain::{Command, Id, Project, Session};
+use diva_domain::{Command, Id, Node, Project, Session};
 use diva_storage::{DependencyReport, ProjectFiles, StorageError};
 use rune::{FileDialogOptions, Tx};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// A new Instrument stays off the canvas until its collected patch is usable.
+pub(crate) enum PatchTarget {
+    Existing(Id),
+    New(Box<Node>),
+}
+
+impl PatchTarget {
+    fn id(&self) -> Id {
+        match self {
+            Self::Existing(id) => *id,
+            Self::New(node) => node.id,
+        }
+    }
+}
 
 fn bindings(p: &Project) -> impl Iterator<Item = (Id, Id)> + '_ {
     p.nodes
@@ -90,21 +105,17 @@ impl Workspace {
         self.refresh_audio();
     }
 
-    pub(crate) fn assign_sound(&mut self, id: Id, sound_id: &str) {
-        let Some(sound) = self
-            .files
-            .library
-            .as_ref()
-            .and_then(|lib| lib.sound(sound_id))
-        else {
+    pub(crate) fn assign_sound(&mut self, target: PatchTarget, sound_id: &str) {
+        let Some(sound) = self.files.registry.sound(sound_id) else {
             self.notice = Some("That sound is unavailable in the local library".into());
             return;
         };
         self.prepare_patch(
-            id,
+            target,
             sound.sfz.clone(),
             sound.name.clone(),
             Some(sound.version.clone()),
+            Some(crate::library::bank_key(sound_id)),
         );
     }
 
@@ -127,7 +138,7 @@ impl Workspace {
                         .unwrap_or_default()
                         .to_string_lossy()
                         .to_string();
-                    s.prepare_patch(id, path, name, None);
+                    s.prepare_patch(PatchTarget::Existing(id), path, name, None, None);
                 }
                 Ok(None) => (),
                 Err(error) => s.notice = Some(error.to_string()),
@@ -135,15 +146,23 @@ impl Workspace {
         );
     }
 
-    fn prepare_patch(&mut self, id: Id, path: PathBuf, bank: String, version: Option<String>) {
+    fn prepare_patch(
+        &mut self,
+        target: PatchTarget,
+        path: PathBuf,
+        bank: String,
+        version: Option<String>,
+        recent: Option<String>,
+    ) {
         let files = self.files.project.clone();
         let base = self.session.snapshot();
         let before = Arc::clone(&base);
+        let inserted = matches!(target, PatchTarget::New(_)).then(|| target.id());
         self.notice = None;
         self.work(
             Task::Collect,
-            move |_| Candidate::prepare(files, &before, id, path, bank, version),
-            move |s, result, _| match result {
+            move |_| Candidate::prepare(files, &before, target, path, bank, version),
+            move |s, result, tx| match result {
                 Ok(next) if s.matches_base(&base) => {
                     let previous = std::mem::replace(&mut s.files.project, next.files);
                     let old_report = std::mem::replace(&mut s.files.dependencies, next.report);
@@ -152,8 +171,16 @@ impl Workspace {
                         s.files.project = previous;
                         s.files.dependencies = old_report;
                         s.files.verified = old_bindings;
-                    } else if !s.files.ready() {
-                        s.files.dialog = Some(Dialog::Dependencies(None));
+                    } else {
+                        if let Some(id) = inserted {
+                            s.finish_insert(id, tx);
+                        }
+                        if let Some(key) = recent {
+                            s.record_recent(key);
+                        }
+                        if !s.files.ready() {
+                            s.files.dialog = Some(Dialog::Dependencies(None));
+                        }
                     }
                 }
                 Ok(_) => (),
@@ -175,7 +202,7 @@ impl Candidate {
     fn prepare(
         mut files: ProjectFiles,
         project: &Project,
-        id: Id,
+        target: PatchTarget,
         path: PathBuf,
         bank: String,
         version: Option<String>,
@@ -185,7 +212,12 @@ impl Candidate {
         if version.is_none() {
             patch.version = format!("SHA-256 {}", &assets[0].checksum[..12]);
         }
-        let command = Command::SetPatch(id, patch, assets);
+        let id = target.id();
+        let bind = Command::SetPatch(id, patch, assets);
+        let command = match target {
+            PatchTarget::Existing(_) => bind,
+            PatchTarget::New(node) => Command::Compound(vec![Command::AddNode(*node), bind]),
+        };
         let draft = Session::new(project.clone())?
             .prepare(command.clone())?
             .snapshot();

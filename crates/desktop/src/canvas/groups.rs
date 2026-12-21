@@ -50,7 +50,7 @@ impl Workspace {
 
     pub(super) fn group_control(&self) -> El {
         button("group-selection", "Group selection (⌘G)")
-            .absolute(388., 6.)
+            .absolute(266., 6.)
             .size(130., 28.)
             .fill(rgb(RAISED))
             .child(icon(GROUP, 16., rgb(ACCENT)).absolute(6., 6.))

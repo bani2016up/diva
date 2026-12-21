@@ -2,21 +2,15 @@
 use crate::{Workspace, piano::pitch_name};
 use diva_domain::Id;
 use diva_library::Sound;
-use std::collections::BTreeSet;
 
 impl Workspace {
-    fn bank(&self, id: Id) -> Option<&Sound> {
+    pub(crate) fn bank(&self, id: Id) -> Option<&Sound> {
         let patch = self.project().node(id)?.patch.as_ref()?;
-        self.files
-            .library
-            .as_ref()?
-            .sounds
-            .iter()
-            .find(|sound| sound.name == patch.bank && sound.version == patch.version)
+        self.files.registry.bank(&patch.bank, &patch.version)
     }
 
     fn mapped_sounds(&self, id: Id) -> Vec<&Sound> {
-        if self.files.library.is_none() {
+        if !self.files.registry.has_sounds() {
             return Vec::new();
         }
         #[cfg(test)]
@@ -47,7 +41,7 @@ impl Workspace {
     }
 }
 
-use crate::{menu::Menu, ui::*};
+use crate::ui::*;
 use rune::{El, Tx};
 
 fn range(sound: &Sound) -> String {
@@ -95,7 +89,7 @@ impl Workspace {
                     .w(if bank.is_some() { 144. } else { 202. }),
             )
             .child(icon(DOWN, 14., rgb(MUTED)).absolute(221., 6.))
-            .on_press(move |s: &mut Workspace, tx: &mut Tx| s.sound_families(id, tx));
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| s.open_sound_library(id, tx));
         if let Some(bank) = bank {
             selector = selector.child(
                 super::small(range(bank))
@@ -105,57 +99,5 @@ impl Workspace {
             );
         }
         selector
-    }
-
-    fn sound_families(&mut self, id: Id, tx: &mut Tx) {
-        let mut menu = Menu::new("Instrument sound");
-        if let Some(library) = &self.files.library {
-            let count = library.sounds.len();
-            menu = menu.item(
-                "sounds-all",
-                format!("All sounds   {count}"),
-                false,
-                move |s, tx| s.choose_bank(id, None, tx),
-            );
-            let mut shown = BTreeSet::new();
-            for entry in &library.sounds {
-                if !shown.insert(&entry.category) {
-                    continue;
-                }
-                let name = entry.category.clone();
-                let count = library.sounds.iter().filter(|s| s.category == name).count();
-                let current = self.bank(id).is_some_and(|s| s.category == name);
-                menu = menu.item(
-                    format!("sounds-{name}"),
-                    format!("{name}   {count}"),
-                    current,
-                    move |s, tx| s.choose_bank(id, Some(&name), tx),
-                );
-            }
-        }
-        menu.item("import-sfz", "Import SFZ…", false, move |s, tx| {
-            s.import_sfz(id, tx)
-        })
-        .show(self, tx)
-    }
-
-    fn choose_bank(&mut self, id: Id, family: Option<&str>, tx: &mut Tx) {
-        let mut menu = Menu::new(family.unwrap_or("All sounds")).searchable();
-        if let Some(library) = &self.files.library {
-            for sound in &library.sounds {
-                if family.is_some_and(|name| name != sound.category) {
-                    continue;
-                }
-                let key = sound.id.clone();
-                let current = self.bank(id).is_some_and(|s| s.id == key);
-                let caption = format!("{}   ·   {}", sound.name, range(sound));
-                menu = menu.item(format!("bank-{key}"), caption, current, move |s, _| {
-                    if !current {
-                        s.assign_sound(id, &key)
-                    }
-                });
-            }
-        }
-        menu.show(self, tx)
     }
 }

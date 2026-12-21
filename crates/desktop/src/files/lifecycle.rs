@@ -48,6 +48,7 @@ impl Workspace {
             return false;
         }
         self.menu = None;
+        self.browser = None;
         self.prompt = None;
         tx.blur();
         tx.instant();

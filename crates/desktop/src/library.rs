@@ -1,0 +1,255 @@
+//! One catalog supplies both the canvas and an existing Instrument's sound picker.
+mod registry;
+#[cfg(test)]
+mod tests;
+mod view;
+
+use crate::{Workspace, canvas::Insertion, files::PatchTarget, layout::TOOLBAR, ui::field};
+use diva_domain::{Id, NodeKind};
+use registry::{Action, Filter, Section, Sort};
+pub(crate) use registry::{Registry, bank_key};
+use rune::{Key, KeyEvent, Tx};
+
+const SEARCH: &str = "library-search";
+const RESULTS: &str = "library-results";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Pin {
+    Entry(String),
+    Category(Section, String),
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct History {
+    pins: Vec<Pin>,
+    recent: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Add(Insertion),
+    Replace(Id),
+}
+
+impl Mode {
+    fn initial_filter(self) -> Filter {
+        let sounds_only = matches!(self, Self::Replace(_));
+        Filter {
+            section: sounds_only.then_some(Section::Instruments),
+            sounds_only,
+            ..Default::default()
+        }
+    }
+}
+
+pub(crate) struct Browser {
+    mode: Mode,
+    point: [f32; 2],
+    filter: Filter,
+    // These indices live only as long as this picker and its immutable registry.
+    // Pins, recent choices and dispatched events always use stable keys.
+    results: Vec<usize>,
+    cursor: usize,
+    hover: Option<usize>,
+    current: Option<String>,
+    can_expand: bool,
+}
+
+impl Browser {
+    fn rebuild(&mut self, registry: &Registry, query: &str, history: &History) {
+        self.results = self.filter.results(registry, query, &history.recent);
+        self.cursor = 0;
+        self.hover = None;
+        let initial = self.mode.initial_filter();
+        self.can_expand = self.results.is_empty()
+            && (self.filter.category.is_some() || self.filter.section != initial.section)
+            && !initial.results(registry, query, &[]).is_empty();
+    }
+
+    fn active(&self) -> Option<usize> {
+        self.results.get(self.cursor).copied()
+    }
+}
+
+impl Workspace {
+    pub(crate) fn open_library(&mut self, point: [f32; 2], tx: &mut Tx) {
+        let target = Insertion::new(point, &self.canvas);
+        self.show_library(Mode::Add(target), [point[0], point[1] + TOOLBAR], tx);
+    }
+
+    pub(crate) fn open_sound_library(&mut self, id: Id, tx: &mut Tx) {
+        let point = tx
+            .press_point()
+            .map(|p| [p.window().x, p.window().y + 14.])
+            .unwrap_or([32., TOOLBAR + 8.]);
+        self.show_library(Mode::Replace(id), point, tx);
+    }
+
+    fn show_library(&mut self, mode: Mode, point: [f32; 2], tx: &mut Tx) {
+        let current = match mode {
+            Mode::Add(_) => None,
+            Mode::Replace(id) => self.bank(id).map(|sound| bank_key(&sound.id)),
+        };
+        let mut browser = Browser {
+            point,
+            mode,
+            current,
+            filter: mode.initial_filter(),
+            results: vec![],
+            cursor: 0,
+            hover: None,
+            can_expand: false,
+        };
+        self.input = field("");
+        browser.rebuild(&self.files.registry, "", &self.library_history);
+        self.browser = Some(browser);
+        tx.instant();
+        tx.focus(SEARCH, false);
+    }
+
+    fn close_library(&mut self, tx: &mut Tx) {
+        self.browser = None;
+        tx.instant();
+        tx.blur();
+    }
+
+    fn clear_library_search(&mut self, tx: &mut Tx) {
+        self.input = field("");
+        self.filter_library(tx);
+    }
+
+    fn filter_library(&mut self, tx: &mut Tx) {
+        if let Some(b) = &mut self.browser {
+            b.rebuild(
+                &self.files.registry,
+                &self.input.text,
+                &self.library_history,
+            );
+            tx.instant();
+            tx.scroll_to_instant(RESULTS, 0., 0.);
+            tx.focus(SEARCH, false);
+        }
+    }
+
+    fn browse(&mut self, section: Option<Section>, category: Option<String>, tx: &mut Tx) {
+        if let Some(b) = &mut self.browser {
+            if b.filter.sounds_only && section.is_some_and(|s| s != Section::Instruments) {
+                return;
+            }
+            b.filter.section = if b.filter.sounds_only {
+                Some(Section::Instruments)
+            } else {
+                section
+            };
+            if let Some(section) = b.filter.section {
+                let viewport = format!("library-filters-{section:?}");
+                if let Some(name) = &category {
+                    tx.scroll_into_view_in(viewport, format!("sounds-{name}"));
+                } else {
+                    tx.scroll_to_instant(viewport, 0., 0.);
+                }
+            }
+            b.filter.category = category;
+            self.filter_library(tx);
+        }
+    }
+
+    fn sort_library(&mut self, sort: Sort, tx: &mut Tx) {
+        if let Some(b) = &mut self.browser {
+            b.filter.sort = sort;
+            self.filter_library(tx);
+        }
+    }
+
+    fn toggle_pin(&mut self, pin: Pin, tx: &mut Tx) {
+        let pins = &mut self.library_history.pins;
+        if let Some(index) = pins.iter().position(|p| p == &pin) {
+            pins.remove(index);
+        } else {
+            pins.push(pin);
+        }
+        tx.instant();
+        tx.focus(SEARCH, false);
+    }
+
+    pub(crate) fn record_recent(&mut self, key: String) {
+        let recent = &mut self.library_history.recent;
+        if recent.first() == Some(&key) {
+            return;
+        }
+        recent.retain(|id| id != &key);
+        recent.insert(0, key);
+        recent.truncate(32);
+    }
+
+    fn submit_library(&mut self, tx: &mut Tx) {
+        if let Some(i) = self.browser.as_ref().and_then(Browser::active) {
+            let key = self.files.registry.entries[i].key.clone();
+            self.choose_entry(&key, tx);
+        }
+    }
+
+    fn choose_entry(&mut self, key: &str, tx: &mut Tx) {
+        let Some(b) = &self.browser else { return };
+        let mode = b.mode;
+        let current = b.current.as_deref() == Some(key);
+        self.close_library(tx);
+        if current {
+            return;
+        }
+        let Some(entry) = self.files.registry.get(key) else {
+            return;
+        };
+        match (&entry.action, mode) {
+            (Action::Node(kind), Mode::Add(at)) => {
+                let name = if *kind == NodeKind::Instrument {
+                    "Instrument"
+                } else {
+                    &entry.name
+                };
+                let node = self.node_at(*kind, name, at);
+                if self.insert_node(node, tx) {
+                    self.record_recent(key.to_owned());
+                }
+            }
+            (Action::Sound(sound), mode) => {
+                let target = match mode {
+                    Mode::Add(at) => PatchTarget::New(Box::new(self.node_at(
+                        NodeKind::Instrument,
+                        &sound.name,
+                        at,
+                    ))),
+                    Mode::Replace(id) => PatchTarget::Existing(id),
+                };
+                let sound_id = sound.id.clone();
+                self.assign_sound(target, &sound_id);
+            }
+            (Action::Node(_), Mode::Replace(_)) => (),
+        }
+    }
+
+    pub(crate) fn library_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(b) = &mut self.browser else {
+            return false;
+        };
+        match &event.key {
+            Key::Escape => self.close_library(tx),
+            Key::Command('0') => self.browse(None, None, tx),
+            Key::Command(c @ '1'..='5') => {
+                let section = Section::ALL[*c as usize - '1' as usize];
+                self.browse(Some(section), None, tx);
+            }
+            Key::Up | Key::Down if tx.text_focused() => {
+                if event.key == Key::Down {
+                    b.cursor = (b.cursor + 1).min(b.results.len().saturating_sub(1));
+                } else {
+                    b.cursor = b.cursor.saturating_sub(1);
+                }
+                b.hover = None;
+                tx.instant();
+            }
+            _ => return false,
+        }
+        true
+    }
+}

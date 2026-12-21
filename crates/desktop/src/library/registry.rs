@@ -1,0 +1,434 @@
+//! The browser reads one immutable index. Only this module knows the built-in
+//! menu entries. Bundled instruments and their families come from catalog.json.
+use crate::{piano::pitch_name, ui};
+use diva_domain::{Effect, NodeKind, Port, Signal};
+use diva_library::{Library, Sound};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Section {
+    Sources,
+    MidiFx,
+    Instruments,
+    AudioFx,
+    Routing,
+}
+
+impl Section {
+    pub const ALL: [Self; 5] = [
+        Self::Sources,
+        Self::MidiFx,
+        Self::Instruments,
+        Self::AudioFx,
+        Self::Routing,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sources => "Sources",
+            Self::MidiFx => "MIDI FX",
+            Self::Instruments => "Instruments",
+            Self::AudioFx => "Audio FX",
+            Self::Routing => "Routing",
+        }
+    }
+}
+
+pub(crate) enum Action {
+    Node(NodeKind),
+    Sound(Box<Sound>),
+}
+
+pub(crate) struct Entry {
+    pub key: String,
+    pub name: String,
+    pub section: Section,
+    pub category: Option<String>,
+    pub description: String,
+    pub glyph: &'static str,
+    pub action: Action,
+    normalized: String,
+    keywords: String,
+}
+
+impl Entry {
+    pub fn signal(&self) -> &'static str {
+        let kind = match self.action {
+            Action::Node(kind) => kind,
+            Action::Sound(_) => NodeKind::Instrument,
+        };
+        match kind {
+            NodeKind::MidiCombiner => "2 MIDI → MIDI",
+            NodeKind::Splitter => "Audio → 2 audio",
+            _ => match (kind.input(), kind.output(Port::Out)) {
+                (None, Some(Signal::Midi)) => "MIDI out",
+                (None, Some(Signal::Audio)) => "Audio out",
+                (Some(Signal::Midi), Some(Signal::Midi)) => "MIDI → MIDI",
+                (Some(Signal::Midi), Some(Signal::Audio)) => "MIDI → Audio",
+                (Some(Signal::Audio), Some(Signal::Audio)) => "Audio → Audio",
+                _ => "",
+            },
+        }
+    }
+
+    pub fn sound(&self) -> Option<&Sound> {
+        match &self.action {
+            Action::Sound(sound) => Some(sound),
+            _ => None,
+        }
+    }
+
+    // Prefix matching keeps short commands like "eq" out of "sequencer".
+    fn rank(&self, query: &str, terms: &[&str]) -> Option<usize> {
+        if query.is_empty() || self.normalized == query {
+            return Some(0);
+        }
+        let mut rank = if self.normalized.starts_with(query) {
+            1
+        } else {
+            2
+        };
+        for term in terms {
+            let matches = |s: &str| {
+                s.split_whitespace().any(|w| w.starts_with(term))
+                    || (term.chars().count() > 3 && s.contains(term))
+            };
+            if !matches(&self.normalized) {
+                if !matches(&self.keywords) {
+                    return None;
+                }
+                rank = 3;
+            }
+        }
+        Some(rank)
+    }
+}
+
+pub(crate) struct Registry {
+    pub(super) entries: Vec<Entry>,
+    by_key: HashMap<String, usize>,
+    // Collected patches in existing projects refer to bank name and version.
+    by_bank: HashMap<String, Vec<usize>>,
+    categories: HashMap<Section, Vec<String>>,
+}
+
+pub(crate) fn bank_key(id: &str) -> String {
+    format!("bank-{id}")
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::from(Library { sounds: vec![] })
+    }
+}
+
+impl From<Library> for Registry {
+    fn from(library: Library) -> Self {
+        let mut entries: Vec<_> = BUILTINS
+            .iter()
+            .map(|b| Entry {
+                key: format!("add-{}", b.id),
+                name: b.name.into(),
+                section: b.section,
+                category: b.category.map(String::from),
+                description: b.description.into(),
+                glyph: b.glyph,
+                action: Action::Node(b.kind),
+                normalized: b.name.to_lowercase(),
+                keywords: b.aliases.into(),
+            })
+            .collect();
+
+        entries.reserve(library.sounds.len());
+        let mut by_bank = HashMap::with_capacity(library.sounds.len());
+        for sound in library.sounds {
+            let (glyph, family_aliases) = instrument_family(&sound.category);
+            by_bank
+                .entry(sound.name.clone())
+                .or_insert_with(Vec::new)
+                .push(entries.len());
+            entries.push(Entry {
+                key: bank_key(&sound.id),
+                name: sound.name.clone(),
+                section: Section::Instruments,
+                category: Some(sound.category.clone()),
+                description: format!(
+                    "{} · {}–{}",
+                    sound.name,
+                    pitch_name(sound.low),
+                    pitch_name(sound.high)
+                ),
+                glyph,
+                normalized: sound.name.to_lowercase(),
+                keywords: format!("{} {}", family_aliases, sound.aliases.join(" ")),
+                action: Action::Sound(Box::new(sound)),
+            });
+        }
+        let mut by_key = HashMap::with_capacity(entries.len());
+        let mut categories = HashMap::<_, Vec<_>>::new();
+        let mut seen = HashSet::new();
+        for (index, entry) in entries.iter_mut().enumerate() {
+            assert!(
+                by_key.insert(entry.key.clone(), index).is_none(),
+                "Duplicate browser key {}",
+                entry.key
+            );
+            entry.keywords = format!(
+                "{} {} {}",
+                entry.keywords,
+                entry.section.label(),
+                entry.category.as_deref().unwrap_or_default()
+            )
+            .to_lowercase();
+            if let Some(name) = &entry.category
+                && seen.insert((entry.section, name.as_str()))
+            {
+                categories
+                    .entry(entry.section)
+                    .or_default()
+                    .push(name.clone());
+            }
+        }
+        Self {
+            entries,
+            by_key,
+            by_bank,
+            categories,
+        }
+    }
+}
+
+impl Registry {
+    pub fn get(&self, key: &str) -> Option<&Entry> {
+        self.by_key.get(key).map(|&i| &self.entries[i])
+    }
+
+    pub fn has_sounds(&self) -> bool {
+        !self.by_bank.is_empty()
+    }
+
+    pub fn bank(&self, name: &str, version: &str) -> Option<&Sound> {
+        self.by_bank
+            .get(name)?
+            .iter()
+            .filter_map(|&i| self.entries[i].sound())
+            .find(|sound| sound.version == version)
+    }
+
+    pub fn sound(&self, id: &str) -> Option<&Sound> {
+        self.get(&bank_key(id))?.sound()
+    }
+
+    pub fn categories(&self, section: Section) -> &[String] {
+        self.categories.get(&section).map_or(&[], Vec::as_slice)
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Sort {
+    #[default]
+    Default,
+    Name,
+    Recent,
+}
+
+#[derive(Default, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Filter {
+    pub section: Option<Section>,
+    pub category: Option<String>,
+    pub sort: Sort,
+    pub sounds_only: bool,
+}
+
+impl Filter {
+    pub fn results(&self, registry: &Registry, query: &str, recent: &[String]) -> Vec<usize> {
+        let query = query.trim().to_lowercase();
+        let terms: Vec<_> = query.split_whitespace().collect();
+        let mut ranks: [Vec<usize>; 4] = Default::default();
+        for (i, entry) in registry.entries.iter().enumerate() {
+            if self.section.is_some_and(|s| s != entry.section)
+                || (self.sounds_only && entry.sound().is_none())
+                || (self.category.is_some() && self.category != entry.category)
+            {
+                continue;
+            }
+            if let Some(mut rank) = entry.rank(&query, &terms) {
+                // A section starts on a playable sound. The empty Instrument
+                // remains in its regular signal-flow position in All.
+                if query.is_empty()
+                    && self.section == Some(Section::Instruments)
+                    && entry.sound().is_none()
+                {
+                    rank = 1;
+                }
+                ranks[rank].push(i);
+            }
+        }
+        let mut rows = ranks.into_iter().flatten().collect::<Vec<_>>();
+        let entries = &registry.entries;
+        match self.sort {
+            Sort::Default => (),
+            Sort::Name => rows.sort_by(|&a, &b| entries[a].normalized.cmp(&entries[b].normalized)),
+            Sort::Recent => rows.sort_by_cached_key(|&i| {
+                recent
+                    .iter()
+                    .position(|key| key == &entries[i].key)
+                    .unwrap_or(usize::MAX)
+            }),
+        }
+        rows
+    }
+}
+
+pub(super) const KEYS: &str = "M2 5h20v14H2z M8.7 5v14M15.3 5v14 M7 5v7h3V5M14 5v7h3V5";
+pub(super) const WAVE: &str = "M2 12c4 0 3-8 7-8s2 16 6 16 3-8 7-8";
+
+// Optional icon and search vocabulary. Every new family works without this customization.
+fn instrument_family(category: &str) -> (&'static str, &'static str) {
+    match category {
+        "Guitar" => (
+            "M12 11l7-7 2 2-7 7c1 3-1 4-3 4-1 6-10 4-8-2 0-2 2-3 4-3 1-3 3-3 5-1z M7 16l1 1",
+            "gtr guitars strings",
+        ),
+        "Keys" => (KEYS, "keyboard"),
+        "Bass" => (ui::INST, "bass"),
+        "Mallets" => (ui::SIGNALS, "mallet"),
+        "Synth" => ("M2 16V7h7v10h6V7h7", "synthesizer"),
+        "Pads" => (WAVE, "pad"),
+        "Winds" => (
+            "M3 17q6-9 13-9l4-3v11l-4-3c-6 0-6 7-13 4z M8 10l-2-2m6 0-1-3",
+            "woodwind",
+        ),
+        "Drums" => (
+            "M3 9c0-4 18-4 18 0S3 13 3 9 M3 9v8c0 4 18 4 18 0V9 M6 18l3-6 3 7 3-7 3 6M13 8l8-6",
+            "percussion beat",
+        ),
+        _ => (ui::SCALE, ""),
+    }
+}
+
+struct Builtin {
+    id: &'static str,
+    name: &'static str,
+    kind: NodeKind,
+    section: Section,
+    category: Option<&'static str>,
+    aliases: &'static str,
+    description: &'static str,
+    glyph: &'static str,
+}
+
+// Stable IDs are persisted locally. Order defines the default view, independent
+// of search history and the numeric effect order in project files.
+const BUILTINS: &[Builtin] = &[
+    Builtin {
+        id: "osc",
+        name: "Oscillator",
+        kind: NodeKind::Oscillator,
+        section: Section::Sources,
+        category: None,
+        aliases: "pattern midi sequencer piano roll",
+        description: "Plays notes from a MIDI pattern.",
+        glyph: WAVE,
+    },
+    Builtin {
+        id: "arp",
+        name: "Arpeggiator",
+        kind: NodeKind::Arpeggiator,
+        section: Section::MidiFx,
+        category: None,
+        aliases: "arp arpeggio note processor",
+        description: "Plays chord notes in sequence.",
+        glyph: ui::ARP,
+    },
+    Builtin {
+        id: "inst",
+        name: "Empty Instrument",
+        kind: NodeKind::Instrument,
+        section: Section::Instruments,
+        category: None,
+        aliases: "blank sampler sfz",
+        description: "Choose a sound later or import SFZ.",
+        glyph: KEYS,
+    },
+    Builtin {
+        id: "eq",
+        name: "EQ",
+        kind: NodeKind::Effect(Effect::Eq),
+        section: Section::AudioFx,
+        category: Some("EQ & Filters"),
+        aliases: "equalizer equaliser tone",
+        description: "Boosts or cuts frequency bands.",
+        glyph: "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
+    },
+    Builtin {
+        id: "compressor",
+        name: "Compressor",
+        kind: NodeKind::Effect(Effect::Compressor),
+        section: Section::AudioFx,
+        category: Some("Dynamics"),
+        aliases: "comp compress",
+        description: "Reduces the level above a threshold.",
+        glyph: "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
+    },
+    Builtin {
+        id: "saturator",
+        name: "Saturator",
+        kind: NodeKind::Effect(Effect::Saturator),
+        section: Section::AudioFx,
+        category: Some("Distortion"),
+        aliases: "drive saturation dirt",
+        description: "Adds harmonics to the signal.",
+        glyph: "M2 17L6 6h4l4 12h4l4-11",
+    },
+    Builtin {
+        id: "delay",
+        name: "Delay",
+        kind: NodeKind::Effect(Effect::Delay),
+        section: Section::AudioFx,
+        category: Some("Time & Space"),
+        aliases: "echo",
+        description: "Repeats the signal as echoes.",
+        glyph: "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
+    },
+    Builtin {
+        id: "reverb",
+        name: "Reverb",
+        kind: NodeKind::Effect(Effect::Reverb),
+        section: Section::AudioFx,
+        category: Some("Time & Space"),
+        aliases: "room hall",
+        description: "Adds reflections and a decay tail.",
+        glyph: ui::SIGNALS,
+    },
+    Builtin {
+        id: "combiner",
+        name: "MIDI Combiner",
+        kind: NodeKind::MidiCombiner,
+        section: Section::Routing,
+        category: Some("MIDI routing"),
+        aliases: "merge join",
+        description: "Merges two MIDI streams.",
+        glyph: ui::COMBINER,
+    },
+    Builtin {
+        id: "splitter",
+        name: "Splitter",
+        kind: NodeKind::Splitter,
+        section: Section::Routing,
+        category: Some("Audio routing"),
+        aliases: "split",
+        description: "Separates an effect and the remainder.",
+        glyph: ui::SPLITTER,
+    },
+    Builtin {
+        id: "blender",
+        name: "Blender",
+        kind: NodeKind::Blender,
+        section: Section::Routing,
+        category: Some("Audio routing"),
+        aliases: "mix mixer sum",
+        description: "Sums audio from several inputs.",
+        glyph: ui::BLENDER,
+    },
+];

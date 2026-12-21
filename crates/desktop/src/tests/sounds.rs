@@ -25,7 +25,7 @@ fn setup(with_notes: bool) -> (Runtime<Workspace>, Id, Id) {
     p.nodes.extend([osc, arp, inst]);
     let mut rt = project_window(p);
     rt.update(|s, tx| {
-        s.files.library = Some(Library::bundled().unwrap());
+        s.files.registry = Library::bundled().unwrap().into();
         tx.instant()
     });
     rt.frame(0.);
@@ -58,7 +58,7 @@ fn the_instrument_picker_covers_all_families_filters_and_imports_sfz() {
         assert!(rt.find(&format!("sounds-{category}")).is_some());
     }
     assert!(rt.find("import-sfz").is_some());
-    click(&mut rt, "sounds-all");
+    click(&mut rt, "library-all-categories");
     key(&mut rt, rune::Key::Text("Sax".into()), rune::Mods::NONE);
     assert!(rt.find("bank-tenor-sax").is_some());
     assert!(rt.find("bank-fm-piano").is_none());
@@ -98,14 +98,7 @@ fn existing_notes_keep_their_octave_when_replacing_the_instrument() {
 fn drum_keys_show_real_hit_names_and_out_of_range_keys_stay_editable() {
     let (mut rt, id, instrument) = setup(false);
     assign(&mut rt, instrument, "Drums", "studio-kit");
-    let sound = rt
-        .state
-        .files
-        .library
-        .as_ref()
-        .unwrap()
-        .sound("studio-kit")
-        .unwrap();
+    let sound = rt.state.files.registry.sound("studio-kit").unwrap();
     let (&pitch, hit) = sound.hits.iter().next().unwrap();
     {
         let hint = rt.state.pitch_hints(id);

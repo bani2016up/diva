@@ -74,8 +74,8 @@ fn phrase() -> (Workspace, Id) {
     let voice = inst.id;
     p.nodes.extend([osc, inst]);
     let mut s = Workspace::for_project(p);
-    s.files.library = Some(Library::bundled().unwrap());
-    s.assign_sound(voice, "glass-keys");
+    s.files.registry = Library::bundled().unwrap().into();
+    s.assign_sound(crate::files::PatchTarget::Existing(voice), "glass-keys");
     (s, source)
 }
 

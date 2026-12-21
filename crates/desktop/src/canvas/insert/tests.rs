@@ -36,8 +36,8 @@ fn secondary_click_places_an_oscillator_pattern_and_placement_in_one_edit() {
     let mut rt = run_workspace();
     let camera = rt.state.canvas.camera();
     secondary_at(&mut rt, 408., 290.);
-    let [x, y, _, _] = rt.presented("menu").expect("Add node at click").0;
-    assert!((x - 408.).abs() <= 16. && (y - 290.).abs() <= 16.);
+    let [x, y, _, h] = rt.presented("menu").expect("Add node at click").0;
+    assert_eq!((x, y), (408., (683. - 8. - h).min(290.)));
     assert!(rt.find("add-master").is_none());
     click(&mut rt, "add-osc");
     let p = rt.state.project();
@@ -76,8 +76,8 @@ fn shift_a_captures_the_pointer_after_zoom_and_pan_not_the_menu_item_location() 
     assert!((camera.y - before_pan.y + 42.).abs() < 0.1);
     rt.pointer_move(442., 256.);
     shift_a(&mut rt);
-    let [x, y, _, _] = rt.presented("menu").expect("Shift+A opens Add node").0;
-    assert!((x - 442.).abs() <= 16. && (y - 256.).abs() <= 16.);
+    let [x, y, _, h] = rt.presented("menu").expect("Shift+A opens Add node").0;
+    assert_eq!((x, y), (442., (683. - 8. - h).min(256.)));
     let (u, v) = rt.find("add-reverb").unwrap();
     rt.pointer_move(u, v);
     click(&mut rt, "add-reverb");
@@ -107,15 +107,13 @@ fn shift_a_falls_back_to_the_canvas_center_without_a_current_canvas_pointer() {
 }
 
 #[test]
-fn toolbar_exposes_the_shortcut_and_keeps_automatic_placement_after_dismissal() {
+fn the_canvas_advertises_the_shortcut_and_dismissal_keeps_the_camera_and_project() {
     let mut rt = run_workspace();
     assert!(rt.a11y_json().contains("Shift+A"));
-    let (x, y) = rt.find("add").unwrap();
-    rt.pointer_move(x, y);
-    for _ in 0..25 {
-        rt.frame(0.05);
+    for key in ["add", "first", "next-instrument"] {
+        assert!(rt.find(key).is_none());
     }
-    assert!(rt.help_tooltip().unwrap().0.contains("Shift+A"));
+    assert!(rt.presented("blank-hint").is_some());
     click(&mut rt, "zoom-in");
     let camera = rt.state.canvas.camera();
     for escape in [true, false] {
@@ -132,10 +130,10 @@ fn toolbar_exposes_the_shortcut_and_keeps_automatic_placement_after_dismissal() 
         assert_eq!(rt.state.canvas.camera(), camera);
         assert!(!rt.state.session.can_undo());
     }
-    click(&mut rt, "add");
+    shift_a(&mut rt);
     click(&mut rt, "add-inst");
-    assert!(rt.state.canvas.manual.is_none());
-    assert_eq!(rt.state.project().nodes[1].x, 900.);
+    assert_eq!(rt.state.canvas.camera(), camera);
+    assert_eq!(rt.state.project().nodes[1].kind, NodeKind::Instrument);
 }
 
 #[test]
@@ -151,7 +149,8 @@ fn compact_canvas_keeps_the_chooser_and_new_node_above_transport() {
     let [_, top, width, height] = rt.presented("canvas").unwrap().0;
     secondary_at(&mut rt, width - 3., top + height - 8.);
     let [x, y, w, h] = rt.presented("menu").expect("menu near bottom corner").0;
-    assert!(x > width / 2. && y >= top && x + w <= width && y + h <= top + height);
+    assert_eq!(x + w, width - 8.);
+    assert!(x >= 0. && y >= top && y + h <= top + height);
     click(&mut rt, "add-eq");
     let id = rt.state.project().nodes[1].id;
     let [x, y, w, h] = rt.presented(&format!("node-{id}")).unwrap().0;
@@ -159,7 +158,7 @@ fn compact_canvas_keeps_the_chooser_and_new_node_above_transport() {
 }
 
 #[test]
-fn keyboard_only_add_navigates_the_same_order_as_the_toolbar() {
+fn keyboard_only_add_reveals_the_selected_result_and_keeps_search_focus() {
     let mut rt = application().headless_runtime((960., 520.), Env::new(true, 2.));
     rt.frame(0.);
     key(&mut rt, Key::Text("a".into()), Mods::SHIFT);
@@ -176,7 +175,12 @@ fn keyboard_only_add_navigates_the_same_order_as_the_toolbar() {
         .into_iter()
         .find(|e| e.key.as_deref() == Some("add-blender"))
         .unwrap();
-    assert!(item.focused && item.visible[3] >= 27.);
+    assert!(item.visible[3] >= 24., "{:?}", item.visible);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.focused && e.key.as_deref() == Some("library-search"))
+    );
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.project().nodes.len(), 2);
     assert_eq!(rt.state.project().nodes[1].kind, NodeKind::Blender);
@@ -453,12 +457,12 @@ fn accepting_a_canvas_pick_does_not_restore_an_unrelated_zoom_control() {
 }
 
 #[test]
-fn keyboard_focus_stays_inside_the_first_middle_and_last_canvas_choices() {
+fn keyboard_selection_marks_the_first_middle_and_last_builtin_rows() {
     for scale in [1., 2.] {
         let mut rt = application().headless_runtime((960., 520.), Env::new(true, scale));
         rt.frame(0.);
         shift_a(&mut rt);
-        for (index, key_name) in [(0, "add-osc"), (5, "add-reverb"), (10, "add-blender")] {
+        for (index, key_name) in [(0, "add-osc"), (5, "add-saturator"), (10, "add-blender")] {
             if index != 0 {
                 for _ in 0..5 {
                     key(&mut rt, Key::Down, Mods::NONE);
@@ -475,9 +479,10 @@ fn keyboard_focus_stays_inside_the_first_middle_and_last_canvas_choices() {
                 let rgb = pixels[(y * w + x) as usize];
                 rgb[..3].iter().max().unwrap() - rgb[..3].iter().min().unwrap() > 45
             };
-            for (x, y) in [(w / 2, 1), (w / 2, h - 2), (1, h / 2), (w - 2, h / 2)] {
-                assert!(contrast(x, y), "{key_name} at ({x},{y}) in {w}×{h}");
-            }
+            assert!(
+                contrast(scale as u32, h / 2),
+                "missing selection stripe for {key_name} in {w}×{h}"
+            );
         }
     }
 }

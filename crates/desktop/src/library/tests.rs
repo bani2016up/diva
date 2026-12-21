@@ -1,0 +1,328 @@
+use super::*;
+use crate::tests::{click, drag, key};
+use diva_library::Library;
+use rune::{Env, Mods, Runtime};
+
+#[test]
+fn each_supported_effect_has_one_entry_and_a_category_can_hold_distinct_nodes() {
+    let registry = Registry::default();
+    for fx in diva_domain::Effect::ALL {
+        let count = registry
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.section == Section::AudioFx
+                    && matches!(entry.action, Action::Node(kind) if kind == NodeKind::Effect(fx))
+            })
+            .count();
+        assert_eq!(count, 1, "{fx:?}");
+    }
+    let time = Filter {
+        section: Some(Section::AudioFx),
+        category: Some("Time & Space".into()),
+        ..Default::default()
+    };
+    let keys: Vec<_> = time
+        .results(&registry, "", &[])
+        .into_iter()
+        .map(|idx| registry.entries[idx].key.as_str())
+        .collect();
+    assert_eq!(keys, ["add-delay", "add-reverb"]);
+}
+
+#[test]
+fn short_commands_and_aliases_find_only_the_intended_entries() {
+    let registry = Registry::from(Library::bundled().unwrap());
+    for (query, expected) in [
+        ("EQ", "add-eq"),
+        ("arp", "add-arp"),
+        ("nyl", "bank-nylon-guitar"),
+        ("drive", "add-saturator"),
+        ("guitar jazz", "bank-jazz-guitar"),
+        ("classical", "bank-nylon-guitar"),
+        ("comp", "add-compressor"),
+    ] {
+        let rows = Filter::default().results(&registry, query, &[]);
+        let keys: Vec<_> = rows
+            .iter()
+            .map(|&i| registry.entries[i].key.as_str())
+            .collect();
+        assert_eq!(keys, [expected], "{query}");
+    }
+}
+
+fn workspace(size: (f32, f32)) -> Runtime<Workspace> {
+    let mut rt = crate::application_for(Workspace::demo("Blank canvas"))
+        .headless_runtime(size, Env::new(true, 1.));
+    rt.frame(0.);
+    rt
+}
+
+fn show(rt: &mut Runtime<Workspace>) {
+    key(rt, Key::Text("A".into()), Mods::SHIFT);
+    assert!(rt.find(SEARCH).is_some());
+}
+
+fn section(rt: &mut Runtime<Workspace>, digit: char) {
+    key(
+        rt,
+        Key::Command(digit),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+}
+
+fn active(rt: &Runtime<Workspace>) -> &str {
+    let b = rt.state.browser.as_ref().unwrap();
+    &rt.state.files.registry.entries[b.active().unwrap()].key
+}
+
+#[test]
+fn type_immediately_change_sections_broaden_the_search_and_confirm_only_once() {
+    let mut rt = workspace((1512., 982.));
+    show(&mut rt);
+    for (digit, expected) in [
+        ('1', "add-osc"),
+        ('2', "add-arp"),
+        ('3', "bank-upright-piano"),
+        ('4', "add-eq"),
+        ('5', "add-combiner"),
+        ('0', "add-osc"),
+    ] {
+        section(&mut rt, digit);
+        assert_eq!(active(&rt), expected);
+    }
+    for letter in ["e", "c", "h", "o"] {
+        key(&mut rt, Key::Text(letter.into()), Mods::NONE);
+    }
+    assert_eq!(active(&rt), "add-delay");
+    section(&mut rt, '3');
+    assert_eq!(rt.state.input.text, "echo");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(!rt.state.session.can_undo());
+    click(&mut rt, "library-expand");
+    assert_eq!(active(&rt), "add-delay");
+    click(&mut rt, "library-clear");
+    key(&mut rt, Key::Text("nonsense".into()), Mods::NONE);
+    assert!(rt.find("library-expand").is_none());
+    click(&mut rt, "library-reset");
+    section(&mut rt, '4');
+    click(&mut rt, "sounds-Time & Space");
+    key(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(active(&rt), "add-reverb");
+    key(&mut rt, Key::Up, Mods::NONE);
+    assert_eq!(active(&rt), "add-delay");
+    assert!(!rt.state.session.is_dirty());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.state.browser.is_none());
+    assert_eq!(rt.state.project().nodes.len(), 2);
+    assert_eq!(
+        rt.state.project().nodes[1].kind,
+        NodeKind::Effect(diva_domain::Effect::Delay)
+    );
+    show(&mut rt);
+    assert_eq!(active(&rt), "add-osc");
+    assert!(rt.state.input.text.is_empty());
+    click(&mut rt, "sort-name");
+    assert_eq!(active(&rt), "add-arp");
+    click(&mut rt, "sort-recent");
+    assert_eq!(active(&rt), "add-delay");
+    click(&mut rt, "sort-default");
+    assert_eq!(active(&rt), "add-osc");
+    click(&mut rt, "recent-add-delay");
+    assert_eq!(rt.state.project().nodes.len(), 3);
+    assert_eq!(rt.state.library_history.recent, ["add-delay"]);
+}
+
+#[test]
+fn unavailable_shortcuts_are_skipped_and_do_not_displace_current_results() {
+    let mut rt = workspace((1512., 982.));
+    rt.state.library_history = History {
+        pins: vec![
+            Pin::Entry("bank-removed".into()),
+            Pin::Category(Section::Instruments, "Gone".into()),
+        ],
+        recent: vec!["bank-removed".into(), "bank-fm-piano".into()],
+    };
+    show(&mut rt);
+    assert!(rt.find("pinned-bank-removed").is_none());
+    assert!(rt.find("pinned-Instruments-Gone").is_none());
+    assert!(rt.find("recent-bank-fm-piano").is_some());
+    assert_eq!(active(&rt), "add-osc");
+    click(&mut rt, "sort-recent");
+    assert_eq!(active(&rt), "bank-fm-piano");
+    key(&mut rt, Key::Escape, Mods::NONE);
+    show(&mut rt);
+    assert_eq!(active(&rt), "add-osc");
+}
+
+#[test]
+fn stars_pin_actual_choices_and_families_independently_of_order_and_filter() {
+    let mut rt = workspace((1512., 982.));
+    show(&mut rt);
+    click(&mut rt, "pin-add-eq");
+    section(&mut rt, '3');
+    click(&mut rt, "sounds-Guitar");
+    click(&mut rt, "pin-category");
+    click(&mut rt, "pin-bank-nylon-guitar");
+    assert!(rt.find("pinned-bank-nylon-guitar").is_some());
+    assert!(!rt.state.session.is_dirty());
+    key(&mut rt, Key::Escape, Mods::NONE);
+    show(&mut rt);
+    key(&mut rt, Key::Text("arp".into()), Mods::NONE);
+    click(&mut rt, "pinned-Instruments-Guitar");
+    assert_eq!(active(&rt), "bank-nylon-guitar");
+    assert!(rt.state.input.text.is_empty());
+    click(&mut rt, "pin-category");
+    assert!(rt.find("pinned-Instruments-Guitar").is_none());
+    click(&mut rt, "pinned-add-eq");
+    show(&mut rt);
+    assert!(rt.find("recent-add-eq").is_none());
+    click(&mut rt, "pin-add-eq");
+    assert!(rt.find("recent-add-eq").is_some());
+    assert_eq!(rt.state.session.revision(), 1);
+}
+
+#[test]
+fn a_tall_timeline_still_exposes_all_sections_and_the_last_instrument_family() {
+    let mut rt = workspace((960., 520.));
+    drag(&mut rt, "resize-timeline", 0., -180., false);
+    show(&mut rt);
+    for digit in [5, 4, 3] {
+        click(&mut rt, &format!("section-{digit}"));
+        assert_eq!(
+            rt.state.browser.as_ref().unwrap().filter.section,
+            Some(Section::ALL[digit - 1])
+        );
+    }
+    click(&mut rt, "sounds-Drums");
+    assert_eq!(
+        rt.state
+            .browser
+            .as_ref()
+            .unwrap()
+            .filter
+            .category
+            .as_deref(),
+        Some("Drums")
+    );
+    let [_, y, _, h] = rt.presented("menu").unwrap().0;
+    assert!(y + h <= rt.presented("transport").unwrap().0[1]);
+    assert!(rt.find(active(&rt)).is_some());
+}
+
+#[test]
+fn wheel_and_arrow_navigation_scroll_the_results_without_moving_the_canvas() {
+    let mut rt = workspace((1512., 982.));
+    let before = rt.state.canvas.camera();
+    show(&mut rt);
+    section(&mut rt, '3');
+    let (x, y) = rt.find(RESULTS).unwrap();
+    rt.pointer_move(x, y);
+    let mut e = rune::WheelEvent::new(0., -840.);
+    e.x = x;
+    e.y = y;
+    rt.wheel_event(e);
+    for _ in 0..15 {
+        rt.frame(0.03);
+    }
+    let visible = |rt: &Runtime<Workspace>, name: &str| {
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some(name) && e.visible[3] > 15.)
+    };
+    assert!(visible(&rt, "bank-studio-kit"));
+    assert!(!visible(&rt, "bank-upright-piano"));
+    click(&mut rt, "pin-bank-studio-kit");
+    assert!(rt.find("pinned-bank-studio-kit").is_some());
+    key(&mut rt, Key::Text("piano".into()), Mods::NONE);
+    assert!(visible(&rt, "bank-upright-piano"));
+    click(&mut rt, "library-clear");
+    for _ in 0..26 {
+        key(&mut rt, Key::Down, Mods::NONE);
+    }
+    let last = active(&rt).to_owned();
+    for _ in 0..15 {
+        rt.frame(0.03);
+    }
+    assert!(visible(&rt, &last), "{last}");
+    key(&mut rt, Key::Escape, Mods::NONE);
+    show(&mut rt);
+    assert!(visible(&rt, "add-osc"));
+    assert_eq!(rt.state.canvas.camera(), before);
+    assert!(!rt.state.session.is_dirty());
+}
+
+#[test]
+fn overflow_categories_are_reachable_by_mouse_and_pinned_shortcuts() {
+    let mut rt = workspace((1512., 982.));
+    let template = Library::bundled().unwrap().sounds.remove(0);
+    let mut catalog = Library { sounds: vec![] };
+    for n in 1..=16 {
+        let mut sound = template.clone();
+        sound.id = format!("custom-{n}");
+        sound.name = format!("Instrument {n}");
+        sound.category = format!("Family {n}");
+        catalog.sounds.push(sound);
+    }
+    rt.state.files.registry = catalog.into();
+    show(&mut rt);
+    section(&mut rt, '3');
+    click(&mut rt, "next-categories");
+    click(&mut rt, "sounds-Family 16");
+    assert_eq!(active(&rt), "bank-custom-16");
+    click(&mut rt, "pin-category");
+    click(&mut rt, "previous-categories");
+    click(&mut rt, "library-all-categories");
+    assert_eq!(active(&rt), "bank-custom-1");
+    key(&mut rt, Key::Escape, Mods::NONE);
+    show(&mut rt);
+    click(&mut rt, "pinned-Instruments-Family 16");
+    assert_eq!(active(&rt), "bank-custom-16");
+    for _ in 0..15 {
+        rt.frame(0.03);
+    }
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("sounds-Family 16") && e.visible[3] > 15.)
+    );
+}
+
+#[test]
+fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
+    let mut rt = workspace((1512., 982.));
+    let template = Library::bundled().unwrap().sounds.remove(0);
+    let mut catalog = Library { sounds: Vec::new() };
+    for n in 0..5000 {
+        let mut sound = template.clone();
+        sound.id = format!("custom-{n}");
+        sound.name = format!("Test {n}");
+        sound.aliases = vec![format!("alias{n}")];
+        sound.category = "Brass".into();
+        catalog.sounds.push(sound);
+    }
+    rt.state.files.registry = catalog.into();
+    show(&mut rt);
+    section(&mut rt, '3');
+    click(&mut rt, "sounds-Brass");
+    assert_eq!(rt.state.browser.as_ref().unwrap().results.len(), 5000);
+    assert_eq!(active(&rt), "bank-custom-0");
+    let mounted = rt
+        .elements()
+        .iter()
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("bank-custom-"))
+        })
+        .count();
+    assert!((1..100).contains(&mounted), "{mounted} mounted results");
+    key(&mut rt, Key::Text("alias4999".into()), Mods::NONE);
+    assert_eq!(active(&rt), "bank-custom-4999");
+    assert!(rt.find("bank-custom-4999").is_some());
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert!(!rt.state.session.is_dirty());
+}

@@ -15,6 +15,8 @@ const BACKGROUND: &str = "canvas-background";
 // background a sibling of the editors so unhandled clicks cannot bubble to it.
 pub(super) fn background([w, h]: [f32; 2]) -> El {
     el().key(BACKGROUND)
+        .role("group")
+        .label("Node canvas. Right-click or press Shift+A to add a node.")
         .absolute(0., 0.)
         .size(w, h)
         .on_pointer_move_local(|s: &mut Workspace, p, tx| {
@@ -24,7 +26,7 @@ pub(super) fn background([w, h]: [f32; 2]) -> El {
         .on_secondary_press_local(|s: &mut Workspace, p, tx| {
             let point = [p.x, p.y];
             if !p.pressing && s.can_insert(tx) && s.empty_canvas(point) {
-                s.add_menu(Some(point), tx);
+                s.open_library(point, tx);
             }
         })
 }
@@ -68,19 +70,18 @@ impl Workspace {
             .pointer
             .filter(|&p| tx.hovered() == Some(BACKGROUND) && self.empty_canvas(p))
             .unwrap_or([w / 2., h / 2.]);
-        self.add_menu(Some(point), tx);
-        tx.focus("add-osc", true);
+        self.open_library(point, tx);
         true
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Insertion {
+pub(crate) struct Insertion {
     center: [f32; 2],
 }
 
 impl Insertion {
-    pub(super) fn new(point: [f32; 2], canvas: &Canvas) -> Self {
+    pub(crate) fn new(point: [f32; 2], canvas: &Canvas) -> Self {
         Self {
             center: canvas.camera().world(point),
         }

@@ -13,6 +13,7 @@ use crate::layout::Layout;
 use crate::ui::*;
 pub(crate) use geometry::align_positions;
 use geometry::{Geometry, Rect};
+pub(crate) use insert::Insertion;
 pub use routing::source_title;
 use rune::{Cursor, El, Key, Phase, Shape, Tx, canvas};
 use std::cell::Cell;
@@ -127,12 +128,12 @@ impl Canvas {
             .toolbar()
             .child(
                 tool("select-tool", "Select (V)", POINTER, !self.pan_tool)
-                    .absolute(278., 6.)
+                    .absolute(156., 6.)
                     .on_press(|s: &mut Workspace| s.canvas.pan_tool = false),
             )
             .child(
                 tool("pan-tool", "Pan (H)", HAND, self.pan_tool)
-                    .absolute(310., 6.)
+                    .absolute(188., 6.)
                     .on_press(|s: &mut Workspace| s.canvas.pan_tool = true),
             )
             .child(
@@ -175,14 +176,14 @@ impl Canvas {
             );
         bar = bar.child(
             tool("search", "Find a node (⌘F)", SEARCH, false)
-                .absolute(348., 6.)
+                .absolute(226., 6.)
                 .on_press(Workspace::search),
         );
         if self.previous.is_some() && self.members.len() < 2 {
             bar = bar.child(
                 button("back-to-graph", "Back to graph (Esc)")
                     .size(132., 28.)
-                    .absolute(388., 6.)
+                    .absolute(266., 6.)
                     .child(label("Back to graph   Esc"))
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();

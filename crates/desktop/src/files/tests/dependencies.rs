@@ -11,7 +11,7 @@ fn draft() -> (Runtime<Workspace>, Id) {
     let node = Node::new(NodeKind::Instrument, "Lead", 312., 48.);
     let id = node.id;
     rt.update(|s, _| {
-        s.files.library = Some(Library::bundled().unwrap());
+        s.files.registry = Library::bundled().unwrap().into();
         assert!(s.apply(Command::AddNode(node)));
     });
     rt.frame(0.);
@@ -26,10 +26,116 @@ fn import(rt: &mut Runtime<Workspace>, id: Id, path: &Path) {
 }
 
 #[test]
+fn selecting_a_bank_adds_a_ready_instrument_at_the_captured_point_in_one_edit() {
+    let mut rt = run_workspace();
+    rt.state.files.registry = Library::bundled().unwrap().into();
+    let before = rt.state.session.snapshot();
+    let camera = rt.state.canvas.camera();
+    rt.pointer_move(370., 270.);
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    key(&mut rt, Key::Text("nyl".into()), Mods::NONE);
+    rt.pointer_move(690., 400.);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    drain(&mut rt);
+    let after = rt.state.session.snapshot();
+    assert_eq!(after.nodes.len(), 2, "{:?}", rt.state.notice);
+    let instrument = &after.nodes[1];
+    assert_eq!(instrument.kind, NodeKind::Instrument);
+    assert_eq!(instrument.name, "Nylon Guitar");
+    assert_eq!(instrument.patch.as_ref().unwrap().bank, instrument.name);
+    assert!(rt.state.files.ready());
+    let id = instrument.id;
+    let path = rt.state.files.dependencies.paths[&id].clone();
+    assert!(path.is_file());
+    assert_ne!(
+        path,
+        rt.state.files.registry.sound("nylon-guitar").unwrap().sfz
+    );
+    assert_eq!(rt.state.canvas.camera(), camera);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}")).unwrap().0;
+    assert!((x + w / 2. - 370.).abs() <= 6. * camera.zoom);
+    assert!((y + h / 2. - 270.).abs() <= 6. * camera.zoom);
+    assert_eq!(rt.state.session.revision(), 1);
+    click(&mut rt, "undo");
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), before);
+    assert!(!rt.state.session.can_undo());
+    assert!(rt.state.files.dependencies.paths.is_empty());
+    click(&mut rt, "redo");
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), after);
+    assert_eq!(rt.state.files.dependencies.paths[&id], path);
+
+    click(&mut rt, &format!("fit-node-{id}"));
+    click(&mut rt, &format!("sound-{id}"));
+    assert!(rt.find("recent-bank-nylon-guitar").is_some());
+    assert!(rt.find("section-4").is_none());
+    assert!(rt.find("add-inst").is_none());
+    let rev = rt.state.session.revision();
+    click(&mut rt, "recent-bank-nylon-guitar");
+    assert!(rt.state.files.worker.is_none());
+    assert_eq!(rt.state.session.revision(), rev);
+    click(&mut rt, &format!("sound-{id}"));
+    click(&mut rt, "sounds-Keys");
+    key(&mut rt, Key::Text("sax".into()), Mods::NONE);
+    click(&mut rt, "library-expand");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    drain(&mut rt);
+    assert_eq!(rt.state.session.revision(), rev + 1);
+    assert_eq!(rt.state.project().nodes.len(), 2);
+    assert_eq!(rt.state.bank(id).unwrap().id, "tenor-sax");
+    click(&mut rt, "undo");
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), after);
+}
+
+#[test]
+fn failed_or_stale_library_collection_creates_neither_a_node_nor_a_recent_choice() {
+    let mut rt = run_workspace();
+    let mut library = Library::bundled().unwrap();
+    let tmp = tempdir().unwrap();
+    library.sounds[0].sfz = tmp.path().join("Missing.sfz");
+    let missing = library.sounds[0].name.clone();
+    rt.state.files.registry = library.into();
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    key(&mut rt, Key::Text(missing), Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    drain(&mut rt);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .unwrap()
+            .contains("Import failed")
+    );
+    assert!(!rt.state.session.can_undo());
+    // Change the song before Rune can poll even a very fast worker.
+    rt.update(|s, _| {
+        let node = Node::new(NodeKind::Instrument, "Nylon Guitar", 312., 48.);
+        s.assign_sound(PatchTarget::New(Box::new(node)), "nylon-guitar");
+        assert!(s.files.worker.is_some());
+        assert!(!s.session.can_undo());
+        assert!(s.apply(Command::SetTempo(142.)));
+    });
+    drain(&mut rt);
+    assert!(rt.state.notice.as_deref().unwrap().contains("changed"));
+    assert_eq!(rt.state.project().bpm, 142.);
+    assert_eq!(rt.state.project().nodes.len(), 1);
+    assert!(rt.state.files.dependencies.paths.is_empty());
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    assert!(rt.find("library-search").is_some());
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|e| !e.key.as_deref().is_some_and(|k| k.starts_with("recent-")))
+    );
+}
+
+#[test]
 fn patch_change_is_one_undoable_command_and_failed_or_stale_preflight_keeps_the_old_graph() {
     let (mut rt, id) = draft();
     let original = rt.state.session.snapshot();
-    rt.update(|s, _| s.assign_sound(id, "studio-kit"));
+    rt.update(|s, _| s.assign_sound(PatchTarget::Existing(id), "studio-kit"));
     drain(&mut rt);
     assert!(rt.state.files.ready());
     let with_kit = rt.state.session.snapshot();
@@ -39,14 +145,7 @@ fn patch_change_is_one_undoable_command_and_failed_or_stale_preflight_keeps_the_
     assert!(path.is_file());
     assert_ne!(
         path,
-        rt.state
-            .files
-            .library
-            .as_ref()
-            .unwrap()
-            .sound("studio-kit")
-            .unwrap()
-            .sfz
+        rt.state.files.registry.sound("studio-kit").unwrap().sfz
     );
     rt.update(|s, _| s.history(false));
     drain(&mut rt);
@@ -65,7 +164,7 @@ fn patch_change_is_one_undoable_command_and_failed_or_stale_preflight_keeps_the_
     assert!(rt.state.files.ready());
     assert_eq!(rt.state.files.dependencies.paths[&id], path);
     rt.update(|s, _| {
-        s.assign_sound(id, "lately-bass");
+        s.assign_sound(PatchTarget::Existing(id), "lately-bass");
         assert!(s.apply(Command::SetTempo(142.)));
     });
     drain(&mut rt);
@@ -86,9 +185,7 @@ fn missing_and_corrupt_assets_are_visible_and_locate_rechecks_each_copy() {
     let sample = rt
         .state
         .files
-        .library
-        .as_ref()
-        .unwrap()
+        .registry
         .sound("studio-kit")
         .unwrap()
         .sfz

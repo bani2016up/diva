@@ -26,10 +26,9 @@ fn headless_startup_keeps_the_three_collected_banks_alive() {
     assert!(s.files.project.root().is_none());
     assert_eq!(s.files.dependencies.paths.len(), 3);
     assert!(s.files.dependencies.paths.values().all(|p| p.is_file()));
-    assert_eq!(
-        s.files.library.unwrap().sounds.len(),
-        Library::bundled().unwrap().sounds.len()
-    );
+    for bank in Library::bundled().unwrap().sounds {
+        assert_eq!(s.files.registry.sound(&bank.id).unwrap().sfz, bank.sfz);
+    }
     assert!(!s.session.is_dirty());
 }
 

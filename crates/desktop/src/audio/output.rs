@@ -123,6 +123,7 @@ impl Workspace {
 
     pub fn open_output(&mut self, tx: &mut Tx) {
         if self.files.active_modal()
+            || self.browser.is_some()
             || tx.text_focused()
             || self.prompt.is_some()
             || self.output.applying

@@ -6,7 +6,7 @@ mod movement;
 #[test]
 fn first_oscillator_is_ready_for_notes_and_undo_removes_the_entire_edit() {
     let mut rt = run_workspace();
-    click(&mut rt, "first");
+    add_at(&mut rt, "osc", 350., 320.);
     let p = rt.state.project();
     let osc = p.nodes.last().unwrap();
     assert_eq!(osc.kind, NodeKind::Oscillator);
@@ -15,26 +15,30 @@ fn first_oscillator_is_ready_for_notes_and_undo_removes_the_entire_edit() {
     let slice = p.active_placement(osc.id, Time::ZERO).unwrap();
     assert_eq!(slice.pattern, p.patterns[0].id);
     assert_eq!(slice.duration, Time::ONE);
-    assert!(rt.find("first").is_none());
-    click(&mut rt, "next-instrument");
+    assert!(rt.presented("blank-hint").is_none());
+    assert!(rt.find("next-instrument").is_none());
+    add_at(&mut rt, "inst", 810., 320.);
     assert_eq!(
         rt.state.project().nodes.last().unwrap().kind,
         NodeKind::Instrument
     );
     assert_eq!(rt.state.project().placements.len(), 1);
-    assert!(rt.find("next-instrument").is_none());
     click(&mut rt, "undo");
     click(&mut rt, "undo");
     let p = rt.state.project();
     assert_eq!(p.nodes.len(), 1);
     assert!(p.patterns.is_empty() && p.placements.is_empty());
-    assert!(rt.find("first").is_some());
+    click(&mut rt, "fit-canvas");
+    assert!(rt.presented("blank-hint").is_some());
 }
 
 #[test]
 fn add_menu_places_every_supported_kind_without_covering_another_node() {
     use NodeKind as K;
     let mut rt = run_workspace();
+    for _ in 0..4 {
+        click(&mut rt, "zoom-out");
+    }
     for (key, kind) in [
         ("osc", K::Oscillator),
         ("combiner", K::MidiCombiner),
@@ -50,9 +54,7 @@ fn add_menu_places_every_supported_kind_without_covering_another_node() {
         ("osc", K::Oscillator),
         ("inst", K::Instrument),
     ] {
-        click(&mut rt, "add");
-        assert!(rt.find("add-master").is_none());
-        click(&mut rt, &format!("add-{key}"));
+        add_at(&mut rt, key, 510., 320.);
         let node = rt.state.project().nodes.last().unwrap();
         assert_eq!(node.kind, kind);
         assert_eq!((node.x % 12., node.y % 12.), (0., 0.));
@@ -79,7 +81,7 @@ fn add_menu_places_every_supported_kind_without_covering_another_node() {
 #[test]
 fn node_menu_renames_and_deletes_without_losing_pattern_catalog_or_master() {
     let mut rt = run_workspace();
-    click(&mut rt, "first");
+    add_at(&mut rt, "osc", 350., 320.);
     let id = rt.state.project().nodes[1].id;
     let header = format!("header-{id}");
     secondary(&mut rt, &header);
@@ -136,7 +138,6 @@ fn drag_preview_and_escape_leave_the_committed_node_and_camera_intact() {
 fn dark_glyphs_keep_readable_contrast_on_hover_and_press() {
     let mut low = Vec::new();
     for target in [
-        "first",
         "play",
         "pause",
         "prompt-ok",
@@ -154,7 +155,7 @@ fn dark_glyphs_keep_readable_contrast_on_hover_and_press() {
             }
             "audio-apply" => click(&mut rt, "output-status"),
             "Mute" => {
-                click(&mut rt, "first");
+                add_at(&mut rt, "osc", 350., 320.);
                 let id = rt.state.project().nodes[1].id;
                 key = format!("lane-Mute-{id}");
                 click(&mut rt, &key);

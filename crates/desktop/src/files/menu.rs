@@ -115,6 +115,7 @@ impl Workspace {
 
     fn file_action(&mut self, action: Action, tx: &mut Tx) {
         if self.files.active_modal()
+            || self.browser.is_some()
             || self.output.active_modal()
             || self.prompt.is_some()
             || tx.text_focused()
