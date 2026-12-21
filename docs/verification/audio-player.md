@@ -24,6 +24,7 @@ cargo test --locked --offline -p diva-desktop -- audio_player
 | File changes | [Live controller test](../../crates/engine/src/live/control.rs) replaces a file at its original path. Different bytes fail even at the same length. An identical copy passes while a second recording retains its buffer. |
 | Failed preparation | [Mailbox tests](../../crates/desktop/src/audio/tests/preparation.rs) replace an unplaced WAV after opening, then select that recording. Check that Play, resume and audition stay blocked until preparation succeeds. Exercise Recheck and preserve playback during a failed live edit. |
 | Relocation | [Storage tests](../../crates/storage/tests/audio_player.rs) use two identically named WAV files. Save As, move the folder, reopen and inspect samples in full and partial WAV exports. |
+| Missing recording | Reopen a project with a missing WAV. Close Dependencies and inspect its stored Offset. Edit Window, undo, redo and save. Use Locate and check that direct offset entry returns with the edited window intact. |
 | Native interaction | [Rune tests](../../crates/desktop/src/files/tests/audio_player.rs) drive the Library, file dialogs, row, waveform, numeric prompts and history. They also render a selected FLAC window to WAV and repeat takes ending on a grid boundary or one frame later. |
 | Fractional boundaries | Click and draw a range in either direction next to a fractional edge. Fit a full recording or stop at the next placement. Drag either edge past the minimum window. An unrepresentable result leaves the previous revision intact. |
 

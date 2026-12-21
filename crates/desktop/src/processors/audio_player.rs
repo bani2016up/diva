@@ -10,8 +10,10 @@ use crate::{
     ui::*,
 };
 use diva_domain::{AudioPlacement, Command, Node, Param, Target};
-use rune::{El, Tx, el};
+use rune::{El, Tx, col, el};
 use std::time::Duration;
+
+const OFFLINE_OFFSET: &str = "Locate the recording to edit Offset.";
 
 fn nanos(seconds: f64) -> Option<u64> {
     Duration::try_from_secs_f64(seconds)
@@ -58,37 +60,55 @@ impl Workspace {
                 .get(&take)
                 .map(|wave| (take, wave.info))
         });
-        if let Some((take, info)) = info {
+        let seconds = if let Some((take, info)) = info {
             let seconds = info.frames as f64 / f64::from(info.sample_rate);
             body = body.child(
                 self.source_region(node, take, selected, width, seconds)
                     .absolute(8., 68.),
             );
-            if let Some(p) = selected {
-                body = body.child(self.source_fields(p, width, seconds).absolute(8., 156.));
-            } else {
+            if selected.is_none() {
                 body = body.child(
                     small(format!(
                         "{seconds:.3} s  ·  {} Hz  ·  Draw on this row to place audio",
                         info.sample_rate
                     ))
+                    .key(format!("recording-info-{id}"))
                     .w(width)
                     .absolute(8., 164.)
                     .color(rgb(MUTED)),
                 );
             }
+            Some(seconds)
         } else {
             let message = if recording.is_some() {
                 "Recording unavailable"
             } else {
                 "Import WAV or FLAC, then draw on this row."
             };
+            let mut placeholder = col()
+                .key(format!("recording-placeholder-{id}"))
+                .absolute(8., 68.)
+                .size(width, if selected.is_some() { 82. } else { 116. })
+                .fill(rgb(WELL))
+                .center()
+                .gap(4.)
+                .child(label(message).color(rgb(MUTED)));
+            if selected.is_some() {
+                placeholder = placeholder.child(
+                    small(OFFLINE_OFFSET)
+                        .key(format!("offset-help-{id}"))
+                        .color(rgb(MUTED)),
+                );
+            }
+            body = body.child(placeholder);
+            None
+        };
+        // Offset and Window belong to the placement, even without audio.
+        if let Some(p) = selected {
             body = body.child(
-                el().absolute(8., 68.)
-                    .size(width, 116.)
-                    .fill(rgb(WELL))
-                    .center()
-                    .child(label(message).color(rgb(MUTED))),
+                self.source_fields(p, width, seconds)
+                    .key(format!("recording-fields-{id}"))
+                    .absolute(8., 156.),
             );
         }
         let half = (width - 12.) / 2.;
@@ -118,25 +138,26 @@ impl Workspace {
         });
     }
 
-    fn source_fields(&self, p: &AudioPlacement, w: f32, seconds: f64) -> El {
+    fn source_fields(&self, p: &AudioPlacement, w: f32, seconds: Option<f64>) -> El {
         let id = p.id;
         let start = p.start;
-        let source = p.offset_seconds();
+        let source = Duration::from_nanos(p.offset_nanos);
         let length = p.duration;
         let duration = length.as_f64() * self.project().seconds_per_bar();
-        let initial = format!("{source:.9}")
+        let initial = format!("{}.{:09}", source.as_secs(), source.subsec_nanos())
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned();
-        el().size(w, 28.)
-            .child(
-                button(
-                    format!("source-offset-{}", p.player),
-                    format!("Source offset in seconds · {seconds:.3} s recording"),
-                )
-                .size(146., 28.)
+        let title = seconds.map_or_else(
+            || format!("Offset {initial} s · {OFFLINE_OFFSET}"),
+            |s| format!("Source offset in seconds · {s:.3} s recording"),
+        );
+        let offset = button(format!("source-offset-{}", p.player), title)
+            .size(146., 28.)
+            .child(label(format!("Offset {initial} s")).w(134.));
+        let offset = if let Some(seconds) = seconds {
+            offset
                 .fill(rgb(RAISED))
-                .child(label(format!("Offset {initial} s")).w(134.))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     s.edit_placement_field(
                         "Source offset in seconds",
@@ -157,35 +178,35 @@ impl Workspace {
                             }
                         },
                     )
-                }),
+                })
+        } else {
+            offset.fill(rgb(WELL)).disabled(true)
+        };
+        el().size(w, 28.).child(offset).child(
+            button(
+                format!("window-duration-{}", p.player),
+                "Playback window in bars",
             )
-            .child(
-                button(
-                    format!("window-duration-{}", p.player),
+            .absolute(154., 0.)
+            .size(w - 154., 28.)
+            .fill(rgb(RAISED))
+            .child(label(format!("Window {} bars · {duration:.3} s", decimal(length))).w(w - 166.))
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                s.edit_placement_field(
                     "Playback window in bars",
+                    decimal(length),
+                    tx,
+                    move |s, input| {
+                        if let Some(end) =
+                            positive_bars(input).and_then(|bars| start.checked_add(bars).ok())
+                        {
+                            s.apply(Command::Trim(id, start, end));
+                        } else {
+                            s.notice = Some("Enter a positive number of bars.".into());
+                        }
+                    },
                 )
-                .absolute(154., 0.)
-                .size(w - 154., 28.)
-                .fill(rgb(RAISED))
-                .child(
-                    label(format!("Window {} bars · {duration:.3} s", decimal(length))).w(w - 166.),
-                )
-                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                    s.edit_placement_field(
-                        "Playback window in bars",
-                        decimal(length),
-                        tx,
-                        move |s, input| {
-                            if let Some(end) =
-                                positive_bars(input).and_then(|bars| start.checked_add(bars).ok())
-                            {
-                                s.apply(Command::Trim(id, start, end));
-                            } else {
-                                s.notice = Some("Enter a positive number of bars.".into());
-                            }
-                        },
-                    )
-                }),
-            )
+            }),
+        )
     }
 }

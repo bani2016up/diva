@@ -294,7 +294,10 @@ Select a placement and click **Edit** to center the Oscillator. Its piano roll s
 
 Confirming **Offset** or **Window** without changing the displayed text preserves the exact value and leaves Undo history untouched.
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
-Every clip displays its portion of the waveform. The empty remainder of a short file stays silent.
+Each verified recording shows its portion of the waveform. The empty remainder of a short file stays silent.
+If a recording is missing or damaged, select its placement to see the stored **Offset** and edit **Window** in bars.
+Direct offset entry requires the verified file duration. Use **Project → Dependencies → Locate** or restore the original copy and choose **Recheck**.
+Repairing the file preserves the placement and its edits.
 Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
 
 ### Place a pattern

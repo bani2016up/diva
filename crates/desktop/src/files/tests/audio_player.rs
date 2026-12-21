@@ -832,3 +832,111 @@ fn audio_player_revealed_loop_right_drag_keeps_the_restored_start() {
     click(&mut rt, "undo");
     assert_eq!(rt.state.session.snapshot(), old);
 }
+
+fn recording_shortcut(rt: &mut Runtime<Workspace>, letter: char) {
+    key(rt, Key::Command(letter), Mods::CMD);
+}
+
+fn disabled(rt: &Runtime<Workspace>, key: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+        .disabled
+}
+
+#[test]
+fn audio_player_missing_wav_keeps_offset_visible_and_window_editable_until_locate() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let (mut original, player) = draft();
+    import(&mut original, player, &source);
+    let asset = original.state.project().assets[0].clone();
+    let clip = draw(&mut original, player, asset.id, 1., 1.);
+    let offset = format!("source-offset-{player}");
+    let window = format!("window-duration-{player}");
+    click(&mut original, &offset);
+    enter(&mut original, "0.123456789");
+    click(&mut original, &window);
+    enter(&mut original, "1.125001");
+    // A saved placement can be trimmed far beyond the file into silence.
+    let mut silent = diva_domain::AudioPlacement::new(player, asset.id, Time::bars(5), Time::ONE);
+    silent.offset_nanos = u64::MAX;
+    let silent_id = silent.id;
+    original.update(|s, _| assert!(s.apply(Command::AddAudioPlacement(silent))));
+
+    let dir = tempdir().unwrap();
+    let mut files = original.state.files.project.clone();
+    files
+        .save_as(original.state.project(), dir.path(), "Missing WAV")
+        .unwrap();
+    let root = files.root().unwrap();
+    fs::remove_file(root.join(&asset.path)).unwrap();
+    let mut rt = run_workspace();
+    recording_shortcut(&mut rt, 'o');
+    rt.resolve_file_dialog(Some(root.to_owned())).unwrap();
+    drain(&mut rt);
+    assert!(rt.find(&format!("locate-{}", asset.id)).is_some());
+    click(&mut rt, "file-close");
+    click(&mut rt, &format!("fit-node-{player}"));
+    rt.enable_key_warnings();
+    click(&mut rt, &format!("clip-{silent_id}"));
+    for warning in rt.key_warnings().unwrap() {
+        assert!(!warning.contains(&format!("/node-{player}/")), "{warning}");
+    }
+    assert!(disabled(&rt, &offset));
+    assert!(rt.a11y_json().contains("Offset 18446744073.709551615 s"));
+    click(&mut rt, &format!("clip-{clip}"));
+    assert_eq!(rt.state.selected, [clip]);
+    assert!(rt.find(&format!("waveform-{player}")).is_none());
+    assert!(disabled(&rt, &offset));
+    assert!(!disabled(&rt, &window));
+    for label in [
+        "Offset 0.123456789 s",
+        "Window 1.125001 bars · 2.250 s",
+        "Locate the recording to edit Offset.",
+    ] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(label)),
+            "missing {label}"
+        );
+    }
+    let before = rt.state.session.snapshot();
+    confirm_unchanged(&mut rt, &window);
+    click(&mut rt, &window);
+    enter(&mut rt, "2.375001");
+    let next = rt.state.project().audio_placement(clip).unwrap();
+    assert_eq!((next.recording, next.offset_nanos), (asset.id, 123_456_789));
+    assert_eq!(next.duration, Time::new(2_375_001, 1_000_000));
+    let edited = rt.state.session.snapshot();
+    assert!(!rt.state.files.ready());
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, "redo");
+    recording_shortcut(&mut rt, 's');
+    drain(&mut rt);
+    assert_eq!(ProjectFiles::open(root).unwrap().1, *edited);
+    assert!(rt.find("file-dependencies").is_some());
+    click(&mut rt, &format!("locate-{}", asset.id));
+    rt.resolve_file_dialog(Some(source)).unwrap();
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), edited);
+    for warning in rt.key_warnings().unwrap() {
+        assert!(!warning.contains(&format!("/node-{player}/")), "{warning}");
+    }
+    assert!(rt.state.files.ready());
+    assert!(rt.find(&format!("waveform-{player}")).is_some());
+    assert!(!disabled(&rt, &offset));
+    click(&mut rt, &offset);
+    enter(&mut rt, "0.02");
+    assert_eq!(
+        rt.state
+            .project()
+            .audio_placement(clip)
+            .unwrap()
+            .offset_nanos,
+        20_000_000
+    );
+}
