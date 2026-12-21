@@ -1,4 +1,6 @@
 //! The local sound catalog and reference songs supplied with Diva.
+mod night_drive;
+mod song;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
