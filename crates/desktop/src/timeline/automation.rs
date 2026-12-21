@@ -209,7 +209,12 @@ impl Workspace {
             }
         }
         plot = plot.child(canvas(guides).absolute(0., 0.).size(axis.width, PLOT));
-        for (point, (x, y, side)) in curve.points.iter().zip(handles) {
+        // A completely packed lane can exhaust the local search. Jump sides
+        // also have a list editor, so keep ordinary points on top for hit tests.
+        let points = curve.points.iter().zip(handles.iter().copied());
+        let jumps = points.clone().filter(|(_, handle)| !handle.2.is_empty());
+        let singles = points.filter(|(_, handle)| handle.2.is_empty());
+        for (point, (x, y, side)) in jumps.chain(singles) {
             let location = point.id;
             let description = format!(
                 "{side}Bar {} · {}",
@@ -307,11 +312,15 @@ impl Workspace {
             }
             let delta = axis.snapped(d.dx);
             let time = (original.time + delta).clamp(Time::ZERO, axis.length);
-            let ratio = normalized(spec, original.value) - d.dy / PLOT;
-            if d.press_mods().alt && !target.param().stepped() {
-                Command::InsertPoint(target, time, scaled(spec, ratio))
+            let value = if d.dy == 0. {
+                original.value
             } else {
-                Command::MovePoint(target, id, time, scaled(spec, ratio))
+                scaled(spec, normalized(spec, original.value) - d.dy / PLOT)
+            };
+            if d.press_mods().alt && !target.param().stepped() {
+                Command::InsertPoint(target, time, value)
+            } else {
+                Command::MovePoint(target, id, time, value)
             }
         } else {
             let time = axis.snapped(d.x).clamp(Time::ZERO, axis.length);

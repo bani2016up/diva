@@ -513,3 +513,68 @@ fn vertical_jump_lets_the_user_choose_an_endpoint_when_the_whole_lane_is_full() 
     click(&mut rt, "undo");
     assert_eq!(rt.state.project().curves[0].points[2].id, second);
 }
+
+#[test]
+fn vertical_jump_horizontal_drag_keeps_exact_values_inside_and_beyond_a_snap_cell() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    let cid = add(&mut rt, id, Param::SaturatorMix);
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetPoint(target, Time::ONE, 50.),
+            Command::InsertPoint(target, Time::ONE, 0.)
+        ])));
+        tx.instant();
+    });
+    rt.frame(0.);
+    let first = rt.state.project().curves[0].points[1].id;
+    let handle = format!("point-{first}");
+    click(&mut rt, &format!("curve-menu-{cid}"));
+    click(&mut rt, "jump-endpoints");
+    click(&mut rt, &format!("endpoint-{first}"));
+    click(&mut rt, "set-endpoint");
+    enter(&mut rt, "50.4");
+    let revision = rt.state.session.revision();
+    drag(&mut rt, &handle, 4., 0., false);
+    assert_eq!(rt.state.project().curves[0].points[1].value, 50.4);
+    assert_eq!(rt.state.session.revision(), revision);
+    drag(&mut rt, &handle, -10., 0., false);
+    let moved = &rt.state.project().curves[0].points[1];
+    assert_eq!(moved.time, Time::new(3, 4));
+    assert_eq!(moved.value, 50.4);
+}
+
+#[test]
+fn vertical_jump_never_hides_an_existing_point_in_a_full_neighborhood() {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Full neighborhood");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    lane.points[0].value = 88.;
+    let mut points = vec![(1, 12.), (2, 50.), (4, 50.), (4, 40.)];
+    for k in [8, 16, 24, 32] {
+        points.extend([(k - 1, 88.), (k, 50.), (k + 1, 12.)]);
+    }
+    lane.points.extend(
+        points
+            .into_iter()
+            .map(|(i, v)| Point::new(Time::new(i, 8), v)),
+    );
+    let ordinary = lane.points[2].id;
+    let incoming = lane.points[3].id;
+    p.curves.push(lane);
+    let mut rt = crate::application_for(Workspace::for_project(p)).headless_runtime(
+        (964., 670.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    secondary(&mut rt, &format!("point-{ordinary}"));
+    let points = &rt.state.project().curves[0].points;
+    assert!(!points.iter().any(|p| p.id == ordinary));
+    assert!(points.iter().any(|p| p.id == incoming));
+}
