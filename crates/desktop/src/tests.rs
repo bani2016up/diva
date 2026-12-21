@@ -331,3 +331,28 @@ mod processors;
 pub(crate) mod retained;
 mod sounds;
 mod splitter;
+
+#[test]
+fn the_native_window_controls_cannot_cover_project_or_fit() {
+    for size in [(1512., 982.), (960., 520.)] {
+        let mut rt = application().headless_runtime(
+            size,
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+        rt.frame(0.);
+        let inset = rt.chrome_insets();
+        let [left, _, _, _] = rt.presented("project").unwrap().0;
+        let [right, _, w, _] = rt.presented("fit-canvas").unwrap().0;
+        assert!(
+            left >= inset.leading,
+            "Project at {left} lies under native window controls ending at {}",
+            inset.leading
+        );
+        assert!(right + w <= size.0 - inset.trailing);
+        click(&mut rt, "project");
+        assert!(rt.find("project-open").is_some());
+    }
+}

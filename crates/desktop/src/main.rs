@@ -220,6 +220,11 @@ fn application() -> App<Workspace> {
         poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
     })
+    .chrome(rune::Chrome {
+        full_size_content: false,
+        ..Default::default()
+    })
+    .color_scheme(rune::ColorScheme::Dark)
     .menu_item(
         rune::MenuItem::new("Audio Settings…", Workspace::open_output)
             .id("audio-settings")
