@@ -246,3 +246,48 @@ fn autosave_retries_retention_after_publication_without_writing_duplicate_snapsh
     assert!(files.autosave(&p, 1, || false).unwrap().is_none());
     assert_eq!(files.autosaves(p.id).unwrap(), vec![newest]);
 }
+
+#[test]
+fn autosave_does_not_use_an_unrelated_filename_as_a_committed_save_sequence() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.name = "A".into();
+    let a = files.autosave(&p, 2, || false).unwrap().unwrap();
+    for (n, data) in [
+        (u64::MAX, Vec::new()),
+        (u64::MAX - 1, fs::read(&a.path).unwrap()),
+    ] {
+        let path = a.path.with_file_name(format!(
+            "Diva-{}-{n:020}-00000000000000000000.diva.json",
+            p.id
+        ));
+        fs::write(&path, data).unwrap();
+    }
+    assert!(files.autosave(&p, 2, || false).unwrap().is_none());
+    p.name = "B".into();
+    files.save(&p).unwrap();
+    p.name = "C".into();
+    let c = files.autosave(&p, 1, || false).unwrap().unwrap();
+    assert_eq!(c.sequence, a.sequence + 2);
+    assert!(!a.path.exists());
+    assert_eq!(fs::read_dir(c.path.parent().unwrap()).unwrap().count(), 3);
+}
+
+#[test]
+fn autosave_retry_retention_does_not_publish_a_clean_manual_revision() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    let manual = files.root().unwrap().join(MANIFEST);
+    let bytes = fs::read(&manual).unwrap();
+    p.name = "A".into();
+    files.autosave(&p, 2, || false).unwrap();
+    p.name = "B".into();
+    let b = files.autosave(&p, 2, || false).unwrap().unwrap();
+    assert!(files.retry_retention(0).is_err());
+    assert_eq!(files.autosaves(p.id).unwrap().len(), 2);
+    files.retry_retention(1).unwrap();
+    assert_eq!(files.autosaves(p.id).unwrap(), vec![b]);
+    assert_eq!(fs::read(manual).unwrap(), bytes);
+}

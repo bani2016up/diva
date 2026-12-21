@@ -179,3 +179,40 @@ fn autosave_is_driven_by_rune_and_respects_the_configured_interval_without_user_
         "Take two"
     );
 }
+
+#[test]
+fn autosave_applies_lower_retention_even_without_a_new_edit() {
+    let (_dir, mut rt) = project();
+    rt.update(|s, _| {
+        s.apply(Command::RenameProject("Take one".into()));
+    });
+    tick(&mut rt, 300.);
+    rt.update(|s, _| {
+        s.apply(Command::RenameProject("Take two".into()));
+    });
+    tick(&mut rt, 600.);
+    assert_eq!(copies(&rt), 2);
+    let latest = rt
+        .state
+        .files
+        .project
+        .autosaves(rt.state.project().id)
+        .unwrap()[0]
+        .clone();
+    rt.update(|s, _| {
+        s.files.autosave.configure(AutosaveSettings {
+            minutes: 5,
+            keep: 1,
+        })
+    });
+    tick(&mut rt, 601.);
+    tick(&mut rt, 901.);
+    assert_eq!(
+        rt.state
+            .files
+            .project
+            .autosaves(rt.state.project().id)
+            .unwrap(),
+        vec![latest]
+    );
+}

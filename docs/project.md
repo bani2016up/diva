@@ -93,12 +93,14 @@ A manual Save or Save As takes precedence over pending automatic work. Successfu
 `saveSequence` orders manual and automatic publications together. `savedAtMs` is the Unix time in milliseconds.
 These optional file fields default to zero for legacy documents. They stay outside the editable model and Undo history.
 The snapshot filename includes the project ID and both numbers, padded to 20 decimal digits.
+Diva verifies the project and both numbers in the file before using it to order or remove snapshots.
 An autosave never changes `project.diva.json`, marks an edit clean or clears Undo or Redo.
 
 To revisit a version, open its JSON file through **Project → Open Project…**.
 Diva resolves assets from the parent project. Opening a copy leaves the manual manifest untouched.
 When the adjacent manual file is malformed, the copy can still open and autosave. Choose **Save As** to keep the damaged file intact.
-A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup without creating an identical copy.
+A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup even after Undo. A return to the manual version only retries cleanup.
+A changed limit applies to a dirty revision on its next check without creating an identical copy.
 Use **Save As** to keep both versions. With a healthy manual manifest, **Save** explicitly replaces it.
 
 ### Effect controls

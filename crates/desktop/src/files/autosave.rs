@@ -41,6 +41,7 @@ impl AutosaveSettings {
 
 struct Pending {
     revision: u64,
+    keep: usize,
     token: Arc<Progress>,
     reply: mpsc::Receiver<Result<(), StorageError>>,
 }
@@ -56,13 +57,18 @@ pub(crate) struct Autosave {
     pub(crate) settings: AutosaveSettings,
     due: Option<f64>,
     last_revision: Option<u64>,
+    cleanup_due: bool,
     pending: Option<Pending>,
     warning: Option<String>,
 }
 
 impl Autosave {
     pub(crate) fn configure(&mut self, settings: AutosaveSettings) {
-        self.settings = settings.normalized();
+        let settings = settings.normalized();
+        if settings.keep != self.settings.keep {
+            self.last_revision = None;
+        }
+        self.settings = settings;
         self.due = None;
     }
 
@@ -74,7 +80,9 @@ impl Autosave {
     }
 
     pub(super) fn cancel(&mut self) {
-        self.pending = None;
+        if self.pending.take().is_some() {
+            self.last_revision = None;
+        }
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -85,7 +93,8 @@ impl Autosave {
         let job = self.pending.as_ref()?;
         let error = match job.reply.try_recv() {
             Ok(Ok(())) => {
-                self.last_revision = Some(job.revision);
+                self.last_revision = (job.keep == self.settings.keep).then_some(job.revision);
+                self.cleanup_due = false;
                 None
             }
             Ok(Err(StorageError::Cancelled)) => None,
@@ -95,6 +104,12 @@ impl Autosave {
             }
             Err(mpsc::TryRecvError::Empty) => return None,
         };
+        if let Some(reason) = &error {
+            // Publication happens before rotation. Even after an Undo the
+            // newest disk copy may no longer be the last acknowledged edit.
+            self.last_revision = None;
+            self.cleanup_due |= matches!(reason, StorageError::Retention(_));
+        }
         self.pending = None;
         error
     }
@@ -124,8 +139,9 @@ impl Workspace {
             if self.files.worker.is_none() {
                 state.due = Some(now + interval);
                 let revision = self.session.revision();
-                if self.session.is_dirty() && state.last_revision != Some(revision) {
-                    let snapshot = self.session.snapshot();
+                let changed = self.session.is_dirty() && state.last_revision != Some(revision);
+                if changed || state.cleanup_due {
+                    let snapshot = changed.then(|| self.session.snapshot());
                     let files = self.files.project.clone();
                     let keep = state.settings.keep;
                     let (send, reply) = mpsc::channel();
@@ -134,15 +150,22 @@ impl Workspace {
                     let worker = std::thread::Builder::new()
                         .name("Diva autosave".into())
                         .spawn(move || {
-                            let result = files
-                                .autosave(&snapshot, keep, || progress.cancelled())
-                                .map(|_| ());
+                            let result = if let Some(snapshot) = snapshot {
+                                files
+                                    .autosave(&snapshot, keep, || progress.cancelled())
+                                    .map(|_| ())
+                            } else if progress.cancelled() {
+                                Err(StorageError::Cancelled)
+                            } else {
+                                files.retry_retention(keep)
+                            };
                             let _ = send.send(result);
                         });
                     match worker {
                         Ok(_) => {
                             state.pending = Some(Pending {
                                 revision,
+                                keep,
                                 token,
                                 reply,
                             })
@@ -173,5 +196,51 @@ impl Workspace {
             return true;
         }
         recovered
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn autosave_does_not_skip_the_undo_revision_after_publishing_before_a_cleanup_failure() {
+        let mut state = Autosave {
+            last_revision: Some(1),
+            ..Default::default()
+        };
+        let (send, reply) = mpsc::channel();
+        state.pending = Some(Pending {
+            revision: 2,
+            keep: state.settings.keep,
+            token: Arc::new(Progress::default()),
+            reply,
+        });
+        send.send(Err(StorageError::Retention(
+            std::io::ErrorKind::PermissionDenied.into(),
+        )))
+        .unwrap();
+        assert!(matches!(state.poll(), Some(StorageError::Retention(_))));
+        // The user undoes to revision 1. The newest disk copy is now revision 2.
+        assert_ne!(state.last_revision, Some(1));
+        assert!(state.cleanup_due);
+    }
+
+    #[test]
+    fn autosave_does_not_cache_the_previous_policy_if_settings_change_during_publication() {
+        let mut state = Autosave::default();
+        let (send, reply) = mpsc::channel();
+        state.pending = Some(Pending {
+            revision: 2,
+            keep: state.settings.keep,
+            token: Arc::new(Progress::default()),
+            reply,
+        });
+        state.configure(AutosaveSettings {
+            minutes: 5,
+            keep: 1,
+        });
+        send.send(Ok(())).unwrap();
+        assert!(state.poll().is_none());
+        assert_ne!(state.last_revision, Some(2));
     }
 }

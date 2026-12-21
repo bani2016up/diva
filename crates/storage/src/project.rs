@@ -395,7 +395,7 @@ impl ProjectFiles {
         let previous = self
             .autosaves(project.id)
             .ok()
-            .and_then(|list| list.first().map(|s| s.sequence))
+            .and_then(|list| Autosave::latest(&list, project.id).map(|s| s.sequence))
             .unwrap_or(0);
         let order = SaveOrder::next(previous.max(publication.last_order))?;
         let temporary = stage_manifest(&location.root, project, order, write_manifest)?;

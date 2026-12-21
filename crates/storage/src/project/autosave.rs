@@ -13,6 +13,18 @@ pub struct Autosave {
 }
 
 impl Autosave {
+    // A filename alone is never evidence of a published revision. Recovery
+    // still needs to see unreadable candidates so it can report a fallback.
+    fn valid(&self, id: Id) -> bool {
+        read_order(&self.path).is_ok_and(|order| {
+            order.save_sequence == self.sequence && order.saved_at_ms == self.timestamp_ms
+        }) && read_manifest(&self.path).is_ok_and(|p| p.id == id)
+    }
+
+    pub(super) fn latest(candidates: &[Self], id: Id) -> Option<&Self> {
+        candidates.iter().find(|snapshot| snapshot.valid(id))
+    }
+
     fn parse(path: &Path, id: Id) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
         let fields = name
@@ -111,12 +123,7 @@ fn rotate(
     }
     let mut retained = 0;
     for previous in older {
-        if read_manifest(&previous.path).is_ok_and(|p| p.id == id)
-            && read_order(&previous.path).is_ok_and(|order| {
-                order.save_sequence == previous.sequence
-                    && order.saved_at_ms == previous.timestamp_ms
-            })
-        {
+        if previous.valid(id) {
             if retained >= keep {
                 remove(&previous.path).map_err(StorageError::Retention)?;
             }
@@ -146,6 +153,24 @@ impl ProjectFiles {
         }
         result.sort_unstable_by_key(|s| std::cmp::Reverse((s.sequence, s.timestamp_ms)));
         Ok(result)
+    }
+
+    /// A failed rotation is independent of edits. An Undo to the clean
+    /// manual revision must never publish another automatic copy.
+    pub fn retry_retention(&self, keep: usize) -> Result<()> {
+        if keep == 0 {
+            return Err(StorageError::Invalid("Keep at least one autosave"));
+        }
+        let Some(loc) = self.location.as_ref() else {
+            return Ok(());
+        };
+        let _publication = loc.publication.lock().expect("file worker");
+        rotate(
+            self.autosaves(loc.project_id)?,
+            loc.project_id,
+            keep,
+            |path| fs::remove_file(path),
+        )
     }
 
     /// Returns None when the newest snapshot already contains these edits.
@@ -187,11 +212,12 @@ impl ProjectFiles {
             Err(error) => return Err(error),
         };
         let older = self.autosaves(project.id)?;
-        let last_auto = older.first().map_or(0, |s| s.sequence);
+        let recent = Autosave::latest(&older, project.id);
+        let last_auto = recent.map_or(0, |s| s.sequence);
         let latest = if manual.is_some_and(|n| n >= last_auto) {
             Some(&loc.manifest)
         } else {
-            older.first().map(|s| &s.path)
+            recent.map(|s| &s.path)
         };
         if let Some(path) = latest
             && read_manifest(path).is_ok_and(|copy| copy == *project)
