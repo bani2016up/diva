@@ -150,6 +150,8 @@ Both run at 128 BPM and 48 kHz.
 | 1/16 | 117.1875 | 5,625 |
 
 At 44.1 kHz and 112 BPM an eighth lands on frame 11,813. Direct rounding through milliseconds previously produced 11,812.
+Switching to Free on frame 11,813 then lost the only echo. The player now produces that echo exactly once, including on an overridden Splitter.
+A saved Free value of 267.85714285714283 ms still yields frame 11,812. The tests also check the opposite rounding direction at 51.2 BPM and 48 kHz.
 A slow whole note fills all 288,000 frames of the 48 kHz line. The Splitter preview extends past the first echo at 8 kHz.
 The player checks tempo changes during an echo and counts Rust heap operations during rendering.
 One Free Delay ramp jumps from 875 to 468.75 ms at the first quarter note in 7/8.

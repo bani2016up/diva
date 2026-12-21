@@ -105,6 +105,9 @@ The editor uses `Project::value` for physical units and `Project::control_value`
 
 A tempo change or division edit swaps the prepared score at the next block boundary.
 Sync Delay uses the transport clock to round the duration to the nearest frame, with ties upward.
+Choosing Free keeps that tap even when the change lands on the first echo.
+At a half-frame boundary the [millisecond conversion](../crates/domain/src/timing.rs) preserves the clock’s rounding direction across supported output rates.
+Existing Free values still use their original millisecond calculation.
 Delay reads the new tap from the existing ring. Moving the tap can skip or repeat part of the stored signal.
 Each Delay and Splitter reserves six seconds per stereo line before processing, enough for a whole note at 40 BPM.
 At 48 kHz this is 288,000 stereo frames. The echo still contributes zero technical latency.

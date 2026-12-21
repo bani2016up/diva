@@ -214,3 +214,77 @@ fn tempo_sync_resumes_a_free_delay_jump_on_the_exact_outgoing_frame() {
         check_impulse(&mut player, 22_500, block);
     }
 }
+
+#[test]
+fn tempo_sync_switching_to_free_at_the_echo_keeps_it_exactly_once() {
+    // At 112 BPM an eighth lands on an exact half frame. The binary
+    // tempo just above 112 puts the same tap just below that boundary.
+    for (bpm, rate, den, tap) in [
+        (112., 44_100, 8, 11_813),
+        (112_f64.next_up(), 44_100, 8, 11_812),
+        (51.2, 48_000, 16, 14_062),
+    ] {
+        for linked in [false, true] {
+            let (mut s, target) = echo(linked);
+            s.execute(SetTempo(bpm)).unwrap();
+            s.execute(SetDivision(target, Division::try_from([1, den]).unwrap()))
+                .unwrap();
+            if linked {
+                s.execute(AddCurve(target)).unwrap();
+            }
+            let mut player = Player::new(plan_at_rate(s.project(), rate));
+            player.play();
+            let mut first = vec![[0.; 2]; tap];
+            no_heap(|| player.render(&mut first, &mut ()).unwrap());
+            assert!(first.iter().all(|&frame| frame == [0.; 2]));
+            let physical = s.project().value(target, Time::ZERO).unwrap();
+            s.execute(SetValue(target, physical)).unwrap();
+            let mut score = Score::new(s.project(), rate, None).unwrap();
+            no_heap(|| player.refresh(&mut score).unwrap());
+            check_impulse(&mut player, 0, 7);
+
+            s.execute(SetTempo(80.)).unwrap();
+            let json = serde_json::to_string(s.project()).unwrap();
+            let reopened: Project = serde_json::from_str(&json).unwrap();
+            assert_eq!(reopened.value(target, Time::ZERO), Some(physical));
+            let mut free = Player::new(plan_at_rate(&reopened, rate));
+            free.play();
+            check_impulse(&mut free, tap, 31);
+        }
+    }
+}
+
+#[test]
+fn tempo_sync_keeps_free_conversion_on_the_clock_frame_at_integer_and_fractional_tempos() {
+    let (s, target) = echo(false);
+    let mut p = s.project().clone();
+    for bpm in [112., 112_f64.next_up(), 51.2, 43.2, 57.6, 102.4, 124., 128.] {
+        p.bpm = bpm;
+        for rate in [
+            8_000, 22_050, 44_100, 48_000, 88_200, 96_000, 192_000, 384_000,
+        ] {
+            let clock = Clock::new(&p, rate).unwrap();
+            for &d in Division::ALL {
+                let (n, den) = d.parts();
+                let bars = Time::new(i64::from(n) * 8, i64::from(den) * 7);
+                let tap = clock.at(bars).unwrap();
+                let ms = target.param().physical(d.fraction(), true, bpm).unwrap();
+                assert_eq!(
+                    (f64::from(rate) * ms / 1000.).round() as u64,
+                    tap,
+                    "{d:?}, {bpm} BPM at {rate} Hz"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn tempo_sync_keeps_the_legacy_free_tap_just_below_a_half_frame() {
+    let (mut s, target) = echo(false);
+    s.execute(SetTempo(112.)).unwrap();
+    s.execute(SetValue(target, 267.85714285714283)).unwrap();
+    let mut player = Player::new(plan_at_rate(s.project(), 44_100));
+    player.play();
+    check_impulse(&mut player, 11_812, 31);
+}

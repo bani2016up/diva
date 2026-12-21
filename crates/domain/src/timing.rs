@@ -49,6 +49,42 @@ impl Division {
     pub fn seconds(self, bpm: f64) -> f64 {
         240. * f64::from(self.0) / (bpm * f64::from(self.1))
     }
+
+    /// Keep a frozen delay on the same side of a half-frame boundary as the
+    /// exact musical clock, without changing how old Free milliseconds render.
+    fn milliseconds(self, bpm: f64) -> f64 {
+        // Each registered division makes this factor exactly representable.
+        let factor = 480. * f64::from(self.0) / f64::from(self.1);
+        let ms = 500. * factor / bpm;
+
+        // A tie requires factor / bpm ≈ odd / rate. At supported rates any
+        // such ratio within floating-point error is a continued-fraction
+        // convergent. Visit just its possible denominators with Euclid's
+        // algorithm, independent of the current device or export rate.
+        let (mut a, mut b) = (bpm, factor % bpm);
+        let (mut previous, mut rate) = (0., 1.);
+        while rate <= 384_000. {
+            let odd = (ms * rate / 500.).round();
+            let boundary = 500. * odd;
+            let error = ms.mul_add(rate, -boundary);
+            if odd % 2. == 1. && error.abs() <= f64::EPSILON * boundary {
+                // A fused subtraction retains the exact sign. On the lower
+                // side leave room for rounding in the Free tap multiplication.
+                if bpm.mul_add(odd, -factor * rate) > 0. {
+                    return ms.next_down().next_down();
+                }
+                return if error < 0. { ms.next_up() } else { ms };
+            }
+            if b == 0. {
+                break;
+            }
+            let remainder = a % b;
+            let quotient = ((a - remainder) / b).round();
+            (previous, rate) = (rate, previous + quotient * rate);
+            (a, b) = (b, remainder);
+        }
+        ms
+    }
 }
 
 impl TryFrom<[u8; 2]> for Division {
@@ -77,11 +113,10 @@ impl TimingUnit {
         let Some(division) = division else {
             return free;
         };
-        let period = division.seconds(bpm);
         match self {
-            Self::Milliseconds => period * 1000.,
-            Self::Seconds => period,
-            Self::Hertz => period.recip(),
+            Self::Milliseconds => division.milliseconds(bpm),
+            Self::Seconds => division.seconds(bpm),
+            Self::Hertz => division.seconds(bpm).recip(),
         }
     }
 }
