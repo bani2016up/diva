@@ -83,7 +83,7 @@ impl Workspace {
     }
 
     pub(crate) fn finish_insert(&mut self, id: Id, tx: &mut Tx) {
-        tx.focus(format!("node-{id}"), false);
+        tx.focus(format!("node-{id}"), true);
         self.canvas.manual = Some(self.canvas.camera());
         self.canvas.pan_tool = false;
         self.selected.clear();
@@ -126,9 +126,13 @@ impl Workspace {
         };
         let ids = if self.canvas.members.contains(&active) {
             self.canvas.members.as_slice()
-        } else {
-            // Keyboard focus after a Library insertion or Tab navigation.
+        } else if tx.focus_visible() {
+            // Tab navigation and a new Library insertion show a keyboard ring.
             std::slice::from_ref(&active)
+        } else {
+            // Rune can restore a former frame after a modal closes. A hidden
+            // focus path must never stand in for a cleared canvas selection.
+            return true;
         };
         let master = self.project().master().id;
         let edits: Vec<_> = ids

@@ -154,3 +154,21 @@ fn command_delete_removes_selected_nodes_in_one_edit_and_preserves_master() {
     assert_eq!(rt.state.project().master().id, master);
     assert!(rt.state.notice.is_none());
 }
+
+#[test]
+fn command_delete_cannot_act_on_a_former_member_after_group_creation() {
+    let (mut rt, a, b, _) = group_fixture(false);
+    modifiers(&mut rt, Mods::SHIFT);
+    for id in [a, b] {
+        click(&mut rt, &format!("header-{id}"));
+    }
+    modifiers(&mut rt, Mods::NONE);
+    key(&mut rt, Key::Command('g'), Mods::CMD);
+    assert_eq!(rt.state.project().groups.len(), 1);
+    assert!(rt.find("palette").is_some());
+    key_event_escape(&mut rt);
+    assert!(rt.find("palette").is_none());
+    let grouped = rt.state.project().clone();
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert_eq!(rt.state.project(), &grouped);
+}

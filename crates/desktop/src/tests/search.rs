@@ -50,3 +50,21 @@ fn search_shortcut_text_editing_and_escape_leave_the_camera_untouched() {
     key(&mut rt, Key::Escape, Mods::NONE);
     assert!(rt.state.canvas.manual.is_none());
 }
+
+#[test]
+fn command_delete_cannot_return_to_a_different_node_after_accepting_search() {
+    let (mut rt, id) = super::processors::processor(NodeKind::Instrument);
+    click(&mut rt, &format!("header-{id}"));
+    key(&mut rt, Key::Command('f'), Mods::CMD);
+    let name = rt.state.project().master().name.clone();
+    key(&mut rt, Key::Text(name), Mods::NONE);
+    assert!(
+        rt.find(&format!("find-{}", rt.state.project().master().id))
+            .is_some()
+    );
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("menu-filter").is_none());
+    assert!(rt.find("back-to-graph").is_some());
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert!(rt.state.project().node(id).is_some());
+}

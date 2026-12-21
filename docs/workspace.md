@@ -76,6 +76,7 @@ Click a node header or edge, then press **⌘Delete** to remove the node. **⌘F
 Shift-click headers to include several nodes in the same edit. Master stays in place even in a mixed selection.
 The shortcut also works directly after adding a node from the library or dragging a selected frame.
 With macOS Keyboard navigation enabled, Tab can focus a frame. Escape cancels the keyboard target.
+A new node shows the keyboard focus ring. A hidden focus path left by search or group creation cannot delete a node.
 Select the frame again after moving focus to another editor. Holding the key never repeats the edit.
 
 Deletion removes [owned placements, automation and connections](project.md) together. The project keeps the patterns.
