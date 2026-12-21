@@ -1,6 +1,7 @@
 use super::Axis;
 use crate::{Workspace, transport::position, ui::*};
-use diva_domain::{Node, Note, Param, Placement};
+use diva_domain::{AudioPlacement, Id, Node, NodeKind, Note, Param, Placement};
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 struct Miniature<'a>(&'a [Note]);
@@ -13,6 +14,16 @@ impl Hash for Miniature<'_> {
     }
 }
 use rune::{Cursor, El, Shape, TextStyle, Tx, canvas, el};
+
+enum Clip<'a> {
+    Midi(&'a Placement),
+    Audio(&'a AudioPlacement),
+}
+
+struct RowSelection {
+    ids: HashSet<Id>,
+    source: Option<Id>,
+}
 
 impl Axis {
     pub(super) fn lane_grid(self, height: f32) -> El {
@@ -36,8 +47,10 @@ impl Axis {
 impl Workspace {
     pub(super) fn lane(&self, axis: Axis, node: &Node, h: f32) -> El {
         let id = node.id;
-        let tint = tint(self.project().branch_color(id));
-        let active = self.project().audible(id, self.transport.cursor);
+        let project = self.project();
+        let color = project.branch_color(id);
+        let tint = tint(color);
+        let active = project.audible(id, self.transport.cursor);
         let mut row = el()
             .key(format!("lane-{id}"))
             .absolute(axis.sidebar, 0.)
@@ -48,15 +61,28 @@ impl Workspace {
             .cursor(Cursor::Crosshair)
             .on_drag(move |s: &mut Workspace, d, tx| s.empty_drag(axis, id, d, tx))
             .opacity(if active { 1. } else { 0.38 });
-        for p in self
-            .project()
-            .placements
-            .iter()
-            .filter(|p| p.oscillator == id)
-        {
-            row = row.child(self.clip(axis, p, h));
+        // Keep the placement borrowed throughout drawing. Only the single
+        // selected source can require a lookup outside this row.
+        let audio = node.kind == NodeKind::AudioPlayer;
+        let selection = RowSelection {
+            ids: self.selected.iter().copied().collect(),
+            source: match self.selected.as_slice() {
+                [id] if audio => project.audio_placement(*id).map(|p| p.recording),
+                [id] => project.placement(*id).map(|p| p.pattern),
+                _ => None,
+            },
+        };
+        let draw = |clip| self.clip(axis, clip, h, color, &selection);
+        if audio {
+            for p in project.audio_placements.iter().filter(|p| p.player == id) {
+                row = row.child(draw(Clip::Audio(p)));
+            }
+        } else {
+            for p in project.placements.iter().filter(|p| p.oscillator == id) {
+                row = row.child(draw(Clip::Midi(p)));
+            }
         }
-        if let Some(range) = self.timeline.range.as_ref().filter(|r| r.oscillator == id) {
+        if let Some(range) = self.timeline.range.as_ref().filter(|r| r.node == id) {
             row = row.child(
                 el().absolute(axis.x(range.start), 2.)
                     .size(axis.x(range.end - range.start), h - 5.)
@@ -93,24 +119,13 @@ impl Workspace {
             .child(row)
     }
 
-    fn clip(&self, axis: Axis, p: &Placement, h: f32) -> El {
-        let id = p.id;
-        let selected = self.selected.contains(&id);
-        let shared = !selected
-            && self.selected.len() == 1
-            && self
-                .project()
-                .placement(self.selected[0])
-                .is_some_and(|s| s.pattern == p.pattern);
+    fn midi_glyphs(&self, p: &Placement, w: f32, height: f32, color: Option<u8>) -> El {
+        let tint = tint(color);
         let pattern = self
             .project()
             .pattern(p.pattern)
             .expect("validated placement");
-        let w = (axis.x(p.duration) - 1.).max(1.);
-        let height = h - 5.;
-        let color = self.project().branch_color(p.oscillator);
-        let tint = tint(color);
-        let glyphs = rune::memo(
+        rune::memo(
             format!("notes-{}", p.id),
             (
                 w.to_bits(),
@@ -141,17 +156,59 @@ impl Workspace {
                 }
                 canvas(shape).absolute(0., 0.).size(w, height)
             },
-        );
+        )
+    }
+
+    fn clip(
+        &self,
+        axis: Axis,
+        placement: Clip<'_>,
+        h: f32,
+        color: Option<u8>,
+        selection: &RowSelection,
+    ) -> El {
+        let (id, start, duration, source) = match placement {
+            Clip::Midi(p) => (p.id, p.start, p.duration, p.pattern),
+            Clip::Audio(p) => (p.id, p.start, p.duration, p.recording),
+        };
+        let selected = selection.ids.contains(&id);
+        let shared = !selected && selection.source == Some(source);
+        let w = (axis.x(duration) - 1.).max(1.);
+        let height = h - 5.;
+        let tint = tint(color);
+        let (glyphs, name) = match placement {
+            Clip::Audio(audio) => {
+                let offset = audio.offset_seconds();
+                let end = offset + duration.as_f64() * self.project().seconds_per_bar();
+                let glyphs = self.waveform(
+                    format!("clip-wave-{id}"),
+                    audio.recording,
+                    color,
+                    [w, height],
+                    offset..end,
+                );
+                (glyphs, self.recording_title(audio.recording))
+            }
+            Clip::Midi(midi) => {
+                let name = self
+                    .project()
+                    .pattern(midi.pattern)
+                    .expect("validated placement")
+                    .name
+                    .clone();
+                (self.midi_glyphs(midi, w, height, color), name)
+            }
+        };
         let title = format!(
             "{} · {} · drag to move, Option-drag to copy",
-            pattern.name,
-            position(p.start, self.project().meter)
+            name,
+            position(start, self.project().meter)
         );
         let mut clip = el()
             .key(format!("clip-{id}"))
             .label(&title)
             .help(title)
-            .absolute(axis.x(p.start), 2.)
+            .absolute(axis.x(start), 2.)
             .size(w, height)
             .radius(2.)
             .clip_soft(2.)
@@ -160,8 +217,8 @@ impl Workspace {
             .child(glyphs)
             .on_drag(move |s: &mut Workspace, d, tx| s.clip_drag(axis, id, d, tx));
         if self.status.playing
-            && p.start <= self.transport.cursor
-            && self.transport.cursor < p.end()
+            && start <= self.transport.cursor
+            && self.transport.cursor < start + duration
         {
             clip = clip.child(
                 el().key(format!("current-{id}"))
@@ -173,7 +230,7 @@ impl Workspace {
         }
         if w >= 72. {
             clip = clip.child(
-                label(&pattern.name)
+                label(&name)
                     .absolute(4., 2.)
                     .font(TextStyle::new(10., 550.))
                     .w(w - 8.),
@@ -218,17 +275,17 @@ impl Workspace {
         }
         let [id] = self.selected.as_slice() else {
             return dock.child(
-                label("Drag in empty space to choose a pattern")
+                label("Drag in empty space to choose a pattern or recording")
                     .absolute(left, 10.)
                     .color(rgb(MUTED)),
             );
         };
-        let Some(p) = self.project().placement(*id) else {
+        let Some(p) = self.project().placement_window(*id) else {
             return dock;
         };
-        let node = self.project().node(p.oscillator).expect("validated source");
+        let node = self.project().node(p.node).expect("validated source");
         let placement = *id;
-        let oscillator = p.oscillator;
+        let source = p.node;
         let wide = width >= 1190.;
         let x = if wide { left + 110. } else { left };
         let w = if wide { 160. } else { 115. };
@@ -242,11 +299,15 @@ impl Workspace {
         }
         let start = position(p.start, self.project().meter);
         let end = position(p.end(), self.project().meter);
-        dock.child(self.edit_controls(placement, p.rate, x + w + 154., wide))
-            .child(
-                self.pattern_trigger(oscillator, Some(placement), "selected-pattern", w)
-                    .absolute(x, 6.),
-            )
+        let midi = self.project().placement(placement);
+        let rate = midi.map(|p| p.rate);
+        let selector = if let Some(audio) = self.project().audio_placement(placement) {
+            self.recording_trigger(node, Some(audio), "selected-recording", w)
+        } else {
+            self.pattern_trigger(source, Some(placement), "selected-pattern", w)
+        };
+        dock.child(self.edit_controls(placement, rate, x + w + 154., wide))
+            .child(selector.absolute(x, 6.))
             .child(
                 mono(start)
                     .absolute(x + w + 10., 3.)
@@ -266,17 +327,195 @@ impl Workspace {
                     .child(label("Edit"))
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
-                        if s.status.playing
+                        if rate.is_some()
+                            && s.status.playing
                             && s.project()
-                                .active_placement(oscillator, s.transport.cursor)
+                                .active_placement(source, s.transport.cursor)
                                 .map(|p| p.id)
                                 != Some(placement)
                         {
                             s.pause();
                         }
                         s.show_placement(placement);
-                        s.focus_node(oscillator);
+                        s.focus_node(source);
                     }),
             )
     }
+}
+
+#[cfg(test)]
+fn marked_recording() -> (diva_storage::ProjectFiles, diva_domain::Asset) {
+    // At 48 kHz these samples occupy 1,024 bins of 64 frames each.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("voice.wav");
+    let size = 65_536_u32 * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((size + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48_000_u32.to_le_bytes());
+    wav.extend(96_000_u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    wav.resize(44 + size as usize, 0);
+    for (frame, sample) in [
+        (0, i16::MIN),
+        (8_191, 24_576),
+        (9_000, -16_384),
+        (65_535, 16_384),
+    ] {
+        let start = 44 + frame * 2;
+        wav[start..start + 2].copy_from_slice(&sample.to_le_bytes());
+    }
+    std::fs::write(&path, wav).unwrap();
+    let mut files = diva_storage::ProjectFiles::scratch();
+    let asset = files.collect_recording(&path).unwrap();
+    (files, asset)
+}
+
+#[test]
+fn audio_player_waveform_keeps_both_extrema_per_column_and_leaves_the_tail_blank() {
+    let (files, asset) = marked_recording();
+    let id = asset.id;
+    let mut project = diva_domain::Project::new("Extrema");
+    let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
+    player.recordings.push(id);
+    project.assets.push(asset);
+    project.nodes.push(player);
+    let mut ws = Workspace::for_project(project);
+    ws.files.dependencies = files.check(ws.project());
+    let rects = |width, window| {
+        let glyph = ws.waveform("voice".into(), id, None, [width, 100.], window);
+        glyph
+            .vis
+            .cold
+            .shape
+            .iter()
+            .flat_map(|shape| &shape.ops)
+            .map(|op| {
+                let rune::shape::Op::Rect { rect, .. } = op else {
+                    panic!("expected waveform rectangle")
+                };
+                *rect
+            })
+            .collect::<Vec<_>>()
+    };
+    let end = 65_536. / 48_000.;
+    let peaks = rects(8., 0.0..end);
+    assert_eq!(peaks.len(), 8);
+    assert_eq!(peaks[0], [0., 15.5, 1., 80.5]);
+    assert_eq!(peaks[1], [1., 50., 1., 23.]);
+    assert_eq!(peaks[2], [2., 50., 1., 1.]);
+    assert_eq!(peaks[7], [7., 27., 1., 23.]);
+    assert_eq!(
+        rects(4., end * 0.5..end),
+        peaks[4..]
+            .iter()
+            .map(|[x, y, w, h]| [x - 4., *y, *w, *h])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(rects(16., 0.0..end * 2.), peaks);
+    assert_eq!(rects(1., 0.0..2.), [[0., 15.5, 1., 80.5]]);
+    assert!(rects(4.5, 0.0..end).len() <= 5);
+    assert_eq!(rects(2048., 0.0..end).len(), 1024);
+    // Exact bin boundaries in seconds can round down or up when multiplied by the rate.
+    assert_eq!(rects(64., 0.036..0.040).len(), 3);
+    assert_eq!(rects(64., 0.0..(7. * 64. / 48_000.)).len(), 7);
+    // Adjacent times can map to the same position in a bin.
+    let start = 0.00019_f64;
+    assert!(rects(64., start..start.next_up()).is_empty());
+    // Bin 140 straddles the boundary and contributes to both columns.
+    let bin = 64. / 48_000.;
+    assert_eq!(
+        rects(2., bin * 139.0..bin * 142.0),
+        [[0., 50., 1., 23.], [1., 50., 1., 23.]]
+    );
+}
+
+#[test]
+fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selected_source() {
+    use diva_domain::{Pattern, Project, Time};
+    const COUNT: usize = 4096;
+    let mut project = Project::new("Repeats");
+    let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
+    let oscillator = Node::new(NodeKind::Oscillator, "Notes", 32., 480.);
+    let (voice, notes) = (player.id, oscillator.id);
+    let (files, asset) = marked_recording();
+    let take = asset.id;
+    player.recordings.push(take);
+    project.bpm = 120.;
+    project.assets.push(asset);
+    let pattern = Pattern::new("Repeat", Time::ONE);
+    project.length = Time::bars(COUNT as i64);
+    for bar in 0..COUNT {
+        let start = Time::bars(bar as i64);
+        project
+            .audio_placements
+            .push(AudioPlacement::new(voice, take, start, Time::ONE));
+        project
+            .placements
+            .push(Placement::new(notes, &pattern, start));
+    }
+    let audio = project.audio_placements.last().unwrap().id;
+    let midi = project.placements.last().unwrap().id;
+    let axis = Axis {
+        sidebar: 200.,
+        width: 1200.,
+        length: project.length,
+        snap: 4,
+    };
+    project.nodes.extend([player, oscillator]);
+    project.patterns.push(pattern);
+    let mut ws = Workspace::for_project(project);
+    ws.files.dependencies = files.check(ws.project());
+    assert_eq!(ws.files.dependencies.waveforms[&take].peaks.len(), 1024);
+    let mut comparisons = Vec::new();
+    for (node, selected, shared) in [
+        (voice, audio, COUNT - 1),
+        (notes, midi, COUNT - 1),
+        (voice, midi, 0),
+        (notes, audio, 0),
+    ] {
+        ws.selected = vec![selected];
+        let source = ws.project().node(node).unwrap();
+        let (view, count) = diva_domain::count_placement_comparisons(|| ws.lane(axis, source, 60.));
+        comparisons.push(count);
+        let clips = view
+            .children
+            .last()
+            .unwrap()
+            .children
+            .iter()
+            .filter(|child| {
+                child
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("clip-"))
+            });
+        assert_eq!(clips.clone().count(), COUNT);
+        if node == voice {
+            let mut operations = 0;
+            let mut reserved = 0;
+            for clip in clips.clone() {
+                let waveform = &clip.children[0];
+                let ops = &waveform.vis.cold.shape.as_ref().unwrap().ops;
+                operations += ops.len();
+                reserved += ops.capacity();
+            }
+            eprintln!(
+                "Waveform operations in {COUNT} one-point clips: {operations}, reserved: {reserved}"
+            );
+            assert_eq!(operations, COUNT);
+            // Allow a small initial allocation, but never reserve the entire envelope.
+            assert!(reserved <= 4 * COUNT);
+        }
+        let markers = clips
+            .flat_map(|clip| &clip.children)
+            .filter_map(|el| el.key.as_deref())
+            .filter(|key| key.starts_with("shared-"))
+            .count();
+        assert_eq!(markers, shared);
+    }
+    // The last selected ID or a miss can require one full scan per row.
+    eprintln!("Placement ID comparisons per {COUNT}-clip row: {comparisons:?}");
+    assert!(comparisons.iter().all(|count| *count <= COUNT));
 }

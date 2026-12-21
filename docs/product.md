@@ -11,15 +11,18 @@ A programmer can reason about inputs, outputs, rates and composition. A musician
 | Question the musician asks | Where the answer lives |
 | --- | --- |
 | What notes play? | A named MIDI pattern from the project, chosen for each placement |
-| When and how often does it play? | Explicit placements on any Oscillator's timeline row |
+| Which recording plays? | A project recording selected for one Audio Player placement |
+| When and how often does it play? | Explicit placements on an Oscillator or Audio Player row |
 | What changes during the song? | Curves on graph parameters, edited on the timeline |
 | How do two rows play one patch? | MIDI Combiner merges their notes before the Instrument |
-| What makes the sound? | The Instrument receiving those notes |
+| What makes the sound? | An Instrument receiving notes or an Audio Player reading a recording |
 | What gets mixed, processed or split? | Connections between effects, Blender and Splitter on the canvas |
 | Where did that peak appear? | Signal displays on individual connections |
 | What reaches my headphones? | Audio routed to Master |
 
-The project owns its MIDI patterns. Several Oscillators can play the same pattern through different Instruments. One Oscillator can play different patterns across the song. Each placement chooses the pattern by ID.
+The project owns its MIDI patterns. Several Oscillators can play the same pattern through different Instruments. One Oscillator can play different patterns across the song. Each MIDI placement chooses the pattern by ID.
+An Audio Player can alternate recordings on one row and start at different offsets in the same file.
+Its stereo connections stay in place when the musician switches a recording.
 
 There is no required track object. A signal can split, pass through different effects and rejoin. A row in an editor is just a view of project data.
 
@@ -38,7 +41,7 @@ Use the [decision index](decisions.md) to locate the specification for each beha
 
 ## Scope from the brief
 
-V1 is a personal macOS DAW written in Rust. The current arrangement plays project MIDI through local SFZ Instruments. Projects can also own standalone recordings.
+V1 is a personal macOS DAW written in Rust. Arrange MIDI through local SFZ Instruments and play project-owned recordings through Audio Players.
 
 | V1 includes | Boundary |
 | --- | --- |
@@ -48,10 +51,10 @@ V1 is a personal macOS DAW written in Rust. The current arrangement plays projec
 | Instrument mixing, connection sends, automation of every adjustable musical parameter and temporary overrides | No live gesture recording |
 | Canvas, visual groups, signal inspection, Follow and branch colors | No mandatory track hierarchy |
 | Project-wide undo and redo from the first edit, manual save, [autosaves](project.md#autosaves), portable project folders and dependency checks | Restore saved content after moving the folder. History lasts for the editing session. |
-| [Project-owned recordings](project.md#standalone-recordings) alongside SFZ resources | Shared import, file validation, relocation and repair. Consumer editors and playback have separate scopes. |
+| [Project-owned recordings](project.md#standalone-recordings) and [Audio Player placements](signal-model.md#audio-placements) | Import from the node, trim, move, reuse and play at natural speed. The transport loop can span recordings. |
 | Bounded stereo WAV export with tail, rate, format and peak controls | Render the Master mix |
 
-**Outside V1** · Audio clip placement, live audio input and capture, hardware MIDI input, VST hosting, downloads, a store, additional MIDI merge modes and moving automation with placements. Sample files inside SFZ patches are Instrument resources. Distribution, pricing and branding have no bearing on the personal build.
+**Outside V1** · Per-placement looping and warping, live audio input and capture, hardware MIDI input, VST hosting, downloads, a store, additional MIDI merge modes and moving automation with placements. Sample files inside SFZ patches are Instrument resources. Distribution, pricing and branding have no bearing on the personal build.
 
 The [post-V1 VST3 host](vst3.md) establishes the macOS adapter. User-facing hosted nodes and editors remain separate work.
 

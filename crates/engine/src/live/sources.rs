@@ -1,37 +1,11 @@
 //! Storage validates the collected manifest and checksums. Before reusing a
 //! processor, detect in-place edits and same-path replacements of any source.
-use crate::{EngineError, PatchPaths, render::Slots, sampler::read_bank};
-use diva_domain::{Id, Project};
+use crate::asset::Stamp;
+use crate::{EngineError, PatchPaths, render::Slots, sampler::read_bank, with_verified_asset};
+use diva_domain::{Asset, AssetKind, Id, Project};
 use std::collections::BTreeMap;
-use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    volume: u64,
-    inode: u64,
-    bytes: u64,
-    changed: (i64, i64),
-    modified: (i64, i64),
-}
-
-impl Stamp {
-    fn at(path: &Path) -> Result<Self, EngineError> {
-        let metadata = fs::metadata(path).map_err(|error| EngineError::Patch {
-            path: path.to_path_buf(),
-            reason: error.to_string(),
-        })?;
-        Ok(Self {
-            volume: metadata.dev(),
-            inode: metadata.ino(),
-            bytes: metadata.len(),
-            changed: (metadata.ctime(), metadata.ctime_nsec()),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-        })
-    }
-}
 
 #[derive(PartialEq, Eq)]
 struct Version {
@@ -39,8 +13,54 @@ struct Version {
     files: Vec<(PathBuf, Stamp)>,
 }
 
+fn recording(project: &Project, id: Id) -> Option<&Asset> {
+    project
+        .assets
+        .iter()
+        .find(|a| a.id == id && a.kind == AssetKind::Recording)
+}
+
+/// A live revision needs a binding for every recording, even before an
+/// output is available. File inspection happens when preparing a live plan.
+pub(crate) fn require_recording_paths(
+    project: &Project,
+    paths: &PatchPaths,
+) -> Result<(), EngineError> {
+    for asset in &project.assets {
+        if asset.kind == AssetKind::Recording
+            && paths
+                .get(&asset.id)
+                .is_none_or(|path| path.as_os_str().is_empty())
+        {
+            return Err(EngineError::Dependency(format!("Recording {}", asset.id)));
+        }
+    }
+    Ok(())
+}
+
 impl Version {
-    fn inspect(path: &Path) -> Result<Self, EngineError> {
+    fn inspect(path: &Path, project: &Project, id: Id) -> Result<Self, EngineError> {
+        if let Some(asset) = recording(project, id) {
+            // Placed takes are verified when their PCM is prepared. For every
+            // other take, cache the stamp of the verified file without decoding.
+            let stamp = if project
+                .audio_placements
+                .iter()
+                .any(|clip| clip.recording == id)
+            {
+                Stamp::at(path)?
+            } else {
+                with_verified_asset(asset, path, |file| Ok(Stamp::from(&file.metadata()?)))
+                    .map_err(|error| EngineError::Patch {
+                        path: path.into(),
+                        reason: error.to_string(),
+                    })?
+            };
+            return Ok(Self {
+                definition: path.into(),
+                files: vec![(path.into(), stamp)],
+            });
+        }
         let bank = read_bank(path)?;
         let mut files = Vec::with_capacity(bank.files.len());
         for file in bank.files {
@@ -66,16 +86,31 @@ impl Version {
 pub(super) struct Sources(BTreeMap<Id, Arc<Version>>);
 
 impl Sources {
-    pub fn inspect(paths: &PatchPaths, previous: Option<&Self>) -> Result<Self, EngineError> {
+    pub fn inspect(
+        project: &Project,
+        paths: &PatchPaths,
+        previous: Option<(&Self, &Project)>,
+    ) -> Result<Self, EngineError> {
+        require_recording_paths(project, paths)?;
+        let same_manifest = previous.is_some_and(|(_, old)| project.assets == old.assets);
         let mut versions = BTreeMap::new();
         for (&id, path) in paths {
-            let version = match previous.and_then(|old| old.0.get(&id)) {
+            let prior = previous
+                .filter(|(_, old)| same_manifest || recording(old, id) == recording(project, id))
+                .and_then(|(sources, _)| sources.0.get(&id));
+            let version = match prior {
                 Some(version) if version.current(path) => Arc::clone(version),
-                _ => Arc::new(Version::inspect(path)?),
+                _ => Arc::new(Version::inspect(path, project, id)?),
             };
             versions.insert(id, version);
         }
         Ok(Self(versions))
+    }
+
+    pub fn unchanged(&self, id: Id, previous: &Self) -> bool {
+        self.0
+            .get(&id)
+            .is_some_and(|version| previous.0.get(&id) == Some(version))
     }
 
     pub fn compatible(

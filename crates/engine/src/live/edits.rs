@@ -44,6 +44,7 @@ impl Edit {
             || old.loop_range != new.loop_range
             || old.metronome != new.metronome
             || old.placements != new.placements
+            || old.audio_placements != new.audio_placements
             || old.patterns.len() != new.patterns.len()
             || old
                 .patterns

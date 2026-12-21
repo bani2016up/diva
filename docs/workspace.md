@@ -50,7 +50,7 @@ Opening the library from the canvas always starts in **All** with **Oscillator**
 | Library shortcut | Section | Examples |
 | --- | --- | --- |
 | ⌘0 | All | Every node and bundled sound |
-| ⌘1 | Sources | Oscillator |
+| ⌘1 | Sources | Oscillator and Audio Player |
 | ⌘2 | MIDI FX | Arpeggiator |
 | ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument |
 | ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb |
@@ -131,6 +131,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Node | Controls on the canvas |
 | --- | --- |
 | Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
+| Audio Player | Recording menu, Import, waveform, source offset, window duration, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
@@ -139,18 +140,18 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum and incoming connections |
 
-The Oscillator header and its timeline row share **M** (Mute) and **S** (Solo).
+Each Oscillator or Audio Player header and its timeline row share **M** (Mute) and **S** (Solo).
 Both switches work at overview zoom. Right-click either copy to automate the same parameter.
 
 | Action | Result |
 | --- | --- |
-| Click **S** on an Oscillator or Instrument | Keep only this source soloed. Click its **S** again to leave Solo. |
+| Click **S** on an Oscillator, Audio Player or Instrument | Keep only this source soloed. Click its **S** again to leave Solo. |
 | **⌘-click S** | Add or remove this source without changing the other solos. |
 | Click **M** with or without **⌘** | Toggle only this source's mute. Solo never clears a mute. |
-| Click **Unmute All** above the timeline rows | Clear all active Oscillator and Instrument mutes. Keep the current solos. |
+| Click **Unmute All** above the timeline rows | Clear all active source mutes. Keep the current solos. |
 
 Each click is one undo step. Only switches that change receive a manual override when automated.
-The [mixing rules](signal-model.md#stereo-mixing) still apply when combining Oscillator and Instrument solos.
+The [mixing rules](signal-model.md#stereo-mixing) still apply when combining MIDI and audio solos.
 
 Manual zoom stays anchored to the pointer. At a distance, click the body of a small node to center it.
 At working scale, edit any visible control directly. Double-click the title or use **Fit** to frame a node.
@@ -193,6 +194,11 @@ Playback and musical settings sit on the top edge of the timeline. Folding the t
 | Loop | **L** toggles the range. Set Start and Length in bars. Drag the orange strip to move the range or either end to resize it. |
 | Selection or Full song | **⌘L** spans the earliest selected start to the latest selected end, including gaps. With no selection it spans the song. Use the button if the browser reserves the shortcut. |
 
+**⌘L** uses the exact placement edges, including a [restored recording](project.md#reversible-left-trims) between snap lines.
+The Start and Length fields show up to six decimal places. Confirming unchanged text preserves the exact range.
+Drag the strip to either song boundary without changing its duration. Dragging a grip inward stops at one snap step or the current length, whichever is shorter.
+If the new range exceeds the project’s time precision, the editor keeps the previous range and reports the error on release.
+
 Try **Bridge** at bar 28. Select its placement and click **Selection**. Start reads 28 and Length reads 4. With **Follow** enabled, the piano roll advances through pages 1–4 and returns to page 1 at the start of bar 32. The Volume curve follows the same clock.
 
 Start is inclusive. End is Start + Length and exclusive. Enabling a loop from outside moves to Start. A seek is immediate. See [transport boundaries](audio-engine.md#transport-boundaries). At 120 BPM a 4/4 bar lasts two seconds and a 3/4 bar lasts 1.5 seconds. Changing meter preserves musical positions as bar fractions. The scale guide is project-wide and leaves shared MIDI data unchanged.
@@ -209,7 +215,7 @@ For example, **1/4** gives four positions per bar. In 4/4 these fall on the four
 With the ruler focused, Left and Right move to the previous or next grid line.
 Press Esc during a drag to restore both positions. Changing the grid alone leaves playback and the marker in place.
 Enter an exact position in the counter to start between grid lines.
-Seeking during playback takes effect immediately. Clicking an empty track still places a pattern.
+Seeking during playback takes effect immediately. Click an empty row to place its current pattern or recording.
 
 The white flag marks the start. The orange playhead shows the current position.
 For example, set the marker at `9.3.1` and pause at `12.2.1`.
@@ -225,7 +231,7 @@ For example, set the marker at `9.3.1` and pause at `12.2.1`.
 **Stop** cuts the sound and resets both positions to bar 1. **Home** seeks to bar 1.
 An active loop uses its first beat when the chosen start lies outside the loop.
 Turning Loop off brings back the chosen start. The marker belongs to the current session and stays out of project history.
-Pausing clears held notes and effect tails. Playback triggers [note starts at or after the chosen position](audio-engine.md#transport-boundaries).
+Pausing clears held notes and effect tails. Playback triggers [note starts at or after the chosen position](audio-engine.md#transport-boundaries). An Audio Player resumes inside its recording.
 
 The start and resume gestures follow [Live 12 transport and playback](https://www.ableton.com/en/live-manual/12/arrangement-view/#transport-and-playback).
 Diva places the marker on its existing ruler to keep pattern editing on the tracks.
@@ -242,7 +248,7 @@ Keep timeline selection separate from the source visible in an Oscillator. Follo
 | Follow off | Keep the editable source and page. Re-enabling catches up immediately during playback. | The transport, activity and incoming data keep moving. |
 | Paused or stopped | Selection opens its source. Explicit seeking reveals placements under the playhead. | Stop rewinds and clears active notes. |
 
-Highlight sounding pitches and their note bars for the full gate. Keep simultaneous pitches visible. A muted source shows no active keys. Distinguish the MIDI gate from a downstream audio tail. V1 has no recording state. A lit row indicates note activity. Distinguish connected, scheduled, sounding and decaying in native inspectors. Report the scheduled slice after trim, rate and velocity scaling. Count active voices separately from scheduled attacks.
+Highlight sounding pitches and their note bars for the full gate. Keep simultaneous pitches visible. A muted source shows no active keys. Distinguish the MIDI gate from a downstream audio tail. V1 has no input capture state. A lit MIDI row indicates note activity. Distinguish connected, scheduled, sounding and decaying in native inspectors. Report the scheduled slice after trim, rate and velocity scaling. Count active voices separately from scheduled attacks.
 
 ### Piano roll
 
@@ -275,6 +281,39 @@ Open the pattern menu in an Oscillator header or on a selected placement. Both s
 | **Repeat** or **⌘D** | Add another placement of the same pattern after the selection. |
 
 Select a placement and click **Edit** to center the Oscillator. Its piano roll shows one bar at a time. Use the arrows beside the bar counter to switch pages. Seeking on the ruler opens the relevant source bar for each active Oscillator.
+
+### Place a recording
+
+1. Open **Shift+A → Sources → Audio Player**. Connect its output to Master or an effect.
+2. Fit the node and use **Import…** for each [WAV or FLAC recording](project.md#standalone-recordings). Import leaves placements unchanged.
+3. Drag across an empty range on its row. Choose one of its loaded recordings. The range sets the entire window, including any silence after file end.
+4. Select one placement. Click **Edit** or the row name to center its node. The waveform outlines the audible source region.
+
+| Action | Result |
+| --- | --- |
+| Choose a recording in the node or timeline with one placement selected | Switch just that placement and reset its offset. **Add** reuses a recording from another node without copying its bytes. |
+| Choose a recording with no placement selected on that row | Set the local choice for the next click. By default the player uses the last loaded recording. |
+| Click an empty spot | Place the current recording once. Round its length up to the snap grid, stopping at the next placement. Extend the song when necessary. |
+| Drag on the waveform or click **Offset** | Set the source start directly or enter seconds. The timeline start and duration stay fixed. |
+| Click **Window** | Enter a positive duration in bars. See the corresponding time in seconds. |
+| Drag either timeline edge | The left edge moves the source start. Dragging back to source zero restores the full available section, even across a partial snap interval. The right edge changes the window. |
+| Shift-click, drag, Option-drag, **⌘D**, Delete or Esc | Use the same selection, move, copy, repeat, deletion and cancellation gestures as for patterns. A mixed selection moves or copies as one edit. |
+
+Confirming **Offset** or **Window** without changing the displayed text preserves the exact value and leaves Undo history untouched.
+A new **Offset** must start before the recording ends, both as entered and when rounded to whole nanoseconds.
+A left trim can still move a placement into its silent tail.
+The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
+Each verified recording shows its portion of the waveform. The empty remainder of a short file stays silent.
+A placement starting at or beyond the file end has a blank timeline waveform.
+If a recording is missing or damaged, select its placement to see the stored **Offset** and edit **Window** in bars.
+You can import another recording into the same Audio Player. The original issue stays in **Dependencies** until repaired.
+Direct offset entry requires the verified file duration. Use **Project → Dependencies → Locate** or restore the original copy and choose **Recheck**.
+Repairing the file preserves the placement and its edits.
+
+If export finds a missing file, Diva checks the current project again. Close **Dependencies** to continue arranging.
+Other verified recordings keep their waveforms, placement controls and click placement.
+Playback, audition and export wait until all resources are available. Retry the export after repair.
+Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
 
 ### Place a pattern
 
@@ -322,7 +361,7 @@ Returning a drag to its starting point restores the original sound without addin
 At the start of the song, clicking the first grid line sets the initial value directly.
 Only continuous parameters support pairs. Diva rejects a third point at the same time.
 
-Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and an Instrument **Pre/Post** tap where available. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
 
 ### Sync and Free
 
@@ -501,7 +540,7 @@ Set a default for all audio connections. Allow an individual connection to inher
 - Use shape, labels and port position alongside color. Keep shared processing and Master legible when several colors converge.
 - Prioritize readable controls and immediate response. Review dense and sparse projects at actual working size before committing to a native layout.
 
-Use the zero-based Instrument creation ordinal modulo 32. Read each row left to right, then advance to the next tone. After Deep Red, return to Vivid Violet. Manual assignments can repeat. The same palette is available for groups. Preserve swatches and fills. Lift foreground brightness on dark backgrounds for readability.
+Count Instruments and Audio Players together in creation order. Use the zero-based ordinal modulo 32. Read each row left to right, then advance to the next tone. After Deep Red, return to Vivid Violet. Manual assignments can repeat. The same palette is available for groups. Preserve swatches and fills. Lift foreground brightness on dark backgrounds for readability.
 
 | Tone | Violet | Green | Orange | Blue | Pink | Yellow | Cyan | Red |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

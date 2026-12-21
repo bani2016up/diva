@@ -3,11 +3,13 @@ mod assets;
 mod export;
 mod project;
 mod wave;
+mod waveform;
 
 pub use assets::{DependencyIssue, DependencyReport};
 pub use export::{ExportConsent, ExportOptions, ExportReport};
 pub use project::{Autosave, MANIFEST, ProjectFiles};
 pub use wave::WaveFormat;
+pub use waveform::RecordingWaveform;
 
 use std::path::PathBuf;
 use thiserror::Error;
