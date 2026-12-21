@@ -244,3 +244,30 @@ fn extending_a_shared_pattern_accounts_for_source_offset_rate_and_other_rows() {
         );
     }
 }
+
+#[test]
+fn replacing_an_independent_slice_preserves_a_valid_offset_into_an_extended_fraction() {
+    let mut p = Project::new("Take");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let pattern = Pattern::new("Shared", Time::bars(2));
+    let fine = Time::new(1, 1_000_000_000_000_000_001);
+    let mut a = Placement::new(osc.id, &pattern, Time::ZERO);
+    a.duration = Time::ONE;
+    a.offset = fine;
+    let mut b = Placement::new(osc.id, &pattern, Time::bars(4));
+    b.duration = Time::new(1, 4);
+    let (a_id, b_id, id) = (a.id, b.id, pattern.id);
+    p.nodes.push(osc);
+    p.patterns.push(pattern);
+    p.placements.extend([a, b.clone()]);
+    let mut s = Session::new(p).unwrap();
+    s.execute(MakeIndependent(b_id)).unwrap();
+    s.execute(Trim(a_id, Time::ZERO, Time::bars(3))).unwrap();
+    assert_eq!(
+        s.project().pattern(id).unwrap().length,
+        Time::bars(3) + fine
+    );
+    s.execute(ReplacePattern(b_id, id)).unwrap();
+    assert_eq!(s.project().placement(b_id), Some(&b));
+    round_trip(&mut s);
+}

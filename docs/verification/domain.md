@@ -56,7 +56,7 @@ CopyPlacements(Vec<Id>, Time)
 DeletePlacements(Vec<Id>)
 Repeat(Id)
 MakeIndependent(Id)
-ReplacePattern(Id, Id)                       // Placement and replacement pattern.
+ReplacePattern(Id, Id)                       // Keep any slice that fits the replacement, including an extended shared pattern.
 Trim(Id, Time, Time)                         // New start and exclusive end in song time. Grow the pattern if required.
 SetRate(Id, Time)                            // 1/2, 1 or 2.
 

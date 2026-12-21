@@ -104,7 +104,15 @@ impl Project {
             .length;
         let slice = self.placement_mut(id)?;
         let span = slice.duration.checked_mul(slice.rate)?.min(length);
-        slice.offset = slice.offset.min(length.checked_sub(span)?);
+        // Changing back to an extended pattern must not depend on the
+        // latest possible offset when this slice already fits exactly.
+        if !slice
+            .offset
+            .checked_add(span)
+            .is_ok_and(|end| end <= length)
+        {
+            slice.offset = slice.offset.min(length.checked_sub(span)?);
+        }
         slice.duration = span.checked_div(slice.rate)?;
         slice.pattern = pattern;
         Ok(())
