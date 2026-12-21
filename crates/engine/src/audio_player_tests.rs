@@ -325,3 +325,31 @@ fn audio_player_rejects_mismatched_asset_identity_on_first_load_and_cached_edits
         );
     }
 }
+
+#[test]
+fn audio_player_uses_the_native_frame_count_to_snap_a_recording_window() {
+    let mut project = Project::new("Clock");
+    project.bpm = 120.;
+    for sample_rate in [4_000, 44_100, 48_000, 384_004] {
+        let mut info = crate::RecordingInfo {
+            sample_rate,
+            frames: u64::from(sample_rate) * 7 / 4,
+            layout: crate::Layout::Stereo,
+        };
+        assert_eq!(info.snapped_duration(&project, 8).unwrap(), Time::new(7, 8));
+        info.frames += 1;
+        assert_eq!(info.snapped_duration(&project, 8).unwrap(), Time::ONE);
+    }
+    project.meter = Meter {
+        beats: 7,
+        denominator: 8,
+    };
+    project.bpm = 100.;
+    let info = crate::RecordingInfo {
+        sample_rate: 48_000,
+        frames: 201_600,
+        layout: crate::Layout::Mono,
+    };
+    assert_eq!(info.snapped_duration(&project, 4).unwrap(), Time::bars(2));
+    assert!(info.snapped_duration(&project, 0).is_err());
+}

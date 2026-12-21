@@ -1,5 +1,5 @@
 //! Musical positions become absolute sample boundaries once, at plan preparation.
-use crate::EngineError;
+use crate::{EngineError, RecordingInfo};
 use diva_domain::{LoopRange, Project, Time};
 
 #[derive(Debug, Clone, Copy)]
@@ -10,9 +10,17 @@ pub(crate) struct Clock {
 
 impl Clock {
     pub fn new(project: &Project, rate: u32) -> Result<Self, EngineError> {
+        if !(8_000..=384_000).contains(&rate) {
+            return Err(EngineError::Timing);
+        }
+        Self::at_rate(project, rate)
+    }
+
+    // Recording rates can fall outside the supported output device range.
+    fn at_rate(project: &Project, rate: u32) -> Result<Self, EngineError> {
         let meter = project.meter;
         if !(40.0..=240.0).contains(&project.bpm)
-            || !(8_000..=384_000).contains(&rate)
+            || rate == 0
             || meter.beats == 0
             || meter.denominator == 0
         {
@@ -77,6 +85,31 @@ impl Clock {
     }
     pub fn bars(self, frame: u64) -> f64 {
         frame as f64 / self.frames_per_bar()
+    }
+}
+
+impl RecordingInfo {
+    /// The shortest whole number of grid steps covering every source frame.
+    /// Round only once, using the exact tempo ratio shared with the renderer.
+    pub fn snapped_duration(
+        self,
+        project: &Project,
+        steps_per_bar: i64,
+    ) -> Result<Time, EngineError> {
+        let grid = u128::try_from(steps_per_bar).map_err(|_| EngineError::Timing)?;
+        if grid == 0 || self.frames == 0 {
+            return Err(EngineError::Timing);
+        }
+        let clock = Clock::at_rate(project, self.sample_rate)?;
+        let ticks = u128::from(self.frames)
+            .checked_mul(clock.denominator)
+            .and_then(|n| n.checked_mul(grid))
+            .ok_or(EngineError::Timing)?
+            .div_ceil(clock.numerator);
+        Ok(Time::checked(
+            ticks.try_into().map_err(|_| EngineError::Timing)?,
+            steps_per_bar,
+        )?)
     }
 }
 

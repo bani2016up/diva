@@ -169,10 +169,13 @@ impl Workspace {
                     self.notice = Some("Recording unavailable.".into());
                     return;
                 };
-                let seconds = wave.info.frames as f64 / f64::from(wave.info.sample_rate);
-                let ticks =
-                    (seconds / self.project().seconds_per_bar() * axis.snap as f64).ceil() as i64;
-                let natural = Time::new(ticks.max(1), axis.snap);
+                let natural = match wave.info.snapped_duration(self.project(), axis.snap) {
+                    Ok(duration) => duration,
+                    Err(error) => {
+                        self.notice = Some(error.to_string());
+                        return;
+                    }
+                };
                 let length = if right == axis.length {
                     natural
                 } else {

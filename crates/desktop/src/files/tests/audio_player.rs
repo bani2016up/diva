@@ -367,3 +367,59 @@ fn audio_player_restores_a_left_trim_after_switching_to_coarser_snap() {
     );
     assert_eq!(rt.state.session.snapshot(), original);
 }
+
+fn place_by_click(frames: u32, expected: Time) {
+    let (mut rt, player) = draft();
+    rt.update(|s, _| {
+        assert!(s.apply(Command::SetTempo(100.)));
+    });
+    rt.frame(0.);
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("Seven beats.wav");
+    let size = frames * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((size + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48000_u32.to_le_bytes());
+    wav.extend(96000_u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    wav.resize(44 + size as usize, 1);
+    fs::write(&path, wav).unwrap();
+    import(&mut rt, player, &path);
+    at(
+        &mut rt,
+        &format!("lane-{player}"),
+        (0.1 / 32., 0.5),
+        (0., 0.),
+        false,
+    );
+    let p = rt
+        .state
+        .project()
+        .audio_placement(rt.state.selected[0])
+        .unwrap();
+    assert_eq!(p.duration, expected);
+    key(
+        &mut rt,
+        Key::Command('d'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    assert_eq!(
+        rt.state
+            .project()
+            .audio_placement(rt.state.selected[0])
+            .unwrap()
+            .start,
+        expected
+    );
+}
+
+#[test]
+fn audio_player_click_keeps_an_exact_grid_boundary_and_rounds_up_the_next_frame() {
+    place_by_click(201_601, Time::bars(2));
+    place_by_click(201_600, Time::new(7, 4));
+}

@@ -66,6 +66,9 @@ The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute 
 A long recording needs proportionally more preparation time and memory. Offline export prepares its own buffers.
 Failed allocation or decoding rejects the candidate before it reaches the callback.
 
+For click placement, convert the native frame count directly to grid steps using the renderer's exact tempo ratio.
+Round up once. With quarter-bar snap at 100 BPM in 4/4, 201,600 frames at 48 kHz occupy seven beats. One additional frame requires eight.
+
 Sort each row's windows by rounded absolute output frame. Find the first intersecting window by binary search.
 The source position comes from the current absolute frame, including after seek, resume, transport wrap and a mid-recording export start.
 
