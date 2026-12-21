@@ -1,0 +1,215 @@
+//! Peak holds and clip latches are independent from the lossy spectrum feed.
+//! The audio callback is the sole writer. Desktop snapshots are read-only.
+mod spectrum;
+use crate::{dsp::Frame, render::Observer};
+use diva_domain::{Id, NodeKind, Project, Signal};
+use std::collections::BTreeMap;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+};
+
+#[cfg(test)]
+pub(crate) use spectrum::Analyzer;
+pub(crate) use spectrum::{Feed, SpectrumReader};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Analysis {
+    Off,
+    Selected(Id),
+    #[default]
+    All,
+}
+
+#[derive(Clone, Debug)]
+pub struct MeterReading {
+    pub peak_db: [f32; 2],
+    pub clip: [bool; 2],
+    /// 64 logarithmic bands at 20 * 1000^(index / 63) Hz. Empty when unavailable.
+    pub spectrum_db: Vec<f32>,
+    pub waveform: Vec<f32>,
+}
+
+impl Default for MeterReading {
+    fn default() -> Self {
+        Self {
+            peak_db: [f32::NEG_INFINITY; 2],
+            clip: [false; 2],
+            spectrum_db: Vec::new(),
+            waveform: Vec::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Readout {
+    peak: [AtomicU32; 2],
+    clip: AtomicU8,
+}
+
+impl Readout {
+    fn read(&self) -> MeterReading {
+        let clip = self.clip.load(Relaxed);
+        MeterReading {
+            peak_db: std::array::from_fn(|i| {
+                20. * f32::from_bits(self.peak[i].load(Relaxed)).log10()
+            }),
+            clip: [clip & 1 != 0, clip & 2 != 0],
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Published {
+    master: Readout,
+    signals: BTreeMap<Id, Readout>,
+    voices: BTreeMap<Id, AtomicU32>,
+}
+
+impl Published {
+    pub fn master(&self) -> MeterReading {
+        self.master.read()
+    }
+    pub fn signal(&self, id: Id) -> MeterReading {
+        self.signals[&id].read()
+    }
+    pub fn voices(&self, id: Id) -> u32 {
+        self.voices[&id].load(Relaxed)
+    }
+    pub fn signals(&self) -> impl Iterator<Item = Id> + '_ {
+        self.signals.keys().copied()
+    }
+    pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
+        self.voices.keys().copied()
+    }
+}
+
+#[derive(Default)]
+struct Peak {
+    values: [f32; 2],
+    until: [u64; 2],
+    clip: u8,
+}
+
+impl Peak {
+    fn update(&mut self, frames: &[Frame], start: u64, rate: u64, out: &Readout) {
+        for (index, frame) in frames.iter().enumerate() {
+            let time = start + index as u64 + 1;
+            for (i, sample) in frame.iter().enumerate() {
+                let value = sample.abs();
+                if value > 1. {
+                    self.clip |= 1 << i
+                }
+                if value >= self.values[i] || time >= self.until[i] {
+                    self.values[i] = value;
+                    self.until[i] = time + rate;
+                }
+            }
+        }
+        for i in 0..2 {
+            if frames.is_empty() && start >= self.until[i] {
+                self.values[i] = 0.
+            }
+            out.peak[i].store(self.values[i].to_bits(), Relaxed);
+        }
+        out.clip.store(self.clip, Relaxed);
+    }
+
+    fn reset_clip(&mut self, out: &Readout) {
+        self.clip = 0;
+        out.clip.store(0, Relaxed);
+    }
+}
+
+pub(crate) struct Levels {
+    published: Arc<Published>,
+    master: Peak,
+    signals: BTreeMap<Id, Peak>,
+    rate: u64,
+    now: u64,
+}
+
+impl Levels {
+    pub fn new(project: &Project, rate: u32) -> Self {
+        let mut published = Published::default();
+        for node in &project.nodes {
+            if node.kind == NodeKind::Instrument {
+                published.voices.insert(node.id, AtomicU32::new(0));
+            }
+        }
+        let mut signals = BTreeMap::new();
+        for connection in &project.connections {
+            if project
+                .node(connection.from)
+                .and_then(|n| n.kind.output(connection.port))
+                == Some(Signal::Audio)
+            {
+                published.signals.insert(connection.id, Readout::default());
+                signals.insert(connection.id, Peak::default());
+            }
+        }
+        Self {
+            published: Arc::new(published),
+            master: Peak::default(),
+            signals,
+            rate: u64::from(rate),
+            now: 0,
+        }
+    }
+
+    pub fn published(&self) -> Arc<Published> {
+        Arc::clone(&self.published)
+    }
+
+    pub fn reset_clip(&mut self) {
+        self.master.reset_clip(&self.published.master);
+        for (&id, peak) in &mut self.signals {
+            peak.reset_clip(&self.published.signals[&id])
+        }
+    }
+
+    pub fn idle(&mut self, frames: usize) {
+        self.now += frames as u64;
+        self.master
+            .update(&[], self.now, self.rate, &self.published.master);
+        for (&id, peak) in &mut self.signals {
+            peak.update(&[], self.now, self.rate, &self.published.signals[&id]);
+        }
+        for count in self.published.voices.values() {
+            count.store(0, Relaxed);
+        }
+    }
+
+    pub fn observe<'a>(&'a mut self, feed: &'a mut Feed) -> impl Observer + 'a {
+        Taps { levels: self, feed }
+    }
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+}
+
+struct Taps<'a> {
+    levels: &'a mut Levels,
+    feed: &'a mut Feed,
+}
+
+impl Observer for Taps<'_> {
+    fn cable(&mut self, id: Id, frames: &[Frame]) {
+        let l = &mut self.levels;
+        l.signals
+            .get_mut(&id)
+            .unwrap()
+            .update(frames, l.now, l.rate, &l.published.signals[&id]);
+        self.feed.offer(Some(id), l.now, frames);
+    }
+    fn voices(&mut self, id: Id, count: u32) {
+        self.levels.published.voices[&id].store(count, Relaxed);
+    }
+    fn master(&mut self, frames: &[Frame]) {
+        let l = &mut self.levels;
+        l.master.update(frames, l.now, l.rate, &l.published.master);
+        self.feed.offer(None, l.now, frames);
+        l.now += frames.len() as u64;
+    }
+}

@@ -196,3 +196,17 @@ Auto uses the meter's beat count. The other modes divide musical time into eight
 The initial metronome test failed on a silent first beat. All eight transport tests now pass.
 At 120 BPM in 3/4, accents repeat after 72,000 frames. Eighths and sixteenths repeat at 12,000 and 6,000 frames.
 A mid-click seek and Stop clear the click. Both Master measurements and offline export remain silent in the isolated test.
+
+## Analysis
+
+`cargo test --offline -p diva-engine --lib analysis_tests` first reported unresolved Analysis and MeterReading, then passed all four tests.
+Actual cable samples after +6 dB Send clipped on the left. Master after −6 dB did not clip.
+Peaks stayed for 48,000 frames. A sample at unity did not clip. A −1.01 sample latched the right channel until reset.
+With a two-packet queue and a stalled analyzer, all 97,001 Master frames matched the unobserved render exactly.
+Both meters and clipping are independent of that queue.
+
+A background worker uses a 4,096-frame Hann FFT and publishes at most 30 times per second per signal.
+The 64 logarithmic bands span 20 Hz to 20 kHz. Each band retains the larger channel magnitude.
+Opposite-polarity channels at 1,125 Hz measured −6.02 dBFS at half amplitude. Silence yields −∞. Missing data uses empty arrays.
+Off disables spectra. Selected measures the chosen cable and Master. All includes every rendered audio connection.
+Changing visibility invalidates old results, including delayed packets in the queue.
