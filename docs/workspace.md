@@ -113,6 +113,7 @@ Both switches work at overview zoom. Right-click either copy to automate the sam
 | Click **S** on an Oscillator or Instrument | Keep only this source soloed. Click its **S** again to leave Solo. |
 | **⌘-click S** | Add or remove this source without changing the other solos. |
 | Click **M** with or without **⌘** | Toggle only this source's mute. Solo never clears a mute. |
+| Click **Unmute All** above the timeline rows | Clear all active Oscillator and Instrument mutes. Keep the current solos. |
 
 Each click is one undo step. Only switches that change receive a manual override when automated.
 The [mixing rules](signal-model.md#stereo-mixing) still apply when combining Oscillator and Instrument solos.

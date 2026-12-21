@@ -18,7 +18,7 @@ impl Workspace {
         ));
     }
 
-    fn active_flags(&self, parameter: Param) -> impl Iterator<Item = Target> + '_ {
+    pub(super) fn active_flags(&self, parameter: Param) -> impl Iterator<Item = Target> + '_ {
         self.project()
             .nodes
             .iter()

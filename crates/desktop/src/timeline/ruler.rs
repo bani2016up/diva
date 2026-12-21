@@ -5,7 +5,7 @@ use crate::{
     transport::{position, pulses},
     ui::*,
 };
-use diva_domain::{Command, NodeKind, Rhythm, Time};
+use diva_domain::{Command, NodeKind, Param, Rhythm, Time};
 use rune::{Cursor, Drag, El, Key, Phase, Shape, TextStyle, Tx, canvas, el};
 
 #[derive(Clone, Copy)]
@@ -221,7 +221,27 @@ impl Workspace {
             .fill(rgb(SURFACE))
             .child(icon(OSC, 15., rgb(MUTED)).absolute(13., 4.))
             .child(label("Oscillators").absolute(34., 5.).color(rgb(MUTED)))
+            .child(self.unmute_all_button().absolute(axis.sidebar - 87., 2.))
             .child(ticks)
+    }
+
+    fn unmute_all_button(&self) -> El {
+        let enabled = self.active_flags(Param::Mute).next().is_some();
+        button("unmute-all", "Unmute All")
+            .help("Unmute all Oscillators and Instruments")
+            .size(78., 20.)
+            .fill(rgb(RAISED))
+            .disabled(!enabled)
+            .opacity(if enabled { 1. } else { 0.4 })
+            .child(label("Unmute All"))
+            .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                tx.instant();
+                let edits = s
+                    .active_flags(Param::Mute)
+                    .map(|target| Command::SetValue(target, 0.))
+                    .collect();
+                s.apply(Command::Compound(edits));
+            })
     }
 
     fn loop_strip(&self, axis: Axis) -> El {
