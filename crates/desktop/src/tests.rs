@@ -147,7 +147,7 @@ fn hotkeys_pan_and_restore_the_exact_anchor() {
     assert!(rt.state.canvas.manual.is_none());
 }
 
-fn project_window(project: diva_domain::Project) -> Runtime<Workspace> {
+pub(crate) fn project_window(project: diva_domain::Project) -> Runtime<Workspace> {
     let mut rt = application()
         .with_state(Workspace::for_project(project))
         .headless_runtime(

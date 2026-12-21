@@ -1,8 +1,10 @@
 use super::*;
+use crate::audio::Request;
 use rune::el;
 
 impl Workspace {
     pub fn pause(&mut self) {
+        self.send_audio(Request::Pause);
         self.status.playing = false;
         self.flush_activity();
     }
@@ -10,11 +12,20 @@ impl Workspace {
     fn stop(&mut self) {
         self.status.playing = false;
         self.seek(Time::ZERO);
+        self.send_audio(Request::Stop);
     }
 
     pub(super) fn play_pause(&mut self) {
         if self.status.playing {
             self.pause();
+            return;
+        }
+        if !self.files.ready() {
+            self.notice = Some("Resolve project dependencies before playback.".into());
+            return;
+        }
+        if self.audio.is_some() && self.status.device.is_none() && self.status.error.is_some() {
+            self.notice = self.status.error.clone();
             return;
         }
         let song = self.project();
@@ -25,10 +36,11 @@ impl Workspace {
         } else if cursor >= song.length {
             self.seek(Time::ZERO);
         }
+        self.send_audio(Request::Play);
         self.status.playing = true;
     }
 
-    pub(super) fn flush_activity(&mut self) {
+    pub fn flush_activity(&mut self) {
         self.status.voices.clear();
         self.status.midi.clear();
         for reading in

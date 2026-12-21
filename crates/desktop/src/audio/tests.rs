@@ -1,0 +1,198 @@
+use super::*;
+use crate::{
+    Workspace,
+    tests::{click, run_workspace},
+};
+use diva_domain::{Command, Project, Time};
+use diva_engine::AudioStatus;
+
+fn attached() -> Workspace {
+    Workspace {
+        audio: Some(Bridge::default()),
+        ..Workspace::default()
+    }
+}
+
+fn pending(s: &Workspace) -> Vec<Request> {
+    s.audio
+        .as_ref()
+        .unwrap()
+        .mail
+        .lock()
+        .unwrap()
+        .take()
+        .1
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn command_commit_undo_and_redo_publish_new_project_snapshots() {
+    let mut s = attached();
+    let bpm = s.project().bpm;
+    assert!(s.apply(Command::SetTempo(212.)));
+    for expected in [212., bpm, 212.] {
+        let changes = pending(&s);
+        assert!(
+            matches!(changes.as_slice(), [Request::Update(project, _)] if project.bpm==expected),
+            "{expected}"
+        );
+        s.history(expected == bpm);
+    }
+}
+
+#[test]
+fn reference_validity_controls_audio_even_when_the_ui_is_editable() {
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    rt.state
+        .files
+        .dependencies
+        .issues
+        .push(diva_storage::DependencyIssue {
+            asset: None,
+            expected: "Lost".into(),
+            version: "1".into(),
+            nodes: vec![],
+            reason: "Missing".into(),
+        });
+    rt.state.refresh_audio();
+    click(&mut rt, "play");
+    assert!(!rt.state.status.playing);
+    assert!(rt.state.notice.is_some());
+    assert!(matches!(pending(&rt.state).as_slice(), [Request::Clear]));
+}
+
+#[test]
+fn opening_a_project_keeps_the_device_and_sends_a_fresh_plan_then_position() {
+    let mut s = attached();
+    let p = Project::new("Another");
+    let id = p.id;
+    s.replace_project(p, Time::ONE);
+    assert!(
+        matches!(pending(&s).as_slice(),[Request::Clear,Request::Update(p,_),Request::Seek(t)] if p.id==id && *t==Time::ONE)
+    );
+}
+
+#[test]
+fn transport_orders_reach_the_worker_and_old_playback_frames_cannot_cancel_seeks() {
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    click(&mut rt, "play");
+    click(&mut rt, "pause");
+    rt.state.seek(Time::ONE);
+    rt.state.seek(Time::bars(3));
+    rt.state.clear_clip();
+    assert!(
+        matches!(pending(&rt.state).as_slice(),[Request::Play,Request::Pause,Request::Seek(t),Request::ResetClip] if *t==Time::bars(3))
+    );
+    let audio = rt.state.audio.as_ref().unwrap();
+    let frame = AudioStatus {
+        playing: true,
+        position: 1.75,
+        ..Default::default()
+    };
+    let shared = audio.mail.clone();
+    let generation = shared.lock().unwrap().generation;
+    shared
+        .lock()
+        .unwrap()
+        .publish(generation - 1, frame.clone());
+    assert!(!rt.state.read_audio());
+    assert_eq!(rt.state.transport.cursor, Time::bars(3));
+    shared.lock().unwrap().publish(generation, frame);
+    assert!(rt.state.read_audio());
+    assert_eq!(rt.state.transport.cursor, Time::new(7, 4));
+    assert!(rt.state.status.playing);
+    click(&mut rt, "stop");
+    assert!(
+        pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Stop))
+    );
+}
+
+#[test]
+fn the_mailbox_coalesces_controls_and_shuts_down_safely_on_overflow() {
+    let mut s = attached();
+    for tempo in 100..200 {
+        s.apply(Command::SetTempo(tempo as f64));
+    }
+    assert!(matches!(pending(&s).as_slice(),[Request::Update(project,_)] if project.bpm==199.));
+    for _ in 0..100 {
+        s.send_audio(Request::Play);
+    }
+    let requests = pending(&s);
+    assert!(requests.len() <= 64);
+    assert!(matches!(requests.last(), Some(Request::Pause)));
+    assert!(s.notice.is_some());
+}
+
+#[test]
+fn audio_idle_repaint_suppression_and_lost_output_recovery() {
+    let mut s = attached();
+    let mail = s.audio.as_ref().unwrap().mail.clone();
+    mail.lock().unwrap().publish(0, AudioStatus::default());
+    assert!(!s.read_audio());
+    mail.lock().unwrap().publish(
+        0,
+        AudioStatus {
+            error: Some("Output unplugged".into()),
+            ..Default::default()
+        },
+    );
+    assert!(s.read_audio());
+    assert_eq!(s.notice.as_deref(), Some("Output unplugged"));
+    mail.lock().unwrap().publish(0, AudioStatus::default());
+    assert!(s.read_audio());
+    assert!(s.notice.is_none());
+}
+
+#[test]
+fn live_parameter_preview_reaches_the_device_and_cancel_restores_the_original_mix() {
+    use diva_domain::{Node, NodeKind, Param, Target};
+    let mut p = Project::new("Live mix");
+    let instrument = Node::new(NodeKind::Instrument, "Live", 370., 20.);
+    let id = instrument.id;
+    p.nodes.push(instrument);
+    let mut rt = crate::tests::project_window(p);
+    click(&mut rt, &format!("header-{id}"));
+    rt.state.audio = Some(Bridge::default());
+    let target = Target::Node(id, Param::Pan);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-Pan")).unwrap().0;
+    rt.pointer_down(x + 0.5 * w, y + 0.5 * h);
+    rt.pointer_move(x + w, y + 0.5 * h);
+    rt.frame(0.);
+    assert!(
+        matches!(pending(&rt.state).as_slice(),[Request::Update(p,_)] if p.value(target,Time::ZERO)==Some(100.))
+    );
+    assert_eq!(
+        rt.state.session.project().value(target, Time::ZERO),
+        Some(0.)
+    );
+    rt.cancel_pointer();
+    rt.frame(0.);
+    assert!(
+        matches!(pending(&rt.state).as_slice(),[Request::Update(p,_)] if p.value(target,Time::ZERO)==Some(0.))
+    );
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn transport_refresh_shows_the_latest_status_without_starving_status_on_motion() {
+    let mut s = attached();
+    let mail = s.audio.as_ref().unwrap().mail.clone();
+    s.apply(Command::SetTempo(142.));
+    let before = mail.lock().unwrap().generation;
+    s.apply(Command::SetTempo(143.));
+    mail.lock().unwrap().publish(
+        before,
+        AudioStatus {
+            playing: true,
+            position: 1.75,
+            ..Default::default()
+        },
+    );
+    assert!(s.read_audio());
+    assert_eq!(s.transport.cursor, Time::new(7, 4));
+}

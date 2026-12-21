@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod audio;
 mod canvas;
 mod controls;
 mod editor;
@@ -29,6 +30,7 @@ struct Workspace {
     default_display: diva_domain::SignalDisplay,
     comparisons: processors::Comparisons,
     status: diva_engine::AudioStatus,
+    audio: Option<audio::Bridge>,
     scheduled: std::collections::BTreeMap<Id, Vec<diva_engine::MidiGate>>,
     selected: Vec<Id>,
     notice: Option<String>,
@@ -50,8 +52,12 @@ impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
         let display = self.default_display;
         let files = std::mem::take(&mut self.files);
+        let audio = self.audio.take();
         *self = Self::for_project(project);
         self.files = files;
+        self.audio = audio;
+        self.send_audio(audio::Request::Clear);
+        self.refresh_audio();
         self.default_display = display;
         self.seek(position);
     }
@@ -62,6 +68,7 @@ impl Workspace {
             default_display: diva_domain::SignalDisplay::SpectrumPeak,
             comparisons: Default::default(),
             status: Default::default(),
+            audio: None,
             scheduled: diva_engine::midi_preview(&project).unwrap_or_default(),
             files: Default::default(),
             session: Session::new(project).expect("new or validated project"),
@@ -87,12 +94,15 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .h_full()
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
-        .child(s.automation_button(
-            s.display_control(
-                s.node_controls(s.history_controls(s.canvas.toolbar(layout))),
+        .child(s.file_controls(
+            s.automation_button(
+                s.display_control(
+                    s.node_controls(s.history_controls(s.canvas.toolbar(layout))),
+                    layout.width,
+                ),
                 layout.width,
             ),
-            layout.width,
+            layout,
         ))
         .child(s.transport_bar(layout))
         .child(s.timeline_view(layout))
@@ -129,10 +139,16 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(menu) = &s.menu {
         surface = surface.child(menu.view(s, layout));
     }
+    if let Some(overlay) = s.file_overlay(layout) {
+        surface = surface.child(overlay);
+    }
     surface
 }
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.file_key(event, tx) {
+        return true;
+    }
     if s.prompt.is_some() {
         if event.key == rune::Key::Escape {
             s.cancel_prompt(tx);
@@ -173,12 +189,16 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
 fn application() -> App<Workspace> {
     App::new(AppSpec {
         min_size: Some((960., 520.)),
-        poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx)),
+        poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
     })
     .on_key_capture(shortcut)
 }
 
 fn main() {
-    files::file_app(application().with_state(Workspace::startup())).run();
+    let mut workspace = Workspace::startup();
+    if !rune::is_headless() {
+        workspace.connect_audio(Default::default());
+    }
+    files::file_app(application().with_state(workspace)).run();
 }

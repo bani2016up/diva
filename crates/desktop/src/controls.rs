@@ -115,6 +115,7 @@ impl Workspace {
         let reset = d.clicks == 2 && d.dy.hypot(d.dx) < 4.;
         if style == Motion::Vertical && !reset && d.dy.abs() < 0.5 {
             self.preview = None;
+            self.refresh_audio();
             return;
         }
         let value = if reset {

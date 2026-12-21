@@ -1,6 +1,5 @@
 use super::*;
 use diva_domain::{Command, Time};
-use diva_engine::AudioStatus;
 use rune::{Key, Mods};
 
 #[test]
@@ -76,10 +75,7 @@ fn play_corrects_song_end_and_out_of_loop_positions() {
 #[test]
 fn seek_immediately_clears_sounding_gates_but_keeps_clip() {
     let mut s = Workspace::default();
-    s.status = AudioStatus {
-        playing: true,
-        ..Default::default()
-    };
+    s.status.playing = true;
     s.status.master.clip = [true, false];
     s.status.voices.insert(Id::new(), 1);
     s.status.midi.insert(Id::new(), vec![]);

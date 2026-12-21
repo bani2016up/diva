@@ -25,14 +25,28 @@ impl Workspace {
     }
 
     pub fn gesture(&mut self, command: Command, d: &rune::Drag) -> bool {
+        let live = matches!(
+            command,
+            Command::SetValue(..) | Command::SetPoint(..) | Command::MovePoint(..)
+        );
         self.preview = None;
         if d.cancelled() {
+            if live {
+                self.refresh_audio();
+            }
             return false;
         }
         if d.phase == rune::Phase::Up {
-            return self.apply(command);
+            let committed = self.apply(command);
+            if live && !committed {
+                self.refresh_audio();
+            }
+            return committed;
         }
         self.preview = self.session.prepare(command).ok();
+        if live {
+            self.refresh_audio();
+        }
         false
     }
 
@@ -73,6 +87,7 @@ impl Workspace {
         self.comparisons.reconcile(self.session.project());
         self.clean_members();
         self.clean_routes();
+        self.file_changed();
         self.selected
             .retain(|id| self.session.project().placement(*id).is_some());
         let project = self.project();

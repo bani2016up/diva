@@ -258,6 +258,7 @@ impl Workspace {
 
     pub fn seek(&mut self, time: Time) {
         self.transport.cursor = time.clamp(Time::ZERO, self.project().length);
+        self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
         self.flush_activity();
         self.piano
             .reveal(self.session.project(), self.transport.cursor);
