@@ -27,7 +27,10 @@ impl Workspace {
     pub fn gesture(&mut self, command: Command, d: &rune::Drag) -> bool {
         let live = matches!(
             command,
-            Command::SetValue(..) | Command::SetPoint(..) | Command::MovePoint(..)
+            Command::SetValue(..)
+                | Command::SetPoint(..)
+                | Command::InsertPoint(..)
+                | Command::MovePoint(..)
         );
         self.preview = None;
         if d.cancelled() {

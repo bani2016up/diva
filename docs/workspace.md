@@ -287,6 +287,16 @@ Trim the second placement from the left. Only this placement starts later. Press
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
+To draw a drop, set Mix to 100% at bar 1 and 50% at bar 2.
+Click lower on the same grid line at bar 2 or Option-drag the existing handle down to 0%.
+The ramp reaches 50% from the left. The output switches to 0% exactly at bar 2.
+
+Dragging an earlier point onto another makes it the incoming value. A later point becomes the outgoing value.
+Drag either handle to edit it, or right-click it to remove only that side.
+Close values have separate handles on the left and right of the vertical line. The line marks their shared time.
+At the start of the song, clicking the first grid line sets the initial value directly.
+Only continuous parameters support pairs. Diva rejects a third point at the same time.
+
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and an Instrument **Pre/Post** tap where available. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
 
 ## Routing examples

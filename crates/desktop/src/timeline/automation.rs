@@ -13,6 +13,28 @@ use rune::{Cursor, Drag, El, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
 
+/// Separate close handles without moving the vertical line or either musical time.
+fn point_handle(axis: Axis, curve: &Curve, index: usize) -> (f32, f32, &'static str) {
+    let point = &curve.points[index];
+    let x = axis.x(point.time);
+    let at = |p: &Point| (1. - normalized(curve.target.param().spec(), p.value)) * PLOT;
+    let y = at(point);
+    let (other, side, offset) =
+        if let Some(next) = curve.points.get(index + 1).filter(|p| p.time == point.time) {
+            (next, "Incoming · ", -6.)
+        } else if index > 0 && curve.points[index - 1].time == point.time {
+            (&curve.points[index - 1], "Outgoing · ", 6.)
+        } else {
+            return (x, y, "");
+        };
+    let center = if (y - at(other)).abs() < 12. {
+        x.clamp(12., axis.width - 12.) + offset
+    } else {
+        x
+    };
+    (center, y, side)
+}
+
 impl Workspace {
     fn unused(&self, target: Target) -> bool {
         if !self
@@ -117,12 +139,11 @@ impl Workspace {
             .cursor(Cursor::Crosshair)
             .child(self.curve_shape(axis, curve, PLOT))
             .on_drag(move |s: &mut Workspace, d, tx| s.draw_point(axis, target, None, d, tx));
-        for point in &curve.points {
+        for (index, point) in curve.points.iter().enumerate() {
             let location = point.id;
-            let x = axis.x(point.time);
-            let y = (1. - normalized(key.spec(), point.value)) * PLOT;
+            let (x, y, side) = point_handle(axis, curve, index);
             let description = format!(
-                "Bar {} · {}",
+                "{side}Bar {} · {}",
                 crate::transport::decimal(point.time + Time::ONE),
                 parameter_value(key, point.value)
             );
@@ -217,10 +238,21 @@ impl Workspace {
             let delta = axis.snapped(d.dx);
             let time = (original.time + delta).clamp(Time::ZERO, axis.length);
             let ratio = normalized(spec, original.value) - d.dy / PLOT;
-            Command::MovePoint(target, id, time, scaled(spec, ratio))
+            if d.press_mods().alt && !target.param().stepped() {
+                Command::InsertPoint(target, time, scaled(spec, ratio))
+            } else {
+                Command::MovePoint(target, id, time, scaled(spec, ratio))
+            }
         } else {
             let time = axis.snapped(d.x).clamp(Time::ZERO, axis.length);
-            Command::SetPoint(target, time, scaled(spec, 1. - d.y / PLOT))
+            let value = scaled(spec, 1. - d.y / PLOT);
+            if time == Time::ZERO {
+                // There is no preceding ramp before the first frame. Keep the
+                // initial base handle directly editable by clicking its grid line.
+                Command::SetPoint(target, time, value)
+            } else {
+                Command::InsertPoint(target, time, value)
+            }
         };
         self.gesture(command, d);
     }

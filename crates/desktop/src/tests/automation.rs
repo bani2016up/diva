@@ -331,3 +331,63 @@ fn night_drive_exact_readings_and_live_volume_override_preserve_the_score_and_ca
     assert_eq!(now.placements, p.placements);
     assert_eq!(now.connections, p.connections);
 }
+
+#[test]
+fn vertical_jump_draws_and_edits_each_side_at_one_snapped_time() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    let cid = add(&mut rt, id, Param::SaturatorMix);
+    let plot = format!("curve-{cid}");
+    at(&mut rt, &plot, (1. / 32., 0.5), (0., 0.), false);
+    let incoming = rt.state.project().curve(target).unwrap().points[1].id;
+    at(&mut rt, &plot, (1. / 32., 0.95), (0., 0.), false);
+    let curve = rt.state.project().curve(target).unwrap();
+    assert_eq!(curve.points.len(), 3);
+    assert_eq!(curve.points[1].time, Time::ONE);
+    assert_eq!(curve.points[2].time, Time::ONE);
+    let outgoing = curve.points[2].id;
+    let before = rt.state.project().clone();
+    let first = format!("point-{incoming}");
+    let second = format!("point-{outgoing}");
+    drag(&mut rt, &first, 0., 18., true);
+    assert_eq!(rt.state.project(), &before);
+    drag(&mut rt, &first, 0., 18., false);
+    let curve = rt.state.project().curve(target).unwrap();
+    assert!(curve.points[1].value < 15.);
+    assert_eq!(curve.points[2], before.curves[0].points[2]);
+    // Close values must still offer two independent hit targets.
+    let a = rt.find(&first).unwrap();
+    let b = rt.find(&second).unwrap();
+    assert!((a.0 - b.0).abs() >= 12.);
+    secondary(&mut rt, &first);
+    assert!(rt.find(&first).is_none());
+    assert!(rt.find(&second).is_some());
+    click(&mut rt, "undo");
+    secondary(&mut rt, &second);
+    assert!(rt.find(&first).is_some());
+    assert!(rt.find(&second).is_none());
+}
+
+#[test]
+fn vertical_jump_option_drag_preserves_the_first_endpoint_and_rejects_a_third() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    add(&mut rt, id, Param::SaturatorMix);
+    let initial = rt.state.project().curves[0].points[0].clone();
+    let first = format!("point-{}", initial.id);
+    modifiers(&mut rt, rune::Mods::ALT);
+    drag(&mut rt, &first, 0., 4., false);
+    let before = rt.state.project().clone();
+    let points = &before.curve(target).unwrap().points;
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0], initial);
+    assert_eq!(points[1].time, initial.time);
+    assert!(points[1].value < initial.value);
+    let last = format!("point-{}", points[1].id);
+    drag(&mut rt, &last, 0., -12., false);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.state.notice.is_some());
+    modifiers(&mut rt, rune::Mods::NONE);
+    secondary(&mut rt, &first);
+    assert_eq!(rt.state.project().curves[0].points, [points[1].clone()]);
+}

@@ -580,3 +580,43 @@ fn export_estimate_and_worker_share_the_same_duration_and_riff_limits() {
         Err(StorageError::TooLarge)
     ));
 }
+
+#[test]
+fn vertical_jump_reopens_and_starts_a_partial_wav_on_the_outgoing_value() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    let target = Target::Node(project.master().id, Param::Volume);
+    let mut lane = Curve::new(target, 0.);
+    lane.points.extend([
+        Point::new(Time::bars(2), -6.),
+        Point::new(Time::bars(2), -24.),
+    ]);
+    project.curves.push(lane);
+    let dir = tempdir().unwrap();
+    files.save_as(&project, dir.path(), "Jump").unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(project, reopened);
+    let export = |project: &Project, name: &str| {
+        let options = ExportOptions {
+            start: Time::bars(2),
+            end: Time::bars(3),
+            format: WaveFormat::Float32,
+            ..two_bars(project)
+        };
+        let path = dir.path().join(name);
+        files
+            .export(project, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        fs::read(path).unwrap()
+    };
+    let jumped = export(&reopened, "jump.wav");
+    project.curves.clear();
+    let mut s = Session::new(project).unwrap();
+    s.execute(Command::SetValue(target, -24.)).unwrap();
+    let constant = export(s.project(), "reference.wav");
+    assert!(payload(&constant).iter().any(|b| *b != 0));
+    assert!(payload(&jumped) == payload(&constant));
+}
