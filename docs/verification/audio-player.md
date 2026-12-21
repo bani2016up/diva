@@ -28,6 +28,7 @@ cargo test --locked --offline -p diva-desktop -- audio_player
 | Import with a missing recording | Open a project without A, then import B on the same node. Check Undo, redo and B’s waveform. Play must wait for A to be repaired. |
 | Missing recording | Reopen a project with a missing WAV. Close Dependencies and inspect its stored Offset. Edit Window, undo, redo and save. Use Locate and check that direct offset entry returns with the edited window intact. |
 | Failed export | Remove unplaced recording B while A is selected. Export must stop without publishing a WAV. Check A's waveform, both fields and click placement. Restore B, remove A and use Recheck. Only B should have a waveform until A returns. A retry must ask again before replacing an existing WAV. |
+| Import progress | Hold the file worker result until the progress panel appears. Verify **Preparing recording…** for audio and **Preparing instrument…** for SFZ. |
 | Native interaction | [Rune tests](../../crates/desktop/src/files/tests/audio_player.rs) drive the Library, file dialogs, row, waveform, numeric prompts and history. They also render a selected FLAC window to WAV and repeat takes ending on a grid boundary or one frame later. |
 | Fractional boundaries | Click and draw a range in either direction next to a fractional edge. Fit a full recording or stop at the next placement. Drag either edge past the minimum window. An unrepresentable result leaves the previous revision intact. |
 

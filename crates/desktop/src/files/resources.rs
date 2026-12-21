@@ -160,6 +160,7 @@ impl Workspace {
     ) {
         let inserted = matches!(target, PatchTarget::New(_)).then(|| target.id());
         self.prepare_import(
+            Task::CollectInstrument,
             move |files, project| Candidate::prepare(files, project, target, path, bank, version),
             move |s, tx| {
                 if let Some(id) = inserted {
@@ -184,6 +185,7 @@ impl Workspace {
             options,
             move |s: &mut Workspace, result, _: &mut Tx| match result {
                 Ok(Some(path)) => s.prepare_import(
+                    Task::CollectRecording,
                     move |mut files, project| {
                         let mut loaded = project
                             .node(player)
@@ -210,6 +212,7 @@ impl Workspace {
 
     fn prepare_import(
         &mut self,
+        task: Task,
         prepare: impl FnOnce(ProjectFiles, &Project) -> Result<Candidate, StorageError> + Send + 'static,
         finish: impl FnOnce(&mut Workspace, &mut Tx) + Send + 'static,
     ) {
@@ -218,7 +221,7 @@ impl Workspace {
         let before = Arc::clone(&base);
         self.notice = None;
         self.work(
-            Task::Collect,
+            task,
             move |_| prepare(files, &before),
             move |s, result, tx| match result {
                 Ok(next) if s.matches_base(&base) => {

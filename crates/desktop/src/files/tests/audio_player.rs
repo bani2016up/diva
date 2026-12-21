@@ -1076,3 +1076,54 @@ fn audio_player_import_adds_a_verified_recording_beside_a_missing_take_on_the_sa
     click(&mut rt, "play");
     assert!(rt.state.status.playing);
 }
+
+#[test]
+fn audio_player_import_progress_identifies_the_recording() {
+    // Defer polling so the actual modal stays visible even on a fast filesystem.
+    let mut rt = rune::App::new(rune::AppSpec::new(
+        "Diva",
+        (1512., 982.),
+        Workspace::default,
+        crate::view,
+    ))
+    .headless_runtime(
+        (1512., 982.),
+        rune::Env {
+            system_dark: true,
+            scale: 2.,
+        },
+    );
+    let node = diva_domain::Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
+    let player = node.id;
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::AddNode(node)));
+        s.import_recording(player, tx);
+    });
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    rt.resolve_file_dialog(Some(source)).unwrap();
+    rt.frame(0.);
+    assert!(rt.find("file-working").is_some());
+    let dialog = rt.a11y_json();
+    assert!(dialog.contains("Preparing recording…"));
+    assert!(!dialog.contains("Preparing instrument…"));
+    drain(&mut rt);
+    assert_eq!(rt.state.project().node(player).unwrap().recordings.len(), 1);
+
+    let node = diva_domain::Node::new(NodeKind::Instrument, "Drums", 512., 48.);
+    let instrument = node.id;
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::AddNode(node)));
+        s.import_sfz(instrument, tx);
+    });
+    let bank =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds/studio-kit/patch.sfz");
+    rt.resolve_file_dialog(Some(bank)).unwrap();
+    rt.frame(0.);
+    assert!(rt.find("file-working").is_some());
+    let dialog = rt.a11y_json();
+    assert!(dialog.contains("Preparing instrument…"));
+    assert!(!dialog.contains("Preparing recording…"));
+    drain(&mut rt);
+    assert!(rt.state.project().node(instrument).unwrap().patch.is_some());
+}
