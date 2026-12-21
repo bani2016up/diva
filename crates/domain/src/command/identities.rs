@@ -70,8 +70,10 @@ impl Command {
             Self::AddNote(_, note) => claim(note.id, Claim::Exclusive)?,
             Self::AddPlacement(slice) => claim(slice.id, Claim::Exclusive)?,
             Self::Connect(cable) => claim(cable.id, Claim::Exclusive)?,
-            Self::SetPatch(_, patch, assets) => {
-                claim(patch.id, Claim::Patch(patch))?;
+            Self::SetPatch(_, _, assets) | Self::SetRecordings(_, _, assets) => {
+                if let Self::SetPatch(_, patch, _) = self {
+                    claim(patch.id, Claim::Patch(patch))?;
+                }
                 for asset in assets {
                     claim(asset.id, Claim::Asset(asset))?;
                 }

@@ -1,4 +1,6 @@
-use crate::{Asset, Connection, Error, Group, Id, Node, NodeKind, PALETTE, Patch, Project};
+use crate::{
+    Asset, AssetKind, Connection, Error, Group, Id, Node, NodeKind, PALETTE, Patch, Project,
+};
 use std::collections::HashSet;
 
 impl Project {
@@ -94,7 +96,31 @@ impl Project {
         if node.kind != NodeKind::Instrument {
             return Err(Error::Invalid("Choose an Instrument to change its patch"));
         }
+        if files.iter().any(|asset| asset.kind == AssetKind::Recording) {
+            return Err(Error::Invalid("A recording cannot be part of an SFZ patch"));
+        }
+        node.recordings.clear();
         node.patch = Some(patch);
+        self.add_assets(files)
+    }
+
+    pub(super) fn set_recordings(
+        &mut self,
+        id: Id,
+        recordings: Vec<Id>,
+        files: Vec<Asset>,
+    ) -> Result<(), Error> {
+        if files
+            .iter()
+            .any(|file| file.kind != AssetKind::Recording || !recordings.contains(&file.id))
+        {
+            return Err(Error::Invalid("Only supply recordings used by this node"));
+        }
+        self.node_mut(id)?.recordings = recordings;
+        self.add_assets(files)
+    }
+
+    fn add_assets(&mut self, files: Vec<Asset>) -> Result<(), Error> {
         for asset in files {
             if let Some(original) = self.assets.iter().find(|a| a.id == asset.id) {
                 if *original != asset {
@@ -119,7 +145,15 @@ impl Project {
             .iter()
             .filter_map(|node| node.patch.as_ref().map(|patch| patch.id))
             .collect();
+        let recordings: HashSet<_> = self
+            .nodes
+            .iter()
+            .flat_map(|node| node.recordings.iter().copied())
+            .collect();
         self.assets.retain_mut(|asset| {
+            if asset.kind == AssetKind::Recording {
+                return recordings.contains(&asset.id);
+            }
             asset.patches.retain(|id| used.contains(id));
             !asset.patches.is_empty()
         });
