@@ -24,6 +24,69 @@ pub struct Wire {
 }
 
 impl Wire {
+    /// Backward connections turn outside their nodes. Offset parallel return lanes
+    /// so both Splitter ports have distinct targets in the gap between stacked editors.
+    pub fn return_wire(
+        start: Point,
+        end: Point,
+        from: crate::canvas::Rect,
+        to: crate::canvas::Rect,
+        camera: Camera,
+    ) -> Self {
+        let [x, y] = start;
+        let [u, v] = end;
+        let from_bottom = from.y + from.h;
+        let to_bottom = to.y + to.h;
+        let side = if y < from.y + from.h / 2. { -1. } else { 1. };
+        let gap = (to.y - from_bottom).max(from.y - to_bottom);
+        let lane = if gap >= 12. {
+            let center = if from_bottom <= to.y {
+                (to.y + from_bottom) / 2.
+            } else {
+                (to_bottom + from.y) / 2.
+            };
+            center + side * (gap * 0.16).min(7.)
+        } else if side < 0. {
+            from.y.min(to.y) - 25.
+        } else {
+            from_bottom.max(to_bottom) + 25.
+        };
+        let right = x + 44. - side * 6.;
+        let left = u - 44. - side * 6.;
+        let spine = [
+            start,
+            [right, y],
+            [right, lane],
+            [left, lane],
+            [left, v],
+            end,
+        ];
+        let mut points = vec![start];
+        for corner in spine.windows(3) {
+            let [a, b, c] = [corner[0], corner[1], corner[2]];
+            let toward = |p: Point| {
+                let dx = p[0] - b[0];
+                let dy = p[1] - b[1];
+                let ratio = (10. / dx.hypot(dy).max(0.01)).min(0.5);
+                [b[0] + dx * ratio, b[1] + dy * ratio]
+            };
+            let first = toward(a);
+            points.push(first);
+            cubic(&mut points, first, b, b, toward(c));
+        }
+        points.push(end);
+        let middle = if gap >= 12. {
+            [(x + u) / 2. + side * (x - u).min(200.) * 0.18, lane]
+        } else {
+            [x + 27., y]
+        };
+        Self {
+            points: points.into_iter().map(|p| camera.screen(p)).collect(),
+            middle: camera.screen(middle),
+            can_display: false,
+        }
+    }
+
     pub fn route(
         start: Point,
         end: Point,

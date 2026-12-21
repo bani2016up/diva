@@ -31,12 +31,17 @@ struct Contact {
     cable: Option<Id>,
     slot: usize,
     gap: f32,
+    node_width: f32,
 }
 
 impl Contact {
     fn dimensions(self, camera: Camera) -> Point {
         let size = (camera.zoom * 17.).max(22.);
-        [size, size.min(self.gap * camera.zoom)]
+        // Expanded sockets must leave the middle of even a distant node available for Fit.
+        [
+            size.min(self.node_width * camera.zoom * 0.6),
+            size.min(self.gap * camera.zoom),
+        ]
     }
 
     fn view(self, s: &Workspace, camera: Camera) -> El {
@@ -61,7 +66,7 @@ impl Contact {
         let title = format!("{} {signal} {direction}", node.name);
         let [x, y] = camera.screen(self.point);
         let [w, h] = self.dimensions(camera);
-        let dot = (12. * camera.zoom).max(5.).min(h);
+        let dot = (12. * camera.zoom).max(5.).min(h).min(w);
         let branch = self
             .cable
             .map(|id| s.project().connection_color(id))
@@ -71,7 +76,7 @@ impl Contact {
             .size(dot, dot)
             .radius(if midi { 1. } else { dot / 2. })
             .fill(if pending { rgb(ACCENT) } else { rgb(WELL) })
-            .border((2. * camera.zoom).clamp(1., dot / 3.), color);
+            .border((2. * camera.zoom).max(1.).min(dot / 3.), color);
         let hit = el()
             .key(key)
             .absolute(x - w / 2., y - h / 2.)
@@ -141,6 +146,7 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                     cable,
                     slot,
                     gap,
+                    node_width: rect.w,
                 });
             }
         }
@@ -162,6 +168,7 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                 signal,
                 cable: None,
                 slot: 0,
+                node_width: rect.w,
                 gap: if offset.is_some() {
                     (rect.h - 37.) / 2.
                 } else {
@@ -193,11 +200,18 @@ impl Routes {
                     .connections
                     .iter()
                     .any(|e| e.id != edge.id && e.from == edge.from && e.port == edge.port);
-                Some((
-                    edge.id,
-                    Wire::route(source.point, dest.point, geometry, camera, fan_out),
-                    source.signal,
-                ))
+                let path = if dest.point[0] <= source.point[0] {
+                    Wire::return_wire(
+                        source.point,
+                        dest.point,
+                        geometry.nodes[&source.node],
+                        geometry.nodes[&dest.node],
+                        camera,
+                    )
+                } else {
+                    Wire::route(source.point, dest.point, geometry, camera, fan_out)
+                };
+                Some((edge.id, path, source.signal))
             })
             .collect();
         Self { contacts, wires }

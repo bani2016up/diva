@@ -233,3 +233,97 @@ fn pause_and_seek_preserve_clips_while_stop_clears_all_latches_without_waiting_f
     assert_eq!(rt.state.status.master.clip, [false, false]);
     assert_eq!(rt.state.status.signals[&wire].clip, [false, false]);
 }
+
+#[test]
+fn the_default_stacked_splitter_and_blender_have_two_accessible_return_wires() {
+    let mut rt = run_workspace();
+    for kind in ["osc", "inst", "osc", "combiner", "splitter", "blender"] {
+        click(&mut rt, "add");
+        click(&mut rt, &format!("add-{kind}"));
+    }
+    let id = |kind| {
+        rt.state
+            .project()
+            .nodes
+            .iter()
+            .find(|n| n.kind == kind)
+            .unwrap()
+            .id
+    };
+    let (split, blend) = (id(NodeKind::Splitter), id(NodeKind::Blender));
+    for port in [Port::A, Port::B] {
+        connect(&mut rt, split, port, blend, 0);
+    }
+    let wires: Vec<_> = rt
+        .state
+        .project()
+        .connections
+        .iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(wires.len(), 2);
+    for id in wires {
+        let key = format!("wire-{id}");
+        let (x, y) = rt.find(&key).unwrap();
+        for n in &rt.state.project().nodes {
+            let [u, v, w, h] = rt.presented(&format!("node-{}", n.id)).unwrap().0;
+            assert!(
+                x < u || x > u + w || y < v || y > v + h,
+                "cable target {x},{y} is behind {}",
+                n.name
+            );
+        }
+        click(&mut rt, &key);
+        assert!(rt.find(&format!("inspector-{id}-Send")).is_some());
+        click(&mut rt, "close-inspector");
+    }
+}
+
+#[test]
+fn the_smallest_workspace_handles_an_eight_input_shared_return_at_fit_and_zoom_out() {
+    let mut p = Project::new("One return");
+    let fx = Node::new(NodeKind::Effect(Effect::Reverb), "Reverb", 640., 260.);
+    p.connections
+        .push(Connection::new(&fx, Port::Out, p.master(), 0));
+    for n in 0..8 {
+        let inst = Node::new(
+            NodeKind::Instrument,
+            format!("Layer {n}"),
+            160.,
+            240. * n as f64,
+        );
+        p.connections
+            .push(Connection::new(&inst, Port::Out, &fx, 0));
+        p.nodes.push(inst);
+    }
+    let id = fx.id;
+    p.nodes.push(fx);
+    p.validate().unwrap();
+    let mut rt = application()
+        .with_state(Workspace::for_project(p))
+        .headless_runtime(
+            (960., 520.),
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+    rt.frame(0.);
+    for _ in 0..2 {
+        click(&mut rt, "zoom-out");
+        for slot in 0..8 {
+            assert!(rt.find(&format!("in-{id}-{slot}")).is_some());
+        }
+    }
+    let zoom = rt.state.canvas.camera().zoom;
+    click(&mut rt, &format!("header-{id}"));
+    assert!(
+        rt.state.canvas.camera().zoom > zoom,
+        "tiny header intercepted near {:?}, output {:?}, pending {:?}",
+        rt.find(&format!("header-{id}")),
+        rt.find(&format!("out-{id}-Out")),
+        rt.find("cancel-connection")
+    );
+    click(&mut rt, &format!("in-{id}-6"));
+    assert!(rt.find("inspector").is_some());
+}
