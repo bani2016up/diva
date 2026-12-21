@@ -344,3 +344,272 @@ fn effect_controls_and_parameter_menu_describe_the_same_registered_law() {
     assert!(menu.contains("20 Hz to 10000 Hz · Default 5000 Hz · Step 1 Hz · Linear"));
     assert!(menu.contains("Default EQ · Stepped"));
 }
+
+#[test]
+fn vertical_jump_draws_and_edits_each_side_at_one_snapped_time() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    let cid = add(&mut rt, id, Param::SaturatorMix);
+    let plot = format!("curve-{cid}");
+    at(&mut rt, &plot, (1. / 32., 0.5), (0., 0.), false);
+    let incoming = rt.state.project().curve(target).unwrap().points[1].id;
+    at(&mut rt, &plot, (1. / 32., 0.95), (0., 0.), false);
+    let curve = rt.state.project().curve(target).unwrap();
+    assert_eq!(curve.points.len(), 3);
+    assert_eq!(curve.points[1].time, Time::ONE);
+    assert_eq!(curve.points[2].time, Time::ONE);
+    let outgoing = curve.points[2].id;
+    let before = rt.state.project().clone();
+    let first = format!("point-{incoming}");
+    let second = format!("point-{outgoing}");
+    drag(&mut rt, &first, 0., 18., true);
+    assert_eq!(rt.state.project(), &before);
+    drag(&mut rt, &first, 0., 18., false);
+    let curve = rt.state.project().curve(target).unwrap();
+    assert!(curve.points[1].value < 15.);
+    assert_eq!(curve.points[2], before.curves[0].points[2]);
+    // Close values must still offer two independent hit targets.
+    let a = rt.find(&first).unwrap();
+    let b = rt.find(&second).unwrap();
+    assert!((a.0 - b.0).abs() >= 12.);
+    secondary(&mut rt, &first);
+    assert!(rt.find(&first).is_none());
+    assert!(rt.find(&second).is_some());
+    click(&mut rt, "undo");
+    secondary(&mut rt, &second);
+    assert!(rt.find(&first).is_some());
+    assert!(rt.find(&second).is_none());
+}
+
+#[test]
+fn vertical_jump_option_drag_preserves_the_first_endpoint_and_rejects_a_third() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    add(&mut rt, id, Param::SaturatorMix);
+    let initial = rt.state.project().curves[0].points[0].clone();
+    let first = format!("point-{}", initial.id);
+    modifiers(&mut rt, rune::Mods::ALT);
+    drag(&mut rt, &first, 0., 4., false);
+    let before = rt.state.project().clone();
+    let points = &before.curve(target).unwrap().points;
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0], initial);
+    assert_eq!(points[1].time, initial.time);
+    assert!(points[1].value < initial.value);
+    let last = format!("point-{}", points[1].id);
+    drag(&mut rt, &last, 0., -12., false);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.state.notice.is_some());
+    modifiers(&mut rt, rune::Mods::NONE);
+    secondary(&mut rt, &first);
+    assert_eq!(rt.state.project().curves[0].points, [points[1].clone()]);
+}
+
+#[test]
+fn vertical_jump_keeps_close_endpoints_editable_beside_an_ordinary_point() {
+    use diva_domain::{Curve, Point, Project};
+    let mut p = Project::new("Close points");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    lane.points.extend([
+        Point::new(Time::ONE, 50.),
+        Point::new(Time::ONE, 40.),
+        Point::new(Time::new(5, 4), 40.),
+    ]);
+    let ids: Vec<_> = lane.points.iter().map(|p| p.id).collect();
+    p.curves.push(lane);
+    let mut rt = crate::application_for(Workspace::for_project(p)).headless_runtime(
+        (964., 670.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for id in &ids[1..] {
+        let handle = format!("point-{id}");
+        secondary(&mut rt, &handle);
+        let actual: Vec<_> = rt.state.project().curves[0]
+            .points
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(
+            actual,
+            ids.iter().copied().filter(|x| x != id).collect::<Vec<_>>(),
+            "handle {id} hit the wrong neighbor"
+        );
+        click(&mut rt, "undo");
+    }
+}
+
+#[test]
+fn vertical_jump_prefers_a_free_column_in_a_crowded_first_bar() {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Dense first bar");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    lane.points[0].value = 100.;
+    lane.points.extend(
+        [
+            (1, 60.),
+            (1, 50.),
+            (2, 60.),
+            (3, 80.),
+            (5, 20.),
+            (11, 80.),
+            (13, 20.),
+        ]
+        .map(|(i, v)| Point::new(Time::new(i, 8), v)),
+    );
+    let ids: Vec<_> = lane.points.iter().map(|p| p.id).collect();
+    p.curves.push(lane);
+    let mut rt = crate::application_for(Workspace::for_project(p)).headless_runtime(
+        (964., 670.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for id in &ids[1..3] {
+        secondary(&mut rt, &format!("point-{id}"));
+        let actual: Vec<_> = rt.state.project().curves[0]
+            .points
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(
+            actual,
+            ids.iter().copied().filter(|x| x != id).collect::<Vec<_>>(),
+            "hit the wrong point"
+        );
+        click(&mut rt, "undo");
+    }
+}
+
+#[test]
+fn vertical_jump_lets_the_user_choose_an_endpoint_when_the_whole_lane_is_full() {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Packed lane");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    for i in 1..=192 {
+        let t = Time::new(i, 32);
+        lane.points.extend([Point::new(t, 60.), Point::new(t, 50.)]);
+    }
+    let menu = format!("curve-menu-{}", lane.id);
+    let first = lane.points[1].id;
+    let second = lane.points[2].id;
+    p.curves.push(lane);
+    let mut rt = project_window(p);
+    click(&mut rt, &menu);
+    click(&mut rt, "jump-endpoints");
+    click(&mut rt, &format!("endpoint-{first}"));
+    click(&mut rt, "set-endpoint");
+    enter(&mut rt, "42");
+    let points = &rt.state.project().curves[0].points;
+    assert_eq!((points[1].value, points[2].value), (42., 50.));
+    click(&mut rt, &menu);
+    click(&mut rt, "jump-endpoints");
+    click(&mut rt, &format!("endpoint-{second}"));
+    click(&mut rt, "remove-endpoint");
+    let points = &rt.state.project().curves[0].points;
+    assert_eq!(points[1].id, first);
+    assert!(points.iter().all(|p| p.id != second));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().curves[0].points[2].id, second);
+}
+
+#[test]
+fn vertical_jump_horizontal_drag_keeps_exact_values_inside_and_beyond_a_snap_cell() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    let cid = add(&mut rt, id, Param::SaturatorMix);
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetPoint(target, Time::ONE, 50.),
+            Command::InsertPoint(target, Time::ONE, 0.)
+        ])));
+        tx.instant();
+    });
+    rt.frame(0.);
+    let first = rt.state.project().curves[0].points[1].id;
+    let handle = format!("point-{first}");
+    click(&mut rt, &format!("curve-menu-{cid}"));
+    click(&mut rt, "jump-endpoints");
+    click(&mut rt, &format!("endpoint-{first}"));
+    click(&mut rt, "set-endpoint");
+    enter(&mut rt, "50.4");
+    let revision = rt.state.session.revision();
+    drag(&mut rt, &handle, 4., 0., false);
+    assert_eq!(rt.state.project().curves[0].points[1].value, 50.4);
+    assert_eq!(rt.state.session.revision(), revision);
+    drag(&mut rt, &handle, -10., 0., false);
+    let moved = &rt.state.project().curves[0].points[1];
+    assert_eq!(moved.time, Time::new(3, 4));
+    assert_eq!(moved.value, 50.4);
+}
+
+#[test]
+fn vertical_jump_never_hides_an_existing_point_in_a_full_neighborhood() {
+    use diva_domain::{Curve, Point};
+    let mut p = Project::new("Full neighborhood");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let mut lane = Curve::new(target, Param::SaturatorMix.spec().default);
+    lane.points[0].value = 88.;
+    let mut points = vec![(1, 12.), (2, 50.), (4, 50.), (4, 40.)];
+    for k in [8, 16, 24, 32] {
+        points.extend([(k - 1, 88.), (k, 50.), (k + 1, 12.)]);
+    }
+    lane.points.extend(
+        points
+            .into_iter()
+            .map(|(i, v)| Point::new(Time::new(i, 8), v)),
+    );
+    let ordinary = lane.points[2].id;
+    let incoming = lane.points[3].id;
+    p.curves.push(lane);
+    let mut rt = crate::application_for(Workspace::for_project(p)).headless_runtime(
+        (964., 670.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    secondary(&mut rt, &format!("point-{ordinary}"));
+    let points = &rt.state.project().curves[0].points;
+    assert!(!points.iter().any(|p| p.id == ordinary));
+    assert!(points.iter().any(|p| p.id == incoming));
+}
+
+#[test]
+fn dragging_a_jump_at_a_fine_position_rejects_an_unrepresentable_time_atomically() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    let cid = add(&mut rt, id, Param::SaturatorMix);
+    let start = Time::new(i64::MAX - 1, i64::MAX);
+    rt.update(|s, _| {
+        assert!(s.apply(Command::InsertPoint(target, start, 85.)));
+        assert!(s.apply(Command::InsertPoint(target, start, 5.)));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let unit = rt.presented(&format!("curve-{cid}")).unwrap().0[2] / 32.;
+    for endpoint in &before.curves[0].points[1..] {
+        let name = format!("point-{}", endpoint.id);
+        drag(&mut rt, &name, unit / 4., 0., false);
+        assert_eq!(rt.state.project(), &before);
+        assert!(rt.state.preview.is_none() && rt.state.notice.is_some());
+        click(&mut rt, "dismiss-notice");
+    }
+}

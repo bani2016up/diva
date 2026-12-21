@@ -398,6 +398,35 @@ fn one_schedule_check_per_score_or_rate_and_none_for_gain_or_visual_edits() {
 }
 
 #[test]
+fn vertical_jump_drag_back_to_origin_restores_the_published_audio_snapshot() {
+    use diva_domain::{Curve, Effect, Node, NodeKind, Param, Target};
+    let mut p = Project::new("Live preview");
+    let fx = Node::new(NodeKind::Effect(Effect::Saturator), "Mix", 120., 0.);
+    let target = Target::Node(fx.id, Param::SaturatorMix);
+    p.nodes.push(fx);
+    let curve = Curve::new(target, Param::SaturatorMix.spec().default);
+    let id = curve.points[0].id;
+    p.curves.push(curve);
+    let mut rt = crate::tests::project_window(p);
+    let original = rt.state.session.snapshot();
+    rt.state.audio = Some(Bridge::default());
+    crate::tests::modifiers(&mut rt, rune::Mods::ALT);
+    let (x, y) = rt.find(&format!("point-{id}")).unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x, y + 20.);
+    rt.frame(0.);
+    assert!(
+        matches!(pending(&rt.state).as_slice(),[Request::Update(p,_)] if p.curves[0].points.len()==2)
+    );
+    rt.pointer_move(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.);
+    assert!(!rt.state.session.can_undo());
+    assert_eq!(rt.state.project(), &*original);
+    assert!(matches!(pending(&rt.state).as_slice(),[Request::Update(p,_)] if p==&original));
+}
+
+#[test]
 fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the_song() {
     let mut rt = run_workspace();
     rt.state.audio = Some(Bridge::default());

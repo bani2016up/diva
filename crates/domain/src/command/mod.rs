@@ -60,6 +60,7 @@ pub enum Command {
     SetValue(Target, f64),
     AddCurve(Target),
     SetPoint(Target, Time, f64),
+    InsertPoint(Target, Time, f64),
     MovePoint(Target, Id, Time, f64),
     DeletePoint(Target, Id),
     SetCurveVisible(Target, bool),
@@ -185,6 +186,9 @@ impl Command {
             Self::SetValue(target, value) => p.set_value(target, value)?,
             Self::AddCurve(target) => p.add_curve(target)?,
             Self::SetPoint(target, time, value) => p.curve_mut(target)?.set_point(time, value),
+            Self::InsertPoint(target, time, value) => {
+                p.curve_mut(target)?.insert_point(time, value)
+            }
             Self::MovePoint(target, id, time, value) => {
                 p.curve_mut(target)?.move_point(id, time, value)?
             }

@@ -57,7 +57,7 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Canceled and stale previews leave both stacks alone. Nested edits cannot recycle retired IDs.
   An asynchronous save marks only the revision it actually published. See [domain checks](verification/domain.md).
 - **New objects.** An Instrument can be wired while awaiting its first patch. A new curve begins with one point at the base value.
-  Moving a point onto another replaces the destination and retains the dragged point's identity.
+  A continuous [automation jump](signal-model.md#parameter-curves) retains both point identities at one exact time. Stepped controls keep one value per position.
 - **Playing a new sound.** An empty piano roll can start in a playable octave of its connected Instrument.
   Existing notes keep their pitches. The keyboard labels kit hits and distinguishes unmapped keys. See the [sound guide](playing-sounds.md).
 - **Native window.** Standard macOS window controls sit in their own titlebar above Project.
