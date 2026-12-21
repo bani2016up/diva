@@ -36,6 +36,8 @@ fn short_commands_and_aliases_rank_the_intended_entries_first() {
     let registry = Registry::from(Library::bundled().unwrap());
     for (query, expected) in [
         ("EQ", "add-eq"),
+        ("wav", "add-audio-player"),
+        ("audio player", "add-audio-player"),
         ("arp", "add-arp"),
         ("nyl", "bank-nylon-guitar"),
         ("drive", "add-saturator"),

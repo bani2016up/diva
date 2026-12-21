@@ -149,7 +149,7 @@ impl Field {
         match self {
             Self::Position => position(s.transport.cursor, s.project().meter),
             Self::Tempo => s.project().bpm.to_string(),
-            Self::LoopStart => decimal(s.project().loop_range.start + Time::ONE),
+            Self::LoopStart => bar_number(s.project().loop_range.start),
             Self::LoopLength => decimal(s.project().loop_range.end - s.project().loop_range.start),
         }
     }
@@ -239,6 +239,13 @@ impl Field {
     }
 }
 
+// Adding one for display can exceed the manifest's fraction range.
+pub(crate) fn bar_number(time: Time) -> String {
+    time.checked_add(Time::ONE)
+        .map(decimal)
+        .unwrap_or_else(|_| format!("{:.6}", time.as_f64() + 1.))
+}
+
 pub fn decimal(time: Time) -> String {
     format!("{:.6}", time.as_f64())
         .trim_end_matches('0')
@@ -246,17 +253,18 @@ pub fn decimal(time: Time) -> String {
         .into()
 }
 
-fn edited_range(s: &Workspace, field: Field) -> Option<LoopRange> {
-    let source = s.input.text.trim();
+pub(crate) fn positive_bars(source: &str) -> Option<Time> {
     let (whole, fraction) = source.split_once('.').unwrap_or((source, ""));
     let digits = format!("{whole}{fraction}");
     if !digits.bytes().all(|b| b.is_ascii_digit()) || fraction.len() > 6 {
         return None;
     }
     let value = Time::checked(digits.parse().ok()?, 10_i64.pow(fraction.len() as u32)).ok()?;
-    if value <= Time::ZERO {
-        return None;
-    }
+    (value > Time::ZERO).then_some(value)
+}
+
+fn edited_range(s: &Workspace, field: Field) -> Option<LoopRange> {
+    let value = positive_bars(s.input.text.trim())?;
     let mut range = s.project().loop_range;
     if matches!(field, Field::LoopStart) {
         let duration = range.end - range.start;
@@ -311,9 +319,7 @@ impl Workspace {
         let length = self.project().length;
         self.transport.cursor = position.cursor.clamp(Time::ZERO, length);
         self.transport.start_marker = position.start_marker.clamp(Time::ZERO, length);
-        if self.audio_attached() {
-            self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
-        }
+        self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
         self.flush_activity();
         if !self.status.playing || self.transport.follow {
             self.piano

@@ -1,6 +1,6 @@
 use crate::{
-    Asset, Command, Connection, Curve, Error, Group, Id, LoopRange, Meter, Metronome, Node,
-    Pattern, Placement, Project, Requirement, Scale, Time,
+    Asset, AudioPlacement, Command, Connection, Curve, Error, Group, Id, LoopRange, Meter,
+    Metronome, Node, Pattern, Placement, Project, Requirement, Scale, Time,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -158,6 +158,7 @@ struct RecordedCommand {
     groups: Splice<Group>,
     patterns: Splice<Pattern>,
     placements: Splice<Placement>,
+    audio_placements: Splice<AudioPlacement>,
     curves: Splice<Curve>,
     assets: Splice<Asset>,
     requirements: Splice<Requirement>,
@@ -183,6 +184,7 @@ impl RecordedCommand {
             groups: Splice::between(&before.groups, &after.groups),
             patterns: Splice::between(&before.patterns, &after.patterns),
             placements: Splice::between(&before.placements, &after.placements),
+            audio_placements: Splice::between(&before.audio_placements, &after.audio_placements),
             curves: Splice::between(&before.curves, &after.curves),
             assets: Splice::between(&before.assets, &after.assets),
             requirements: Splice::between(&before.requirements, &after.requirements),
@@ -209,6 +211,8 @@ impl RecordedCommand {
         self.groups.exchange(&mut project.groups);
         self.patterns.exchange(&mut project.patterns);
         self.placements.exchange(&mut project.placements);
+        self.audio_placements
+            .exchange(&mut project.audio_placements);
         self.curves.exchange(&mut project.curves);
         self.assets.exchange(&mut project.assets);
         self.requirements.exchange(&mut project.requirements);

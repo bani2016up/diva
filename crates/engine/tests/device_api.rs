@@ -40,3 +40,74 @@ fn explicit_missing_device_leaves_an_editable_project_and_never_uses_default_spe
     engine.clear();
     assert!(engine.take_timings().is_empty());
 }
+
+fn require_recording_path_without_output(placed: bool) {
+    use diva_domain::{Asset, AssetKind, AudioPlacement, Connection, Node, NodeKind, Port};
+    use diva_engine::{EngineError, asset_digest};
+    use std::path::Path;
+
+    let mut engine = AudioEngine::new(DeviceSettings {
+        id: Some(format!("absent-{}", Id::new())),
+        ..Default::default()
+    });
+    engine
+        .update(&Project::new("Previous"), &PatchPaths::new())
+        .unwrap();
+    engine.seek(Time::new(1, 2));
+    assert!(engine.poll().device.is_none());
+
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let (bytes, checksum) = asset_digest(&source).unwrap();
+    let mut project = Project::new("Takes");
+    let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
+    let id = Id::new();
+    project.assets.push(Asset {
+        id,
+        kind: AssetKind::Recording,
+        path: format!("Assets/{id}/voice.wav"),
+        bytes,
+        checksum,
+        patches: vec![],
+    });
+    player.recordings.push(id);
+    if placed {
+        project
+            .audio_placements
+            .push(AudioPlacement::new(player.id, id, Time::ZERO, Time::ONE));
+    }
+    let player_id = player.id;
+    project
+        .connections
+        .push(Connection::new(&player, Port::Out, project.master(), 0));
+    project.nodes.push(player);
+    project.validate().unwrap();
+
+    for paths in [
+        PatchPaths::new(),
+        PatchPaths::from([(player_id, source.clone())]),
+        PatchPaths::from([(id, Default::default())]),
+    ] {
+        let result = engine.update(&project, &paths);
+        assert!(
+            matches!(&result, Err(EngineError::Dependency(name)) if name == &format!("Recording {id}")),
+            "paths {paths:?} gave {result:?}"
+        );
+        assert_eq!(engine.poll().position, 0.5);
+    }
+    engine
+        .update(&project, &PatchPaths::from([(id, source)]))
+        .unwrap();
+    assert_eq!(engine.poll().position, 0.);
+    assert!(engine.poll().device.is_none());
+}
+
+#[test]
+fn audio_player_requires_a_placed_recording_path_without_output() {
+    require_recording_path_without_output(true);
+}
+
+#[test]
+fn audio_player_requires_an_unplaced_recording_path_without_output() {
+    require_recording_path_without_output(false);
+}

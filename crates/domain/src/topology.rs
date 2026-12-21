@@ -111,26 +111,27 @@ impl Project {
         let Some(node) = self.node(id) else {
             return false;
         };
-        if !matches!(node.kind, NodeKind::Instrument | NodeKind::Oscillator) {
+        if !node.kind.is_audio_source() && node.kind != NodeKind::Oscillator {
             return true;
         }
         let on = |owner, key| self.value(Target::Node(owner, key), time) == Some(1.);
         !on(id, Param::Mute)
             && (on(id, Param::Solo)
-                || !self
-                    .nodes
-                    .iter()
-                    .any(|other| other.kind == node.kind && on(other.id, Param::Solo)))
+                || !self.nodes.iter().any(|other| {
+                    (other.kind == node.kind
+                        || (node.kind.is_audio_source() && other.kind.is_audio_source()))
+                        && on(other.id, Param::Solo)
+                }))
     }
 
-    /// Reachable Instruments once each, in project order regardless of connection order.
+    /// Reachable audio sources once each, in project order regardless of connection order.
     pub fn branch_instruments(&self, id: Id) -> Vec<&Node> {
         self.node(id)
             .map(|node| self.branch(node).collect())
             .unwrap_or_default()
     }
 
-    /// Sharing depends on the Instrument identity, even when two colors match.
+    /// Sharing depends on the audio source identity, even when two colors match.
     pub fn branch_color(&self, id: Id) -> Option<u8> {
         let node = self.node(id)?;
         if node.kind == NodeKind::Master {
@@ -141,7 +142,7 @@ impl Project {
         instruments.next().is_none().then_some(first.color)
     }
 
-    /// Follow MIDI downstream and audio upstream, stopping at each Instrument.
+    /// Follow MIDI downstream and audio upstream, stopping at each audio source.
     fn branch(&self, node: &Node) -> impl Iterator<Item = &Node> {
         let midi = node.kind.output(Port::Out) == Some(Signal::Midi);
         let mut pending = vec![node.id];
@@ -150,10 +151,7 @@ impl Project {
             if !visited.insert(next) {
                 continue;
             }
-            if self
-                .node(next)
-                .is_none_or(|n| n.kind == NodeKind::Instrument)
-            {
+            if self.node(next).is_none_or(|n| n.kind.is_audio_source()) {
                 continue;
             }
             pending.extend(self.connections.iter().filter_map(|edge| {
@@ -166,7 +164,7 @@ impl Project {
         }
         self.nodes
             .iter()
-            .filter(move |n| n.kind == NodeKind::Instrument && visited.contains(&n.id))
+            .filter(move |n| n.kind.is_audio_source() && visited.contains(&n.id))
     }
 
     pub fn connection_color(&self, id: Id) -> Option<u8> {

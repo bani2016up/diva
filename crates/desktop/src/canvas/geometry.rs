@@ -54,6 +54,7 @@ impl Rect {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
             NodeKind::Instrument => (260., 180.),
+            NodeKind::AudioPlayer => (384., 240.),
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator => (198., 162.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),

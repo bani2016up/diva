@@ -26,11 +26,11 @@ impl Project {
     }
 
     pub(super) fn add_node(&mut self, mut node: Node) -> Result<(), Error> {
-        if node.kind == NodeKind::Instrument {
+        if node.kind.is_audio_source() {
             let existing = self
                 .nodes
                 .iter()
-                .filter(|n| n.kind == NodeKind::Instrument)
+                .filter(|n| n.kind.is_audio_source())
                 .count() as u64;
             let ordinal = self.instrument_ordinal.max(existing);
             node.color = (ordinal % PALETTE.len() as u64) as u8;
@@ -65,6 +65,7 @@ impl Project {
         self.curves
             .retain(|curve| !removed.contains(&curve.target.owner()));
         self.placements.retain(|slice| slice.oscillator != id);
+        self.audio_placements.retain(|slice| slice.player != id);
         self.groups.retain_mut(|group| {
             group.members.retain(|&member| member != id);
             group.members.len() >= 2

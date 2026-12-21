@@ -7,6 +7,8 @@ mod metronome;
 mod offline;
 mod parameters;
 mod player;
+mod recordings;
+pub(crate) use recordings::Recordings;
 mod score;
 mod short_loop;
 mod voices;
@@ -24,7 +26,7 @@ use score::Operation;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// A collected SFZ filename for each assigned Instrument, keyed by node identity.
+/// Collected SFZ definitions by Instrument node ID and recordings by asset ID.
 pub type PatchPaths = BTreeMap<Id, PathBuf>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -82,6 +84,7 @@ impl Window {
 enum Stage {
     Transfer(Slot),
     Instrument(Option<Box<dyn Instrument>>),
+    AudioPlayer,
     Effect(EffectUnit),
     Splitter(Box<Splitter>),
     Blender,
@@ -137,7 +140,9 @@ impl Plan {
         rate: u32,
         range: Option<(Time, Time)>,
     ) -> Result<Self, EngineError> {
-        Self::prepare(project, patches, rate, range, &Slots::new())
+        project.validate()?;
+        let recordings = Recordings::prepare(project, patches, |_| None)?;
+        Self::prepare(project, patches, rate, range, &Slots::new(), &recordings)
     }
 
     pub fn prepare(
@@ -146,6 +151,7 @@ impl Plan {
         rate: u32,
         range: Option<(Time, Time)>,
         reusable: &Slots,
+        recordings: &Recordings,
     ) -> Result<Self, EngineError> {
         for node in &project.nodes {
             if let Some(patch) = &node.patch
@@ -154,7 +160,8 @@ impl Plan {
                 return Err(EngineError::Dependency(patch.bank.clone()));
             }
         }
-        Self::with_slots(project, rate, range, reusable, |node| {
+        let score = Score::with_audio(project, rate, range, recordings)?;
+        Self::build(project, score, reusable, |node| {
             if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
                 Ok(Some(Box::new(sampler)))
@@ -174,14 +181,29 @@ impl Plan {
         Self::with_slots(project, rate, range, &Slots::new(), factory)
     }
 
+    #[cfg(test)]
     pub fn with_slots(
         project: &Project,
         rate: u32,
         range: Option<(Time, Time)>,
         reusable: &Slots,
+        factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
+    ) -> Result<Self, EngineError> {
+        Self::build(
+            project,
+            Score::new(project, rate, range)?,
+            reusable,
+            factory,
+        )
+    }
+
+    fn build(
+        project: &Project,
+        score: Score,
+        reusable: &Slots,
         mut factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
     ) -> Result<Self, EngineError> {
-        let score = Score::new(project, rate, range)?;
+        let rate = score.rate;
         let mut states: Vec<Processing> = Vec::with_capacity(score.ops.len());
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
@@ -190,6 +212,7 @@ impl Plan {
             } else {
                 match node.kind {
                     NodeKind::Instrument => Stage::Instrument(factory(node)?),
+                    NodeKind::AudioPlayer => Stage::AudioPlayer,
                     NodeKind::Effect(kind) => {
                         Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
                     }
@@ -348,6 +371,26 @@ impl Plan {
     }
 }
 
+fn mix_source(
+    op: &Operation,
+    layout: crate::Layout,
+    window: Window,
+    frames: &mut [Frame],
+    other: &mut [Frame],
+) {
+    for (i, post) in frames.iter_mut().enumerate() {
+        let at = window.at(i);
+        let pre = if op.audible(at) {
+            balance(*post, layout, op.controls.at(Param::Pan, at))
+        } else {
+            [0.; 2]
+        };
+        other[i] = pre;
+        let volume = op.controls.gain(Param::Volume, window, i);
+        *post = pre.map(|v| v * volume);
+    }
+}
+
 impl Processing {
     fn render(
         &mut self,
@@ -387,19 +430,12 @@ impl Processing {
                     .as_mut()
                     .unwrap()
                     .render(synth.as_mut(), controls, window, frames)?;
-                let layout = synth.layout();
-                for (i, post) in frames.iter_mut().enumerate() {
-                    let at = window.at(i);
-                    let pre = if op.audible(at) {
-                        balance(*post, layout, controls.at(Param::Pan, at))
-                    } else {
-                        [0.; 2]
-                    };
-                    self.other[i] = pre;
-                    let volume = controls.gain(Param::Volume, window, i);
-                    *post = pre.map(|v| v * volume);
-                }
+                mix_source(op, synth.layout(), window, frames, &mut self.other);
                 observer.voices(op.id, synth.active_voices());
+            }
+            Stage::AudioPlayer => {
+                recordings::render(&op.regions, window, frames);
+                mix_source(op, crate::Layout::Stereo, window, frames, &mut self.other);
             }
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {

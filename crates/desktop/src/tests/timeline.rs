@@ -629,3 +629,79 @@ fn extending_the_start_after_the_end_needs_only_the_requested_fraction() {
     assert_eq!(final_slice.offset, Time::new(3, 4) + fine);
     assert_eq!(rt.state.project().patterns[0].length, Time::bars(2) + fine);
 }
+
+// A restored recording in a saved project may already have the exact
+// binary-tempo fraction of a ten-millisecond offset at 123.45 BPM.
+fn saved_fractional_loop(bar: i64) -> Runtime<Workspace> {
+    let mut project = Project::new("Restored audio");
+    project.bpm = 123.45;
+    let offset = Time::new(8_687_021_468_732_621, 1_688_849_860_263_936_000);
+    project.loop_range = diva_domain::LoopRange {
+        enabled: true,
+        start: Time::bars(bar) - offset,
+        end: Time::bars(bar + 1),
+    };
+    project.validate().unwrap();
+    project_window(project)
+}
+
+#[test]
+fn saved_fractional_loop_can_display_and_restore_the_exact_start() {
+    let mut rt = saved_fractional_loop(5);
+    let initial = rt.state.session.snapshot();
+    click(&mut rt, "loop-start");
+    assert_eq!(rt.state.input.text, "5.994856");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.session.snapshot(), initial);
+    let bar = bar_width(&rt);
+    drag(&mut rt, "loop-right", bar, 0., false);
+    assert_eq!(rt.state.project().loop_range.end, Time::bars(7));
+    assert_eq!(
+        rt.state.project().loop_range.start,
+        initial.loop_range.start
+    );
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), initial);
+}
+
+#[test]
+fn saved_fractional_loop_does_not_compute_an_unused_far_limit() {
+    let mut rt = saved_fractional_loop(1);
+    let bar = bar_width(&rt);
+    let initial = rt.state.session.snapshot();
+    drag(&mut rt, "brace", bar, 0., false);
+    let moved = rt.state.project().loop_range;
+    assert_eq!(moved.start - initial.loop_range.start, Time::ONE);
+    assert_eq!(moved.end, Time::bars(3));
+    click(&mut rt, "undo");
+    drag(&mut rt, "brace", -4. * bar, 0., false);
+    let first = rt.state.project().loop_range;
+    assert_eq!(first.start, Time::ZERO);
+    assert_eq!(first.end, initial.loop_range.end - initial.loop_range.start);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.session.snapshot(), initial);
+}
+
+#[test]
+fn saved_fractional_loop_clamps_the_left_grip_before_adding_the_drag() {
+    let mut rt = saved_fractional_loop(1);
+    let bar = bar_width(&rt);
+    drag(&mut rt, "loop-left", 5. * bar, 0., false);
+    let range = rt.state.project().loop_range;
+    assert_eq!((range.start, range.end), (Time::new(7, 4), Time::bars(2)));
+}
+
+#[test]
+fn saved_fractional_loop_impossible_moves_leave_history_and_preview_unchanged() {
+    let mut rt = saved_fractional_loop(1);
+    let bar = bar_width(&rt);
+    let initial = rt.state.session.snapshot();
+    let revision = rt.state.session.revision();
+    drag(&mut rt, "brace", 6. * bar, 0., true);
+    assert!(rt.state.notice.is_none());
+    assert_eq!(rt.state.project(), initial.as_ref());
+    drag(&mut rt, "brace", 6. * bar, 0., false);
+    assert!(rt.state.notice.is_some());
+    assert_eq!(rt.state.project(), initial.as_ref());
+    assert_eq!(rt.state.session.revision(), revision);
+}

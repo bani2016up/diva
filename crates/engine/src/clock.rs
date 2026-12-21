@@ -1,5 +1,5 @@
 //! Musical positions become absolute sample boundaries once, at plan preparation.
-use crate::EngineError;
+use crate::{EngineError, RecordingInfo};
 use diva_domain::{Division, LoopRange, Meter, Project, Time};
 
 #[derive(Debug, Clone, Copy)]
@@ -12,24 +12,25 @@ pub(crate) struct Clock {
 
 impl Clock {
     pub fn new(project: &Project, rate: u32) -> Result<Self, EngineError> {
-        let meter = project.meter;
-        if !(40.0..=240.0).contains(&project.bpm)
-            || !(8_000..=384_000).contains(&rate)
-            || meter.beats == 0
-            || meter.denominator == 0
-        {
+        if !(8_000..=384_000).contains(&rate) {
             return Err(EngineError::Timing);
         }
-        // Decompose the stored tempo into an exact binary ratio. For 40–240 BPM
-        // the significand uses 53 bits and the denominator uses at most 48 bits.
-        let bits = project.bpm.to_bits();
-        let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
-        let exponent = 1075 - (bits >> 52);
+        Self::at_rate(project, rate)
+    }
+
+    // Recording rates can fall outside the supported output device range.
+    fn at_rate(project: &Project, rate: u32) -> Result<Self, EngineError> {
+        if rate == 0 {
+            return Err(EngineError::Timing);
+        }
+        let (seconds, denominator) = project
+            .seconds_per_bar_ratio()
+            .map_err(|_| EngineError::Timing)?;
         Ok(Self {
             rate,
-            meter,
-            numerator: (u128::from(rate) * 60 * 4 * u128::from(meter.beats)) << exponent,
-            denominator: u128::from(meter.denominator) * u128::from(mantissa),
+            meter: project.meter,
+            numerator: u128::from(rate) * seconds,
+            denominator,
         })
     }
 
@@ -92,6 +93,31 @@ impl Clock {
     }
     pub fn bars(self, frame: u64) -> f64 {
         frame as f64 / self.frames_per_bar()
+    }
+}
+
+impl RecordingInfo {
+    /// The shortest whole number of grid steps covering every source frame.
+    /// Round only once, using the exact tempo ratio shared with the renderer.
+    pub fn snapped_duration(
+        self,
+        project: &Project,
+        steps_per_bar: i64,
+    ) -> Result<Time, EngineError> {
+        let grid = u128::try_from(steps_per_bar).map_err(|_| EngineError::Timing)?;
+        if grid == 0 || self.frames == 0 {
+            return Err(EngineError::Timing);
+        }
+        let clock = Clock::at_rate(project, self.sample_rate)?;
+        let ticks = u128::from(self.frames)
+            .checked_mul(clock.denominator)
+            .and_then(|n| n.checked_mul(grid))
+            .ok_or(EngineError::Timing)?
+            .div_ceil(clock.numerator);
+        Ok(Time::checked(
+            ticks.try_into().map_err(|_| EngineError::Timing)?,
+            steps_per_bar,
+        )?)
     }
 }
 

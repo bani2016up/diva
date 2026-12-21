@@ -54,6 +54,7 @@ impl Effect {
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
     Oscillator,
+    AudioPlayer,
     MidiCombiner,
     Arpeggiator,
     Instrument,
@@ -79,9 +80,17 @@ pub enum Signal {
 pub type Controls = BTreeMap<Param, f64>;
 
 impl NodeKind {
+    pub const fn is_audio_source(self) -> bool {
+        matches!(self, Self::Instrument | Self::AudioPlayer)
+    }
+
+    pub const fn has_placements(self) -> bool {
+        matches!(self, Self::Oscillator | Self::AudioPlayer)
+    }
+
     pub const fn input(self) -> Option<Signal> {
         match self {
-            Self::Oscillator => None,
+            Self::Oscillator | Self::AudioPlayer => None,
             Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
             _ => Some(Signal::Audio),
         }
@@ -93,7 +102,9 @@ impl NodeKind {
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
                 Some(Signal::Midi)
             }
-            (Self::Instrument | Self::Effect(_) | Self::Blender, Port::Out) => Some(Signal::Audio),
+            (Self::Instrument | Self::AudioPlayer | Self::Effect(_) | Self::Blender, Port::Out) => {
+                Some(Signal::Audio)
+            }
             _ => None,
         }
     }
@@ -110,6 +121,7 @@ impl NodeKind {
         let keys: &[Param] = match self {
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
             Self::Arpeggiator => &[Param::Direction, Param::Bypass],
+            Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
             Self::Instrument => &[
                 Param::Volume,
                 Param::Pan,
@@ -141,7 +153,7 @@ impl NodeKind {
         let mut controls = Controls::new();
         if self.output(port) == Some(Signal::Audio) {
             controls.insert(Param::Send, Param::Send.spec().default);
-            if self == Self::Instrument {
+            if self.is_audio_source() {
                 controls.insert(Param::Tap, Param::Tap.spec().default);
             }
         }
