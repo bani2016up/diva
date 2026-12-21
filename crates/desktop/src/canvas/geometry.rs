@@ -24,7 +24,7 @@ impl Rect {
         }
     }
 
-    fn node(node: &Node, inputs: usize) -> Self {
+    pub fn node(node: &Node, inputs: usize) -> Self {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
             NodeKind::Instrument => (260., 180.),

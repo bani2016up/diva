@@ -4,6 +4,7 @@ mod canvas;
 mod editor;
 mod layout;
 mod menu;
+mod prompt;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -15,6 +16,8 @@ use rune::{App, AppSpec, Color, Cx, El, KeyEvent, Tx, el};
 
 struct Workspace {
     session: Session,
+    preview: Option<diva_domain::Prepared>,
+    prompt: Option<prompt::Prompt>,
     selected: Vec<Id>,
     notice: Option<String>,
     transport: transport::Transport,
@@ -34,6 +37,8 @@ impl Workspace {
     fn for_project(project: Project) -> Self {
         Self {
             session: Session::new(project).expect("new or validated project"),
+            preview: None,
+            prompt: None,
             selected: vec![],
             notice: None,
             transport: transport::Transport::default(),
@@ -52,7 +57,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .h_full()
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
-        .child(s.history_controls(s.canvas.toolbar(layout)))
+        .child(s.node_controls(s.history_controls(s.canvas.toolbar(layout))))
         .child(s.transport_bar(layout))
         .child(layout.timeline(s.dock))
         .child(layout.resize_handle());
@@ -79,6 +84,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 ),
         );
     }
+    if let Some(prompt) = s.prompt_view(layout) {
+        surface = surface.child(prompt);
+    }
     if let Some(menu) = &s.menu {
         surface = surface.child(menu.view(s, layout));
     }
@@ -86,6 +94,13 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
 }
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.prompt.is_some() {
+        if event.key == rune::Key::Escape {
+            s.cancel_prompt(tx);
+            return true;
+        }
+        return false;
+    }
     if s.menu.is_some() {
         return s.menu_key(event, tx);
     }

@@ -107,7 +107,10 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
         tx.instant();
         s.focus_node(id);
     };
-    let title = title.cursor(Cursor::Pointer).on_press(focus);
+    let title = title
+        .cursor(Cursor::Grab)
+        .on_drag(move |s: &mut Workspace, d, tx| s.node_drag(id, d, tx))
+        .on_secondary_press(move |s: &mut Workspace, _, tx| s.node_menu(id, tx));
     let frame = frame.child(title).focusable(true);
     if ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused {
         frame.cursor(Cursor::Pointer).on_press(focus)

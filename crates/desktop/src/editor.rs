@@ -7,12 +7,38 @@ use rune::{El, Tx, el};
 
 impl Workspace {
     pub fn project(&self) -> &Project {
-        self.session.project()
+        self.preview
+            .as_ref()
+            .map(|p| p.project())
+            .unwrap_or_else(|| self.session.project())
     }
 
     pub fn apply(&mut self, command: Command) -> bool {
-        let previous = self.project().loop_range;
-        match self.session.execute(command) {
+        self.preview = None;
+        match self.session.prepare(command) {
+            Ok(prepared) => self.commit(prepared),
+            Err(error) => {
+                self.notice = Some(error.to_string());
+                false
+            }
+        }
+    }
+
+    pub fn gesture(&mut self, command: Command, d: &rune::Drag) -> bool {
+        self.preview = None;
+        if d.cancelled() {
+            return false;
+        }
+        if d.phase == rune::Phase::Up {
+            return self.apply(command);
+        }
+        self.preview = self.session.prepare(command).ok();
+        false
+    }
+
+    fn commit(&mut self, prepared: diva_domain::Prepared) -> bool {
+        let previous = self.session.project().loop_range;
+        match self.session.commit(prepared) {
             Ok(changed) => {
                 if changed {
                     self.after_revision(previous);
@@ -27,6 +53,7 @@ impl Workspace {
     }
 
     pub fn history(&mut self, redo: bool) {
+        self.preview = None;
         let previous = self.project().loop_range;
         let changed = if redo {
             self.session.redo()

@@ -2,6 +2,7 @@
 
 mod geometry;
 mod graph;
+mod nodes;
 use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
@@ -179,7 +180,9 @@ impl Canvas {
         let geometry = Geometry::new(ws.project());
         let size = [layout.width, layout.canvas_height()];
         self.size.set(size);
-        self.fitted.set(geometry.overview(size));
+        if ws.preview.is_none() {
+            self.fitted.set(geometry.overview(size));
+        }
         let pointer = if self.pan_tool {
             Cursor::Grab
         } else {
@@ -222,7 +225,8 @@ impl Canvas {
                     s.canvas.pan_start = None;
                 }
             });
-        graph::render(stage, ws, &geometry, self.camera())
+        let stage = graph::render(stage, ws, &geometry, self.camera());
+        ws.blank_hint(stage, layout)
     }
 }
 

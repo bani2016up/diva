@@ -268,3 +268,30 @@ fn the_group_fit_action_sits_to_the_right_of_its_title() {
 mod search;
 
 mod transport;
+
+mod graph;
+
+fn secondary(rt: &mut Runtime<Workspace>, id: &str) {
+    let (x, y) = rt.find(id).unwrap_or_else(|| panic!("missing {id}"));
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.);
+}
+
+fn drag(rt: &mut Runtime<Workspace>, id: &str, dx: f32, dy: f32, cancel: bool) {
+    let (x, y) = rt.find(id).unwrap_or_else(|| panic!("missing {id}"));
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + dx, y + dy);
+    rt.frame(0.);
+    if cancel {
+        rt.cancel_pointer();
+    } else {
+        rt.pointer_up(x + dx, y + dy);
+    }
+    rt.frame(0.);
+}
+
+fn enter(rt: &mut Runtime<Workspace>, value: &str) {
+    key(rt, rune::Key::Text(value.into()), rune::Mods::NONE);
+    key(rt, rune::Key::Enter, rune::Mods::NONE);
+}
