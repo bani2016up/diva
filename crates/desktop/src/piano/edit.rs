@@ -88,7 +88,9 @@ impl NoteEdit {
         match self.mode {
             Mode::Draw | Mode::Resize => {
                 let wanted = n.duration.checked_add(delta).ok()?;
-                n.duration = grid_gate(n.start, wanted.max(step), length)?;
+                // Extending the containing pattern may reveal space after
+                // a previously clipped gate. Shrinking it must never add time.
+                n.duration = grid_gate(n.start, wanted.max(step.min(n.duration)), length)?;
             }
             Mode::Move => {
                 let bar = Time::bars(n.start.floor());
@@ -231,8 +233,11 @@ impl Workspace {
                         duration
                     };
                     if let Ok(wanted) = note.duration.checked_add(delta)
-                        && let Some(gate) =
-                            grid_gate(note.start, wanted.max(duration), pattern.length)
+                        && let Some(gate) = grid_gate(
+                            note.start,
+                            wanted.max(duration.min(note.duration)),
+                            pattern.length,
+                        )
                     {
                         note.duration = gate;
                         self.apply(Command::EditNote(pattern.id, note));

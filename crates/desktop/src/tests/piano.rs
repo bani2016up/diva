@@ -502,3 +502,56 @@ fn dragging_at_half_a_grid_step_rounds_forward_in_an_imported_eleven_eight_phras
         .unwrap();
     assert_eq!((changed.pitch, changed.start), (61, Time::new(15, 11)));
 }
+
+#[test]
+fn shortening_a_clipped_note_after_another_extension_never_lengthens_it() {
+    use diva_domain::Command;
+    for mouse in [false, true] {
+        let (mut rt, osc, id) = keyboard(vec![], 2);
+        let placement = rt.state.project().placements[0].id;
+        rt.update(|s, _| {
+            assert!(s.apply(Command::SetRate(placement, Time::new(1, 2))));
+            assert!(s.apply(Command::Trim(placement, Time::ZERO, Time::new(33, 8))));
+        });
+        rt.frame(0.);
+        click(&mut rt, &format!("division-{osc}"));
+        click(&mut rt, "division-8");
+        for _ in 0..2 {
+            click(&mut rt, &format!("next-page-{osc}"));
+        }
+        rt.update(|_, tx| tx.focus(format!("roll-{osc}"), true));
+        rt.frame(0.);
+        key(&mut rt, Key::Enter, Mods::NONE);
+        rt.update(|s, _| assert!(s.apply(Command::Trim(placement, Time::ZERO, Time::new(35, 8)))));
+        rt.frame(0.);
+        let original = rt.state.project().pattern(id).unwrap().notes[0].clone();
+        assert_eq!(original.duration, Time::new(1, 16));
+        let shift = Mods {
+            shift: true,
+            ..Mods::NONE
+        };
+        let revision = rt.state.session.revision();
+        if mouse {
+            gesture(
+                &mut rt,
+                osc,
+                (1. / 16. - 0.002, 0.5 / 12.),
+                (-1. / 8., 0.),
+                false,
+            );
+        } else {
+            key(&mut rt, Key::Left, shift);
+        }
+        assert_eq!(
+            rt.state.project().pattern(id).unwrap().notes,
+            vec![original],
+            "mouse={mouse}"
+        );
+        assert_eq!(rt.state.session.revision(), revision);
+        key(&mut rt, Key::Right, shift);
+        assert_eq!(
+            rt.state.project().pattern(id).unwrap().notes[0].duration,
+            Time::new(3, 16)
+        );
+    }
+}
