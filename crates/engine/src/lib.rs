@@ -1,6 +1,6 @@
 //! Diva's device-independent audio renderer and macOS output adapter.
 mod analysis;
-pub use analysis::{Analysis, MeterReading};
+pub use analysis::{Analysis, MasterMeter, MasterReading, MeterReading};
 mod live;
 pub use live::{AudioStatus, DeviceInfo, DeviceSettings, same_schedule};
 mod clock;

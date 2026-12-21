@@ -1,8 +1,10 @@
 //! Peak holds and clip latches are independent from the lossy spectrum feed.
 //! The audio callback is the sole writer. Desktop snapshots are read-only.
+mod master;
 mod spectrum;
 use crate::{dsp::Frame, render::Observer};
 use diva_domain::{Id, NodeKind, Project, Signal};
+pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
 use std::sync::{
     Arc,
