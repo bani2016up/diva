@@ -30,6 +30,7 @@ impl Workspace {
             Command::SetValue(..)
                 | Command::SetDivision(..)
                 | Command::SetPoint(..)
+                | Command::InsertPoint(..)
                 | Command::MovePoint(..)
         );
         self.preview = None;

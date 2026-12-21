@@ -205,3 +205,72 @@ fn invalid_divisions_modes_and_ineligible_controls_are_rejected_atomically() {
     invalid.curves[0].override_synced = true;
     assert!(invalid.validate().is_err());
 }
+
+#[test]
+fn tempo_sync_override_keeps_both_sides_of_a_free_jump_through_undo_and_reopen() {
+    let (mut s, target) = delay();
+    s.execute(Compound(vec![
+        SetValue(target, 750.125),
+        AddCurve(target),
+        SetPoint(target, Time::ONE, 375.625),
+        SetPoint(target, Time::bars(2), 125.25),
+        SetDivision(target, Division::try_from([1, 4]).unwrap()),
+        SetTempo(64.),
+    ]))
+    .unwrap();
+    let before = s.snapshot();
+    let outgoing = before.curve(target).unwrap().points[2].id;
+    s.execute(MovePoint(target, outgoing, Time::ONE, 125.25))
+        .unwrap();
+    let jumped = s.snapshot();
+    assert_eq!(jumped.value(target, Time::ONE), Some(937.5));
+    let points = &jumped.curve(target).unwrap().points;
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[1], before.curve(target).unwrap().points[1]);
+    assert_eq!(points[2].id, outgoing);
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    assert!(s.redo());
+    assert_eq!(s.snapshot(), jumped);
+    let json = serde_json::to_string(s.project()).unwrap();
+    let mut reopened = Session::new(serde_json::from_str(&json).unwrap()).unwrap();
+    reopened.execute(ResumeAutomation(None)).unwrap();
+    let p = reopened.project();
+    assert_eq!(p.value(target, Time::new(1, 2)), Some(562.875));
+    assert_eq!(p.value(target, Time::ONE), Some(125.25));
+    assert_eq!(p.value(target, Time::bars(2)), Some(125.25));
+}
+
+#[test]
+fn tempo_sync_points_stay_stepped_during_a_free_override() {
+    let (mut s, target) = delay();
+    s.execute(Compound(vec![
+        AddCurve(target),
+        SetPoint(target, Time::ONE, 0.125),
+        SetValue(target, 731.125),
+    ]))
+    .unwrap();
+    let first = s.project().curves[0].points[0].id;
+    let second = s.project().curves[0].points[1].id;
+    s.execute(InsertPoint(target, Time::ONE, 0.5)).unwrap();
+    let points = &s.project().curves[0].points;
+    assert_eq!(points.len(), 2);
+    assert_eq!((points[1].id, points[1].value), (second, 0.5));
+    s.execute(MovePoint(target, first, Time::ONE, 0.25))
+        .unwrap();
+    let points = &s.project().curves[0].points;
+    assert_eq!(points.len(), 1);
+    assert_eq!((points[0].id, points[0].value), (first, 0.25));
+    assert_eq!(s.project().value(target, Time::ONE), Some(731.125));
+    s.execute(ResumeAutomation(None)).unwrap();
+    assert_eq!(s.project().value(target, Time::ONE), Some(468.75));
+}
+
+#[test]
+fn tempo_sync_refuses_coincident_points_in_a_saved_synced_curve() {
+    let (mut s, target) = delay();
+    s.execute(AddCurve(target)).unwrap();
+    let mut invalid = s.project().clone();
+    invalid.curves[0].points.push(Point::new(Time::ZERO, 0.5));
+    assert!(invalid.validate().is_err());
+}

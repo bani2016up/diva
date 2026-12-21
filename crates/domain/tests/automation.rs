@@ -50,7 +50,7 @@ fn linked_manual_edit_preserves_points_and_hidden_overrides_resume_together() {
 }
 
 #[test]
-fn point_replacement_preserves_identity_and_drag_to_existing_time_is_atomic() {
+fn setting_updates_in_place_and_dragging_onto_a_point_preserves_both_ids() {
     let mut s = Session::new(Project::new("Song")).unwrap();
     let target = Target::Node(s.project().master().id, Param::Volume);
     s.execute(AddCurve(target)).unwrap();
@@ -64,9 +64,11 @@ fn point_replacement_preserves_identity_and_drag_to_existing_time_is_atomic() {
     s.execute(MovePoint(target, second, Time::ZERO, 3.))
         .unwrap();
     let points = &s.project().curve(target).unwrap().points;
-    assert_eq!(points.len(), 1);
-    assert_eq!(points[0].id, second);
-    assert_eq!(points[0].value, 3.);
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0].id, first);
+    assert_eq!(points[0].value, -3.);
+    assert_eq!(points[1].id, second);
+    assert_eq!(points[1].value, 3.);
     s.undo();
     assert_eq!(s.snapshot(), before);
     s.execute(DeletePoint(target, first)).unwrap();
@@ -98,4 +100,90 @@ fn splitters_keep_unused_curves_and_reject_nonintegral_selector_points() {
         serde_json::from_slice::<Project>(&serde_json::to_vec(s.project()).unwrap()).unwrap(),
         *before
     );
+}
+
+#[test]
+fn vertical_jump_keeps_ids_on_edit_and_never_introduces_a_third_value() {
+    let mut s = Session::new(Project::new("Drop")).unwrap();
+    let target = Target::Node(s.project().master().id, Param::Volume);
+    s.execute(Compound(vec![
+        AddCurve(target),
+        SetPoint(target, Time::ONE, -6.),
+        SetPoint(target, Time::bars(2), -24.),
+    ]))
+    .unwrap();
+    let incoming = s.project().curves[0].points[1].id;
+    let outgoing = s.project().curves[0].points[2].id;
+    let first = s.project().curves[0].points[0].id;
+    s.execute(MovePoint(target, outgoing, Time::ONE, -30.))
+        .unwrap();
+    let before = s.snapshot();
+    assert_eq!(before.value(target, Time::new(1, 2)), Some(-3.));
+    assert_eq!(before.value(target, Time::ONE), Some(-30.));
+    assert_eq!(before.value(target, Time::bars(4)), Some(-30.));
+    assert!(s.execute(MovePoint(target, first, Time::ONE, -4.)).is_err());
+    assert_eq!(s.snapshot(), before);
+    s.execute(MovePoint(target, incoming, Time::ONE, -10.))
+        .unwrap();
+    assert_eq!(s.project().value(target, Time::new(1, 2)), Some(-5.));
+    assert_eq!(s.project().value(target, Time::ONE), Some(-30.));
+    s.execute(SetPoint(target, Time::ONE, -20.)).unwrap();
+    assert_eq!(s.project().curves[0].points[2].id, outgoing);
+    assert_eq!(s.project().value(target, Time::ONE), Some(-20.));
+    s.execute(DeletePoint(target, outgoing)).unwrap();
+    assert_eq!(s.project().value(target, Time::ONE), Some(-10.));
+    assert!(s.undo() && s.undo() && s.undo());
+    assert_eq!(s.snapshot(), before);
+    s.execute(DeletePoint(target, incoming)).unwrap();
+    assert_eq!(s.project().value(target, Time::new(1, 2)), Some(-15.));
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    assert!(s.redo());
+    assert_eq!(s.project().curves[0].points[1].id, outgoing);
+    assert_eq!(s.project().value(target, Time::new(1, 2)), Some(-15.));
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    s.execute(SetValue(target, 1.)).unwrap();
+    assert_eq!(s.project().value(target, Time::ONE), Some(1.));
+    s.execute(ResumeAutomation(None)).unwrap();
+    assert_eq!(s.project().value(target, Time::ONE), Some(-30.));
+    let decoded: Project =
+        serde_json::from_slice(&serde_json::to_vec(s.project()).unwrap()).unwrap();
+    decoded.validate().unwrap();
+    assert_eq!(decoded, *before);
+}
+
+#[test]
+fn vertical_jump_orders_an_arrival_from_the_left_and_rejects_invalid_manifests() {
+    let mut s = Session::new(Project::new("Drop")).unwrap();
+    let target = Target::Node(s.project().master().id, Param::Volume);
+    s.execute(Compound(vec![
+        AddCurve(target),
+        SetPoint(target, Time::ONE, -30.),
+    ]))
+    .unwrap();
+    let first = s.project().curves[0].points[0].id;
+    s.execute(MovePoint(target, first, Time::ONE, -6.)).unwrap();
+    assert_eq!(s.project().value(target, Time::ZERO), Some(-6.));
+    assert_eq!(s.project().value(target, Time::ONE), Some(-30.));
+    let mut invalid = s.project().clone();
+    invalid.curves[0].points.push(Point::new(Time::ONE, -3.));
+    assert!(invalid.validate().is_err());
+    invalid.curves[0].points.last_mut().unwrap().time = Time::ZERO;
+    assert!(invalid.validate().is_err());
+
+    let switch = Node::new(NodeKind::Oscillator, "Chords", 0., 0.);
+    let mute = Target::Node(switch.id, Param::Mute);
+    s.execute(Compound(vec![
+        AddNode(switch),
+        AddCurve(mute),
+        SetPoint(mute, Time::ONE, 1.),
+    ]))
+    .unwrap();
+    let second = s.project().curve(mute).unwrap().points[1].id;
+    s.execute(MovePoint(mute, second, Time::ZERO, 1.)).unwrap();
+    assert_eq!(s.project().curve(mute).unwrap().points.len(), 1);
+    let mut invalid = s.project().clone();
+    invalid.curves[1].points.push(Point::new(Time::ZERO, 0.));
+    assert!(invalid.validate().is_err());
 }

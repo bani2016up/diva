@@ -1338,3 +1338,138 @@ fn moving_the_initial_point_off_time_zero_takes_effect_even_if_it_rounds_to_fram
         );
     }
 }
+
+#[test]
+fn vertical_jump_selects_the_outgoing_mix_at_the_exact_sample() {
+    let (mut p, _, _) = reference();
+    let fx = Node::new(NodeKind::Effect(Effect::Reverb), "Room", 600., 0.);
+    let target = Target::Node(fx.id, Param::ReverbMix);
+    p.nodes.push(fx.clone());
+    automation(
+        &mut p,
+        target,
+        &[(Time::ZERO, 100.), (Time::ONE, 50.), (Time::ONE, 0.)],
+    );
+    p.validate().unwrap();
+    let clock = Clock::new(&p, 48_000).unwrap();
+    let params = Parameters::node(&p, &fx, clock).unwrap();
+    for frame in [0, 48_000, 95_999, 96_000, 96_001, 192_000, 96_000, 48_000] {
+        let expected = if frame < 96_000 {
+            100. - 50. * frame as f64 / 96_000.
+        } else {
+            0.
+        };
+        let at = Time::new(frame as i64, 96_000);
+        assert!((params.at(Param::ReverbMix, frame) - expected).abs() < 1e-10);
+        assert!((p.value(target, at).unwrap() - expected).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn vertical_jump_repeats_sample_accurately_on_loop_and_seek_at_different_block_sizes() {
+    let (mut p, _, _) = reference();
+    p.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(5, 4),
+    };
+    let gain = Target::Node(p.master().id, Param::Volume);
+    automation(
+        &mut p,
+        gain,
+        &[(Time::ZERO, 0.), (Time::ONE, -6.), (Time::ONE, -24.)],
+    );
+    p.validate().unwrap();
+    for size in [63, 512, 2048] {
+        let mut player = crate::render::Player::new(plan(&p));
+        player.play();
+        let mut out = vec![[0.; 2]; 216_002];
+        for block in out.chunks_mut(size) {
+            player.render(block, &mut ()).unwrap();
+        }
+        for start in [0, 120_000] {
+            assert!((out[start + 95_999][0] - amplitude(-6. * 95_999. / 96_000.)).abs() < 1e-6);
+            assert!((out[start + 96_000][0] - amplitude(-24.)).abs() < 1e-6);
+        }
+        player.seek(Time::ONE);
+        player.render(&mut out[..size], &mut ()).unwrap();
+        assert!((out[0][0] - amplitude(-24.)).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn returning_to_a_gain_curve_never_smears_a_scheduled_vertical_jump() {
+    for send in [false, true] {
+        let (mut p, _, instrument) = reference();
+        let connection = &p.connections[1];
+        let target = if send {
+            Target::Connection(connection.id, Param::Send)
+        } else {
+            Target::Node(instrument, Param::Volume)
+        };
+        let key = target.param();
+        automation(
+            &mut p,
+            target,
+            &[(Time::ZERO, 0.), (Time::ONE, 0.), (Time::ONE, -20.)],
+        );
+        p.validate().unwrap();
+        let clock = Clock::new(&p, 48_000).unwrap();
+        let parameters = |project: &Project| {
+            if send {
+                Parameters::connection(project, &project.connections[1], clock).unwrap()
+            } else {
+                Parameters::node(project, project.node(instrument).unwrap(), clock).unwrap()
+            }
+        };
+        for level in [0., -6.] {
+            let mut over = p.clone();
+            over.curves[0].override_value = Some(level);
+            let manual = parameters(&over);
+            for before in [240, 120, 1, 0] {
+                let frame = 96_000 - before;
+                let window = Window::running(frame, 0);
+                let mut resumed = parameters(&p);
+                resumed.transition(&manual, frame, window, 48_000);
+                for i in 0..=241 {
+                    let expected = if i < before {
+                        amplitude(level) + (1. - amplitude(level)) * i as f32 / before as f32
+                    } else {
+                        amplitude(-20.)
+                    };
+                    let actual = resumed.gain(key, window, i as usize);
+                    assert!(
+                        (actual - expected).abs() < 1e-6,
+                        "{key:?}, override {level}, release {before} frames before jump, frame {}: {actual} vs {expected}",
+                        frame + i
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn returning_at_two_distinct_times_that_round_to_one_frame_still_ramps() {
+    let (mut p, _, id) = reference();
+    let target = Target::Node(id, Param::Volume);
+    automation(
+        &mut p,
+        target,
+        &[
+            (Time::ZERO, 0.),
+            (Time::ONE, 0.),
+            (Time::new(1_000_001, 1_000_000), 0.),
+        ],
+    );
+    p.validate().unwrap();
+    let clock = Clock::new(&p, 48_000).unwrap();
+    let mut automatic = Parameters::node(&p, p.node(id).unwrap(), clock).unwrap();
+    p.curves[0].override_value = Some(-20.);
+    let manual = Parameters::node(&p, p.node(id).unwrap(), clock).unwrap();
+    let window = Window::running(96_000, 0);
+    automatic.transition(&manual, 96_000, window, 48_000);
+    for (i, want) in [(0, 0.1), (120, 0.55), (240, 1.)] {
+        assert!((automatic.gain(Param::Volume, window, i) - want).abs() < 1e-6);
+    }
+}

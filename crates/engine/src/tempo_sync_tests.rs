@@ -183,3 +183,34 @@ fn tempo_sync_splitter_preview_includes_slow_echo_and_reconstructs_both_outputs(
     assert!(preview.matches_input);
     assert_eq!(preview.a.iter().position(|v| *v != 0.), Some(48_001));
 }
+
+#[test]
+fn tempo_sync_resumes_a_free_delay_jump_on_the_exact_outgoing_frame() {
+    let (mut s, target) = echo(false);
+    // One quarter note in the fixture's 7/8 meter.
+    let at = Time::new(2, 7);
+    s.execute(Compound(vec![
+        SetValue(target, 1000.),
+        AddCurve(target),
+        SetPoint(target, at, 875.),
+        InsertPoint(target, at, 468.75),
+        SetDivision(target, Division::try_from([1, 8]).unwrap()),
+    ]))
+    .unwrap();
+    let mut overridden = Player::new(plan(s.project()));
+    overridden.play();
+    check_impulse(&mut overridden, 11_250, 127);
+    s.execute(ResumeAutomation(None)).unwrap();
+    let p = s.project();
+    let clock = Clock::new(p, 48_000).unwrap();
+    let lane = Parameters::node(p, p.node(target.owner()).unwrap(), clock).unwrap();
+    assert_eq!(clock.at(at).unwrap(), 22_500);
+    assert_eq!(lane.at(Param::Time, 11_250), 937.5);
+    assert!(lane.at(Param::Time, 22_499) > 875.);
+    assert_eq!(lane.at(Param::Time, 22_500), 468.75);
+    for block in [31, 511] {
+        let mut player = Player::new(plan(p));
+        player.play();
+        check_impulse(&mut player, 22_500, block);
+    }
+}

@@ -152,6 +152,9 @@ Both run at 128 BPM and 48 kHz.
 At 44.1 kHz and 112 BPM an eighth lands on frame 11,813. Direct rounding through milliseconds previously produced 11,812.
 A slow whole note fills all 288,000 frames of the 48 kHz line. The Splitter preview extends past the first echo at 8 kHz.
 The player checks tempo changes during an echo and counts Rust heap operations during rendering.
+One Free Delay ramp jumps from 875 to 468.75 ms at the first quarter note in 7/8.
+After a 1/8 Sync override ends, the outgoing tap produces the first echo at frame 22,500 for both block sizes.
+The [timeline tests](../../crates/desktop/src/tests/automation.rs) verify Option-drag under both opposite-mode overrides.
 The [domain checks](../../crates/domain/tests/tempo_sync.rs) cover both override directions, legacy curves, history and one cycle per period in Hz.
 The Hz check exercises the shared rate conversion. It uses no LFO node or device output.
 Both starter songs were saved, reopened and rendered using `render_songs`.

@@ -212,7 +212,12 @@ EQ or Splitter
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 
-Store the original base and ordered time/value points. A new curve starts flat at the base. Replace an existing value at the same time. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+
+A continuous curve can have two points at one time. Their order in the project is significant.
+The preceding segment ends at the incoming value. At the shared time, the outgoing value takes effect and starts the next segment.
+For example, a 100% → 50% ramp with a drop to 0% at bar 2 reads 75% halfway through bar 1.
+At bar 2 it reads 0%. Each endpoint keeps its own ID. Stepped parameters have one point per time.
 
 | Interaction | Effective value | Points |
 | --- | --- | --- |
@@ -240,6 +245,9 @@ Free value ───────────────────────
 [Division::ALL](../crates/domain/src/timing.rs) orders the choices from 1/128 to 1/1.
 A dotted eighth lasts 3/16 of a whole note. An eighth-note triplet lasts 1/12.
 All choices fit the physical ranges throughout 40–240 BPM. SFZ uses its existing [minimum Release](instruments.md#first-personal-library) for Free values below 6 ms.
+
+A Free curve can pair incoming and outgoing values at one position. A Sync curve holds one division per position.
+`Curve::stepped` follows the curve’s stored mode while a manual override is active.
 
 Register a duration or repetition rate in `Param::timing` with its processor unit and initial division.
 Use `TimingUnit::Milliseconds` for pre-delay, `Seconds` for decay in seconds and `Hertz` for an LFO completing one cycle per period.

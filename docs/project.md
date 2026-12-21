@@ -83,7 +83,8 @@ Absent entries select Free. Older projects and the authored Night Drive and Firs
 
 `SetDivision` selects Sync. `SetValue` selects a physical value. Each command is one Undo step.
 Adding a curve captures the current mode in `synced`. Its base and points use numeric whole-note fractions in Sync, with full-precision round trips.
-Free curves keep their physical values and interpolation. The original node mode and base remain intact until the curve is removed.
+Free curves keep their physical values, interpolation and ordered jump endpoints.
+Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
 Re-enabling automation clears both override fields and resumes the original mode at the playhead.
