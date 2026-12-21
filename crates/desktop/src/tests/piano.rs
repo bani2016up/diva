@@ -13,7 +13,7 @@ pub(crate) fn keyboard(notes: Vec<Note>, length: i64) -> (Runtime<Workspace>, Id
     p.patterns.push(pattern);
     p.nodes.push(osc);
     let mut rt = project_window(p);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     (rt, id, shared)
 }
 

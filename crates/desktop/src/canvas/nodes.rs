@@ -1,9 +1,9 @@
-//! Node creation and header gestures use project identities and world positions.
+//! Node creation and menus use project identities and world positions.
 
 use super::{Geometry, Layout, Rect};
 use crate::{Workspace, menu::Menu, ui::*};
 use diva_domain::{Command, Effect, Id, Node, NodeKind, Pattern, Placement, Project, Time};
-use rune::{Drag, El, Phase, TextStyle, Tx, el};
+use rune::{El, TextStyle, Tx, el};
 
 const TYPES: [(&str, &str, NodeKind); 11] = [
     ("osc", "Oscillator", NodeKind::Oscillator),
@@ -123,34 +123,6 @@ impl Workspace {
             });
         }
         menu.show(self, tx);
-    }
-
-    pub(super) fn node_drag(&mut self, id: Id, d: &mut Drag, tx: &mut Tx) {
-        tx.instant();
-        if d.phase == Phase::Down {
-            d.data = self.canvas.camera().zoom;
-            return;
-        }
-        if d.dx.hypot(d.dy) < 3. {
-            self.preview = None;
-            if d.phase == Phase::Up && !d.cancelled() {
-                if d.press_mods().shift {
-                    self.select_member(id);
-                } else {
-                    self.canvas.members.clear();
-                    self.focus_node(id);
-                }
-            }
-            return;
-        }
-        let Some(node) = self.session.project().node(id) else {
-            return;
-        };
-        let x = node.x + f64::from(d.dx / d.data);
-        let y = node.y + f64::from(d.dy / d.data);
-        if self.gesture(Command::MoveNode(id, x, y), d) {
-            self.canvas.manual = Some(self.canvas.camera());
-        }
     }
 
     pub fn node_controls(&self, mut bar: El) -> El {

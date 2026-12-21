@@ -1,12 +1,39 @@
 use super::{Camera, Geometry, Rect, groups::group_frame, palette::Tint};
 use crate::{Workspace, ui::*};
-use diva_domain::{Node, NodeKind};
-use rune::{Cursor, El, Tx, el};
+use diva_domain::{Command, Id, Node, NodeKind};
+use rune::{Cursor, Drag, El, Phase, Tx, el};
 
 impl Workspace {
-    pub fn focus_node(&mut self, id: diva_domain::Id) {
+    fn node_drag(&mut self, id: Id, d: &mut Drag, tx: &mut Tx) {
+        tx.instant();
+        if d.phase == Phase::Down {
+            d.data = self.canvas.camera().zoom;
+            return;
+        }
+        if d.dx.hypot(d.dy) < 3. {
+            self.preview = None;
+            if d.phase == Phase::Up && !d.cancelled() {
+                if !d.press_mods().shift {
+                    self.canvas.members.clear();
+                }
+                self.select_member(id);
+            }
+            return;
+        }
+        let Some(node) = self.session.project().node(id) else {
+            return;
+        };
+        let x = node.x + f64::from(d.dx / d.data);
+        let y = node.y + f64::from(d.dy / d.data);
+        if self.gesture(Command::MoveNode(id, x, y), d) {
+            self.canvas.manual = Some(self.canvas.camera());
+        }
+    }
+
+    pub fn focus_node(&mut self, id: Id) {
         let layout = Geometry::new(self.project());
         if let Some(camera) = layout.focus(self.project(), id, self.canvas.size.get()) {
+            self.canvas.members.clear();
             self.canvas.previous.get_or_insert(self.canvas.camera());
             self.canvas.manual = Some(camera);
             self.canvas.focused = true;

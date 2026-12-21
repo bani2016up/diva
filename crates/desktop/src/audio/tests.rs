@@ -156,7 +156,7 @@ fn live_parameter_preview_reaches_the_device_and_cancel_restores_the_original_mi
     let id = instrument.id;
     p.nodes.push(instrument);
     let mut rt = crate::tests::project_window(p);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     rt.state.audio = Some(Bridge::default());
     let target = Target::Node(id, Param::Pan);
     let [x, y, w, h] = rt.presented(&format!("node-{id}-Pan")).unwrap().0;

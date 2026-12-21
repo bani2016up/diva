@@ -13,7 +13,7 @@ fn direct_pair() -> (Runtime<Workspace>, Id, Id, Id, Id) {
     p.nodes.extend([split, blend]);
     p.connections.extend([a, b]);
     let mut rt = project_window(p);
-    click(&mut rt, &format!("header-{}", ids.0));
+    click(&mut rt, &format!("fit-node-{}", ids.0));
     (rt, ids.0, ids.1, ids.2, ids.3)
 }
 
@@ -313,7 +313,7 @@ fn a_blender_without_a_direct_pair_shows_its_measured_output_when_available() {
     p.nodes.extend([single, blend]);
     p.connections.extend([input, output]);
     let mut rt = project_window(p);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     assert!(rt.find(&format!("sum-unavailable-{id}")).is_some());
     rt.update(|s, tx| {
         s.status.signals.insert(
@@ -349,7 +349,7 @@ fn equal_swatch_colors_never_hide_distinct_instruments_feeding_a_shared_processo
     ]);
     p.nodes.extend([keys, bass, eq, room]);
     let mut rt = project_window(p);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     assert_eq!(rt.state.project().branch_color(id), None);
     assert!(rt.a11y_json().contains("Room · Copper Keys + Muted Bass"));
     assert!(rt.find(&format!("shared-sources-{id}")).is_some());

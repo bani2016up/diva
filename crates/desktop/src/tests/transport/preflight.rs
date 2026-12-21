@@ -41,7 +41,7 @@ fn enabling_an_overloaded_one_frame_loop_keeps_the_existing_score_playing() {
 fn a_ninth_pitch_cannot_overload_an_active_loop_or_leave_playback_stale() {
     let (project, source) = dense_phrase(true, 8);
     let mut rt = project_window(project);
-    click(&mut rt, &format!("header-{source}"));
+    click(&mut rt, &format!("fit-node-{source}"));
     click(&mut rt, "play");
     assert!(rt.state.status.playing);
     at(

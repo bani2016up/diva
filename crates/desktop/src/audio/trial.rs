@@ -404,7 +404,7 @@ fn capture_workspace() {
         );
     }
     save_frame(&mut window, "night-drive");
-    press(window.runtime_mut(), &format!("header-{source}"));
+    press(window.runtime_mut(), &format!("fit-node-{source}"));
     live_frame(&mut window, source);
     assert!(
         window
@@ -427,7 +427,7 @@ fn capture_workspace() {
     window.step_frame().unwrap();
     press(window.runtime_mut(), "stop");
     window.step_frame().unwrap();
-    press(window.runtime_mut(), &format!("header-{instrument}"));
+    press(window.runtime_mut(), &format!("fit-node-{instrument}"));
     window.step_frame().unwrap();
     press(window.runtime_mut(), &format!("sound-{instrument}"));
     window.runtime_mut().pointer_move(2., 2.);

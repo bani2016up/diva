@@ -85,7 +85,7 @@ fn play_the_delivery_phrase() {
     let (s, source) = phrase();
     let mut window = with_virtual_output(s);
     assert_eq!(window.state().files.dependencies.paths.len(), 1);
-    press(window.runtime_mut(), &format!("header-{source}"));
+    press(window.runtime_mut(), &format!("fit-node-{source}"));
     window.step_frame().unwrap();
     for index in 0..6 {
         probe_entry(&mut window, source, index);

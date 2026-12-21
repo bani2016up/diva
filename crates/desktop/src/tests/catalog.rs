@@ -19,7 +19,7 @@ pub(super) fn arrangement() -> (Runtime<Workspace>, Id, Id, Id, Id) {
     p.patterns.extend([a, b]);
     p.placements.extend([verse, repeat, bridge]);
     let mut rt = project_window(p);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     (rt, ids.0, ids.1, ids.2, ids.3)
 }
 
@@ -125,7 +125,7 @@ fn the_pattern_button_and_menu_agree_on_zero_one_and_multiple_uses() {
     let mut project = rt.state.project().clone();
     project.placements.retain(|p| p.pattern == source);
     let mut rt = project_window(project);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     let trigger = format!("pattern-{id}");
     for expected in ["2 uses", "1 use", "0 uses"] {
         let labels = displayed_text(&rt, &trigger);

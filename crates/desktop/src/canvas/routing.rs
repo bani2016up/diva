@@ -37,7 +37,7 @@ struct Contact {
 impl Contact {
     fn dimensions(self, camera: Camera) -> Point {
         let size = (camera.zoom * 17.).max(22.);
-        // Expanded sockets must leave the middle of even a distant node available for Fit.
+        // Keep the center of a distant editor clear of the expanded sockets.
         [
             size.min(self.node_width * camera.zoom * 0.6),
             size.min(self.gap * camera.zoom),
@@ -111,12 +111,14 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
         let id = node.id;
         let rect = geometry.nodes[&id];
         let mid = rect.y + rect.h / 2.;
+        // A single centered port must leave the title, Fit and bottom edge reachable.
+        let single_gap = rect.h * 0.6;
         if let Some(signal) = node.kind.input() {
             let incoming: Vec<_> = project.connections.iter().filter(|e| e.to == id).collect();
             let combiner = node.kind == NodeKind::MidiCombiner;
             let count = if combiner { 2 } else { incoming.len().max(1) };
             let gap = if count == 1 {
-                f32::INFINITY
+                single_gap
             } else {
                 let max = if node.kind == NodeKind::Master {
                     92.
@@ -172,7 +174,7 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                 gap: if offset.is_some() {
                     (rect.h - 37.) / 2.
                 } else {
-                    f32::INFINITY
+                    single_gap
                 },
             });
         }

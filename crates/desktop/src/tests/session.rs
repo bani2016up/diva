@@ -48,7 +48,7 @@ fn connect(rt: &mut Runtime<Workspace>, from: Id, port: Port, to: Id, input: u8)
 }
 
 fn choose_sound(rt: &mut Runtime<Workspace>, id: Id, category: &str, bank: &str) {
-    click(rt, &format!("header-{id}"));
+    click(rt, &format!("fit-node-{id}"));
     click(rt, &format!("sound-{id}"));
     click(rt, &format!("sounds-{category}"));
     click(rt, &format!("bank-{bank}"));
@@ -76,7 +76,7 @@ fn arrange_keyboard(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
     click(rt, "first");
     let chords = rt.state.project().nodes[1].id;
     let intro = rt.state.project().placements[0].id;
-    click(rt, &format!("header-{chords}"));
+    click(rt, &format!("fit-node-{chords}"));
     for semitone in [0, 4, 7] {
         draw_note(rt, chords, semitone, 0, 4);
     }
@@ -132,7 +132,7 @@ fn split_and_mix(rt: &mut Runtime<Workspace>, keys: Id, master: Id) {
     let a = connect(rt, split, Port::A, mix, 0);
     let b = connect(rt, split, Port::B, mix, 0);
     connect(rt, mix, Port::Out, master, 0);
-    click(rt, &format!("header-{split}"));
+    click(rt, &format!("fit-node-{split}"));
     click(rt, &format!("split-effect-{split}"));
     click(rt, "split-Eq");
     assert!(rt.find(&format!("matches-{mix}")).is_some());
@@ -160,7 +160,7 @@ fn add_bass(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
     connect(rt, bass, Port::Out, instrument, 0);
     connect(rt, instrument, Port::Out, master, 0);
     choose_sound(rt, instrument, "Bass", "finger-bass");
-    click(rt, &format!("header-{instrument}"));
+    click(rt, &format!("fit-node-{instrument}"));
     click(rt, &format!("swatch-{instrument}"));
     click(rt, "color-17");
     assert_eq!(rt.state.project().branch_color(bass), Some(17));

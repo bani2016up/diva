@@ -29,7 +29,7 @@ fn setup(with_notes: bool) -> (Runtime<Workspace>, Id, Id) {
         tx.instant()
     });
     rt.frame(0.);
-    click(&mut rt, &format!("header-{instrument}"));
+    click(&mut rt, &format!("fit-node-{instrument}"));
     (rt, id, instrument)
 }
 

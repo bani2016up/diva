@@ -11,7 +11,7 @@ pub(super) fn processor(kind: NodeKind) -> (Runtime<Workspace>, Id) {
     let id = node.id;
     p.nodes.push(node);
     let mut rt = project_window(p);
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     (rt, id)
 }
 
@@ -142,7 +142,7 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     p.nodes.extend([source, merge, arp]);
     let mut rt = project_window(p);
     assert!(rt.find(&format!("overlap-{merge_id}")).is_some());
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     for key in ["midi-input", "midi-output"] {
         assert!(rt.find(&format!("{key}-{id}")).is_some());
     }

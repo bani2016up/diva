@@ -312,7 +312,7 @@ fn night_drive_exact_readings_and_live_volume_override_preserve_the_score_and_ca
         super::transport::set_field(&mut rt, "position", position, rune::Key::Enter);
         assert_eq!(rt.state.value(target), expected);
     }
-    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, &format!("fit-node-{id}"));
     click(&mut rt, "play");
     let fader = format!("node-{id}-Volume");
     at(&mut rt, &fader, (0.5, 0.5), (0.5, 0.), false);

@@ -179,7 +179,7 @@ fn dedicated_fit_targets_work_at_the_right_edge_of_instrument_and_oscillator_hea
     let (mut rt, osc, instrument) = instrument_route();
     for id in [osc, instrument] {
         let header = format!("header-{id}");
-        click(&mut rt, &header);
+        click(&mut rt, &format!("fit-node-{id}"));
         click(&mut rt, "zoom-out");
         let zoom = rt.state.canvas.camera().zoom;
         let [x, _, w, _] = rt.presented(&format!("node-{id}")).unwrap().0;
@@ -317,15 +317,42 @@ fn the_smallest_workspace_handles_an_eight_input_shared_return_at_fit_and_zoom_o
     }
     let zoom = rt.state.canvas.camera().zoom;
     click(&mut rt, &format!("header-{id}"));
+    assert_eq!(rt.state.canvas.camera().zoom, zoom);
+    assert!(rt.find("cancel-connection").is_none());
+    click(&mut rt, &format!("fit-node-{id}"));
     assert!(
         rt.state.canvas.camera().zoom > zoom,
-        "tiny header intercepted near {:?}, output {:?}, pending {:?}",
-        rt.find(&format!("header-{id}")),
+        "tiny Fit button intercepted near {:?}, output {:?}, pending {:?}",
+        rt.find(&format!("fit-node-{id}")),
         rt.find(&format!("out-{id}-Out")),
         rt.find("cancel-connection")
     );
     click(&mut rt, &format!("in-{id}-6"));
     assert!(rt.find("inspector").is_some());
+}
+
+#[test]
+fn distant_single_ports_leave_the_title_and_fit_available_for_navigation() {
+    let (mut rt, osc, instrument, master) = oscillator_fixture();
+    for _ in 0..12 {
+        click(&mut rt, "zoom-out");
+    }
+    let zoom = rt.state.canvas.camera().zoom;
+    assert!(zoom < 0.1);
+    connect(&mut rt, osc, Port::Out, instrument, 0);
+    connect(&mut rt, instrument, Port::Out, master, 0);
+    assert_eq!(rt.state.project().connections.len(), 2);
+    let [x, y, _, h] = rt.presented(&format!("header-{instrument}")).unwrap().0;
+    rt.pointer_down(x + 1., y + h / 2.);
+    rt.pointer_up(x + 1., y + h / 2.);
+    rt.frame(0.);
+    assert!(
+        rt.find("inspector").is_none(),
+        "input covers the tiny title"
+    );
+    click(&mut rt, &format!("fit-node-{instrument}"));
+    assert!(rt.state.canvas.camera().zoom > zoom);
+    assert!(rt.find("cancel-connection").is_none());
 }
 
 #[test]

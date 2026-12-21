@@ -201,12 +201,14 @@ fn fit_frames_negative_coordinates_and_group_bounds_including_padding() {
 }
 
 #[test]
-fn clicking_a_small_node_or_its_header_centers_it_and_esc_restores_fit() {
+fn a_small_node_body_and_explicit_fit_center_it_but_its_title_only_selects() {
     use diva_domain::*;
     let mut p = Project::new("Camera");
     let keys = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
     let key = format!("node-{}", keys.id);
     let header = format!("header-{}", keys.id);
+    let fit = format!("fit-node-{}", keys.id);
+    let master = format!("header-{}", p.master().id);
     p.nodes.push(keys);
     let mut rt = project_window(p);
     let initial = rt.presented(&key).unwrap().0;
@@ -218,7 +220,25 @@ fn clicking_a_small_node_or_its_header_centers_it_and_esc_restores_fit() {
     key_event_escape(&mut rt);
     assert_eq!(rt.presented(&key).unwrap().0, initial);
     click(&mut rt, &header);
+    assert_eq!(rt.presented(&key).unwrap().0, initial);
+    modifiers(
+        &mut rt,
+        rune::Mods {
+            shift: true,
+            ..rune::Mods::NONE
+        },
+    );
+    click(&mut rt, &master);
+    modifiers(&mut rt, rune::Mods::NONE);
+    assert!(rt.find("group-selection").is_some());
+    click(&mut rt, &header);
+    assert!(rt.find("group-selection").is_none());
+    assert_eq!(rt.presented(&key).unwrap().0, initial);
+    assert!(!rt.state.session.can_undo());
+    click(&mut rt, &fit);
     assert!(rt.presented(&key).unwrap().0[2] > 500.);
+    key_event_escape(&mut rt);
+    assert_eq!(rt.presented(&key).unwrap().0, initial);
 }
 
 fn key_event_escape(rt: &mut Runtime<Workspace>) {
@@ -231,7 +251,7 @@ fn splitter_focus_includes_a_direct_blender_pair() {
     let mut p = Project::new("Pair");
     let split = Node::new(NodeKind::Splitter, "Splitter", 0., 0.);
     let blend = Node::new(NodeKind::Blender, "Blender", 468., 0.);
-    let key = format!("header-{}", split.id);
+    let key = format!("fit-node-{}", split.id);
     let target = format!("node-{}", blend.id);
     p.connections
         .extend([Port::A, Port::B].map(|port| Connection::new(&split, port, &blend, 0)));
