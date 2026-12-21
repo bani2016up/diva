@@ -543,6 +543,13 @@ fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_e
             assert_eq!(placed.start, Time::bars(4));
             assert_eq!(placed.end(), Time::bars(7) + offset);
             let name = format!("clip-{}", placed.id);
+            // The chosen range fits even when one grid step from its
+            // clipped left boundary would overflow the time representation.
+            for (start, width) in [(7.05, 0.95), (8., -0.95)] {
+                at(&mut rt, &lane, (start / 32., 0.5), (width / 32., 0.), false);
+                assert!(rt.find("menu").is_some(), "{:?}", rt.state.notice);
+                key_event_escape(&mut rt);
+            }
             let unit = bar_width(&rt) / rt.presented(&name).unwrap().0[2];
             let after = rt.state.project().clone();
             for x in [0.98, 0.02] {
@@ -593,4 +600,32 @@ fn overdragging_either_grip_clamps_before_a_large_fraction_can_overflow() {
         );
         assert_eq!(rt.state.project().patterns[0].length, duration);
     }
+}
+
+#[test]
+fn extending_the_start_after_the_end_needs_only_the_requested_fraction() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    let mut p = Project::new("Fine offset");
+    let osc = Node::new(NodeKind::Oscillator, "Grid", 0., 12.);
+    let pattern = Pattern::new("Shared", Time::bars(2));
+    let fine = Time::new(1, 2_000_000_000_000_000_001);
+    let mut slice = Placement::new(osc.id, &pattern, Time::new(3, 4));
+    let clip = format!("clip-{}", slice.id);
+    slice.duration = Time::ONE;
+    slice.rate = Time::new(1, 2);
+    slice.offset = Time::ONE + fine;
+    p.placements.push(slice);
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    for (x, bars) in [(0.98, 1.), (0.02, -0.5)] {
+        let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+        at(&mut rt, &clip, (x, 0.5), (unit * bars, 0.), false);
+        assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+    }
+    let final_slice = &rt.state.project().placements[0];
+    assert_eq!(final_slice.start, Time::new(1, 4));
+    assert_eq!(final_slice.duration, Time::new(5, 2));
+    assert_eq!(final_slice.offset, Time::new(3, 4) + fine);
+    assert_eq!(rt.state.project().patterns[0].length, Time::bars(2) + fine);
 }

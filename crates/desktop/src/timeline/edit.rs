@@ -45,6 +45,24 @@ fn fit_gap(
     Ok((start, right))
 }
 
+fn fit_selection(
+    start: Time,
+    end: Time,
+    step: Time,
+    left: Time,
+    right: Time,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    // At a fractional clip boundary one step may overflow even though
+    // both selected edges and their full distance are representable.
+    if end.checked_sub(start).is_ok_and(|width| width >= step) {
+        return Ok((start, end));
+    }
+    let (start, min_end) = fit_gap(start, step, left, right)?;
+    let end = end.max(min_end);
+    end.checked_sub(start)?;
+    Ok((start, end))
+}
+
 fn trim_edges(
     p: &diva_domain::Placement,
     edit: Edit,
@@ -55,11 +73,18 @@ fn trim_edges(
     // duration. Even a very large overshoot must clamp to the final cell.
     let (start, end) = if edit == Edit::Start {
         let start = if delta < Time::ZERO {
-            let earliest = p
-                .start
-                .checked_sub(p.offset.checked_div(p.rate)?)?
-                .max(Time::ZERO);
-            p.start.checked_add(delta)?.max(earliest)
+            // Clamp the amount revealed, then subtract only that amount.
+            // The unclipped source can reach far before the song origin.
+            let reveal = Time::ZERO.checked_sub(delta)?.min(p.start);
+            let amount = if reveal
+                .checked_mul(p.rate)
+                .is_ok_and(|source| source <= p.offset)
+            {
+                reveal
+            } else {
+                p.offset.checked_div(p.rate)?.min(p.start)
+            };
+            p.start.checked_sub(amount)?
         } else if step == p.duration || step.checked_add(delta)? >= p.duration {
             p.end().checked_sub(step)?
         } else {
@@ -209,10 +234,8 @@ impl Workspace {
                 .pattern
                 .and_then(|pid| self.project().pattern(pid))
             else {
-                match fit_gap(origin, step, left, right)
-                    .and_then(|(start, _)| right.checked_sub(start).map(|_| start))
-                {
-                    Ok(start) => self.pattern_menu(id, None, Some((start, right)), tx),
+                match fit_selection(origin.max(left), right, step, left, right) {
+                    Ok(range) => self.pattern_menu(id, None, Some(range), tx),
                     Err(error) => self.notice = Some(error.to_string()),
                 }
                 return;
@@ -233,10 +256,7 @@ impl Workspace {
         }
         let origin = axis.snapped(d.start_x).clamp(left, right);
         let edge = axis.snapped(d.x).clamp(left, right);
-        let range = fit_gap(origin.min(edge), step, left, right).and_then(|(start, min_end)| {
-            let end = origin.max(edge).max(min_end);
-            end.checked_sub(start).map(|_| (start, end))
-        });
+        let range = fit_selection(origin.min(edge), origin.max(edge), step, left, right);
         let (start, end) = match range {
             Ok(range) => range,
             Err(error) => {
