@@ -5,7 +5,7 @@ use crate::{
     clock::Clock,
     dsp::{EffectValues, amplitude},
 };
-use diva_domain::{Connection, Controls, Division, Id, Node, Param, Project, Target, Time};
+use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Project, Target, Time};
 
 /// Use the same keys for pending edit coalescing and audible gain ramps.
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
@@ -35,7 +35,13 @@ pub fn control_value_at(
             curve.base,
             curve.stepped(),
             frame,
-            |point| (clock.at(point.time).unwrap_or(u64::MAX), point.value),
+            |point| {
+                (
+                    clock.at(point.time).unwrap_or(u64::MAX),
+                    point.value,
+                    point.bend,
+                )
+            },
         ));
     }
     project.control_value(target, cursor)
@@ -46,7 +52,7 @@ fn value_at_frame<P>(
     base: f64,
     stepped: bool,
     frame: u64,
-    read: impl Fn(&P) -> (u64, f64),
+    read: impl Fn(&P) -> (u64, f64, f64),
 ) -> f64 {
     if points.is_empty() {
         return base;
@@ -56,12 +62,12 @@ fn value_at_frame<P>(
     if index == 0 {
         return read(&points[0]).1;
     }
-    let (start, a) = read(&points[index - 1]);
+    let (start, a, bend) = read(&points[index - 1]);
     if index == points.len() || stepped {
         return a;
     }
-    let (end, b) = read(&points[index]);
-    a + (b - a) * ((frame - start) as f64 / (end - start) as f64)
+    let (end, b, _) = read(&points[index]);
+    Point::interpolate(a, b, bend, (frame - start) as f64 / (end - start) as f64)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,7 +103,7 @@ struct Lane {
     base_curve: bool,
     base: f64,
     static_gain: f32,
-    points: Vec<(u64, f64)>,
+    points: Vec<(u64, f64, f64)>,
     // Index incoming points by musical equality, before sample rounding.
     jumps: Vec<usize>,
     transition: Option<GainTransition>,
@@ -123,48 +129,51 @@ impl Lane {
         let mut points = Vec::new();
         let mut jumps = Vec::new();
         let mut stepped = key.stepped();
-        let (source, base, base_curve) = match project.curve(target) {
-            None => {
-                let value = if key.timing().is_some()
-                    && let Some(division) = project.base_division(target)
-                {
-                    physical(division.fraction(), true)?
-                } else {
-                    base
-                };
-                (Source::Manual, value, false)
-            }
-            Some(curve) => {
-                if let Some(value) = curve.override_value {
-                    (
-                        Source::Override,
-                        physical(value, curve.override_synced)?,
-                        false,
-                    )
-                } else {
-                    // Recognize AddCurve's initial point before rounding musical
-                    // time to frames. A moved point can still land on frame zero.
-                    stepped = curve.stepped();
-                    let base_curve = matches!(curve.points.as_slice(), [point]
-                        if point.time == Time::ZERO && point.value == curve.base);
-                    jumps.extend(
-                        curve
-                            .points
-                            .windows(2)
-                            .enumerate()
-                            .filter_map(|(i, pair)| (pair[0].time == pair[1].time).then_some(i)),
-                    );
-                    for point in &curve.points {
-                        points.push((clock.at(point.time)?, physical(point.value, curve.synced)?));
-                    }
-                    (
-                        Source::Automated,
-                        physical(curve.base, curve.synced)?,
-                        base_curve,
-                    )
+        let (source, base, base_curve) =
+            match project.curve(target) {
+                None => {
+                    let value = if key.timing().is_some()
+                        && let Some(division) = project.base_division(target)
+                    {
+                        physical(division.fraction(), true)?
+                    } else {
+                        base
+                    };
+                    (Source::Manual, value, false)
                 }
-            }
-        };
+                Some(curve) => {
+                    if let Some(value) = curve.override_value {
+                        (
+                            Source::Override,
+                            physical(value, curve.override_synced)?,
+                            false,
+                        )
+                    } else {
+                        // Recognize AddCurve's initial point before rounding musical
+                        // time to frames. A moved point can still land on frame zero.
+                        stepped = curve.stepped();
+                        let base_curve = matches!(curve.points.as_slice(), [point]
+                        if point.time == Time::ZERO && point.value == curve.base);
+                        jumps.extend(
+                            curve.points.windows(2).enumerate().filter_map(|(i, pair)| {
+                                (pair[0].time == pair[1].time).then_some(i)
+                            }),
+                        );
+                        for point in &curve.points {
+                            points.push((
+                                clock.at(point.time)?,
+                                physical(point.value, curve.synced)?,
+                                point.bend,
+                            ));
+                        }
+                        (
+                            Source::Automated,
+                            physical(curve.base, curve.synced)?,
+                            base_curve,
+                        )
+                    }
+                }
+            };
         Ok(Self {
             key,
             stepped,

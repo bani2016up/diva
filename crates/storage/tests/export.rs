@@ -852,3 +852,65 @@ fn extending_a_shared_pattern_preserves_independent_lengths_on_disk_and_in_wav()
         );
     }
 }
+
+#[test]
+fn bend_segment_partial_wav_starts_mid_fall_then_jumps_and_rises_after_reopen() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let options = ExportOptions {
+        rate: 48000,
+        start: Time::bars(2),
+        end: Time::new(201, 100),
+        tail_seconds: 0.,
+        format: WaveFormat::Float32,
+        ..two_bars(&project)
+    };
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
+        let path = dir.path().join(name);
+        files
+            .export(p, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        let data = fs::read(path).unwrap();
+        payload(&data)
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(b[0..4].try_into().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let dry = render(&files, &project, "dry.wav");
+    let target = Target::Node(project.master().id, Param::Volume);
+    let mut lane = Curve::new(target, 0.);
+    let at = Time::new(401, 200);
+    lane.points = vec![
+        Point::new(Time::new(399, 200), 0.),
+        Point::new(at, -10.),
+        Point::new(at, -30.),
+        Point::new(options.end, 0.),
+    ];
+    lane.points[0].bend = -0.5;
+    lane.points[2].bend = 0.5;
+    project.curves.push(lane);
+    files.save_as(&project, dir.path(), "Bend").unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(project, reopened);
+    let result = render(&files, &reopened, "curve.wav");
+    assert_eq!(result.len(), 960);
+    for range in [0..480, 480..960] {
+        assert!(dry[range].iter().any(|v| v.abs() > 0.01));
+    }
+    for (i, &sample) in result.iter().enumerate() {
+        let db = project
+            .value(target, Time::new(192000 + i as i64, 96000))
+            .unwrap();
+        let expected = dry[i] * 10f32.powf(db as f32 / 20.);
+        assert!(
+            (sample - expected).abs() < 1e-6,
+            "{i}: {sample} vs {expected}"
+        );
+    }
+}

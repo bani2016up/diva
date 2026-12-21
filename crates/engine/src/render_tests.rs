@@ -1473,3 +1473,74 @@ fn returning_at_two_distinct_times_that_round_to_one_frame_still_ramps() {
         assert!((automatic.gain(Param::Volume, window, i) - want).abs() < 1e-6);
     }
 }
+
+#[test]
+fn bend_segment_live_seek_and_jump_use_identical_sample_time_in_each_callback_size() {
+    let (mut p, _, _) = reference();
+    // Seeking clears held notes. Put a fresh onset on every tested seek target.
+    p.patterns[0].notes = (0..5)
+        .map(|step| Note::new(60, Time::new(step, 200), Time::new(1, 200), 100))
+        .collect();
+    let t = Target::Node(p.master().id, Param::Volume);
+    let at = Time::new(1, 100);
+    automation(
+        &mut p,
+        t,
+        &[
+            (Time::ZERO, 0.),
+            (at, -10.),
+            (at, -30.),
+            (Time::new(1, 50), 0.),
+        ],
+    );
+    p.curves[0].points[0].bend = -0.5;
+    p.curves[0].points[2].bend = 0.5;
+    p.validate().unwrap();
+    for size in [31, 128, 511] {
+        let mut player = crate::render::Player::new(plan(&p));
+        player.play();
+        let mut out = vec![[0.; 2]; 1921];
+        for block in out.chunks_mut(size) {
+            crate::live_tests::no_heap(|| player.render(block, &mut ()).unwrap());
+        }
+        for (frame, x) in out.iter().enumerate() {
+            let time = Time::new(frame as i64, 96000);
+            let expected = p.value(t, time).unwrap();
+            assert!(
+                (x[0] - amplitude(expected)).abs() < 1e-6,
+                "{frame}: {}",
+                x[0]
+            );
+        }
+        for (frame, db) in [(0, 0.), (480, -3.), (960, -30.), (1440, -9.), (1920, 0.)] {
+            player.seek(Time::new(frame, 96000));
+            player.render(&mut out[..size], &mut ()).unwrap();
+            assert!((out[0][0] - amplitude(db)).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn bend_segment_timing_readout_matches_the_render_lane_and_override() {
+    let (mut p, _, inst) = reference();
+    let t = Target::Node(inst, Param::Release);
+    node_mut(&mut p, inst).sync.remove(&Param::Release);
+    let initial = p.base(t).unwrap();
+    automation(&mut p, t, &[(Time::ZERO, initial), (Time::ONE, 100.)]);
+    p.curves[0].points[0].bend = 1.;
+    let cursor = Time::new(1, 2);
+    for o in [None, Some(300.)] {
+        p.curves[0].override_value = o;
+        p.validate().unwrap();
+        let expected = o.unwrap_or(initial + (100. - initial) * 0.9);
+        let params =
+            Parameters::node(&p, p.node(inst).unwrap(), Clock::new(&p, 48_000).unwrap()).unwrap();
+        for v in [
+            crate::control_value_at(&p, t, cursor, None).unwrap(),
+            crate::control_value_at(&p, t, cursor, Some(48_000)).unwrap(),
+            params.at(Param::Release, 48_000),
+        ] {
+            assert!((v - expected).abs() < 1e-9, "{v} vs {expected}");
+        }
+    }
+}
