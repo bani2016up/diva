@@ -1,5 +1,10 @@
 use super::{Axis, RULER, TOOLS};
-use crate::{Workspace, menu::Menu, transport::pulses, ui::*};
+use crate::{
+    Workspace,
+    menu::Menu,
+    transport::{position, pulses},
+    ui::*,
+};
 use diva_domain::{Command, NodeKind, Rhythm, Time};
 use rune::{Cursor, Drag, El, Key, Phase, Shape, TextStyle, Tx, canvas, el};
 
@@ -44,28 +49,32 @@ impl Workspace {
     }
 
     fn scrubber(&self, axis: Axis, id: &str) -> El {
-        let ticks = pulses(self.project().meter, Rhythm::Sixteenths) as i64;
+        let meter = self.project().meter;
+        let ticks = pulses(meter, Rhythm::Sixteenths) as i64;
+        let end = axis
+            .length
+            .checked_sub(Time::new(1, ticks))
+            .unwrap_or(axis.length);
+        let start = position(self.playback_start(), meter);
         el().key(id)
             .role("slider")
-            .label("Seek within song")
+            .label("Playback start")
+            .a11y_value(&start)
+            .help(format!("Playback start · {start} · Click or drag to set"))
             .size(axis.width, RULER)
             .focusable(true)
             .cursor(Cursor::Crosshair)
             .on_drag(move |s: &mut Workspace, d, tx| {
                 tx.instant();
                 if d.phase == Phase::Down {
-                    s.timeline.seek_origin = Some(s.transport.cursor);
+                    s.timeline.seek_origin = Some(s.transport.position());
                 }
                 if d.cancelled() {
                     if let Some(origin) = s.timeline.seek_origin.take() {
-                        s.seek(origin);
+                        s.restore_position(origin);
                     }
                     return;
                 }
-                let end = axis
-                    .length
-                    .checked_sub(Time::new(1, ticks))
-                    .unwrap_or(axis.length);
                 s.seek(axis.quantize(d.x, ticks).clamp(Time::ZERO, end));
                 if d.phase == Phase::Up {
                     s.timeline.seek_origin = None;
@@ -79,13 +88,49 @@ impl Workspace {
                 };
                 tx.instant();
                 let next = s
-                    .transport
-                    .cursor
+                    .playback_start()
                     .checked_add(Time::new(delta, ticks))
-                    .unwrap_or(axis.length);
-                s.seek(next);
+                    .unwrap_or(end);
+                s.seek(next.clamp(Time::ZERO, end));
                 true
             })
+    }
+
+    /// Both ruler sizes share one non-interactive overlay. A dark keyline keeps
+    /// the start visible over notes and the orange loop strip.
+    pub(super) fn playback_markers(&self, axis: Axis, height: f32) -> El {
+        let x = |time| axis.x(time).round().clamp(0., axis.width - 1.);
+        let start = x(self.playback_start());
+        let cursor = x(self.transport.cursor);
+        let mut layer = el().size(axis.width, height).clip_soft(0.).inert();
+        let line = |id, x, color| {
+            el().key(id)
+                .absolute(x, 0.)
+                .size(1., height)
+                .fill(rgb(color))
+        };
+        let flag_x = (start - 4.).clamp(0., axis.width - 9.);
+        let tip = start - flag_x + 0.5;
+        let flag = Shape::new()
+            .fill(
+                vec![[0., 0.], [9., 0.], [9., 6.], [tip, 10.], [0., 6.]],
+                rgb(WELL),
+            )
+            .fill(
+                vec![[1., 1.], [8., 1.], [8., 5.], [tip, 8.5], [1., 5.]],
+                rgb(TEXT),
+            );
+        layer = layer
+            .child(
+                el().absolute(start - 1., 0.)
+                    .size(3., height)
+                    .fill(rgb(WELL)),
+            )
+            .child(line("start-marker", start, TEXT));
+        if cursor != start {
+            layer = layer.child(line("playhead", cursor, ACCENT));
+        }
+        layer.child(canvas(flag).absolute(flag_x, 0.).size(9., 10.))
     }
 
     pub(super) fn overview(&self, mut axis: Axis) -> El {
@@ -132,11 +177,11 @@ impl Workspace {
                 preview = preview.rect([x, 0., 1., 24.], rgb(ACCENT));
             }
         }
-        preview = preview.rect([axis.x(self.transport.cursor), 0., 2., 24.], rgb(ACCENT));
         self.scrubber(axis, "mini")
             .absolute(axis.sidebar, 6.)
             .fill(rgb(WELL))
             .child(canvas(preview).absolute(0., 0.).size(axis.width, 24.))
+            .child(self.playback_markers(axis, RULER).absolute(0., 0.))
     }
 
     pub(super) fn ruler(&self, axis: Axis) -> El {

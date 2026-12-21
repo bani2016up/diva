@@ -5,13 +5,13 @@ mod edit;
 mod ruler;
 mod tracks;
 
-use crate::{Workspace, layout::Layout, ui::*};
+use crate::{Workspace, layout::Layout, transport::TransportPosition, ui::*};
 use diva_domain::{NodeKind, Time};
 use rune::{El, ScrollSpec, col, el};
 
 pub struct Timeline {
     snap: u8,
-    seek_origin: Option<Time>,
+    seek_origin: Option<TransportPosition>,
     range: Option<edit::Range>,
     edit: Option<edit::Edit>,
 }
@@ -109,16 +109,12 @@ impl Workspace {
             rows = rows.child(self.curve_row(axis, curve));
         }
         let dock = dock.child(self.parameter_button());
-        let x = (axis.sidebar + axis.x(self.transport.cursor)).min(width - 1.);
         self.selection_controls(dock, width)
             .child(rows)
             .child(self.ruler(axis))
             .child(
-                el().key("playhead")
-                    .absolute(x, TOOLS)
-                    .size(1.5, layout.dock - TOOLS)
-                    .fill(rgb(ACCENT))
-                    .inert(),
+                self.playback_markers(axis, layout.dock - TOOLS)
+                    .absolute(axis.sidebar, TOOLS),
             )
     }
 }

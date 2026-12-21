@@ -3,6 +3,8 @@ use super::*;
 use diva_domain::{Param, Target, Time};
 use rune::{Key, Mods};
 
+mod marker;
+
 #[test]
 fn full_and_folded_rulers_scrub_sixteenths_and_cancel_to_the_original_position() {
     let (mut rt, id, _, _, b) = arrangement();
