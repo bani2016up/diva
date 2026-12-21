@@ -1,6 +1,6 @@
 use crate::{DependencyReport, ProjectFiles, Result, StorageError, WaveFormat};
 use diva_domain::{Id, Project, Time};
-use diva_engine::{Offline, frames_for_range};
+use diva_engine::{MasterMeter, Offline, frames_for_range};
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::Path;
@@ -62,6 +62,10 @@ pub struct ExportReport {
     /// Maximum absolute Master sample before optional normalization or PCM saturation.
     pub peak: f32,
     pub gain: f32,
+    /// Final WAV, including normalization, integer clipping and quantization.
+    pub sample_peak_db: [f32; 2],
+    pub true_peak_db: [f32; 2],
+    pub integrated_lufs: Option<f32>,
 }
 
 type Progress<'a> = &'a mut dyn FnMut(f32) -> bool;
@@ -117,8 +121,10 @@ impl ProjectFiles {
             format
         };
         let destination = spool.as_mut().unwrap_or_else(|| output.as_file_mut());
+        let mut meter = MasterMeter::new(rate);
         render(
             &mut renderer,
+            (!normalize).then_some(&mut meter),
             destination,
             raw_format,
             if normalize { 0.8 } else { 0.99 },
@@ -140,6 +146,7 @@ impl ProjectFiles {
             normalize_samples(
                 &mut raw,
                 output.as_file_mut(),
+                &mut meter,
                 format,
                 frames,
                 gain,
@@ -156,7 +163,15 @@ impl ProjectFiles {
         } else {
             output.persist_noclobber(target)?;
         }
-        Ok(ExportReport { frames, peak, gain })
+        let measured = meter.finish();
+        Ok(ExportReport {
+            frames,
+            peak,
+            gain,
+            sample_peak_db: measured.sample_peak_db,
+            true_peak_db: measured.true_peak_db,
+            integrated_lufs: measured.integrated,
+        })
     }
 }
 
@@ -164,6 +179,7 @@ const CHUNK: usize = 4096;
 
 fn render(
     renderer: &mut Offline,
+    mut meter: Option<&mut MasterMeter>,
     destination: &mut File,
     format: WaveFormat,
     weight: f32,
@@ -182,6 +198,9 @@ fn render(
             &mut bytes,
             frames[..count].iter().flatten().copied(),
         )?;
+        if let Some(meter) = meter.as_deref_mut() {
+            format.meter(&bytes, meter);
+        }
         written += count as u64;
         update(progress, weight * written as f32 / renderer.frames() as f32)?;
     }
@@ -197,6 +216,7 @@ fn render(
 fn normalize_samples(
     raw: &mut File,
     output: &mut File,
+    meter: &mut MasterMeter,
     format: WaveFormat,
     frames: u64,
     gain: f32,
@@ -216,6 +236,7 @@ fn normalize_samples(
             .iter()
             .map(|&sample| f32::from_le_bytes(sample) * gain);
         format.write(output, &mut encoded, values)?;
+        format.meter(&encoded, meter);
         written += count;
         update(progress, 0.8 + 0.19 * written as f32 / frames as f32)?;
     }
