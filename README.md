@@ -12,11 +12,15 @@ Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starte
 The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
 Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
 
-1. Press **Space** to hear Night Drive. Click the **Chords** header to enter the piano roll. Click a key to audition it.
+1. Press **Space** to hear Night Drive. Click **Fit** in the **Chords** header to open the piano roll at editing scale. Click a key to audition it.
 2. Select the **Bridge** placement at bar 28. Press **⌘L** to loop it. **Follow playback** advances the piano roll through the four source bars.
 3. Try **⌘Z** and **⇧⌘Z** after editing notes and moving placements. The same history covers the canvas, patterns, timeline and mix.
 4. Choose **Project → Save As…** to keep an example in a folder of your own. For a new composition, use **Project → New Project…**.
 5. To move a project, copy its whole folder. To share the music, choose **Project → Export WAV…**.
+
+To add a node, right-click an empty spot on the canvas or press **Shift+A**. Choose a type with the arrow keys and **Return**.
+Drag the title or any edge to move a node. **Esc** cancels a drag.
+Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
 
 For a fuller arrangement, choose **First Light** from the Project menu.
 Its [32 bars](docs/verification/library.md) layer piano, nylon guitar, hang, strings, bass and two percussion parts.
@@ -65,6 +69,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Create a song from scratch, move its folder and export a selection | [Blank project session](docs/verification/session.md) |
 | Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
 | Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
+| Text entry, dragging, node creation and contrast | [Canvas and input checks](docs/verification/canvas-interactions.md) |
 | Keyboard focus, menu behavior and visual comparison | [Independent editor review](docs/verification/review-desktop.md) |
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |

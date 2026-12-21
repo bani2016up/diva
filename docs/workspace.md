@@ -28,11 +28,26 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 | Trace a change | Connect an effect and inspect the signals on either side | The signal type stays visible while inspecting levels |
 | Arrange a section | Copy, move or trim a placement on the Oscillator's row | The canvas layout and source pattern stay intact |
 | Raise volume in a section | Add the Instrument's Volume parameter and draw a rise | The graph control follows the same curve as the timeline slider |
-| Edit a detail | Pinch over a control or click a node header to center the editor | The same controls stay attached to the node |
+| Edit a detail | Pinch over a control or use **Fit** in the node header | The same controls stay attached to the node |
 | Organize effects | Select a set of nodes and create a named group | Connections can cross the frame in either direction |
 | Recover from a mistake | Cancel a pending connection or try a compatible port | An invalid connection never replaces a working route |
 
 The time ruler belongs to the timeline and note editor. Musical snap in either editor is independent of the canvas grid.
+
+## Adding and moving nodes
+
+On the native canvas, right-click or Control-click an empty spot to open **Add node**.
+Press **Shift+A** for the same menu. This shortcut also works on the physical A key with a Cyrillic layout.
+Use the arrow keys and **Return** to choose a type. **Oscillator** is first.
+The menu stays inside the canvas. Choose a type to place the node near the original pointer position.
+The shortcut uses the center of the canvas when the pointer has no free target.
+The toolbar also offers **Add node**. Dismiss the menu with **Esc** or click outside it.
+Opening or dismissing the menu leaves the project and its history unchanged.
+
+In the Select tool, drag a node by the title, an edge or a corner.
+A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.
+Drag a port to make a connection. Drag a note to edit it.
+Press **Esc** to cancel a move. A completed move is one **⌘Z** step.
 
 ## Canvas grid and node alignment
 
@@ -90,7 +105,9 @@ Skip that match and its guide. Their edges can still align. Two seven-cell frame
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum and incoming connections |
 
-Manual zoom stays anchored to the pointer. At a distance, clicking a small node centers it to avoid accidental edits. At working scale, edit any visible control directly. Click a node header to frame it. **Esc** restores the previous camera position.
+Manual zoom stays anchored to the pointer. At a distance, click the body of a small node to center it.
+At working scale, edit any visible control directly. Double-click the title or use **Fit** to frame a node.
+**Esc** restores the previous camera position.
 
 Each node has a fixed layout in canvas coordinates. At 200% zoom, every label, control, gap and chart is twice its size at 100%. The overview shows the same layout. Small ports have extra invisible space around them for easier connections.
 
