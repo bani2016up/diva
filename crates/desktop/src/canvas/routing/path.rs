@@ -75,11 +75,7 @@ impl Wire {
             cubic(&mut points, first, b, b, toward(c));
         }
         points.push(end);
-        let middle = if gap >= 12. {
-            [(x + u) / 2. + side * (x - u).min(200.) * 0.18, lane]
-        } else {
-            [x + 27., y]
-        };
+        let middle = [(x + u) / 2. + side * (x - u).min(200.) * 0.18, lane];
         Self {
             points: points.into_iter().map(|p| camera.screen(p)).collect(),
             middle: camera.screen(middle),

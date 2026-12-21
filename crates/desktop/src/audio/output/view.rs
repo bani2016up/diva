@@ -270,8 +270,12 @@ impl Workspace {
                     .help(error),
             )
         } else {
-            panel=panel.child(label("Apply pauses playback. Device defaults preserve the current hardware settings.")
-                .absolute(18.,246.).w(460.).color(rgb(MUTED)));
+            panel = panel.child(
+                label("Apply pauses playback. Defaults keep current hardware settings.")
+                    .absolute(18., 246.)
+                    .w(460.)
+                    .color(rgb(MUTED)),
+            );
         }
         let details = if self.output.applying {
             "Opening output…".into()

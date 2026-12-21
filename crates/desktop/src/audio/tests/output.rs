@@ -238,3 +238,26 @@ fn a_saturated_mailbox_does_not_leave_audio_settings_permanently_locked() {
     key(&mut rt, Key::Escape, Mods::NONE);
     assert!(rt.find("audio-settings").is_none());
 }
+
+#[test]
+fn the_hardware_defaults_hint_remains_fully_visible_at_minimum_size() {
+    let mut rt = crate::application().headless_runtime(
+        (960., 520.),
+        rune::Env {
+            system_dark: true,
+            scale: 2.,
+        },
+    );
+    rt.frame(0.);
+    click(&mut rt, "output-status");
+    let elements = rt.elements();
+    let hint = elements
+        .iter()
+        .find(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|s| s.starts_with("Apply pauses playback"))
+        })
+        .unwrap();
+    assert!(!hint.text_cut, "{:?}", hint.text);
+}

@@ -327,3 +327,40 @@ fn the_smallest_workspace_handles_an_eight_input_shared_return_at_fit_and_zoom_o
     click(&mut rt, &format!("in-{id}-6"));
     assert!(rt.find("inspector").is_some());
 }
+
+#[test]
+fn horizontal_return_controls_clear_both_expanded_splitter_sockets_at_fit() {
+    for size in [(960., 520.), (1512., 982.)] {
+        let mut p = Project::new("Backward pair");
+        let split = Node::new(NodeKind::Splitter, "Source", 670., 260.);
+        let blend = Node::new(NodeKind::Blender, "Mix", 160., 260.);
+        let mut wires = Vec::new();
+        for port in [Port::A, Port::B] {
+            let edge = Connection::new(&split, port, &blend, 0);
+            wires.push(edge.id);
+            p.connections.push(edge);
+        }
+        p.nodes.extend([split, blend]);
+        let mut rt = application()
+            .with_state(Workspace::for_project(p))
+            .headless_runtime(
+                size,
+                Env {
+                    system_dark: true,
+                    scale: 2.,
+                },
+            );
+        rt.frame(0.);
+        for id in wires {
+            let wire = format!("wire-{id}");
+            click(&mut rt, &wire);
+            assert!(
+                rt.find(&format!("inspector-{id}-Send")).is_some(),
+                "{size:?} at {:?}, pending {:?}",
+                rt.find(&wire),
+                rt.find("cancel-connection")
+            );
+            click(&mut rt, "close-inspector");
+        }
+    }
+}
