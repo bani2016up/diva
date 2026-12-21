@@ -338,6 +338,50 @@ fn diagnostics(root: &Path) {
     );
 }
 
+fn invalid_class_ids(healthy: &Scan) {
+    let dir = tempfile::tempdir().unwrap();
+    build_bundle(
+        dir.path(),
+        "InvalidIds",
+        &["--features", "invalid-class-ids"],
+    );
+    let found = scan(&[dir.path().to_owned()], PROBE_TIMEOUT);
+    let zero = "0".repeat(32);
+    let mut stale = healthy.classes[0].clone();
+    stale.module = found.classes[0].module.clone();
+    stale.class.id = zero.clone();
+    assert!(
+        stale.prepare(Id::new(), LIVE).is_err(),
+        "a stale catalog cannot create an instance with a zero CID"
+    );
+    assert!(found.classes.iter().all(|product| product.class.id != zero));
+    assert_eq!(found.classes.len(), CLASS_NAMES.len() - 3);
+    assert_eq!(found.failures.len(), 3);
+    for index in [0, 3, 4] {
+        assert!(
+            found
+                .failures
+                .iter()
+                .any(|issue| issue.reason.contains(&format!("index {index} "))
+                    && issue.reason.contains("CID")),
+            "missing zero CID diagnostic at {index}: {:?}",
+            found.failures
+        );
+    }
+    let drums = found
+        .classes
+        .iter()
+        .find(|p| p.class.name == "Drums")
+        .unwrap();
+    let id = Id::new();
+    let mut instance = drums.prepare(id, LIVE).unwrap();
+    let mut saved = instance.requirement().unwrap();
+    assert_eq!(found.resolve(&saved).unwrap().class.id, drums.class.id);
+    drums.restore(id, LIVE, &saved).unwrap();
+    saved.product_id = zero;
+    assert!(found.resolve(&saved).is_err());
+}
+
 fn malformed_factory() {
     let dir = tempfile::tempdir().unwrap();
     build_bundle(dir.path(), "Faulty", &["--features", "malformed-factory"]);
@@ -682,6 +726,7 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    invalid_class_ids(&found);
     analyzer_inserts();
     hidden_plugins();
     misleading_aliases();

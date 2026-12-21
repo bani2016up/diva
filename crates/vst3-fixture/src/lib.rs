@@ -44,6 +44,10 @@ static INITIALIZED: AtomicU32 = AtomicU32::new(0);
 static HANDLERS: AtomicU32 = AtomicU32::new(0);
 
 fn id(index: usize) -> TUID {
+    // Exercise the same invalid identity through each factory revision.
+    if cfg!(feature = "invalid-class-ids") && matches!(index, PULSE | HYBRID | SURROUND) {
+        return [0; 16];
+    }
     uid(0x44495641, 0x56535433, 0x54455354, index as u32 + 1)
 }
 

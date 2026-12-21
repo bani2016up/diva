@@ -69,6 +69,9 @@ impl Product {
     // Every prepared instance can become a project requirement. Reject missing
     // identity fields here, before creating any native component for this class.
     fn normalize(&mut self, factory_vendor: &str) -> Result<(), String> {
+        if self.cid == [0; 16] {
+            return Err("Invalid VST3 class ID (zero CID)".into());
+        }
         self.name = self.name.trim().to_owned();
         self.vendor = self.vendor.trim().to_owned();
         self.version = self.version.trim().to_owned();
