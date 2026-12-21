@@ -1,6 +1,6 @@
 //! Playable ranges come from the bundled SFZ catalog. Imported patches remain editable at every pitch.
 use crate::{Workspace, piano::pitch_name};
-use diva_domain::{Id, NodeKind};
+use diva_domain::Id;
 use diva_library::Sound;
 use std::collections::BTreeSet;
 
@@ -19,47 +19,31 @@ impl Workspace {
         if self.files.library.is_none() {
             return Vec::new();
         }
-        let mut pending = vec![id];
-        let mut seen = BTreeSet::new();
-        let mut sounds = Vec::new();
-        while let Some(source) = pending.pop() {
-            if !seen.insert(source) {
-                continue;
-            }
-            if self
-                .project()
-                .node(source)
-                .is_some_and(|node| node.kind == NodeKind::Instrument)
-            {
-                if let Some(bank) = self.bank(source) {
-                    sounds.push(bank)
-                }
-            } else {
-                pending.extend(
-                    self.project()
-                        .connections
-                        .iter()
-                        .filter(|c| c.from == source)
-                        .map(|c| c.to),
-                );
-            }
-        }
-        sounds
+        #[cfg(test)]
+        crate::tests::retained::MAPPINGS.set(crate::tests::retained::MAPPINGS.get() + 1);
+        self.project()
+            .branch_instruments(id)
+            .into_iter()
+            .filter_map(|node| self.bank(node.id))
+            .collect()
     }
 
-    pub fn pitch_hint(&self, id: Id, pitch: u8) -> String {
-        let mut hint = format!("Audition {}", pitch_name(pitch));
-        for sound in self.mapped_sounds(id) {
-            hint.push_str(" · ");
-            hint.push_str(&sound.name);
-            if let Some(hit) = sound.hits.get(&pitch) {
+    pub fn pitch_hints(&self, id: Id) -> impl Fn(u8) -> String + '_ {
+        let instruments = self.mapped_sounds(id);
+        move |pitch| {
+            let mut hint = format!("Audition {}", pitch_name(pitch));
+            for sound in &instruments {
                 hint.push_str(" · ");
-                hint.push_str(hit);
-            } else if !sound.supports(pitch) {
-                hint.push_str(" (unmapped)");
+                hint.push_str(&sound.name);
+                if let Some(hit) = sound.hits.get(&pitch) {
+                    hint.push_str(" · ");
+                    hint.push_str(hit);
+                } else if !sound.supports(pitch) {
+                    hint.push_str(" (unmapped)");
+                }
             }
+            hint
         }
-        hint
     }
 }
 

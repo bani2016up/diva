@@ -181,6 +181,7 @@ impl Workspace {
         let color = tint(self.project().branch_color(id));
         let scale = self.project().scale;
         let row_height = h / 12.;
+        let hint = self.pitch_hints(id);
         let mut keys = el().absolute(0., 84.).size(KEYS, h);
         for row in 0..12u8 {
             let pitch = roll.base() + 11 - row;
@@ -188,7 +189,7 @@ impl Workspace {
             let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
             let root = scale.enabled && pitch % 12 == scale.root;
             let white = rgb(0xb8bac1);
-            let key = button(format!("key-{id}-{pitch}"), self.pitch_hint(id, pitch))
+            let key = button(format!("key-{id}-{pitch}"), hint(pitch))
                 .absolute(0., f32::from(row) * row_height)
                 .size(KEYS, row_height - 0.6)
                 .radius(0.)

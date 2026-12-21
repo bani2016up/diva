@@ -107,8 +107,11 @@ fn drum_keys_show_real_hit_names_and_out_of_range_keys_stay_editable() {
         .sound("studio-kit")
         .unwrap();
     let (&pitch, hit) = sound.hits.iter().next().unwrap();
-    assert!(rt.state.pitch_hint(id, pitch).contains(hit));
-    assert!(rt.state.pitch_hint(id, 0).contains("unmapped"));
+    {
+        let hint = rt.state.pitch_hints(id);
+        assert!(hint(pitch).contains(hit));
+        assert!(hint(0).contains("unmapped"));
+    }
     rt.update(move |s, tx| {
         s.focus_node(id);
         tx.instant()
@@ -119,4 +122,16 @@ fn drum_keys_show_real_hit_names_and_out_of_range_keys_stay_editable() {
     assert_eq!(rt.state.roll(id).octave, -1);
     at(&mut rt, &format!("roll-{id}"), (0.1, 0.96), (0., 0.), false);
     assert_eq!(rt.state.project().patterns[0].notes[0].pitch, 0);
+}
+
+#[test]
+fn the_keyboard_resolves_its_instrument_graph_once_per_octave_draw() {
+    let (mut rt, source, _) = setup(true);
+    super::retained::MAPPINGS.set(0);
+    rt.update(|s, tx| {
+        s.focus_node(source);
+        tx.instant()
+    });
+    rt.frame(0.);
+    assert_eq!(super::retained::MAPPINGS.get(), 1);
 }

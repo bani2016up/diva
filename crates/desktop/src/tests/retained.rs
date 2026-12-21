@@ -5,6 +5,7 @@ use std::cell::Cell;
 thread_local! {
     pub(crate) static GRID:Cell<usize>=const{Cell::new(0)};
     pub(crate) static CLIP:Cell<usize>=const{Cell::new(0)};
+    pub(crate) static MAPPINGS:Cell<usize>=const{Cell::new(0)};
 }
 
 #[test]
