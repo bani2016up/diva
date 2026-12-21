@@ -19,6 +19,7 @@ const SURROUND: usize = 4;
 const CONTROLLER: usize = 5;
 const NAMES: [&str; 6] = ["Pulse", "Drums", "Echo", "Hybrid", "Surround", "Editor"];
 static INITIALIZED: AtomicU32 = AtomicU32::new(0);
+static HANDLERS: AtomicU32 = AtomicU32::new(0);
 
 fn id(index: usize) -> TUID {
     uid(0x44495641, 0x56535433, 0x54455354, index as u32 + 1)
@@ -88,8 +89,10 @@ impl IPluginFactoryTrait for Factory {
         };
         let object = if index == CONTROLLER {
             ComWrapper::new(Controller::default()).to_com_ptr::<FUnknown>()
+        } else if index == HYBRID {
+            ComWrapper::new(Processor::<true>::new(index)).to_com_ptr::<FUnknown>()
         } else {
-            ComWrapper::new(Processor::new(index)).to_com_ptr::<FUnknown>()
+            ComWrapper::new(Processor::<false>::new(index)).to_com_ptr::<FUnknown>()
         }
         .unwrap();
         let ptr = object.as_ptr();
@@ -172,4 +175,9 @@ extern "system" fn GetPluginFactory() -> *mut IPluginFactory {
 #[unsafe(no_mangle)]
 extern "system" fn DivaFixtureActive() -> u32 {
     INITIALIZED.load(Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn DivaFixtureHandlers() -> u32 {
+    HANDLERS.load(Ordering::Relaxed)
 }

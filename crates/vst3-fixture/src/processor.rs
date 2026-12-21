@@ -8,7 +8,8 @@ const EVENT: i32 = MediaTypes_::kEvent as i32;
 const IN: i32 = BusDirections_::kInput as i32;
 const OUT: i32 = BusDirections_::kOutput as i32;
 
-pub(super) struct Processor {
+pub(super) struct Processor<const COMBINED: bool> {
+    pub(super) controller: Controller,
     kind: usize,
     initialized: Cell<bool>,
     gain: Cell<u8>,
@@ -35,9 +36,10 @@ impl Memory {
     }
 }
 
-impl Processor {
+impl<const COMBINED: bool> Processor<COMBINED> {
     pub(super) fn new(kind: usize) -> Self {
         Self {
+            controller: Controller::default(),
             kind,
             initialized: Cell::new(false),
             gain: Cell::new(50),
@@ -62,11 +64,15 @@ impl Processor {
     }
 }
 
-impl Class for Processor {
+impl Class for Processor<true> {
+    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+}
+
+impl Class for Processor<false> {
     type Interfaces = (IComponent, IAudioProcessor);
 }
 
-impl IPluginBaseTrait for Processor {
+impl<const COMBINED: bool> IPluginBaseTrait for Processor<COMBINED> {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
         if unsafe { ComRef::from_raw(context) }
             .and_then(|host| host.cast::<IHostApplication>())
@@ -82,7 +88,11 @@ impl IPluginBaseTrait for Processor {
     }
 
     unsafe fn terminate(&self) -> tresult {
-        if self.active.get() || self.running.get() || self.buses.get() != 0 {
+        if self.controller.attached()
+            || self.active.get()
+            || self.running.get()
+            || self.buses.get() != 0
+        {
             return kResultFalse;
         }
         INITIALIZED.fetch_sub(1, Ordering::Relaxed);
@@ -90,10 +100,13 @@ impl IPluginBaseTrait for Processor {
     }
 }
 
-impl IComponentTrait for Processor {
+impl<const COMBINED: bool> IComponentTrait for Processor<COMBINED> {
     unsafe fn getControllerClassId(&self, result: *mut TUID) -> tresult {
         if self.initialized.get() {
             return kInvalidArgument;
+        }
+        if COMBINED {
+            return kResultFalse;
         }
         unsafe { *result = id(CONTROLLER) };
         kResultOk
@@ -164,7 +177,7 @@ impl IComponentTrait for Processor {
     }
 }
 
-impl IAudioProcessorTrait for Processor {
+impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
     unsafe fn setBusArrangements(
         &self,
         inputs: *mut u64,

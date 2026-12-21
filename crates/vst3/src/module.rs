@@ -240,37 +240,47 @@ impl Component {
     }
 
     pub fn attach_controller(&mut self) -> Result<(), String> {
-        if let Some(editor) = self.component.cast::<IEditController>() {
+        let (editor, separate) = if let Some(editor) = self.component.cast::<IEditController>() {
             // A combined component has already been initialized.
-            self.editor = Some(Controller {
-                editor,
-                separate: false,
-                links: None,
-            });
-            return Ok(());
-        }
-        let (result, cid) = self.controller_id;
-        if matches!(result, k if k == kResultFalse || k == kNotImplemented || k == kNoInterface) {
-            return Ok(());
-        }
-        check(result, "getControllerClassId")?;
-        if cid == [0; 16] {
-            return Ok(());
-        }
-        let editor = self.module.create::<IEditController>(&cid)?;
-        check(
-            unsafe { editor.initialize(self.module.host.as_ptr()) },
-            "controller.initialize",
-        )?;
+            (editor, false)
+        } else {
+            let (result, cid) = self.controller_id;
+            if result == kResultFalse || result == kNotImplemented || result == kNoInterface {
+                return Ok(());
+            }
+            check(result, "getControllerClassId")?;
+            if cid == [0; 16] {
+                return Ok(());
+            }
+            let editor = self.module.create::<IEditController>(&cid)?;
+            check(
+                unsafe { editor.initialize(self.module.host.as_ptr()) },
+                "controller.initialize",
+            )?;
+            (editor, true)
+        };
         let mut controller = Controller {
             editor,
-            separate: true,
+            separate,
             links: None,
+            handler: ComWrapper::new(Handler)
+                .to_com_ptr::<IComponentHandler>()
+                .unwrap(),
         };
-        if let (Some(a), Some(b)) = (
-            self.component.cast::<IConnectionPoint>(),
-            controller.editor.cast::<IConnectionPoint>(),
-        ) {
+        check(
+            unsafe {
+                controller
+                    .editor
+                    .setComponentHandler(controller.handler.as_ptr())
+            },
+            "controller.setComponentHandler",
+        )?;
+        if separate
+            && let (Some(a), Some(b)) = (
+                self.component.cast::<IConnectionPoint>(),
+                controller.editor.cast::<IConnectionPoint>(),
+            )
+        {
             check(unsafe { a.connect(b.as_ptr()) }, "component.connect")?;
             if let Err(error) = check(unsafe { b.connect(a.as_ptr()) }, "controller.connect") {
                 unsafe {
@@ -359,8 +369,32 @@ impl Component {
     }
 }
 
+// Controllers require a handler even when no editor is open. Do not
+// acknowledge edits or restart requests that the graph cannot apply yet.
+struct Handler;
+
+impl vst3::Class for Handler {
+    type Interfaces = (IComponentHandler,);
+}
+
+impl IComponentHandlerTrait for Handler {
+    unsafe fn beginEdit(&self, _: ParamID) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn performEdit(&self, _: ParamID, _: ParamValue) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn endEdit(&self, _: ParamID) -> tresult {
+        kNotImplemented
+    }
+    unsafe fn restartComponent(&self, _: i32) -> tresult {
+        kNotImplemented
+    }
+}
+
 struct Controller {
     editor: ComPtr<IEditController>,
+    handler: ComPtr<IComponentHandler>,
     separate: bool,
     links: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
 }
@@ -372,6 +406,7 @@ impl Drop for Controller {
                 a.disconnect(b.as_ptr());
                 b.disconnect(a.as_ptr());
             }
+            self.editor.setComponentHandler(ptr::null_mut());
             if self.separate {
                 self.editor.terminate();
             }

@@ -1,6 +1,6 @@
 use super::*;
-use std::cell::Cell;
-use vst3::ComRef;
+use std::cell::{Cell, RefCell};
+use vst3::{ComPtr, ComRef};
 
 // Three bytes exercise embedded NULs, non-UTF8 state and a non-default gain.
 pub(super) fn write_state(stream: *mut IBStream, tag: u8, value: u8) -> tresult {
@@ -36,6 +36,43 @@ pub(super) fn read_state(stream: *mut IBStream, tag: u8, value: &Cell<u8>) -> tr
 pub(super) struct Controller {
     gain: Cell<u8>,
     ui: Cell<u8>,
+    handler: RefCell<Option<ComPtr<IComponentHandler>>>,
+}
+
+impl Controller {
+    pub(super) fn attached(&self) -> bool {
+        self.handler.borrow().is_some()
+    }
+
+    fn controls(&self) -> &Controller {
+        self
+    }
+
+    fn install(&self, handler: Option<ComRef<'_, IComponentHandler>>) -> tresult {
+        if let Some(handler) = handler {
+            if self.attached()
+                || unsafe {
+                    handler.beginEdit(7) != kNotImplemented
+                        || handler.performEdit(7, 0.5) != kNotImplemented
+                        || handler.endEdit(7) != kNotImplemented
+                        || handler.restartComponent(1) != kNotImplemented
+                }
+            {
+                return kResultFalse;
+            }
+            self.handler.replace(Some(handler.to_com_ptr()));
+            HANDLERS.fetch_add(1, Ordering::Relaxed);
+        } else if self.handler.take().is_some() {
+            HANDLERS.fetch_sub(1, Ordering::Relaxed);
+        }
+        kResultOk
+    }
+}
+
+impl Processor<true> {
+    fn controls(&self) -> &Controller {
+        &self.controller
+    }
 }
 
 impl Class for Controller {
@@ -49,57 +86,69 @@ impl IPluginBaseTrait for Controller {
         kResultOk
     }
     unsafe fn terminate(&self) -> tresult {
+        if self.attached() {
+            return kResultFalse;
+        }
         INITIALIZED.fetch_sub(1, Ordering::Relaxed);
         kResultOk
     }
 }
 
-impl IEditControllerTrait for Controller {
-    unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
-        let result = read_state(stream, 0xff, &self.gain);
-        if result != kResultOk {
-            return result;
+// Exercise exactly the same controller contract on a separate object and on
+// the processor itself. The latter must only be initialized and terminated once.
+macro_rules! controller {
+    ($target:ty) => {
+        impl IEditControllerTrait for $target {
+            unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
+                let result = read_state(stream, 0xff, &self.controls().gain);
+                if result != kResultOk {
+                    return result;
+                }
+                match self.controls().gain.get() {
+                    25 => kNotImplemented, // Controller does not mirror component state.
+                    254 => kResultFalse,   // Explicit rejection must abort restoration.
+                    _ => kResultOk,
+                }
+            }
+            unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
+                read_state(stream, 0xfe, &self.controls().ui)
+            }
+            unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
+                write_state(stream, 0xfe, self.controls().ui.get())
+            }
+            unsafe fn getParameterCount(&self) -> i32 {
+                0
+            }
+            unsafe fn getParameterInfo(&self, _: i32, _: *mut ParameterInfo) -> tresult {
+                kInvalidArgument
+            }
+            unsafe fn getParamStringByValue(&self, _: u32, _: f64, _: *mut String128) -> tresult {
+                kNotImplemented
+            }
+            unsafe fn getParamValueByString(&self, _: u32, _: *mut TChar, _: *mut f64) -> tresult {
+                kNotImplemented
+            }
+            unsafe fn normalizedParamToPlain(&self, _: u32, value: f64) -> f64 {
+                value
+            }
+            unsafe fn plainParamToNormalized(&self, _: u32, value: f64) -> f64 {
+                value
+            }
+            unsafe fn getParamNormalized(&self, _: u32) -> f64 {
+                0.0
+            }
+            unsafe fn setParamNormalized(&self, _: u32, _: f64) -> tresult {
+                kInvalidArgument
+            }
+            unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+                self.controls()
+                    .install(unsafe { ComRef::from_raw(handler) })
+            }
+            unsafe fn createView(&self, _: FIDString) -> *mut IPlugView {
+                std::ptr::null_mut()
+            }
         }
-        match self.gain.get() {
-            25 => kNotImplemented, // Controller does not mirror component state.
-            254 => kResultFalse,   // Explicit rejection must abort restoration.
-            _ => kResultOk,
-        }
-    }
-    unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
-        read_state(stream, 0xfe, &self.ui)
-    }
-    unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
-        write_state(stream, 0xfe, self.ui.get())
-    }
-    unsafe fn getParameterCount(&self) -> i32 {
-        0
-    }
-    unsafe fn getParameterInfo(&self, _: i32, _: *mut ParameterInfo) -> tresult {
-        kInvalidArgument
-    }
-    unsafe fn getParamStringByValue(&self, _: u32, _: f64, _: *mut String128) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn getParamValueByString(&self, _: u32, _: *mut TChar, _: *mut f64) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn normalizedParamToPlain(&self, _: u32, value: f64) -> f64 {
-        value
-    }
-    unsafe fn plainParamToNormalized(&self, _: u32, value: f64) -> f64 {
-        value
-    }
-    unsafe fn getParamNormalized(&self, _: u32) -> f64 {
-        0.0
-    }
-    unsafe fn setParamNormalized(&self, _: u32, _: f64) -> tresult {
-        kInvalidArgument
-    }
-    unsafe fn setComponentHandler(&self, _: *mut IComponentHandler) -> tresult {
-        kResultOk
-    }
-    unsafe fn createView(&self, _: FIDString) -> *mut IPlugView {
-        std::ptr::null_mut()
-    }
+    };
 }
+controller!(Controller);
+controller!(Processor<true>);

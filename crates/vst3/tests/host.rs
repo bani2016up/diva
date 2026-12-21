@@ -269,7 +269,10 @@ fn processing(scan: &Scan) {
         unsafe { libloading::Library::new(pulse.module.join("Contents/MacOS/Test")) }.unwrap();
     let active =
         unsafe { library.get::<extern "system" fn() -> u32>(b"DivaFixtureActive") }.unwrap();
+    let handlers =
+        unsafe { library.get::<extern "system" fn() -> u32>(b"DivaFixtureHandlers") }.unwrap();
     assert_eq!(active(), 0);
+    assert_eq!(handlers(), 0);
     {
         let mut live = pulse.prepare(id, LIVE).expect("prepare a live Instrument");
         let mut offline = pulse
@@ -284,6 +287,11 @@ fn processing(scan: &Scan) {
             )
             .unwrap();
         assert_eq!(active(), 4, "two components and two controllers");
+        assert_eq!(
+            handlers(),
+            2,
+            "one registered handler per separate controller"
+        );
         let mut changed = pulse.clone();
         changed.class.buses[0].name.push('!');
         assert!(changed.prepare(id, LIVE).is_err(), "reject a stale scan");
@@ -480,6 +488,12 @@ fn processing(scan: &Scan) {
                 },
             )
             .unwrap();
+        assert_eq!(active(), 1, "the combined controller shares its component");
+        assert_eq!(
+            handlers(),
+            1,
+            "register a handler for a combined controller"
+        );
         assert_eq!(hybrid.tail(), Tail::Infinite);
         let time = Transport {
             position: 96_000,
@@ -498,6 +512,7 @@ fn processing(scan: &Scan) {
         );
     }
     assert_eq!(active(), 0);
+    assert_eq!(handlers(), 0, "detach all controllers before termination");
     eprintln!(
         "Verified lifecycle, independent live/offline processors, context, multi-output events, latency and tails"
     );
