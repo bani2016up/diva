@@ -185,6 +185,11 @@ impl Levels {
         self.end_of_run = false;
     }
 
+    pub fn pause_interpolation(&mut self) {
+        self.programme.pause();
+        self.dirty = true;
+    }
+
     pub fn start_meter(&mut self) {
         if self.end_of_run {
             self.reset_meter();

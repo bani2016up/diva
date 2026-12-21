@@ -239,6 +239,8 @@ In V1 keep the current plan playing during preparation. On success, pause and cl
 
 The [same passive meter](../crates/engine/src/analysis/master.rs) reads the live programme before the click and the final WAV encoder bytes independently.
 The [playback observer](../crates/engine/src/render/player.rs) holds the live measurement while preview audio shares processor state.
+A pause or preview flushes the true-peak interpolator before the next passage, even if playback resumes within one callback.
+A render failure silences its whole block and invalidates the run, including any prefix already measured.
 A transport reset removes preview tails. [Run boundaries](workspace.md#master-meters) determine which passages accumulate.
 
 The prepared meter owns two stereo K-weighting sections, a four-phase interpolator and a bounded energy histogram.

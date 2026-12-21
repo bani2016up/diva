@@ -461,6 +461,7 @@ Set a default for all audio connections. Allow an individual connection to inher
 ## Master meters
 
 Choose **Signals → Master meters** or click the spectrum on Master.
+Opening the panel keeps your node selection and the last WAV result visible.
 The panel stays above the canvas while you work. Click the close button or press Escape to hide it.
 Creating a connection temporarily hides the panel. The connection inspector takes precedence on a short canvas.
 
@@ -479,6 +480,7 @@ Audition during playback can feed the same reverb or delay. **Preview** holds th
 Restart or seek to measure again. A loop restart also clears preview state.
 
 - Start from the marker or seek to start a new measurement. Pause and resume preserve the accumulated reading.
+- If playback fails and the audio device receives a silent block, the incomplete run clears.
 - Stop holds the result for inspection. The next play starts fresh. Reset also starts fresh during playback.
 - Repeated loop passes count each time you hear them. For a selection, loop that time span or measure a single exported pass.
 - The [WAV result](project.md#stereo-wav) covers the encoded file. Its range, tail and gain can differ from Live Master.

@@ -58,7 +58,7 @@ impl Workspace {
         tx.instant();
         self.canvas.meter_open = !self.canvas.meter_open;
         if self.canvas.meter_open {
-            self.inspect(None);
+            self.dismiss_cable_inspector();
         }
     }
 

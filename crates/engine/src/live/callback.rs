@@ -41,6 +41,7 @@ impl Callback {
         }
         let Some(graph) = &mut self.graph else { return };
         let player = &mut graph.player;
+        let was_held = player.programme_held;
         match action {
             Action::Play | Action::PlayFrom(_) => {
                 if let Action::PlayFrom(at) = action {
@@ -67,6 +68,10 @@ impl Callback {
             Action::Release => player.release(),
             Action::ResetClip => graph.levels.reset_clip(),
             Action::Analysis(_) => unreachable!(),
+        }
+        // A preview or pause can end before this callback publishes its next reading.
+        if (!was_held && player.programme_held) || matches!(action, Action::Pause) {
+            graph.levels.pause_interpolation();
         }
         if matches!(
             action,
@@ -153,6 +158,8 @@ impl Callback {
             }
             if failure.is_some() {
                 graph.player.pause();
+                // The device discards the entire block, including any already observed prefix.
+                graph.levels.reset_meter();
                 out.fill([0.; 2]);
             }
             if playing && !graph.player.playing && failure.is_none() {
@@ -182,5 +189,117 @@ impl Callback {
         if failure.is_some() {
             self.progress.report(failure)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Instrument, Layout, MasterReading,
+        analysis::Levels,
+        fixtures::reference,
+        live::Controller,
+        live_tests::no_heap,
+        render::{Plan, Player},
+        render_tests::plan,
+    };
+    use diva_domain::{LoopRange, Project, Time};
+
+    fn looping(p: &mut Project) {
+        p.loop_range = LoopRange {
+            enabled: true,
+            start: Time::ZERO,
+            end: Time::new(1, 750),
+        };
+    }
+
+    fn monitor(p: &Project, plan: Plan) -> Callback {
+        let (_control, mut callback) = Controller::channel(48000).unwrap();
+        callback.graph = Some(Box::new(Graph {
+            player: Player::new(plan),
+            levels: Levels::new(p, 48000),
+        }));
+        callback
+    }
+
+    fn reading(callback: &Callback) -> MasterReading {
+        callback
+            .graph
+            .as_ref()
+            .unwrap()
+            .levels
+            .published()
+            .programme()
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn master_meter_closes_the_true_peak_interpolator_at_preview_entry_inside_a_loop() {
+        let run = |halves: bool| {
+            let (mut p, osc, _) = reference();
+            looping(&mut p);
+            let mut callback = monitor(&p, plan(&p));
+            let mut block = [[0.; 2]; 128];
+            no_heap(|| {
+                callback.transport(Action::Play);
+                callback.render(&mut block[..1]);
+                callback.transport(Action::Audition(osc, 61, 100));
+                if halves {
+                    callback.render(&mut block[..64]);
+                    callback.render(&mut block[64..]);
+                } else {
+                    callback.render(&mut block);
+                }
+                callback.transport(Action::Pause);
+                callback.render(&mut block[..1]);
+            });
+            reading(&callback)
+        };
+        let single = run(false);
+        let divided = run(true);
+        assert_eq!(single.frames, 2);
+        assert_eq!(single.true_peak_db, divided.true_peak_db);
+        assert_eq!(single.true_peak_db[0], 0.);
+    }
+
+    struct FaultAfter(usize);
+    impl Instrument for FaultAfter {
+        fn layout(&self) -> Layout {
+            Layout::Stereo
+        }
+        fn note_on(&mut self, _: u8, _: u8, _: f32, _: f32) {}
+        fn note_off(&mut self, _: u8) {}
+        fn active_voices(&self) -> u32 {
+            1
+        }
+        fn reset(&mut self) {}
+        fn render(&mut self, out: &mut [Frame]) {
+            for frame in out {
+                *frame = if self.0 > 0 {
+                    self.0 -= 1;
+                    [0.8; 2]
+                } else {
+                    [f32::NAN; 2]
+                };
+            }
+        }
+    }
+
+    #[test]
+    fn master_meter_invalidates_a_pass_if_a_late_failure_discards_the_whole_block() {
+        let (mut p, _, _) = reference();
+        looping(&mut p);
+        let bad =
+            Plan::with_factory(&p, 48000, None, |_| Ok(Some(Box::new(FaultAfter(128))))).unwrap();
+        let mut callback = monitor(&p, bad);
+        let mut block = [[0.; 2]; 128];
+        callback.transport(Action::Play);
+        no_heap(|| callback.render(&mut block[..64]));
+        assert_eq!(reading(&callback).frames, 64);
+        no_heap(|| callback.render(&mut block));
+        assert_eq!(block, [[0.; 2]; 128]);
+        assert_eq!(reading(&callback), MasterReading::default());
     }
 }

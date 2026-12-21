@@ -52,10 +52,13 @@ cargo test --locked -p diva-desktop -- master_meter the_toolbar_matches
 - [Live tests](../../crates/engine/src/live_tests.rs) compare the actual post-gain samples with a separate meter and count heap events during callback processing.
   They cover manual reset, pause, Stop, seek, loop, disabled cable analysis, preview during playback and metronome exclusion.
   A preview refused because the note already sounds must not hold measurement. An existing delayed preview holds it even when Play and Release arrive together.
+- [Callback tests](../../crates/engine/src/live/callback.rs) compare a preview crossing a loop restart within a block and across two blocks.
+  They also inject a late render failure after a valid prefix. The silent output clears the partial run.
 - [WAV tests](../../crates/storage/tests/export.rs) read the final file independently after writing a selected range and a half-second tail.
   All three normalized encodings and an unnormalized PCM render match measured sample peak, true peak and integrated loudness exactly.
 - [Rune input](../../crates/desktop/src/audio/tests.rs) opens the panel by both routes, checks the values and sends Reset.
   Hiding the monitor sends no audio request. The session revision stays unchanged.
+- A [canvas test](../../crates/desktop/src/canvas/routing.rs) keeps the WAV result and selected nodes unchanged when opening the panel.
 - The [export notice](../../crates/desktop/src/files/tests/export.rs) distinguishes the final WAV from Live Master and identifies normalized output.
 
 ### Live callback timing
