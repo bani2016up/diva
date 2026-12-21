@@ -405,6 +405,49 @@ fn bundle_aliases(found: &Scan) {
     }
 }
 
+fn package_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let bare = root.join("Bare");
+    let named = root.join("Named.vst3");
+    bundle(&root, "Outer");
+    fs::rename(root.join("Nested/Outer.vst3"), &bare).unwrap();
+    std::os::unix::fs::symlink(&bare, &named).unwrap();
+    let resources = bare.join("Contents/Resources");
+    bundle(&resources, "Internal");
+    let inner = resources.join("Internal.vst3");
+    fs::rename(resources.join("Nested/Internal.vst3"), &inner).unwrap();
+    for roots in [
+        vec![named.clone()],
+        vec![root.clone()],
+        vec![named.clone(), bare.clone()],
+        vec![bare.clone(), named.clone()],
+        vec![named.clone(), inner],
+    ] {
+        let report = scan(&roots, PROBE_TIMEOUT);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        assert_eq!(report.classes.len(), CLASS_NAMES.len(), "{roots:?}");
+        assert!(report.classes.iter().all(|product| product.module == bare));
+    }
+
+    // The alias can also arrive after walking an extensionless target.
+    // None of the private entries, including outgoing links, may be probed.
+    let other = tempfile::tempdir().unwrap();
+    bundle(other.path(), "Private");
+    std::os::unix::fs::symlink(other.path(), resources.join("External")).unwrap();
+    std::os::unix::fs::symlink("Missing", resources.join("Dangling")).unwrap();
+    std::os::unix::fs::symlink(&root, resources.join("Back.vst3")).unwrap();
+    let deep = root.join("Aliases/Folder/Subfolder/More");
+    fs::create_dir_all(&deep).unwrap();
+    fs::rename(named, deep.join("Late.vst3")).unwrap();
+    for roots in [vec![root.clone()], vec![root.join("Aliases"), bare.clone()]] {
+        let report = scan(&roots, PROBE_TIMEOUT);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        assert_eq!(report.classes.len(), CLASS_NAMES.len(), "{roots:?}");
+        assert!(report.classes.iter().all(|product| product.module == bare));
+    }
+}
+
 fn native_path_bytes(valid: &Path, found: &Scan) {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let missing = OsStr::from_bytes(b"missing-\xff");
@@ -530,6 +573,7 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    package_boundaries();
     malformed_factory();
     discovery(&found);
     eprintln!(

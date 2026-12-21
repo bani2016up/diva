@@ -3,7 +3,7 @@ use crate::{
     module::{Component, Module},
 };
 use objc2::MainThreadMarker;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -113,71 +113,127 @@ fn inspect(path: &Path) -> Result<Scan, String> {
     Ok(scan)
 }
 
-/// Run on a control worker. Each rescan is a fresh, independent catalog.
-/// Filesystem traversal never follows a directory cycle or enters a bundle.
-pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
-    let mut scan = Scan::default();
-    let mut pending: Vec<_> = roots.iter().cloned().map(|path| (path, true)).collect();
-    let mut seen = BTreeSet::new();
-    while let Some((path, explicit)) = pending.pop() {
-        let mut failure = |reason| {
-            scan.failures.push(Failure {
-                path: path.clone(),
-                reason,
-            })
-        };
-        let resolved = match path.canonicalize() {
-            Ok(resolved) => resolved,
+#[derive(Default)]
+struct Directory {
+    children: Vec<PathBuf>,
+    failures: Vec<Failure>,
+}
+
+impl Directory {
+    fn add(&mut self, path: PathBuf, explicit: bool, bundles: &mut BTreeSet<PathBuf>) {
+        let target = match path.canonicalize() {
+            Ok(target) => target,
             Err(error) => {
-                failure(error.to_string());
-                continue;
+                self.failures.push(Failure {
+                    path,
+                    reason: error.to_string(),
+                });
+                return;
             }
         };
-        // Classify the target before deduplication, including aliases such
-        // as Bundle.vst3/Contents/.. and symlinks with no extension.
-        let bundle = [&resolved, &path].iter().any(|candidate| {
+        // Either the link or the canonical target may carry the extension.
+        let bundle = [&target, &path].iter().any(|candidate| {
             candidate
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"))
         });
-        if !bundle && !resolved.is_dir() {
-            if explicit {
-                failure("Expected a VST3 bundle or a directory".into());
-            }
-            continue;
-        }
-        // A .vst3 symlink can also point to an extensionless directory.
-        // Walking that directory cannot replace probing the named bundle.
-        if !seen.insert((resolved.clone(), bundle)) {
-            continue;
-        }
         if bundle {
-            match probe(&resolved, timeout) {
-                Ok(found) => {
-                    scan.classes
-                        .extend(found.classes.into_iter().map(|mut plugin| {
-                            plugin.module = resolved.clone();
-                            plugin
-                        }));
-                    scan.failures.extend(found.failures);
-                }
-                Err(reason) => failure(reason),
+            bundles.insert(target.clone());
+        } else if !target.is_dir() {
+            if explicit {
+                self.failures.push(Failure {
+                    path,
+                    reason: "Expected a VST3 bundle or a directory".into(),
+                });
             }
-        } else {
-            match resolved.read_dir() {
-                Ok(entries) => {
-                    for entry in entries {
-                        match entry {
-                            Ok(entry) => pending.push((entry.path(), false)),
-                            Err(e) => failure(e.to_string()),
-                        }
+            return;
+        }
+        self.children.push(target);
+    }
+
+    fn read(path: &Path, bundles: &mut BTreeSet<PathBuf>) -> Self {
+        let mut dir = Self::default();
+        // An extensionless macOS executable package can be recognized before
+        // its public .vst3 link. Never interpret links in its private resources
+        // as package names for unrelated directories.
+        if path.join("Contents/Info.plist").is_file() && path.join("Contents/MacOS").is_dir() {
+            return dir;
+        }
+        let failure = |error: io::Error| Failure {
+            path: path.into(),
+            reason: error.to_string(),
+        };
+        match path.read_dir() {
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(entry) => dir.add(entry.path(), false, bundles),
+                        Err(error) => dir.failures.push(failure(error)),
                     }
                 }
-                Err(e) => failure(e.to_string()),
             }
+            Err(error) => dir.failures.push(failure(error)),
+        }
+        dir
+    }
+}
+
+fn candidates(roots: &[PathBuf], failures: &mut Vec<Failure>) -> BTreeSet<PathBuf> {
+    let mut bundles = BTreeSet::new();
+    let mut root = Directory::default();
+    for path in roots {
+        root.add(path.clone(), true, &mut bundles);
+    }
+
+    // Resolve each directory once before executing any native code. A later
+    // .vst3 alias may identify an earlier extensionless directory as a package.
+    let mut directories = BTreeMap::new();
+    let mut pending = root.children.clone();
+    while let Some(path) = pending.pop() {
+        if directories.contains_key(&path) || path.ancestors().any(|p| bundles.contains(p)) {
+            continue;
+        }
+        let dir = Directory::read(&path, &mut bundles);
+        pending.extend(dir.children.iter().cloned());
+        directories.insert(path, dir);
+    }
+
+    // Replay only reachable entries with all package boundaries known. This
+    // also excludes links out of private resources and their traversal errors.
+    failures.extend(root.failures);
+    let mut selected = BTreeSet::new();
+    let mut pending = root.children;
+    while let Some(path) = pending.pop() {
+        if path.ancestors().skip(1).any(|p| bundles.contains(p)) {
+            continue;
+        }
+        if bundles.contains(&path) {
+            selected.insert(path);
+        } else if let Some(dir) = directories.remove(&path) {
+            failures.extend(dir.failures);
+            pending.extend(dir.children);
         }
     }
-    scan.classes.sort_by(|a, b| a.module.cmp(&b.module));
+    selected
+}
+
+/// Run on a control worker. Each rescan is a fresh, independent catalog.
+/// Resolve package aliases before probing, without following directory cycles.
+pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
+    let mut scan = Scan::default();
+    for path in candidates(roots, &mut scan.failures) {
+        match probe(&path, timeout) {
+            Ok(found) => {
+                scan.classes
+                    .extend(found.classes.into_iter().map(|mut plugin| {
+                        plugin.module = path.clone();
+                        plugin
+                    }));
+                scan.failures.extend(found.failures);
+            }
+            Err(reason) => scan.failures.push(Failure { path, reason }),
+        }
+    }
     scan.failures.sort_by(|a, b| a.path.cmp(&b.path));
     scan
 }
