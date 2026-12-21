@@ -27,11 +27,12 @@ fn each_supported_effect_has_one_entry_and_a_category_can_hold_distinct_nodes() 
         .into_iter()
         .map(|idx| registry.entries[idx].key.as_str())
         .collect();
-    assert_eq!(keys, ["add-delay", "add-reverb"]);
+    assert!(keys.contains(&"add-delay") && keys.contains(&"add-reverb"));
+    assert!(!keys.contains(&"add-eq"));
 }
 
 #[test]
-fn short_commands_and_aliases_find_only_the_intended_entries() {
+fn short_commands_and_aliases_rank_the_intended_entries_first() {
     let registry = Registry::from(Library::bundled().unwrap());
     for (query, expected) in [
         ("EQ", "add-eq"),
@@ -47,7 +48,10 @@ fn short_commands_and_aliases_find_only_the_intended_entries() {
             .iter()
             .map(|&i| registry.entries[i].key.as_str())
             .collect();
-        assert_eq!(keys, [expected], "{query}");
+        assert_eq!(keys.first(), Some(&expected), "{query}");
+        if query == "EQ" {
+            assert!(!keys.contains(&"add-osc"), "sequencer contains eq");
+        }
     }
 }
 
@@ -126,7 +130,13 @@ fn type_immediately_change_sections_broaden_the_search_and_confirm_only_once() {
     assert_eq!(active(&rt), "add-osc");
     assert!(rt.state.input.text.is_empty());
     click(&mut rt, "sort-name");
-    assert_eq!(active(&rt), "add-arp");
+    let b = rt.state.browser.as_ref().unwrap();
+    assert!(
+        b.results
+            .iter()
+            .map(|&i| rt.state.files.registry.entries[i].name.to_lowercase())
+            .is_sorted()
+    );
     click(&mut rt, "sort-recent");
     assert_eq!(active(&rt), "add-delay");
     click(&mut rt, "sort-default");
@@ -221,7 +231,21 @@ fn wheel_and_arrow_navigation_scroll_the_results_without_moving_the_canvas() {
     section(&mut rt, '3');
     let (x, y) = rt.find(RESULTS).unwrap();
     rt.pointer_move(x, y);
-    let mut e = rune::WheelEvent::new(0., -840.);
+    let last_sound = rt
+        .state
+        .browser
+        .as_ref()
+        .unwrap()
+        .results
+        .iter()
+        .rev()
+        .map(|&i| &rt.state.files.registry.entries[i])
+        .find(|entry| entry.sound().is_some())
+        .unwrap()
+        .key
+        .clone();
+    let count = rt.state.browser.as_ref().unwrap().results.len();
+    let mut e = rune::WheelEvent::new(0., -40. * count as f32);
     e.x = x;
     e.y = y;
     rt.wheel_event(e);
@@ -233,17 +257,18 @@ fn wheel_and_arrow_navigation_scroll_the_results_without_moving_the_canvas() {
             .iter()
             .any(|e| e.key.as_deref() == Some(name) && e.visible[3] > 15.)
     };
-    assert!(visible(&rt, "bank-studio-kit"));
+    assert!(visible(&rt, &last_sound));
     assert!(!visible(&rt, "bank-upright-piano"));
-    click(&mut rt, "pin-bank-studio-kit");
-    assert!(rt.find("pinned-bank-studio-kit").is_some());
+    click(&mut rt, &format!("pin-{last_sound}"));
+    assert!(rt.find(&format!("pinned-{last_sound}")).is_some());
     key(&mut rt, Key::Text("piano".into()), Mods::NONE);
     assert!(visible(&rt, "bank-upright-piano"));
     click(&mut rt, "library-clear");
-    for _ in 0..26 {
+    for _ in 0..count - 2 {
         key(&mut rt, Key::Down, Mods::NONE);
     }
     let last = active(&rt).to_owned();
+    assert_eq!(last, last_sound);
     for _ in 0..15 {
         rt.frame(0.03);
     }

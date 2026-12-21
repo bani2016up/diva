@@ -26,6 +26,51 @@ fn import(rt: &mut Runtime<Workspace>, id: Id, path: &Path) {
 }
 
 #[test]
+fn a_catalog_only_bank_can_be_found_pinned_and_collected_from_its_declared_path() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let starter = Library::bundled().unwrap();
+    let sample = starter
+        .sound("studio-kit")
+        .unwrap()
+        .sfz
+        .parent()
+        .unwrap()
+        .join("samples/ClosedHiHat01-01.wav");
+    fs::copy(sample, root.join("hit.wav")).unwrap();
+    fs::write(root.join("metal.sfz"), "<region> key=60 sample=hit.wav").unwrap();
+    fs::write(
+        root.join("catalog.json"),
+        r#"[
+        {"id":"custom-hit", "name":"Air Hit", "aliases":["clink"], "category":"Found sounds",
+         "sfz":"metal.sfz", "version":"demo", "low":60, "high":60}
+    ]"#,
+    )
+    .unwrap();
+    let mut rt = run_workspace();
+    rt.state.files.registry = Library::open(root).unwrap().into();
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    click(&mut rt, "section-3");
+    click(&mut rt, "sounds-Found sounds");
+    key(&mut rt, Key::Text("clink".into()), Mods::NONE);
+    click(&mut rt, "pin-bank-custom-hit");
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert!(!rt.state.session.is_dirty());
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    click(&mut rt, "pinned-bank-custom-hit");
+    drain(&mut rt);
+    assert!(rt.state.files.ready(), "{:?}", rt.state.notice);
+    let id = rt.state.project().nodes[1].id;
+    let bank = rt.state.bank(id).unwrap();
+    assert_eq!(bank.id, "custom-hit");
+    assert_eq!(bank.version, "demo");
+    assert!(bank.supports(60) && !bank.supports(61));
+    let collected = &rt.state.files.dependencies.paths[&id];
+    assert!(collected.is_file() && !collected.starts_with(root));
+    assert_eq!(rt.state.session.revision(), 1);
+}
+
+#[test]
 fn selecting_a_bank_adds_a_ready_instrument_at_the_captured_point_in_one_edit() {
     let mut rt = run_workspace();
     rt.state.files.registry = Library::bundled().unwrap().into();

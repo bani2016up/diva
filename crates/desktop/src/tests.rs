@@ -25,7 +25,10 @@ pub fn add_at(rt: &mut Runtime<Workspace>, kind: &str, x: f32, y: f32) -> Id {
     rt.pointer_move(x, y);
     key(rt, rune::Key::Text("A".into()), rune::Mods::SHIFT);
     assert!(rt.find("add-master").is_none());
-    click(rt, &format!("add-{kind}"));
+    let id = format!("add-{kind}");
+    let name = rt.state.files.registry.get(&id).unwrap().name.clone();
+    key(rt, rune::Key::Text(name), rune::Mods::NONE);
+    click(rt, &id);
     let nodes = &rt.state.project().nodes;
     assert_eq!(nodes.len(), before + 1);
     nodes[before].id

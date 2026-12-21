@@ -162,7 +162,14 @@ fn keyboard_only_add_reveals_the_selected_result_and_keeps_search_focus() {
     let mut rt = application().headless_runtime((960., 520.), Env::new(true, 2.));
     rt.frame(0.);
     key(&mut rt, Key::Text("a".into()), Mods::SHIFT);
-    for _ in 0..10 {
+    let index = rt
+        .state
+        .files
+        .registry
+        .builtin_keys()
+        .position(|k| k == "add-blender")
+        .unwrap();
+    for _ in 0..index {
         key(&mut rt, Key::Down, Mods::NONE);
         assert!(rt.find("menu").is_some());
         assert!(!rt.state.session.can_undo());
@@ -462,12 +469,20 @@ fn keyboard_selection_marks_the_first_middle_and_last_builtin_rows() {
         let mut rt = application().headless_runtime((960., 520.), Env::new(true, scale));
         rt.frame(0.);
         shift_a(&mut rt);
-        for (index, key_name) in [(0, "add-osc"), (5, "add-saturator"), (10, "add-blender")] {
-            if index != 0 {
-                for _ in 0..5 {
-                    key(&mut rt, Key::Down, Mods::NONE);
-                }
+        let keys: Vec<_> = rt
+            .state
+            .files
+            .registry
+            .builtin_keys()
+            .map(String::from)
+            .collect();
+        let mut current = 0;
+        for index in [0, keys.len() / 2, keys.len() - 1] {
+            let key_name = &keys[index];
+            for _ in current..index {
+                key(&mut rt, Key::Down, Mods::NONE);
             }
+            current = index;
             for _ in 0..12 {
                 rt.frame(0.03);
             }

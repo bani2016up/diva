@@ -201,6 +201,14 @@ impl From<Library> for Registry {
 }
 
 impl Registry {
+    #[cfg(test)]
+    pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
+        self.entries
+            .iter()
+            .filter(|e| e.sound().is_none())
+            .map(|e| e.key.as_str())
+    }
+
     pub fn get(&self, key: &str) -> Option<&Entry> {
         self.by_key.get(key).map(|&i| &self.entries[i])
     }
