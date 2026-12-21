@@ -1,6 +1,6 @@
 use super::{Camera, Geometry, Rect, groups::group_frame, palette::Tint};
 use crate::{Workspace, ui::*};
-use diva_domain::{Command, Id, Node, NodeKind};
+use diva_domain::{Id, Node, NodeKind};
 use rune::{Color, Cursor, Drag, El, Mods, Phase, Tx, el};
 
 enum NodeTarget {
@@ -21,6 +21,7 @@ impl Workspace {
         }
         if d.cancelled() {
             self.preview = None;
+            self.canvas.movement = None;
             return;
         }
         // Rune reports window points. Returning to the press still ends a drag, never a click.
@@ -40,14 +41,7 @@ impl Workspace {
             }
             return;
         }
-        let Some(node) = self.session.project().node(id) else {
-            return;
-        };
-        let x = node.x + f64::from(super::geometry::nearest(d.dx / zoom));
-        let y = node.y + f64::from(super::geometry::nearest(d.dy / zoom));
-        if self.gesture(Command::MoveNode(id, x, y), d) {
-            self.canvas.manual = Some(self.canvas.camera());
-        }
+        self.move_frame(id, d, zoom, tx);
     }
 
     pub fn focus_node(&mut self, id: Id) {

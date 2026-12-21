@@ -15,6 +15,7 @@ use diva_domain::{Project, Time};
 use diva_library::{Library, LibraryError};
 use diva_storage::{DependencyReport, ProjectFiles};
 use lifecycle::{Change, Folder, close_request, quit_request};
+pub(crate) use menu::file_items;
 use rune::App;
 use worker::{Task, Worker};
 
@@ -37,8 +38,7 @@ impl Files {
 }
 
 pub(crate) fn file_app(app: App<Workspace>) -> App<Workspace> {
-    menu::native(app)
-        .on_close_request(close_request)
+    app.on_close_request(close_request)
         .on_quit_request(quit_request)
 }
 

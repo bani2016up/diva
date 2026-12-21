@@ -2,7 +2,7 @@
 use super::{Change, Folder, Workspace};
 use crate::{layout::Layout, menu::Menu, ui::*};
 use diva_domain::Command;
-use rune::{App, El, Key, KeyEvent, MenuItem, Shortcut, Tx};
+use rune::{El, Key, KeyEvent, MenuItem, Shortcut, Tx};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -49,8 +49,8 @@ const ACTIONS: &[(&str, &str, Action, &str)] = &[
     ),
 ];
 
-pub(super) fn native(mut app: App<Workspace>) -> App<Workspace> {
-    for &(id, label, action, shortcut) in ACTIONS {
+pub(crate) fn file_items() -> impl Iterator<Item = MenuItem<Workspace>> {
+    ACTIONS.iter().map(|&(id, label, action, shortcut)| {
         let mut item = MenuItem::with_action(label, move |s: &mut Workspace, tx: &mut Tx| {
             s.file_action(action, tx)
         })
@@ -59,9 +59,8 @@ pub(super) fn native(mut app: App<Workspace>) -> App<Workspace> {
         if !shortcut.is_empty() {
             item = item.key_equivalent(shortcut.parse::<Shortcut>().expect("valid File shortcut"));
         }
-        app = app.menu_item(item);
-    }
-    app
+        item
+    })
 }
 
 impl Workspace {

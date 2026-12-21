@@ -152,6 +152,52 @@ fn device_id_channel_and_signal_defaults_are_machine_local_and_survive_relaunch(
 }
 
 #[test]
+fn snap_to_nodes_is_checked_by_default_and_persisted_outside_the_song() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let target = sandbox.path().join("settings.json");
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    rt.state.output.path = Some(target.clone());
+    let toggle = |s: &Workspace| {
+        crate::native_items(s.snap_to_nodes)
+            .find(|item| item.item_id() == "snap-to-nodes")
+            .unwrap()
+    };
+    let item = toggle(&rt.state);
+    assert_eq!(item.checked_state(), Some(true));
+    // A standalone Runtime has no running native menu bar.
+    let handle = rt.state.menu_handle.take();
+    rt.update(move |s, tx| assert!(item.invoke(s, tx)));
+    rt.state.menu_handle = handle;
+    assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+    assert_eq!(toggle(&rt.state).checked_state(), Some(false));
+    assert!(!rt.state.session.is_dirty());
+    assert!(!rt.state.session.can_undo());
+    let requests = pending(&rt.state);
+    let [Request::Persist(path, saved)] = requests.as_slice() else {
+        panic!("no preferences request")
+    };
+    saved.store(path).unwrap();
+    rt.state
+        .replace_project(Project::new("Another"), Time::ZERO);
+    assert!(!rt.state.snap_to_nodes);
+    assert!(rt.state.menu_handle.is_some());
+    let mut next = Workspace::default();
+    assert!(next.restore_preferences(target.clone()));
+    assert!(!next.snap_to_nodes);
+
+    let mut legacy = serde_json::to_value(saved).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("snapToNodes")
+        .unwrap();
+    std::fs::write(&target, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert!(next.restore_preferences(target));
+    assert!(next.snap_to_nodes);
+}
+
+#[test]
 fn corrupt_device_settings_show_an_error_without_choosing_another_output() {
     let sandbox = tempfile::tempdir().unwrap();
     let target = sandbox.path().join("settings.json");

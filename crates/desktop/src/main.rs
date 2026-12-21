@@ -28,6 +28,8 @@ struct Workspace {
     prompt: Option<prompt::Prompt>,
     piano: piano::Piano,
     default_display: diva_domain::SignalDisplay,
+    snap_to_nodes: bool,
+    menu_handle: Option<rune::AppHandle<Workspace>>,
     comparisons: processors::Comparisons,
     status: diva_engine::AudioStatus,
     audio: Option<audio::Bridge>,
@@ -54,6 +56,8 @@ impl Default for Workspace {
 impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
         let display = self.default_display;
+        let snap_to_nodes = self.snap_to_nodes;
+        let menu_handle = self.menu_handle.take();
         let files = std::mem::take(&mut self.files);
         let audio = self.audio.take();
         let output = std::mem::take(&mut self.output);
@@ -71,6 +75,8 @@ impl Workspace {
         self.send_audio(audio::Request::Clear);
         self.refresh_audio();
         self.default_display = display;
+        self.snap_to_nodes = snap_to_nodes;
+        self.menu_handle = menu_handle;
         self.seek(position);
     }
 
@@ -91,6 +97,8 @@ impl Workspace {
         let piano = piano::Piano::new(&project);
         Self {
             default_display: diva_domain::SignalDisplay::SpectrumPeak,
+            snap_to_nodes: true,
+            menu_handle: None,
             comparisons: Default::default(),
             status: Default::default(),
             audio: None,
@@ -231,32 +239,56 @@ fn application() -> App<Workspace> {
     application_for(Workspace::default())
 }
 
-fn application_for(workspace: Workspace) -> App<Workspace> {
+fn native_items(snap: bool) -> impl Iterator<Item = rune::MenuItem<Workspace>> {
+    let audio = rune::MenuItem::new("Audio Settings…", Workspace::open_output)
+        .id("audio-settings")
+        .key_equivalent("mod+,".parse().expect("settings shortcut"));
+    let align = rune::MenuItem::new("Snap to nodes", toggle_alignment)
+        .id("snap-to-nodes")
+        .menu("View")
+        .checked(snap);
+    [audio, align].into_iter().chain(files::file_items())
+}
+
+fn toggle_alignment(s: &mut Workspace, tx: &mut Tx) {
+    let enabled = !s.snap_to_nodes;
+    // Rune refreshes native checkmarks by replacing the custom menu snapshot.
+    if let Some(handle) = &s.menu_handle
+        && let Err(error) = handle.set_menu(native_items(enabled))
+    {
+        s.notice = Some(format!("Could not update the View menu. {error}"));
+        return;
+    }
+    s.snap_to_nodes = enabled;
+    s.persist_preferences();
+    tx.instant();
+}
+
+fn application_for(mut workspace: Workspace) -> App<Workspace> {
     // Key handlers do not receive Rune's pointer state. Observe the window
     // without taking capture from any control. Losing hover also ends a cancel.
     let held = workspace.pointer_held.clone();
-    App::new(AppSpec {
+    let mut app = App::new(AppSpec {
         min_size: Some((960., 520.)),
         poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
-    })
-    .with_state(workspace)
-    .on_window_pointer(move |e| match e.kind() {
-        rune::WindowPointerKind::Down => held.set(true),
-        rune::WindowPointerKind::Up => held.set(false),
-        _ => {}
-    })
-    .chrome(rune::Chrome {
-        full_size_content: false,
-        ..Default::default()
-    })
-    .color_scheme(rune::ColorScheme::Dark)
-    .menu_item(
-        rune::MenuItem::new("Audio Settings…", Workspace::open_output)
-            .id("audio-settings")
-            .key_equivalent("mod+,".parse().expect("settings shortcut")),
-    )
-    .on_key_capture(shortcut)
+    });
+    for item in native_items(workspace.snap_to_nodes) {
+        app = app.menu_item(item);
+    }
+    workspace.menu_handle = Some(app.handle());
+    app.with_state(workspace)
+        .on_window_pointer(move |e| match e.kind() {
+            rune::WindowPointerKind::Down => held.set(true),
+            rune::WindowPointerKind::Up => held.set(false),
+            _ => {}
+        })
+        .chrome(rune::Chrome {
+            full_size_content: false,
+            ..Default::default()
+        })
+        .color_scheme(rune::ColorScheme::Dark)
+        .on_key_capture(shortcut)
 }
 
 fn main() {

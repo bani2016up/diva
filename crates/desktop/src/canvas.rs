@@ -1,5 +1,6 @@
 //! Coordinate transforms and camera gestures shared by nodes, groups and connections.
 
+mod alignment;
 mod geometry;
 mod graph;
 mod groups;
@@ -70,6 +71,7 @@ pub struct Canvas {
     pointer: Option<[f32; 2]>,
     members: Vec<diva_domain::Id>,
     modified_click: bool,
+    movement: Option<alignment::Movement>,
     palette: Option<palette::Palette>,
     routing: routing::Routing,
 }
@@ -246,6 +248,10 @@ impl Canvas {
                 }
             });
         let stage = graph::render(stage, ws, &geometry, self.camera());
+        let stage = match &self.movement {
+            Some(movement) if ws.preview.is_some() => movement.overlay(stage, self.camera(), size),
+            _ => stage,
+        };
         ws.blank_hint(stage, layout)
     }
 }

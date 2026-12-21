@@ -13,6 +13,12 @@ use std::path::{Path, PathBuf};
 pub(crate) struct Preferences {
     device: DeviceSettings,
     display: SignalDisplay,
+    #[serde(default = "snap_enabled")]
+    snap_to_nodes: bool,
+}
+
+fn snap_enabled() -> bool {
+    true
 }
 
 impl Preferences {
@@ -88,6 +94,7 @@ impl Workspace {
             Ok(prefs) => {
                 self.output.selected = prefs.device;
                 self.default_display = prefs.display;
+                self.snap_to_nodes = prefs.snap_to_nodes;
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
             Err(error) => {
@@ -108,6 +115,7 @@ impl Workspace {
             let prefs = Preferences {
                 device: self.output.selected.clone(),
                 display: self.default_display,
+                snap_to_nodes: self.snap_to_nodes,
             };
             self.send_audio(Request::Persist(path, prefs));
         }

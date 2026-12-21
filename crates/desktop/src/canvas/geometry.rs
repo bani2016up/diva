@@ -36,7 +36,7 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn union(self, other: Self) -> Self {
+    pub(super) fn union(self, other: Self) -> Self {
         let x = self.x.min(other.x);
         let y = self.y.min(other.y);
         Self {
@@ -166,6 +166,34 @@ mod tests {
         }
         assert_eq!(dot_spacing(0.5), 24.);
         assert_eq!(dot_spacing(0.125), 24.);
+    }
+
+    #[test]
+    fn painted_dots_follow_the_panned_origin_without_zoom_subdivisions() {
+        for zoom in [1., 2., 2.4] {
+            let camera = Camera {
+                x: -17.,
+                y: 26.,
+                zoom,
+            };
+            let mut ws = crate::Workspace::default();
+            ws.canvas.manual = Some(camera);
+            let mut rt =
+                crate::application_for(ws).headless_runtime((960., 720.), rune::Env::new(true, 2.));
+            rt.frame(0.);
+            let image = rt.capture_subtree_pixels("canvas").unwrap();
+            let pixels = image.rgba();
+            let has_dot = |world| {
+                let [x, y] = camera.screen(world).map(|p| (p * 2.).round() as usize);
+                let i = (y * image.size().0 as usize + x) * 4;
+                pixels[i] > 12
+            };
+            assert!(has_dot([48., 48.]), "{zoom}");
+            assert!(has_dot([72., 48.]), "{zoom}");
+            assert!(has_dot([48., 72.]), "{zoom}");
+            assert!(!has_dot([60., 48.]), "{zoom}");
+            assert!(!has_dot([48., 60.]), "{zoom}");
+        }
     }
 
     #[test]
