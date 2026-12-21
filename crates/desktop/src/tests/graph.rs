@@ -192,3 +192,62 @@ fn dark_glyphs_keep_readable_contrast_on_hover_and_press() {
     }
     assert!(low.is_empty(), "{low:?}");
 }
+
+fn distant_group(horizontal: bool) -> (Runtime<Workspace>, Id) {
+    use diva_domain::{Group, Node, NodeKind};
+    let mut p = Project::new("Distant controls");
+    for i in 0..if horizontal { 2 } else { 13 } {
+        let (x, y) = if horizontal {
+            (-f64::from(i) * 1_000_000., 180.)
+        } else {
+            (160., f64::from(i) * 240.)
+        };
+        p.nodes
+            .push(Node::new(NodeKind::Instrument, format!("Layer {i}"), x, y));
+    }
+    let group = Group::new("Stack", 7, p.nodes.iter().skip(1).map(|n| n.id).collect());
+    let id = group.id;
+    p.groups.push(group);
+    let mut rt = application()
+        .with_state(Workspace::for_project(p))
+        .headless_runtime(
+            (960., 520.),
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+    rt.frame(0.);
+    (rt, id)
+}
+
+#[test]
+fn the_compact_camera_preserves_zoom_steps_below_eight_percent() {
+    let (mut rt, _) = distant_group(false);
+    let fit = rt.state.canvas.camera().zoom;
+    assert!(fit < 0.08);
+    click(&mut rt, "zoom-out");
+    let next = rt.state.canvas.camera().zoom;
+    assert!(
+        (next - fit / 1.2).abs() < 0.00001,
+        "zoom out moved {fit} to {next}"
+    );
+    click(&mut rt, "zoom-in");
+    assert!((rt.state.canvas.camera().zoom - fit).abs() < 0.00001);
+}
+
+#[test]
+fn fit_keeps_a_wide_group_inside_the_visible_canvas_and_never_reports_zero() {
+    let (rt, id) = distant_group(true);
+    let [x, y, w, h] = rt.presented(&format!("group-{id}")).unwrap().0;
+    let bottom = rt.presented("canvas").unwrap().0[3] + 40.;
+    assert!(
+        x >= 0. && y >= 40. && x + w <= 960. && y + h <= bottom,
+        "{x} {y} {w} {h} {bottom}"
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("<1%"))
+    );
+}

@@ -39,7 +39,7 @@ impl Camera {
     }
 
     fn zoomed(self, anchor: [f32; 2], ratio: f32) -> Self {
-        let zoom = (self.zoom * ratio).clamp(0.08, 12.);
+        let zoom = (self.zoom * ratio).clamp(f32::EPSILON, 12.);
         let camera = Self { zoom, ..self };
         let [x, y] = camera.screen(self.world(anchor));
         camera.translated(anchor[0] - x, anchor[1] - y)
@@ -141,7 +141,11 @@ impl Canvas {
                 button("zoom-percent", "Reset zoom to 100%")
                     .size(48., 28.)
                     .absolute(x + 32., 6.)
-                    .child(mono(format!("{:.0}%", self.camera().zoom * 100.)))
+                    .child(mono(if self.camera().zoom < 0.01 {
+                        "<1%".into()
+                    } else {
+                        format!("{:.0}%", self.camera().zoom * 100.)
+                    }))
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
                         s.canvas.zoom(center, 1. / s.canvas.camera().zoom);

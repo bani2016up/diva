@@ -57,7 +57,7 @@ impl Rect {
         let margin = (w * 0.035).clamp(24., 90.);
         let zoom = ((w - 2. * margin) / self.w)
             .min((h - 40.) / self.h)
-            .clamp(0.001, limit);
+            .clamp(f32::EPSILON, limit);
         Camera {
             x: (w - self.w * zoom) / 2. - self.x * zoom,
             y: 18. + (h - 22. - self.h * zoom) / 2. - self.y * zoom,
