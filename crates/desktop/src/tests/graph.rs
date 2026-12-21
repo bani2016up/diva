@@ -55,6 +55,7 @@ fn add_menu_places_every_supported_kind_without_covering_another_node() {
         click(&mut rt, &format!("add-{key}"));
         let node = rt.state.project().nodes.last().unwrap();
         assert_eq!(node.kind, kind);
+        assert_eq!((node.x % 24., node.y % 24.), (0., 0.));
     }
     let p = rt.state.project();
     assert_eq!(p.placements.len(), 2);
@@ -114,20 +115,20 @@ fn drag_preview_and_escape_leave_the_committed_node_and_camera_intact() {
     rt.pointer_down(x, y);
     rt.pointer_move(x + 54., y + 18.);
     rt.frame(0.);
-    assert_eq!(rt.state.session.project().node(id).unwrap().x, 100.);
-    let expected = 100. + f64::from(54. / start.zoom);
+    assert_eq!(rt.state.session.project().node(id).unwrap().x, 96.);
+    let expected = 96. + f64::from((54. / start.zoom / 24.).round() * 24.);
     assert!((rt.state.project().node(id).unwrap().x - expected).abs() < 0.01);
     assert_eq!(rt.state.canvas.camera(), start);
     key_event_escape(&mut rt);
     rt.pointer_up(x + 54., y + 18.);
     rt.frame(0.);
-    assert_eq!(rt.state.project().node(id).unwrap().x, 100.);
+    assert_eq!(rt.state.project().node(id).unwrap().x, 96.);
     assert!(!rt.state.session.can_undo());
     drag(&mut rt, &header, 54., 18., false);
     assert_eq!(rt.state.session.revision(), 1);
     assert!((rt.state.project().node(id).unwrap().x - expected).abs() < 0.01);
     click(&mut rt, "undo");
-    assert_eq!(rt.state.project().node(id).unwrap().x, 100.);
+    assert_eq!(rt.state.project().node(id).unwrap().x, 96.);
     assert_eq!(rt.state.canvas.camera(), start);
 }
 

@@ -43,8 +43,8 @@ impl Workspace {
         let Some(node) = self.session.project().node(id) else {
             return;
         };
-        let x = node.x + f64::from(d.dx / zoom);
-        let y = node.y + f64::from(d.dy / zoom);
+        let x = node.x + f64::from(super::geometry::nearest(d.dx / zoom));
+        let y = node.y + f64::from(super::geometry::nearest(d.dy / zoom));
         if self.gesture(Command::MoveNode(id, x, y), d) {
             self.canvas.manual = Some(self.canvas.camera());
         }

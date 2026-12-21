@@ -10,6 +10,7 @@ mod routing;
 use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
+pub(crate) use geometry::align_positions;
 use geometry::{Geometry, Rect};
 pub use routing::source_title;
 use rune::{Cursor, El, Key, Phase, Shape, Tx, canvas};
@@ -249,16 +250,18 @@ impl Canvas {
     }
 }
 
-fn grid(layout: Layout, camera: Camera) -> El {
-    let w = layout.width;
-    let h = layout.canvas_height();
-    let mut step = 24. * camera.zoom;
+fn dot_spacing(zoom: f32) -> f32 {
+    let mut step = geometry::CELL * zoom;
     while step < 15. {
         step *= 2.;
     }
-    while step > 42. {
-        step /= 2.;
-    }
+    step
+}
+
+fn grid(layout: Layout, camera: Camera) -> El {
+    let w = layout.width;
+    let h = layout.canvas_height();
+    let step = dot_spacing(camera.zoom);
     // The dot field survives scrolling. One extra row and column cover a whole interval.
     let x = camera.x.rem_euclid(step) - step;
     let y = camera.y.rem_euclid(step) - step;
@@ -278,7 +281,7 @@ fn grid(layout: Layout, camera: Camera) -> El {
                 while x < w + step {
                     let mut y = 0.;
                     while y < h + step {
-                        shape = shape.rounded_rect([x, y, 1.8, 1.8], 0.9, dot);
+                        shape = shape.rounded_rect([x - 0.9, y - 0.9, 1.8, 1.8], 0.9, dot);
                         y += step;
                     }
                     x += step;

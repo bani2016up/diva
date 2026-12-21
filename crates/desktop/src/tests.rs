@@ -167,8 +167,8 @@ fn empty_graph_has_one_master_and_leaves_space_for_writing() {
     let master = rt.state.project().master().id;
     let [x, _, w, h] = rt.presented(&format!("node-{master}")).unwrap().0;
     assert!(x > 755. && x + w < 1512.);
-    assert!((w - 247.).abs() < 1.);
-    assert!((h - 357.5).abs() < 1.);
+    assert!((w - 192. * 1.3).abs() < 1.);
+    assert!((h - 288. * 1.3).abs() < 1.);
 }
 
 #[test]

@@ -19,12 +19,14 @@ fn shift_a(rt: &mut Runtime<Workspace>) {
 fn assert_center(rt: &Runtime<Workspace>, x: f32, y: f32) {
     let node = rt.state.project().nodes.last().unwrap();
     let [l, t, w, h] = rt.presented(&format!("node-{}", node.id)).unwrap().0;
+    let half_step = 12. * rt.state.canvas.camera().zoom;
+    assert_eq!((node.x % 24., node.y % 24.), (0., 0.));
     assert!(
-        (l + w / 2. - x).abs() < 1.,
+        (l + w / 2. - x).abs() <= half_step + 0.01,
         "left={l}, width={w}, target={x}"
     );
     assert!(
-        (t + h / 2. - y).abs() < 1.,
+        (t + h / 2. - y).abs() <= half_step + 0.01,
         "top={t}, height={h}, target={y}"
     );
 }
@@ -83,8 +85,8 @@ fn shift_a_captures_the_pointer_after_zoom_and_pan_not_the_menu_item_location() 
     assert_eq!(p.nodes[1].kind, NodeKind::Effect(Effect::Reverb));
     assert!(p.patterns.is_empty() && p.placements.is_empty());
     let [wx, wy] = camera.world([442., 256. - crate::layout::TOOLBAR]);
-    assert!((p.nodes[1].x + 75. - f64::from(wx)).abs() < 0.01);
-    assert!((p.nodes[1].y + 73. - f64::from(wy)).abs() < 0.01);
+    assert_eq!(p.nodes[1].x, f64::from(((wx - 84.) / 24.).round() * 24.));
+    assert_eq!(p.nodes[1].y, f64::from(((wy - 84.) / 24.).round() * 24.));
     assert_eq!(rt.state.canvas.camera(), camera);
     assert_center(&rt, 442., 256.);
 }
@@ -133,7 +135,7 @@ fn toolbar_exposes_the_shortcut_and_keeps_automatic_placement_after_dismissal() 
     click(&mut rt, "add");
     click(&mut rt, "add-inst");
     assert!(rt.state.canvas.manual.is_none());
-    assert_eq!(rt.state.project().nodes[1].x, 894.);
+    assert_eq!(rt.state.project().nodes[1].x, 888.);
 }
 
 #[test]
@@ -189,7 +191,7 @@ fn a_nearby_node_uses_the_nearest_free_edge_instead_of_covering_master() {
     click(&mut rt, "add-inst");
     let id = rt.state.project().nodes[1].id;
     let [u, v, w, k] = rt.presented(&format!("node-{id}")).unwrap().0;
-    assert!(u + w <= x && x - (u + w) < 30.);
+    assert!((x - (u + w) - 24. * rt.state.canvas.camera().zoom).abs() < 0.05);
     assert!((v + k / 2. - y - h / 2.).abs() < 1.);
 }
 
@@ -205,7 +207,8 @@ fn an_oversized_oscillator_keeps_its_header_reachable_without_a_camera_jump() {
     let id = rt.state.project().nodes[1].id;
     let [x, y, w, h] = rt.presented(&format!("node-{id}")).unwrap().0;
     assert!(w > 1512. && h > 643.);
-    assert!((0.0..20.).contains(&x) && (40.0..60.).contains(&y));
+    let step = 24. * camera.zoom;
+    assert!((8.0..8. + step).contains(&x) && (48.0..48. + step).contains(&y));
     assert_eq!(rt.state.canvas.camera(), camera);
 }
 

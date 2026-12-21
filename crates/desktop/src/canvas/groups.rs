@@ -71,12 +71,20 @@ impl Workspace {
         let Some(g) = self.session.project().group(id) else {
             return;
         };
-        let dx = f64::from(d.dx / d.data);
-        let dy = f64::from(d.dy / d.data);
+        let dx = d.dx / d.data;
+        let dy = d.dy / d.data;
         let command = if resize {
-            Command::ResizeGroup(id, (g.right + dx).max(0.), (g.bottom + dy).max(0.))
+            Command::ResizeGroup(
+                id,
+                (g.right + f64::from(dx)).max(0.),
+                (g.bottom + f64::from(dy)).max(0.),
+            )
         } else {
-            Command::MoveGroup(id, dx, dy)
+            Command::MoveGroup(
+                id,
+                f64::from(super::geometry::nearest(dx)),
+                f64::from(super::geometry::nearest(dy)),
+            )
         };
         if self.gesture(command, d) {
             self.canvas.manual = Some(self.canvas.camera());

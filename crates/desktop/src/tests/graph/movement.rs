@@ -86,7 +86,7 @@ fn dragging_or_cancelling_the_second_title_press_never_frames_the_node() {
         rt.pointer_up(x + delta.0, y + delta.1);
         rt.frame(0.);
         assert_eq!(rt.state.canvas.camera(), camera, "{delta:?}");
-        assert_eq!(rt.state.session.can_undo(), delta != (0., 0.));
+        assert_eq!(rt.state.session.can_undo(), delta == (42., 33.));
     }
 }
 
@@ -119,11 +119,11 @@ fn the_scaled_right_and_bottom_margins_move_a_focused_oscillator() {
         (x + w / 2., y + h - 1.5 * zoom),
     ] {
         rt.pointer_down(u, v);
-        rt.pointer_move(u - 22., v - 18.);
-        rt.pointer_up(u - 22., v - 18.);
+        rt.pointer_move(u - 26., v - 18.);
+        rt.pointer_up(u - 26., v - 18.);
         rt.frame(0.);
         assert!(
-            (bounds(&rt, id)[0] - x + 22.).abs() < 0.05,
+            (bounds(&rt, id)[0] - x + 24. * zoom).abs() < 0.05,
             "miss at {u},{v}"
         );
         click(&mut rt, "undo");
@@ -197,14 +197,16 @@ fn drag_the_free_title_all_four_edges_and_corners_at_overview_and_working_scales
             rt.pointer_move(u + 32., v - 21.);
             rt.frame(0.);
             let [a, b, _, _] = bounds(&rt, id);
-            assert!((a - x - 32.).abs() < 0.05 && (b - y + 21.).abs() < 0.05);
+            let dx = (32. / zoom / 24.).round() * 24.;
+            let dy = (-21. / zoom / 24.).round() * 24.;
+            assert!((a - x - dx * zoom).abs() < 0.05 && (b - y - dy * zoom).abs() < 0.05);
             assert_eq!(rt.state.session.project().node(id).unwrap().x, 0.);
             rt.pointer_up(u + 32., v - 21.);
             rt.frame(0.);
             assert_eq!(rt.state.canvas.camera(), camera);
             let node = rt.state.session.project().node(id).unwrap();
-            assert!((node.x - f64::from(32. / zoom)).abs() < 0.001);
-            assert!((node.y + f64::from(21. / zoom)).abs() < 0.001);
+            assert_eq!(node.x, f64::from(dx));
+            assert_eq!(node.y, f64::from(dy));
             click(&mut rt, "undo");
             assert!(!rt.state.session.can_undo());
             assert_eq!(bounds(&rt, id), [x, y, w, h]);
@@ -230,11 +232,13 @@ fn a_three_point_threshold_uses_window_distance_independently_of_canvas_zoom() {
         assert_eq!(rt.state.session.revision(), 0);
         rt.pointer_down(u, v);
         rt.pointer_move(u + 3., v);
+        rt.frame(0.);
+        assert!(rt.state.preview.is_some());
         rt.pointer_up(u + 3., v);
         rt.frame(0.);
-        assert_eq!(rt.state.session.revision(), 1);
+        assert_eq!(rt.state.session.revision(), 0);
         assert_eq!(rt.state.canvas.camera(), camera);
-        assert!((bounds(&rt, id)[0] - x - 3.).abs() < 0.05);
+        assert_eq!(bounds(&rt, id)[0], x);
     }
 }
 
@@ -250,7 +254,8 @@ fn a_grouped_node_edge_moves_only_that_node_and_pan_still_takes_precedence() {
         .push(Connection::new(&osc, Port::Out, &inst, 0));
     p.groups.push(Group::new("Theme", 3, vec![id, other]));
     p.nodes.extend([osc, inst]);
-    let mut rt = project_window(p.clone());
+    let mut rt = project_window(p);
+    let p = rt.state.project().clone();
     let camera = rt.state.canvas.camera();
     let [x, y, _, h] = bounds(&rt, id);
     let (u, v) = (x - 2., y + h / 2.);
@@ -260,7 +265,10 @@ fn a_grouped_node_edge_moves_only_that_node_and_pan_still_takes_precedence() {
     rt.frame(0.);
     assert_eq!(rt.state.canvas.camera(), camera);
     let after = rt.state.project();
-    assert_eq!(after.node(id).unwrap().x, f64::from(48. / camera.zoom));
+    assert_eq!(
+        after.node(id).unwrap().x,
+        f64::from((48. / camera.zoom / 24.).round() * 24.)
+    );
     assert_eq!(after.node(other), p.node(other));
     assert_eq!(after.groups, p.groups);
     assert_eq!(after.connections, p.connections);
@@ -306,8 +314,9 @@ fn a_header_drag_stays_captured_across_controls_and_commits_one_reversible_move(
     rt.pointer_up(930., 520.);
     rt.frame(0.);
     let moved = bounds(&rt, id);
-    assert!((moved[0] - a - (930. - x)).abs() < 0.05);
-    assert!((moved[1] - b - (520. - y)).abs() < 0.05);
+    let step = 24. * camera.zoom;
+    assert!((moved[0] - a - ((930. - x) / step).round() * step).abs() < 0.05);
+    assert!((moved[1] - b - ((520. - y) / step).round() * step).abs() < 0.05);
     assert_eq!(rt.state.session.revision(), 1);
     assert_ne!(rt.cursor(), Cursor::Grabbing);
     assert_eq!(rt.state.canvas.camera(), camera);
@@ -362,11 +371,8 @@ fn distant_body_drag_moves_the_dormant_editor_even_when_it_returns_near_the_pres
     rt.pointer_up(x + 1., y);
     rt.frame(0.);
     assert_eq!(rt.state.canvas.camera(), camera);
-    assert_eq!(rt.state.session.revision(), 1);
-    assert_eq!(
-        rt.state.project().node(id).unwrap().x,
-        f64::from(1. / camera.zoom)
-    );
+    assert_eq!(rt.state.session.revision(), 0);
+    assert_eq!(rt.state.project().node(id).unwrap().x, 0.);
     assert!(rt.state.project().patterns[0].notes.is_empty());
 }
 

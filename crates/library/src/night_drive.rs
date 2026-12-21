@@ -148,8 +148,8 @@ impl Library {
 
 fn shared_effects(song: &mut Song<'_>, keys: &Node, bass: &Node, master: &Node) {
     let eq = song.node(NodeKind::Effect(Effect::Eq), "EQ", 1022., 121.);
-    let delay = song.node(NodeKind::Effect(Effect::Delay), "Delay", 1262., 39.);
-    let reverb = song.node(NodeKind::Effect(Effect::Reverb), "Reverb", 1262., 203.);
+    let delay = song.node(NodeKind::Effect(Effect::Delay), "Delay", 1262., 24.);
+    let reverb = song.node(NodeKind::Effect(Effect::Reverb), "Reverb", 1262., 216.);
     let comp = song.node(
         NodeKind::Effect(Effect::Compressor),
         "Compressor",

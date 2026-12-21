@@ -4,6 +4,29 @@ use super::Camera;
 use diva_domain::{Effect, Group, Id, Node, NodeKind, Project};
 use std::collections::BTreeMap;
 
+pub(super) const CELL: f32 = 24.;
+
+pub(super) fn nearest(value: f32) -> f32 {
+    (value / CELL).round() * CELL
+}
+
+pub(super) fn ceil(value: f32) -> f32 {
+    (value / CELL).ceil() * CELL
+}
+
+pub(super) fn floor(value: f32) -> f32 {
+    (value / CELL).floor() * CELL
+}
+
+// Keep the manifest's precision until the editor has established its initial revision.
+pub(crate) fn align_positions(project: &mut Project) {
+    let step = f64::from(CELL);
+    for node in &mut project.nodes {
+        node.x = (node.x / step).round() * step;
+        node.y = (node.y / step).round() * step;
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Rect {
     pub x: f32,
@@ -39,8 +62,8 @@ impl Rect {
         Self {
             x: node.x as f32,
             y: node.y as f32,
-            w,
-            h,
+            w: ceil(w),
+            h: ceil(h),
         }
     }
 
@@ -128,5 +151,55 @@ impl Geometry {
             }
         }
         Some(frame.camera(size, 2.4))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::dot_spacing;
+
+    #[test]
+    fn zoom_only_thins_dots_at_a_distance() {
+        for zoom in [1., 1.75, 2., 2.4, 12.] {
+            assert_eq!(dot_spacing(zoom), 24. * zoom);
+        }
+        assert_eq!(dot_spacing(0.5), 24.);
+        assert_eq!(dot_spacing(0.125), 24.);
+    }
+
+    #[test]
+    fn extents_include_the_final_input_before_rounding() {
+        for (kind, width, heights) in [
+            (NodeKind::Master, 192., [288., 288., 312.]),
+            (NodeKind::Blender, 216., [216., 240., 288.]),
+        ] {
+            let node = Node::new(kind, "Test", -24., 48.);
+            for (inputs, height) in (2..=4).zip(heights) {
+                let r = Rect::node(&node, inputs);
+                assert_eq!([r.x, r.y, r.w, r.h], [-24., 48., width, height]);
+            }
+        }
+    }
+
+    #[test]
+    fn example_frames_fit_the_grid_without_new_overlaps() {
+        for name in ["Night Drive", "First Light"] {
+            let ws = crate::Workspace::demo(name);
+            assert_eq!(ws.project().name, name, "{:?}", ws.notice);
+            let geometry = Geometry::new(ws.project());
+            for (i, a) in geometry.nodes.values().enumerate() {
+                assert!([a.x, a.y, a.w, a.h].iter().all(|v| v % 24. == 0.));
+                for b in geometry.nodes.values().take(i) {
+                    assert!(
+                        a.x + a.w <= b.x
+                            || b.x + b.w <= a.x
+                            || a.y + a.h <= b.y
+                            || b.y + b.h <= a.y,
+                        "{name}: {a:?} overlaps {b:?}"
+                    );
+                }
+            }
+        }
     }
 }

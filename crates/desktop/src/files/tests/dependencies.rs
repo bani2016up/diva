@@ -8,7 +8,7 @@ use tempfile::tempdir;
 
 fn draft() -> (Runtime<Workspace>, Id) {
     let mut rt = run_workspace();
-    let node = Node::new(NodeKind::Instrument, "Lead", 320., 40.);
+    let node = Node::new(NodeKind::Instrument, "Lead", 312., 48.);
     let id = node.id;
     rt.update(|s, _| {
         s.files.library = Some(Library::bundled().unwrap());

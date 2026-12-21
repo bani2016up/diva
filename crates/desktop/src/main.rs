@@ -86,7 +86,8 @@ impl Workspace {
         self.file_controls(bar, layout)
     }
 
-    fn for_project(project: Project) -> Self {
+    fn for_project(mut project: Project) -> Self {
+        canvas::align_positions(&mut project);
         let piano = piano::Piano::new(&project);
         Self {
             default_display: diva_domain::SignalDisplay::SpectrumPeak,

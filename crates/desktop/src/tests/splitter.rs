@@ -6,7 +6,8 @@ use diva_domain::{
 fn direct_pair() -> (Runtime<Workspace>, Id, Id, Id, Id) {
     let mut p = Project::new("Parallel");
     let split = Node::new(NodeKind::Splitter, "Split", 500., 0.);
-    let blend = Node::new(NodeKind::Blender, "Mix", 930., 0.);
+    // Five grid cells leave enough cable for the spectrum before the bend.
+    let blend = Node::new(NodeKind::Blender, "Mix", 960., 0.);
     let a = Connection::new(&split, Port::A, &blend, 0);
     let b = Connection::new(&split, Port::B, &blend, 0);
     let ids = (split.id, blend.id, a.id, b.id);

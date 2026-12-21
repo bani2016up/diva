@@ -68,7 +68,9 @@ fn project_menu_creates_and_saves_manual_projects_with_history_intact() {
 #[test]
 fn dirty_guard_cancel_failed_open_discard_and_successful_open_preserve_the_right_revision() {
     let dir = tempdir().unwrap();
-    let (files, project) = ProjectFiles::create(dir.path(), "Existing").unwrap();
+    let (files, mut project) = ProjectFiles::create(dir.path(), "Existing").unwrap();
+    project.nodes[0].x = -12.;
+    project.nodes[0].y = 36.;
     files.save(&project).unwrap();
     let corrupt = dir.path().join("bad.json");
     fs::write(&corrupt, b"{").unwrap();
@@ -99,9 +101,20 @@ fn dirty_guard_cancel_failed_open_discard_and_successful_open_preserve_the_right
     rt.frame(0.);
     click(&mut rt, "file-discard");
     drain(&mut rt);
+    let path = files.root().unwrap().join(MANIFEST);
+    assert_eq!(ProjectFiles::open(&path).unwrap().1, project);
+    project.nodes[0].x = -24.;
+    project.nodes[0].y = 48.;
     assert_eq!(*rt.state.project(), project);
     assert!(!rt.state.session.can_undo() && !rt.state.session.is_dirty());
     assert_eq!(rt.state.transport.cursor, Time::ZERO);
+    for _ in 0..2 {
+        shortcut(&mut rt, 's', false);
+        drain(&mut rt);
+        let (_, saved) = ProjectFiles::open(&path).unwrap();
+        assert_eq!(saved, project);
+        assert_eq!(*Workspace::for_project(saved).project(), project);
+    }
 }
 
 #[test]

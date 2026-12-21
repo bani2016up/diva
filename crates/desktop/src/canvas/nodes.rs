@@ -50,6 +50,8 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
         _ => 1280.,
     };
     rect.y = 194. + (count % 3) as f32 * 340. - rect.h / 2.;
+    rect.x = super::geometry::nearest(rect.x);
+    rect.y = super::geometry::nearest(rect.y);
     let obstacles = geometry.nodes.values().chain(geometry.groups.values());
     for _ in 0..=geometry.nodes.len() + geometry.groups.len() {
         let below = obstacles
@@ -65,7 +67,7 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
         let Some(y) = below else {
             break;
         };
-        rect.y = y;
+        rect.y = super::geometry::ceil(y);
     }
     node.x = f64::from(rect.x);
     node.y = f64::from(rect.y);

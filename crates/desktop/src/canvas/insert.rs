@@ -1,5 +1,6 @@
 //! Capture the canvas location before the pointer moves into the node chooser.
 
+use super::geometry::{ceil, floor, nearest};
 use super::{Canvas, Geometry, Rect, routing::Routes};
 use crate::Workspace;
 use diva_domain::{Node, Project};
@@ -94,10 +95,11 @@ impl Insertion {
         let [left, top] = camera.world([8., 8.]);
         let [right, bottom] = camera.world([width - 8., height - 8.]);
         // If a node is larger than the viewport keep its title and drag handle visible.
-        let right = (right - w).max(left);
-        let bottom = (bottom - h).max(top);
-        let x = (self.center[0] - w / 2.).clamp(left, right);
-        let y = (self.center[1] - h / 2.).clamp(top, bottom);
+        let (left, top) = (ceil(left), ceil(top));
+        let right = floor(right - w).max(left);
+        let bottom = floor(bottom - h).max(top);
+        let x = nearest(self.center[0] - w / 2.).clamp(left, right);
+        let y = nearest(self.center[1] - h / 2.).clamp(top, bottom);
         let geometry = Geometry::new(project);
         let obstacles = geometry.nodes.values().chain(geometry.groups.values());
         let overlaps =
@@ -110,10 +112,10 @@ impl Insertion {
             .filter(|r| overlaps(x, y, r))
             .flat_map(|r| {
                 [
-                    [r.x - w - gap, y],
-                    [r.x + r.w + gap, y],
-                    [x, r.y - h - gap],
-                    [x, r.y + r.h + gap],
+                    [floor(r.x - w - gap), y],
+                    [ceil(r.x + r.w + gap), y],
+                    [x, floor(r.y - h - gap)],
+                    [x, ceil(r.y + r.h + gap)],
                 ]
             })
             .filter(|&[u, v]| {
