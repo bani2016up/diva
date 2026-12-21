@@ -305,3 +305,67 @@ fn enter_cannot_bypass_the_frame_count_validation() {
     assert!(rt.find("file-export").is_some());
     assert!(rt.find("wave-invalid").is_some());
 }
+
+#[test]
+fn an_unsaved_project_always_prompts_for_a_target_and_for_clipping_before_publication() {
+    use diva_domain::{Connection, Note, Param, Port};
+    let mut files = ProjectFiles::scratch();
+    let library = Library::bundled().unwrap();
+    let sound = library.sound("studio-kit").unwrap();
+    let (patch, assets) = files
+        .collect(&sound.sfz, &sound.name, &sound.version)
+        .unwrap();
+    let mut project = Project::new("Rhythm");
+    project.length = Time::ONE;
+    project.loop_range.end = Time::ONE;
+    project.nodes[0].controls.insert(Param::Volume, 6.);
+    let source = Node::new(NodeKind::Oscillator, "Hit", 0., 0.);
+    let mut kit = Node::new(NodeKind::Instrument, "Drums", 160., 0.);
+    kit.patch = Some(patch);
+    kit.controls.insert(Param::Attack, 0.);
+    kit.controls.insert(Param::Volume, 6.);
+    kit.controls.insert(Param::Pan, -100.);
+    let mut pattern = Pattern::new("Hat", Time::ONE);
+    pattern
+        .notes
+        .push(Note::new(52, Time::ZERO, Time::new(1, 8), 127));
+    project
+        .placements
+        .push(Placement::new(source.id, &pattern, Time::ZERO));
+    project.patterns.push(pattern);
+    project
+        .connections
+        .push(Connection::new(&source, Port::Out, &kit, 0));
+    let mut send = Connection::new(&kit, Port::Out, project.master(), 0);
+    send.controls.insert(Param::Send, 12.);
+    project.connections.push(send);
+    project.nodes.extend([source, kit]);
+    project.assets = assets;
+    let mut rt = run_workspace();
+    rt.update(|s, _| s.install_project(Loaded::new(files, project, Time::ZERO)));
+    rt.frame(0.);
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("Rhythm.wav");
+    shortcut(&mut rt, 'e');
+    click(&mut rt, "wave-render");
+    let (kind, options) = rt.file_dialog().unwrap();
+    assert_eq!(kind, FileDialogKind::Save);
+    assert_eq!(options.file_name.as_deref(), Some("Rhythm.wav"));
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    drain(&mut rt);
+    assert!(!path.exists());
+    assert!(rt.find("wave-warning").is_some());
+    assert!(rt.a11y_json().contains("clipped PCM"));
+    click(&mut rt, "wave-continue");
+    drain(&mut rt);
+    let wave = fs::read(&path).unwrap();
+    assert!(
+        wave[44..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .any(|b| matches!(b, [255, 255, 127] | [0, 0, 128]))
+    );
+    assert!(rt.state.files.project.root().is_none());
+    assert!(!rt.state.session.is_dirty() && !rt.state.session.can_undo());
+}
