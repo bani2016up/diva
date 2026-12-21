@@ -83,6 +83,26 @@ fn arrows_nudge_the_start_not_the_playhead_and_stop_on_the_last_sixteenth() {
 }
 
 #[test]
+fn long_song_seeks_remain_near_the_pointer_when_sixteenth_counts_exceed_i64() {
+    let mut project = Project::new("Long song");
+    project.length = Time::bars(i64::MAX);
+    let mut rt = project_window(project);
+    for ruler in ["ruler", "mini"] {
+        if ruler == "mini" {
+            click(&mut rt, "toggle-timeline");
+        }
+        at(&mut rt, ruler, (0.99, 0.7), (0.05, 0.), false);
+        assert_eq!(rt.state.playback_start(), Time::bars(i64::MAX - 1));
+        key(&mut rt, Key::Left, Mods::NONE);
+        assert_eq!(rt.state.playback_start(), Time::bars(i64::MAX - 2));
+        key(&mut rt, Key::Right, Mods::NONE);
+        assert_eq!(rt.state.playback_start(), Time::bars(i64::MAX - 1));
+        at(&mut rt, ruler, (0.5, 0.7), (0., 0.), false);
+        assert_position(&rt, ruler, "start-marker", i64::MAX as f32 * 0.5);
+    }
+}
+
+#[test]
 fn marker_does_not_consume_clip_selection_loop_drag_or_ruler_clicks() {
     let (mut rt, _, verse, _, _) = arrangement();
     at(&mut rt, "ruler", (1. / 32., 0.6), (0., 0.), false);

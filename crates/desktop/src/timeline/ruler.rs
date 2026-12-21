@@ -51,10 +51,12 @@ impl Workspace {
     fn scrubber(&self, axis: Axis, id: &str) -> El {
         let meter = self.project().meter;
         let ticks = pulses(meter, Rhythm::Sixteenths) as i64;
-        let end = axis
-            .length
-            .checked_sub(Time::new(1, ticks))
-            .unwrap_or(axis.length);
+        // A whole-bar length can exceed the range of an i64 sixteenth count.
+        // Fall back to the last whole bar and keep the entire ruler seekable.
+        let (end, pointer_ticks) = match axis.length.checked_sub(Time::new(1, ticks)) {
+            Ok(end) => (end, ticks),
+            Err(_) => (axis.length - Time::ONE, 1),
+        };
         let start = position(self.playback_start(), meter);
         el().key(id)
             .role("slider")
@@ -75,7 +77,7 @@ impl Workspace {
                     }
                     return;
                 }
-                s.seek(axis.quantize(d.x, ticks).clamp(Time::ZERO, end));
+                s.seek(axis.quantize(d.x, pointer_ticks).clamp(Time::ZERO, end));
                 if d.phase == Phase::Up {
                     s.timeline.seek_origin = None;
                 }
@@ -87,10 +89,11 @@ impl Workspace {
                     _ => return false,
                 };
                 tx.instant();
-                let next = s
-                    .playback_start()
+                let start = s.playback_start();
+                let next = start
                     .checked_add(Time::new(delta, ticks))
-                    .unwrap_or(end);
+                    .or_else(|_| start.checked_add(Time::bars(delta)))
+                    .unwrap_or(start);
                 s.seek(next.clamp(Time::ZERO, end));
                 true
             })
