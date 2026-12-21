@@ -436,3 +436,5 @@ fn capture_workspace() {
     save_frame(&mut window, "sounds");
     window.finish().unwrap();
 }
+
+mod song;
