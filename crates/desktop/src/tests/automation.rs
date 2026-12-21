@@ -878,3 +878,22 @@ fn bend_segment_cannot_insert_a_step_or_curve_a_vertical_jump() {
         modifiers(&mut rt, rune::Mods::NONE);
     }
 }
+
+#[test]
+fn bend_segment_control_drag_inside_tightly_spaced_handles_never_moves_endpoints() {
+    use diva_domain::Point;
+    let (rt, _, plot) = bend_fixture();
+    let mut before = rt.state.project().clone();
+    before.curves[0].points = vec![
+        Point::new(Time::bars(8), 40.),
+        Point::new(Time::new(33, 4), 60.),
+    ];
+    let mut rt = project_window(before.clone());
+    control_bend(&mut rt);
+    at(&mut rt, &plot, (8.125 / 32., 0.5), (0., -0.25), false);
+    let next = &rt.state.project().curves[0].points;
+    for (a, b) in next.iter().zip(&before.curves[0].points) {
+        assert_eq!((a.id, a.time, a.value), (b.id, b.time, b.value));
+    }
+    assert!(next[0].bend > 0.);
+}

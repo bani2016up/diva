@@ -303,7 +303,7 @@ Trim the second placement from the left. Only this placement starts later. Press
 Hold **Control** and drag the line between two points vertically to bend a rise or fall.
 Drag upward to raise the middle of the line or downward to lower it. The endpoints stay fixed.
 Preview the shape during playback. Escape cancels the gesture. A completed drag takes one Undo.
-**Control-click** the curved line to straighten it. Plain clicks still add points. Stepped controls and vertical jumps cannot bend.
+**Control-click** the curved line to straighten it. Near a handle, Control keeps the point fixed and targets the line. Plain clicks still add points. Stepped controls and vertical jumps cannot bend.
 
 To draw a drop, set Mix to 100% at bar 1 and 50% at bar 2.
 Click lower on the same grid line at bar 2 or Option-drag the existing handle down to 0%.

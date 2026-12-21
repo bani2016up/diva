@@ -9,23 +9,40 @@ use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
 
-fn bend_command(curve: &Curve, axis: Axis, d: &mut Drag) -> Option<Command> {
+fn bend_steps(width: f32, bend: f64, height: f32) -> usize {
+    // Linear interpolation error is at most max(|y''|) / (8 * steps²).
+    // For the rational bend this keeps even a full-height rise within 0.5 px.
+    let k = 0.8 * bend.abs();
+    let steps = (f64::from(height) * k * (1. + k)).sqrt() / (1. - k);
+    (width / 3.).max(steps as f32).ceil().clamp(4., 128.) as usize
+}
+
+fn bend_command(curve: &Curve, axis: Axis, point: Option<Id>, d: &mut Drag) -> Option<Command> {
     if curve.stepped() || d.phase == Phase::Down {
         return None;
     }
+    // A short segment may sit entirely under the hit boxes of its endpoints.
+    // Normalize the press to plot coordinates even for offset jump handles.
+    let (x, y) = if let Some(id) = point {
+        let i = curve.points.iter().position(|p| p.id == id)?;
+        let (cx, cy, _) = point_handles(axis, curve)[i];
+        (cx - 6. + d.start_x, cy - 6. + d.start_y)
+    } else {
+        (d.start_x, d.start_y)
+    };
     // Hit the original line throughout a drag, even when the preview has moved.
-    let index = curve.points.partition_point(|p| axis.x(p.time) < d.start_x);
+    let index = curve.points.partition_point(|p| axis.x(p.time) < x);
     let a = curve.points.get(index.checked_sub(1)?)?;
     let b = curve.points.get(index)?;
     let (left, right) = (axis.x(a.time), axis.x(b.time));
-    if d.start_x >= right || left >= right || a.value == b.value {
+    if x >= right || left >= right || a.value == b.value {
         return None;
     }
-    let fraction = f64::from((d.start_x - left) / (right - left));
+    let fraction = f64::from((x - left) / (right - left));
     let value = Point::interpolate(a.value, b.value, a.bend, fraction);
     let scale = ControlScale::new(curve.target.param(), false);
-    let y = PLOT * (1. - scale.normalized(value));
-    if (y - d.start_y).abs() > 6. {
+    let line_y = PLOT * (1. - scale.normalized(value));
+    if (line_y - y).abs() > 6. {
         return None;
     }
     // A click straightens the segment. Returning a drag to the starting
@@ -303,7 +320,7 @@ impl Workspace {
                     let a = &curve.points[index - 1];
                     let left = axis.x(a.time);
                     let width = x - left;
-                    let steps = (width / 3.).ceil().clamp(4., 128.) as usize;
+                    let steps = bend_steps(width, a.bend, height);
                     for i in 1..steps {
                         let u = i as f64 / steps as f64;
                         let value = Point::interpolate(a.value, point.value, a.bend, u);
@@ -345,8 +362,8 @@ impl Workspace {
         let Some(curve) = self.session.project().curve(target) else {
             return;
         };
-        if point.is_none() && d.press_mods().ctrl {
-            if let Some(command) = bend_command(curve, axis, d) {
+        if d.press_mods().ctrl {
+            if let Some(command) = bend_command(curve, axis, point, d) {
                 self.gesture(command, d);
             }
             return;
@@ -422,6 +439,26 @@ impl Workspace {
             self.row_menu(target, tx);
         } else {
             self.apply(Command::DeletePoint(target, id));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bend_segment_short_ramps_draw_within_half_a_pixel_of_the_hit_test() {
+        for bend in [-1., -0.5, 0.2, 0.75, 1.] {
+            let count = bend_steps(10.16, bend, PLOT) as f64;
+            let sample = |u| Point::interpolate(0., 1., bend, u) * f64::from(PLOT);
+            for i in 0..1000 {
+                let u = i as f64 / 1000.;
+                let start = (u * count).floor();
+                let a = sample(start / count);
+                let b = sample((start + 1.) / count);
+                let drawn = a + (b - a) * (u * count - start);
+                assert!((sample(u) - drawn).abs() <= 0.5, "{bend} at {u}");
+            }
         }
     }
 }
