@@ -1199,3 +1199,9 @@ fn audio_player_clip_waveform_is_blank_at_file_end_when_frame_conversion_rounds_
     rt.frame(0.);
     assert!(!clip_has_waveform_pixels(&mut rt, clip));
 }
+
+#[test]
+fn audio_player_clip_waveform_stays_within_the_file_when_frame_conversion_rounds_up() {
+    let (mut rt, clip) = last_peak_clip(24_000, 7);
+    assert!(clip_has_waveform_pixels(&mut rt, clip));
+}

@@ -4,6 +4,72 @@ use diva_domain::{AudioPlacement, Command, Id, Node};
 use rune::{Cursor, El, Shape, canvas, el};
 use std::ops::Range;
 
+fn waveform_shape(
+    wave: &diva_storage::RecordingWaveform,
+    color: Option<u8>,
+    [w, h]: [f32; 2],
+    seconds: Range<f64>,
+) -> Shape {
+    let rate = f64::from(wave.info.sample_rate);
+    // Compare the exclusive end in seconds before converting to bins.
+    // The exact end of a 216-frame file at 24 kHz rounds down in frames.
+    let end = seconds.end.min(wave.info.frames as f64 / rate);
+    if end <= seconds.start || w <= 0. {
+        return Shape::new();
+    }
+    let bin = wave.frames_per_bin as f64;
+    let position = |time: f64| {
+        let raw = time * rate / bin;
+        // Restore an exact boundary only if it round-trips to the same time.
+        let nearest = raw.round();
+        let value = if nearest * bin / rate == time {
+            nearest
+        } else {
+            raw
+        };
+        value.min(wave.peaks.len() as f64)
+    };
+    let first = position(seconds.start);
+    let last = position(end);
+    if first >= last {
+        return Shape::new();
+    }
+    let width = (end - seconds.start) / (seconds.end - seconds.start) * f64::from(w);
+    let step = (last - first) / width;
+    let columns = width.ceil() as usize;
+    let bins = last.ceil() as usize - first as usize;
+    let mut shape = Shape::with_capacity(columns.min(bins));
+    let y = |sample: f32| h * 0.5 - sample.clamp(-1., 1.) * (h * 0.46);
+    let tint = tint(color);
+    for i in 0..columns.min(bins) {
+        let (left, width, [lo, hi]) = if bins > columns {
+            // Compress every bin touching this column, including short transients
+            // and bins straddling a column boundary.
+            let start = (first + i as f64 * step).min(last) as usize;
+            let stop = if i + 1 == columns {
+                last.ceil() as usize
+            } else {
+                (first + (i + 1) as f64 * step).min(last).ceil() as usize
+            };
+            let peaks = &wave.peaks[start..stop];
+            let peak = peaks
+                .iter()
+                .copied()
+                .reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]);
+            let Some(peak) = peak else { break };
+            (i as f32, (w - i as f32).min(1.), peak)
+        } else {
+            // At high zoom retain the original width and position of each bin.
+            let index = first as usize + i;
+            let left = ((index as f64 - first) / step).max(0.) as f32;
+            let right = (((index + 1) as f64).min(last) - first) / step;
+            (left, (right as f32 - left).max(1.), wave.peaks[index])
+        };
+        shape = shape.rect([left, y(hi), width, (y(lo) - y(hi)).max(1.)], tint);
+    }
+    shape
+}
+
 impl Workspace {
     /// The node and arrangement project the same immutable min/max envelope.
     /// Keep the end of a window beyond the file blank.
@@ -30,31 +96,7 @@ impl Workspace {
                 seconds.end.to_bits(),
             ),
             || {
-                let rate = f64::from(wave.info.sample_rate);
-                let bin = wave.frames_per_bin as f64;
-                let first = (seconds.start * rate / bin) as usize;
-                let length = seconds.end - seconds.start;
-                let x = |time: f64| (((time - seconds.start) / length).clamp(0., 1.) as f32) * w;
-                let y = |sample: f32| h * 0.5 - sample.clamp(-1., 1.) * (h * 0.46);
-                let mut shape = Shape::new();
-                for (i, &[lo, hi]) in wave.peaks.iter().enumerate().skip(first) {
-                    let start = (i as f64 * bin / rate).max(seconds.start);
-                    if start >= seconds.end {
-                        break;
-                    }
-                    // Compare in seconds before giving a visible bin its minimum width.
-                    // Converting an exact EOF offset to frames can round down.
-                    let end = ((i + 1) as f64 * bin).min(wave.info.frames as f64) / rate;
-                    if end <= start {
-                        continue;
-                    }
-                    let left = x(start);
-                    let right = x(end);
-                    shape = shape.rect(
-                        [left, y(hi), (right - left).max(1.), (y(lo) - y(hi)).max(1.)],
-                        tint(color),
-                    );
-                }
+                let shape = waveform_shape(wave, color, size, seconds);
                 canvas(shape).absolute(0., 0.).size(w, h).inert()
             },
         )

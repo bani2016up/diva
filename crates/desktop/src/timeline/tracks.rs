@@ -343,24 +343,107 @@ impl Workspace {
     }
 }
 
+#[cfg(test)]
+fn marked_recording() -> (diva_storage::ProjectFiles, diva_domain::Asset) {
+    // At 48 kHz these samples occupy 1,024 bins of 64 frames each.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("voice.wav");
+    let size = 65_536_u32 * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((size + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48_000_u32.to_le_bytes());
+    wav.extend(96_000_u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    wav.resize(44 + size as usize, 0);
+    for (frame, sample) in [
+        (0, i16::MIN),
+        (8_191, 24_576),
+        (9_000, -16_384),
+        (65_535, 16_384),
+    ] {
+        let start = 44 + frame * 2;
+        wav[start..start + 2].copy_from_slice(&sample.to_le_bytes());
+    }
+    std::fs::write(&path, wav).unwrap();
+    let mut files = diva_storage::ProjectFiles::scratch();
+    let asset = files.collect_recording(&path).unwrap();
+    (files, asset)
+}
+
+#[test]
+fn audio_player_waveform_keeps_both_extrema_per_column_and_leaves_the_tail_blank() {
+    let (files, asset) = marked_recording();
+    let id = asset.id;
+    let mut project = diva_domain::Project::new("Extrema");
+    let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
+    player.recordings.push(id);
+    project.assets.push(asset);
+    project.nodes.push(player);
+    let mut ws = Workspace::for_project(project);
+    ws.files.dependencies = files.check(ws.project());
+    let rects = |width, window| {
+        let glyph = ws.waveform("voice".into(), id, None, [width, 100.], window);
+        glyph
+            .vis
+            .cold
+            .shape
+            .iter()
+            .flat_map(|shape| &shape.ops)
+            .map(|op| {
+                let rune::shape::Op::Rect { rect, .. } = op else {
+                    panic!("expected waveform rectangle")
+                };
+                *rect
+            })
+            .collect::<Vec<_>>()
+    };
+    let end = 65_536. / 48_000.;
+    let peaks = rects(8., 0.0..end);
+    assert_eq!(peaks.len(), 8);
+    assert_eq!(peaks[0], [0., 15.5, 1., 80.5]);
+    assert_eq!(peaks[1], [1., 50., 1., 23.]);
+    assert_eq!(peaks[2], [2., 50., 1., 1.]);
+    assert_eq!(peaks[7], [7., 27., 1., 23.]);
+    assert_eq!(
+        rects(4., end * 0.5..end),
+        peaks[4..]
+            .iter()
+            .map(|[x, y, w, h]| [x - 4., *y, *w, *h])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(rects(16., 0.0..end * 2.), peaks);
+    assert_eq!(rects(1., 0.0..2.), [[0., 15.5, 1., 80.5]]);
+    assert!(rects(4.5, 0.0..end).len() <= 5);
+    assert_eq!(rects(2048., 0.0..end).len(), 1024);
+    // Exact bin boundaries in seconds can round down or up when multiplied by the rate.
+    assert_eq!(rects(64., 0.036..0.040).len(), 3);
+    assert_eq!(rects(64., 0.0..(7. * 64. / 48_000.)).len(), 7);
+    // Adjacent times can map to the same position in a bin.
+    let start = 0.00019_f64;
+    assert!(rects(64., start..start.next_up()).is_empty());
+    // Bin 140 straddles the boundary and contributes to both columns.
+    let bin = 64. / 48_000.;
+    assert_eq!(
+        rects(2., bin * 139.0..bin * 142.0),
+        [[0., 50., 1., 23.], [1., 50., 1., 23.]]
+    );
+}
+
 #[test]
 fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selected_source() {
-    use diva_domain::{Asset, AssetKind, Pattern, Project, Time};
+    use diva_domain::{Pattern, Project, Time};
     const COUNT: usize = 4096;
     let mut project = Project::new("Repeats");
     let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
     let oscillator = Node::new(NodeKind::Oscillator, "Notes", 32., 480.);
     let (voice, notes) = (player.id, oscillator.id);
-    let take = Id::new();
+    let (files, asset) = marked_recording();
+    let take = asset.id;
     player.recordings.push(take);
-    project.assets.push(Asset {
-        id: take,
-        kind: AssetKind::Recording,
-        path: format!("Assets/{take}/voice.wav"),
-        bytes: 48,
-        checksum: "a".repeat(64),
-        patches: vec![],
-    });
+    project.bpm = 120.;
+    project.assets.push(asset);
     let pattern = Pattern::new("Repeat", Time::ONE);
     project.length = Time::bars(COUNT as i64);
     for bar in 0..COUNT {
@@ -383,6 +466,8 @@ fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selec
     project.nodes.extend([player, oscillator]);
     project.patterns.push(pattern);
     let mut ws = Workspace::for_project(project);
+    ws.files.dependencies = files.check(ws.project());
+    assert_eq!(ws.files.dependencies.waveforms[&take].peaks.len(), 1024);
     let mut comparisons = Vec::new();
     for (node, selected, shared) in [
         (voice, audio, COUNT - 1),
@@ -407,6 +492,22 @@ fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selec
                     .is_some_and(|key| key.starts_with("clip-"))
             });
         assert_eq!(clips.clone().count(), COUNT);
+        if node == voice {
+            let mut operations = 0;
+            let mut reserved = 0;
+            for clip in clips.clone() {
+                let waveform = &clip.children[0];
+                let ops = &waveform.vis.cold.shape.as_ref().unwrap().ops;
+                operations += ops.len();
+                reserved += ops.capacity();
+            }
+            eprintln!(
+                "Waveform operations in {COUNT} one-point clips: {operations}, reserved: {reserved}"
+            );
+            assert_eq!(operations, COUNT);
+            // Allow a small initial allocation, but never reserve the entire envelope.
+            assert!(reserved <= 4 * COUNT);
+        }
         let markers = clips
             .flat_map(|clip| &clip.children)
             .filter_map(|el| el.key.as_deref())

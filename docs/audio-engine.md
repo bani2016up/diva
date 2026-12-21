@@ -57,6 +57,9 @@ A changed recording binding invalidates that node's processor even when another 
 ### Audio Player scheduling
 
 The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
+The source view and timeline combine bins when drawing compressed waveforms.
+Each visible column uses one rectangle spanning both extrema of all bins that overlap that column.
+At higher zoom, each bin keeps its projected position and width. A window beyond the file ends in silence.
 `DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
 The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
 All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
