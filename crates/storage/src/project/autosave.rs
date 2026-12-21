@@ -16,9 +16,12 @@ impl Autosave {
     // A filename alone is never evidence of a published revision. Recovery
     // still needs to see unreadable candidates so it can report a fallback.
     fn valid(&self, id: Id) -> bool {
+        let Some(root) = self.path.parent().and_then(Path::parent) else {
+            return false;
+        };
         read_order(&self.path).is_ok_and(|order| {
             order.save_sequence == self.sequence && order.saved_at_ms == self.timestamp_ms
-        }) && read_manifest(&self.path).is_ok_and(|p| p.id == id)
+        }) && read_manifest(&self.path).is_ok_and(|p| p.id == id && check_paths(&p, root).is_ok())
     }
 
     pub(super) fn latest(candidates: &[Self], id: Id) -> Option<&Self> {

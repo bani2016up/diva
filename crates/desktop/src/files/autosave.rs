@@ -79,6 +79,15 @@ impl Autosave {
         };
     }
 
+    pub(super) fn manual_save(&mut self) {
+        // Save changes the newest revision on disk. A pending cleanup
+        // belongs to this folder and must survive an in-place publication.
+        self.last_revision = None;
+        if !self.cleanup_due {
+            self.reset();
+        }
+    }
+
     pub(super) fn cancel(&mut self) {
         if self.pending.take().is_some() {
             self.last_revision = None;
@@ -243,4 +252,31 @@ mod tests {
         assert!(state.poll().is_none());
         assert_ne!(state.last_revision, Some(2));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn autosave_manual_save_in_the_same_folder_preserves_pending_rotation() {
+    use crate::tests::run_workspace;
+    use diva_domain::{Command, Time};
+    use diva_storage::ProjectFiles;
+    let dir = tempfile::tempdir().unwrap();
+    let (files, p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    let mut rt = run_workspace();
+    rt.update(|s, _| {
+        s.install_project(super::Loaded::new(files, p, Time::ZERO));
+        assert!(s.apply(Command::RenameProject("Take".into())));
+        s.files.autosave.cleanup_due = true;
+        s.save_snapshot(None, None);
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while rt.state.files.worker.is_some() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(4));
+        rt.update(|s, tx| {
+            s.poll_files(tx);
+        });
+    }
+    assert!(!rt.state.session.is_dirty());
+    assert!(rt.state.files.autosave.cleanup_due);
 }

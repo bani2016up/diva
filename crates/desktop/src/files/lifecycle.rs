@@ -180,7 +180,11 @@ impl Workspace {
                 let quitting = matches!(next, Some(Change::Quit));
                 match result {
                     Ok((files, snapshot, dependencies)) => {
-                        s.files.autosave.reset();
+                        if s.files.project.root() == files.root() {
+                            s.files.autosave.manual_save();
+                        } else {
+                            s.files.autosave.reset();
+                        }
                         s.files.project = files;
                         s.verified(snapshot, dependencies, false);
                         s.session.mark_saved(revision);

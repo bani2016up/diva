@@ -552,3 +552,31 @@ fn autosave_refuses_to_change_an_installed_recording_in_place() {
     ));
     assert!(files.autosaves(altered.id).unwrap().is_empty());
 }
+
+#[test]
+fn autosave_does_not_evict_a_usable_copy_for_one_with_an_invalid_recording_path() {
+    let dir = tempdir().unwrap();
+    let (mut files, p) = ProjectFiles::create(dir.path(), "Pinned").unwrap();
+    let mut session = pair(&mut files, p);
+    let a = files
+        .autosave(session.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    session.execute(RenameProject("Later".into())).unwrap();
+    let b = files
+        .autosave(session.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    let original = &session.project().assets[0].path;
+    let unsafe_copy = fs::read_to_string(&b.path)
+        .unwrap()
+        .replace(original, "../tone.wav");
+    fs::write(&b.path, &unsafe_copy).unwrap();
+    assert!(matches!(
+        ProjectFiles::open(&b.path),
+        Err(StorageError::UnsafePath(_))
+    ));
+    files.retry_retention(1).unwrap();
+    assert!(a.path.exists());
+    assert_eq!(fs::read_to_string(&b.path).unwrap(), unsafe_copy);
+}
