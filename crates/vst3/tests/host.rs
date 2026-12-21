@@ -139,6 +139,44 @@ fn diagnostics(root: &Path) {
     );
 }
 
+fn invalid_roots(valid: &Path) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("README.md");
+    let missing = dir.path().join("Absent");
+    fs::write(&file, "ordinary text").unwrap();
+    for invalid in [&file, &missing] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--scan-vst3")
+            .arg(invalid)
+            .output()
+            .unwrap();
+        assert!(
+            !output.status.success(),
+            "invalid explicit root {invalid:?}"
+        );
+        let report: Scan = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.failures[0].path, *invalid);
+        assert!(!report.failures[0].reason.is_empty());
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--scan-vst3")
+        .args([&file, &missing])
+        .arg(valid)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let report: Scan = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report.failures.len(), 2);
+    assert_eq!(report.classes.len(), 5);
+    assert!(
+        scan(&[dir.path().to_owned()], Duration::from_secs(2))
+            .failures
+            .is_empty(),
+        "a regular file inside a valid scan root should be ignored"
+    );
+}
+
 fn isolation(open: &Scan) {
     let mut live = open.classes[0].prepare(Id::new(), LIVE).unwrap();
     let state = live.requirement().unwrap();
@@ -193,6 +231,7 @@ fn main() -> std::process::ExitCode {
     discovery(&found);
     eprintln!("Verified five classes and all four bus directions");
     diagnostics(dir.path());
+    invalid_roots(dir.path());
     isolation(&found);
     processing(&found);
     states(&found);

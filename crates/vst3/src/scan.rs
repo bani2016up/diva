@@ -76,6 +76,9 @@ pub fn installed_roots() -> Vec<PathBuf> {
     {
         roots.push(contents.join("VST3"));
     }
+    // A standard directory may never have been created. Keep permission
+    // failures visible. Explicit roots always go through full validation.
+    roots.retain(|path| !matches!(path.try_exists(), Ok(false)));
     roots
 }
 
@@ -106,9 +109,9 @@ fn inspect(path: &Path) -> Result<Scan, String> {
 /// Filesystem traversal never follows a directory cycle or enters a bundle.
 pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
     let mut scan = Scan::default();
-    let mut pending = roots.to_vec();
+    let mut pending: Vec<_> = roots.iter().cloned().map(|path| (path, true)).collect();
     let mut seen = BTreeSet::new();
-    while let Some(path) = pending.pop() {
+    while let Some((path, explicit)) = pending.pop() {
         let mut failure = |reason| {
             scan.failures.push(Failure {
                 path: path.clone(),
@@ -117,21 +120,24 @@ pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
         };
         let resolved = match path.canonicalize() {
             Ok(resolved) => resolved,
-            Err(error) if error.kind() == io::ErrorKind::NotFound && roots.contains(&path) => {
-                continue;
-            }
             Err(error) => {
                 failure(error.to_string());
                 continue;
             }
         };
+        let bundle = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"));
+        if !bundle && !resolved.is_dir() {
+            if explicit {
+                failure("Expected a VST3 bundle or a directory".into());
+            }
+            continue;
+        }
         if !seen.insert(resolved.clone()) {
             continue;
         }
-        if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"))
-        {
+        if bundle {
             match probe(&resolved, timeout) {
                 Ok(found) => {
                     scan.classes
@@ -143,12 +149,12 @@ pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
                 }
                 Err(reason) => failure(reason),
             }
-        } else if resolved.is_dir() {
+        } else {
             match resolved.read_dir() {
                 Ok(entries) => {
                     for entry in entries {
                         match entry {
-                            Ok(entry) => pending.push(entry.path()),
+                            Ok(entry) => pending.push((entry.path(), false)),
                             Err(e) => failure(e.to_string()),
                         }
                     }
