@@ -206,3 +206,17 @@ fn mixed_selections_share_collisions_copy_repeat_and_one_revision_of_history() {
     assert!(s.undo());
     assert_eq!(s.project().audio_placements.len(), 3);
 }
+
+#[test]
+fn repeated_left_trims_and_one_restore_return_to_the_same_source_at_fractional_tempos() {
+    let (mut s, id, a, _) = player();
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::ONE);
+    s.execute(AddAudioPlacement(clip.clone())).unwrap();
+    for bpm in [110., 111., 123., 127., 117.5] {
+        s.execute(SetTempo(bpm)).unwrap();
+        for start in [Time::new(5, 4), Time::new(6, 4), Time::new(7, 4), Time::ONE] {
+            s.execute(Trim(clip.id, start, Time::bars(2))).unwrap();
+        }
+        assert_eq!(s.project().audio_placement(clip.id), Some(&clip));
+    }
+}

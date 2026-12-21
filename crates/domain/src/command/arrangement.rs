@@ -26,17 +26,22 @@ impl Project {
     pub(super) fn trim_audio(&mut self, id: Id, start: Time, end: Time) -> Result<(), Error> {
         let seconds = self.seconds_per_bar();
         let slice = self.audio_placement_mut(id)?;
-        let delta = start.checked_sub(slice.start)?.as_f64() * seconds;
-        let elapsed = std::time::Duration::try_from_secs_f64(delta.abs())
-            .ok()
-            .and_then(|d| u64::try_from(d.as_nanos()).ok())
-            .ok_or(Error::Invalid(
-                "Audio trim exceeds the supported time range",
-            ))?;
+        // Round absolute endpoints so adjacent trims telescope exactly. Rounding
+        // each drag separately can put a later restore a nanosecond before zero.
+        let position = |at: Time| {
+            std::time::Duration::try_from_secs_f64(at.as_f64() * seconds)
+                .map(|t| t.as_nanos())
+                .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))
+        };
+        let elapsed = position(start)?.abs_diff(position(slice.start)?);
+        let elapsed = u64::try_from(elapsed)
+            .map_err(|_| Error::Invalid("Audio trim exceeds the supported time range"))?;
+        let offset = slice.offset_nanos;
         slice.offset_nanos = if start < slice.start {
-            slice.offset_nanos.checked_sub(elapsed)
+            // Moving a trimmed window can change the rounded difference by one.
+            (elapsed.saturating_sub(offset) <= 1).then(|| offset.saturating_sub(elapsed))
         } else {
-            slice.offset_nanos.checked_add(elapsed)
+            offset.checked_add(elapsed)
         }
         .ok_or(Error::Invalid(
             "Keep the trim within the recording time range",
