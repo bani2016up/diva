@@ -49,6 +49,7 @@ synth="$app/Contents/Frameworks/libsfizz.1.dylib"
 resources="$app/Contents/Resources"
 scripts/macos/check-target.sh "$bin" "$synth"
 test ! -L "$synth"
+nm -gU "$synth" | grep '_sfizz_diva_isolated_random_v1'
 test -x "$bin"
 test -s "$resources/Diva.icns"
 test -s "$resources/Licenses/sfizz.txt"

@@ -355,3 +355,19 @@ The copied app rendered a 1,512 × 982 Rune frame from an empty working director
 An isolated test executable beside that copy then loaded the packaged sfizz and rendered every bundled bank.
 The application executable and the sampler only linked system libraries. The sampler carries its own @rpath install name.
 This is a local ad-hoc signature. Distribution signing and notarization were outside scope.
+
+## Native random take isolation
+
+Review found mutable file-scope random generators in sfizz 1.2.3.
+Two regressions failed with `cargo test --locked -p diva-engine --lib random_takes`.
+Interleaving two synths changed their 32-take sequences. Four live and offline workers each diverged from one isolated export at sample zero.
+
+The pinned source patch gives each synth a region selector and its own modulation generator.
+Both advance with musical events. Two fresh instances reading the same events now choose the same takes.
+No callback lock, thread-local initialization or allocation was added.
+The other shared setup caches remain inside serialized preparation. The buffer counters are atomic and Diva leaves SIMD dispatch settings untouched.
+The build and loader require a marker symbol. An old local dylib passed a bank probe before this guard and was rejected afterward.
+
+A clean archive extraction plus the patch matched the compiled sources byte for byte.
+Both regressions passed in 100 fresh processes. Each run compared four 96,000-frame stereo results with an isolated export.
+The engine suite passed 61 checks plus the child process exercised by its parent. Strict Clippy passed for all engine targets.

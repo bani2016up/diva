@@ -65,6 +65,9 @@ impl Api {
         // Signatures match sfizz.h. API retains the library for the process lifetime.
         unsafe {
             let lib = Library::new(library_path())?;
+            // A stock sfizz 1.2.3 dylib races on every concurrent note-on.
+            // This symbol exists only in the build with per-synth generators.
+            lib.get::<unsafe extern "C" fn()>(c"sfizz_diva_isolated_random_v1")?;
             Ok(Self {
                 create: *lib.get(c"sfizz_create_synth")?,
                 free: *lib.get(c"sfizz_free")?,

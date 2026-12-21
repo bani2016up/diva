@@ -1,0 +1,200 @@
+--- a/src/sfizz/MathHelpers.h
++++ b/src/sfizz/MathHelpers.h
+@@ -713,14 +713,4 @@
+
+ /**
+- * @brief Global random singletons
+- *
+- * TODO: could be moved into a singleton class holder
+- *
+- */
+-namespace Random {
+-static fast_rand randomGenerator;
+-} // namespace Random
+-
+-/**
+  * @brief Generate normally distributed noise.
+  *
+@@ -733,5 +723,5 @@
+
+ public:
+-    explicit fast_gaussian_generator(float mean, float variance, uint32_t initialSeed = Random::randomGenerator())
++    explicit fast_gaussian_generator(float mean, float variance, uint32_t initialSeed)
+     {
+         mean_ = mean;
+--- a/src/sfizz/MidiState.h
++++ b/src/sfizz/MidiState.h
+@@ -24,4 +24,7 @@
+     MidiState();
+
++    // Each synth owns the random state used by its voices and modulation.
++    fast_rand& randomGenerator() const noexcept { return randomGenerator_; }
++
+     /**
+      * @brief Update the state after a note on event
+@@ -303,4 +306,5 @@
+     float sampleRate { config::defaultSampleRate };
+     int samplesPerBlock { config::defaultSamplesPerBlock };
++    mutable fast_rand randomGenerator_;
+     float alternate { 0.0f };
+     unsigned internalClock { 0 };
+--- a/src/sfizz/FilterPool.cpp
++++ b/src/sfizz/FilterPool.cpp
+@@ -35,5 +35,5 @@
+     if (description->random != 0) {
+         fast_real_distribution<float> dist { 0.0f, description->random };
+-        baseCutoff *= centsFactor(dist(Random::randomGenerator));
++        baseCutoff *= centsFactor(dist(resources.getMidiState().randomGenerator()));
+     }
+     const auto keytrack = description->keytrack * float(noteNumber - description->keycenter);
+--- a/src/sfizz/LFO.cpp
++++ b/src/sfizz/LFO.cpp
+@@ -198,5 +198,5 @@
+         if (sampleHoldState != oldState) {
+             std::uniform_real_distribution<float> dist(-1.0f, +1.0f);
+-            sampleHoldValue = dist(Random::randomGenerator);
++            sampleHoldValue = dist(impl.resources_.getMidiState().randomGenerator());
+         }
+     }
+--- a/src/sfizz/MidiState.cpp
++++ b/src/sfizz/MidiState.cpp
+@@ -34,6 +34,6 @@
+         ccEvent(delay, ExtendedCCs::noteOnVelocity, velocity);
+         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
+-        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(Random::randomGenerator));
+-        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(Random::randomGenerator));
++        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(randomGenerator_));
++        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(randomGenerator_));
+         ccEvent(delay, ExtendedCCs::keyboardNoteGate, activeNotes > 0 ? 1.0f : 0.0f);
+         ccEvent(delay, AriaExtendedCCs::keydelta, keydelta);
+@@ -57,6 +57,6 @@
+         ccEvent(delay, ExtendedCCs::noteOffVelocity, velocity);
+         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
+-        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(Random::randomGenerator));
+-        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(Random::randomGenerator));
++        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(randomGenerator_));
++        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(randomGenerator_));
+         if (activeNotes > 0)
+             activeNotes--;
+--- a/src/sfizz/RegionStateful.cpp
++++ b/src/sfizz/RegionStateful.cpp
+@@ -13,5 +13,5 @@
+ {
+     fast_real_distribution<float> volumeDistribution { 0.0f, region.ampRandom };
+-    auto baseVolumedB = region.volume + volumeDistribution(Random::randomGenerator);
++    auto baseVolumedB = region.volume + volumeDistribution(midiState.randomGenerator());
+     baseVolumedB += region.globalVolume;
+     baseVolumedB += region.masterVolume;
+@@ -26,5 +26,5 @@
+ {
+     std::uniform_int_distribution<int64_t> offsetDistribution { 0, region.offsetRandom };
+-    int64_t finalOffset = region.offset + offsetDistribution(Random::randomGenerator);
++    int64_t finalOffset = region.offset + offsetDistribution(midiState.randomGenerator());
+     for (const auto& mod: region.offsetCC)
+         finalOffset += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
+@@ -36,5 +36,5 @@
+     fast_real_distribution<float> delayDistribution { 0, region.delayRandom };
+     float finalDelay { region.delay };
+-    finalDelay += delayDistribution(Random::randomGenerator);
++    finalDelay += delayDistribution(midiState.randomGenerator());
+     for (const auto& mod: region.delayCC)
+         finalDelay += mod.data * midiState.getCCValue(mod.cc);
+@@ -158,5 +158,5 @@
+
+     pitchVariationInCents += velocity * veltrack; // track velocity
+-    pitchVariationInCents += pitchDistribution(Random::randomGenerator); // random pitch changes
++    pitchVariationInCents += pitchDistribution(midiState.randomGenerator()); // random pitch changes
+     return centsFactor(pitchVariationInCents);
+ }
+--- a/src/sfizz/Synth.cpp
++++ b/src/sfizz/Synth.cpp
+@@ -1323,5 +1323,5 @@
+ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
+ {
+-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
++    const auto randValue = randNoteDistribution_(noteRandom_);
+     SisterVoiceRingBuilder ring;
+     const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
+@@ -1347,5 +1347,5 @@
+ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
+ {
+-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
++    const auto randValue = randNoteDistribution_(noteRandom_);
+     SisterVoiceRingBuilder ring;
+     MidiState& midiState = resources_.getMidiState();
+@@ -1429,5 +1429,5 @@
+     SisterVoiceRingBuilder ring;
+     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
+-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
++    const auto randValue = randNoteDistribution_(noteRandom_);
+     MidiState& midiState = resources_.getMidiState();
+     for (Layer* layer : ccActivationLists_[ccNumber]) {
+--- a/src/sfizz/SynthPrivate.h
++++ b/src/sfizz/SynthPrivate.h
+@@ -326,4 +326,6 @@
+
+     // Distribution used to generate random value for the *rand opcodes
++    // Region take selection stays independent of voice count and pitch randomization.
++    fast_rand noteRandom_;
+     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
+
+--- a/src/sfizz/Region.h
++++ b/src/sfizz/Region.h
+@@ -111,5 +111,5 @@
+      * @return float
+      */
+-    float getPhase() const noexcept;
++    float getPhase(fast_rand& random) const noexcept;
+     /**
+      * @brief Get the detuning in cents for a given bend value between -1 and 1
+--- a/src/sfizz/Region.cpp
++++ b/src/sfizz/Region.cpp
+@@ -1792,5 +1792,5 @@
+ }
+
+-float sfz::Region::getPhase() const noexcept
++float sfz::Region::getPhase(fast_rand& random) const noexcept
+ {
+     float phase;
+@@ -1799,5 +1799,5 @@
+     else {
+         fast_real_distribution<float> phaseDist { 0.0001f, 0.9999f };
+-        phase = phaseDist(Random::randomGenerator);
++        phase = phaseDist(random);
+     }
+     return phase;
+--- a/src/sfizz/Voice.cpp
++++ b/src/sfizz/Voice.cpp
+@@ -294,5 +294,7 @@
+
+     fast_real_distribution<float> uniformNoiseDist_ { -config::uniformNoiseBounds, config::uniformNoiseBounds };
+-    fast_gaussian_generator<float> gaussianNoiseDist_ { 0.0f, config::noiseVariance };
++    fast_gaussian_generator<float> gaussianNoiseDist_ {
++        0.0f, config::noiseVariance, resources_.getMidiState().randomGenerator()()
++    };
+
+     Smoother gainSmoother_;
+@@ -468,5 +470,5 @@
+             }
+         }
+-        const float phase = region.getPhase();
++        const float phase = region.getPhase(midiState.randomGenerator());
+         const int quality =
+             region.oscillatorQuality.value_or(Default::oscillatorQuality);
+@@ -1502,5 +1504,5 @@
+     if (region_->sampleId->filename() == "*noise") {
+         auto gen = [&]() {
+-            return uniformNoiseDist_(Random::randomGenerator);
++            return uniformNoiseDist_(resources_.getMidiState().randomGenerator());
+         };
+         absl::c_generate(leftSpan, gen);
+--- a/src/sfizz/sfizz_wrapper.cpp
++++ b/src/sfizz/sfizz_wrapper.cpp
+@@ -16,4 +16,7 @@
+ extern "C" {
+ #endif
++
++// Prevent Diva from loading an older, unsafe local build.
++SFIZZ_EXPORTED_API void sfizz_diva_isolated_random_v1() {}
+
+ sfizz_synth_t* sfizz_create_synth()

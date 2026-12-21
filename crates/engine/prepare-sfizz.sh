@@ -18,6 +18,9 @@ if [ ! -f "$archive" ]; then
 fi
 printf '%s  %s\n' "$sha" "$archive" | shasum -a 256 -c -
 tar -xzf "$archive" -C "$root"
+# sfizz 1.2.3 shares mutable random generators across unrelated synths.
+# Bind them to each instrument, including modulation and region selection.
+patch -d "$root/sfizz-$version" -p1 < crates/engine/patches/sfizz-instance-random.patch
 # The upstream configuration unconditionally sets 10.9 after CMake options.
 # Use the same deployment floor as Rune and the Rust application.
 sed -i '' 's/set(CMAKE_OSX_DEPLOYMENT_TARGET "10.9")/set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0")/' \
@@ -36,3 +39,4 @@ cmake --build "$prefix/build" --target sfizz_shared --parallel "${JOBS:-4}"
 cmake --install "$prefix/build"
 lipo -verify_arch "$arch" "$prefix/lib/libsfizz.1.dylib"
 nm -gU "$prefix/lib/libsfizz.1.dylib" | grep '_sfizz_render_block'
+nm -gU "$prefix/lib/libsfizz.1.dylib" | grep '_sfizz_diva_isolated_random_v1'

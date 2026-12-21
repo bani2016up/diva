@@ -264,3 +264,84 @@ fn parallel_sampler_child() {
         }
     });
 }
+
+const RANDOM: &str = "<group> pitch_keycenter=60
+    <region> sample=tone.wav lorand=0 hirand=0.5
+    <region> sample=low.wav lorand=0.5 hirand=1";
+
+#[test]
+fn random_takes_advance_per_synth_even_when_renderers_share_a_thread() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("takes.sfz");
+    fs::write(&path, RANDOM).unwrap();
+    wave(&temp.path().join("tone.wav"), 1, 440., 0.4);
+    wave(&temp.path().join("low.wav"), 1, 220., 0.4);
+    let mut a = Sampler::load(&path, 48_000).unwrap();
+    let mut b = Sampler::load(&path, 48_000).unwrap();
+    let take = |s: &mut Sampler| {
+        s.note_on(60, 127, 0., 0.);
+        let count = cycles(&render(s, 4800));
+        s.note_off(60);
+        render(s, 3072);
+        count
+    };
+    let mut first = Vec::new();
+    let mut second = Vec::new();
+    for _ in 0..16 {
+        first.extend([take(&mut a), take(&mut a)]);
+        second.extend([take(&mut b), take(&mut b)]);
+    }
+    assert!(first.iter().any(|&count| count > 40));
+    assert!(first.iter().any(|&count| (20..24).contains(&count)));
+    assert_eq!(first, second);
+}
+
+#[test]
+fn concurrent_live_and_offline_random_takes_match_an_isolated_export() {
+    use crate::{
+        Offline, PatchPaths,
+        fixtures::*,
+        render::{Plan, Player},
+    };
+    use diva_domain::{Note, Time};
+    use std::{sync::Barrier, thread};
+
+    let temp = tempdir().unwrap();
+    let (mut project, _, id) = reference();
+    let path = collected(&mut project, id, temp.path());
+    wave(&path.with_file_name("low.wav"), 2, 220., 0.4);
+    fs::write(
+        &path,
+        RANDOM.replace("<group>", "<group> amp_random=1 pitch_random=12"),
+    )
+    .unwrap();
+    project.patterns[0].notes = (0..32)
+        .map(|n| Note::new(60, Time::new(n, 32), Time::new(1, 64), 100))
+        .collect();
+    let patches = PatchPaths::from([(id, path)]);
+    let offline = || Offline::new(&project, &patches, 48_000, Time::ZERO, Time::ONE, 0.).unwrap();
+    let mut reference = offline();
+    let mut expected = vec![[0.; 2]; reference.frames() as usize];
+    assert_eq!(reference.read(&mut expected).unwrap(), expected.len());
+    assert!(peak(&expected) > 0.05);
+    let barrier = Barrier::new(4);
+    thread::scope(|scope| {
+        for worker in 0..4 {
+            let mut export = offline();
+            let mut live = Player::new(Plan::new(&project, &patches, 48_000, None).unwrap());
+            live.play();
+            let (barrier, expected) = (&barrier, &expected);
+            scope.spawn(move || {
+                let mut out = vec![[0.; 2]; expected.len()];
+                barrier.wait();
+                if worker % 2 == 0 {
+                    live.render(&mut out, &mut ()).unwrap();
+                } else {
+                    assert_eq!(export.read(&mut out).unwrap(), out.len());
+                }
+                let mismatch = expected.iter().zip(out).position(|(a, b)| *a != b);
+                assert_eq!(mismatch, None, "renderer {worker}");
+            });
+        }
+    });
+}

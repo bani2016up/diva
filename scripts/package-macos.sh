@@ -37,6 +37,8 @@ mkdir -p "$resources/Licenses" "$app/Contents/MacOS" "$frameworks" "$stage/Diva.
 source=target/sfizz/sfizz-1.2.3
 synth="target/sfizz/$(uname -m)/lib/libsfizz.1.dylib"
 if [ ! -f "$source/LICENSE" ] || [ ! -f "$synth" ] || [ crates/engine/prepare-sfizz.sh -nt "$synth" ] ||
+   [ crates/engine/patches/sfizz-instance-random.patch -nt "$synth" ] ||
+   ! nm -gU "$synth" | grep -q '_sfizz_diva_isolated_random_v1' ||
    ! scripts/macos/check-target.sh "$synth"; then
     crates/engine/prepare-sfizz.sh
 fi
