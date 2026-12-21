@@ -117,7 +117,7 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
-    if s.group_key(event, tx) {
+    if s.close_route(&event.key) || s.group_key(event, tx) {
         return true;
     }
     if event.is_command('z') {

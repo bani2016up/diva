@@ -20,11 +20,13 @@ pub fn render(mut graph: El, ws: &Workspace, geometry: &Geometry, camera: Camera
             graph = graph.child(place(group_frame(group, rect), rect, camera));
         }
     }
+    let routes = super::routing::Routes::new(ws.project(), geometry, camera);
+    graph = routes.lines(graph, ws, camera);
     for node in &ws.project().nodes {
         let rect = geometry.nodes[&node.id];
         graph = graph.child(place(node_frame(ws, node, rect), rect, camera));
     }
-    graph
+    routes.ports(graph, ws, camera)
 }
 
 fn place(element: El, rect: Rect, camera: Camera) -> El {

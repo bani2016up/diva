@@ -1,0 +1,147 @@
+use crate::{Workspace, ui::*};
+use diva_domain::{Command, Connection, Id, NodeKind, Port, Signal};
+use rune::{El, Tx, el};
+
+pub fn source_title(project: &diva_domain::Project, id: Id, port: Port) -> String {
+    let Some(node) = project.node(id) else {
+        return String::new();
+    };
+    match port {
+        Port::Out => node.name.clone(),
+        Port::A => format!("{} A · Effect", node.name),
+        Port::B => format!("{} B · Remainder", node.name),
+    }
+}
+
+impl Workspace {
+    pub(super) fn route_title(&self, id: Id) -> String {
+        let p = self.project();
+        let Some(cable) = p.connection(id) else {
+            return String::new();
+        };
+        let Some(dest) = p.node(cable.to) else {
+            return String::new();
+        };
+        let from = source_title(p, cable.from, cable.port);
+        let suffix = if dest.kind == NodeKind::MidiCombiner {
+            format!(" {}", 1 + cable.input)
+        } else {
+            String::new()
+        };
+        format!("{from}  →  {}{suffix}", dest.name)
+    }
+
+    fn insert_arp(&mut self, id: Id) {
+        let Some(edge) = self.project().connection(id) else {
+            return;
+        };
+        let Some(source) = self.project().node(edge.from) else {
+            return;
+        };
+        let Some(dest) = self.project().node(edge.to) else {
+            return;
+        };
+        let arp =
+            super::super::nodes::new_node(self.project(), NodeKind::Arpeggiator, "Arpeggiator");
+        let from = Connection::new(source, edge.port, &arp, 0);
+        let to = Connection::new(&arp, Port::Out, dest, edge.input);
+        if self.apply(Command::Compound(vec![
+            Command::Disconnect(id),
+            Command::AddNode(arp),
+            Command::Connect(from),
+            Command::Connect(to),
+        ])) {
+            self.canvas.fit();
+        }
+    }
+
+    pub(super) fn inspector(&self, graph: El) -> El {
+        let routes = &self.canvas.routing;
+        let [w, h] = self.canvas.size.get();
+        if let Some((id, port)) = routes.pending {
+            let source = source_title(self.project(), id, port);
+            let panel = el()
+                .absolute((w - 420.) / 2., 8.)
+                .size(420., 38.)
+                .fill(rgb(BAR))
+                .radius(4.)
+                .border(1., rgb(LINE))
+                .child(
+                    label(format!("{source}   →   Choose an input"))
+                        .absolute(10., 11.)
+                        .w(275.),
+                )
+                .child(
+                    button("cancel-connection", "Cancel connection (Esc)")
+                        .absolute(300., 5.)
+                        .size(114., 28.)
+                        .child(label("Cancel   Esc").color(rgb(ACCENT)))
+                        .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                            tx.instant();
+                            s.inspect(None);
+                        }),
+                );
+            return graph.child(panel);
+        }
+        let Some(id) = routes.inspected else {
+            return graph;
+        };
+        let Some(edge) = self.project().connection(id) else {
+            return graph;
+        };
+        let Some(node) = self.project().node(edge.from) else {
+            return graph;
+        };
+        let midi = node.kind.output(edge.port) == Some(Signal::Midi);
+        let color = tint(self.project().connection_color(id));
+        let width = 550.;
+        let mut panel = el()
+            .key("inspector")
+            .role("group")
+            .label("Connection inspector")
+            .absolute((w - width) / 2., h - 55.)
+            .size(width, 44.)
+            .fill(rgb(BAR))
+            .radius(4.)
+            .border(1., rgb(0x505158))
+            .shadow(6., 16., rune::Color::BLACK.alpha(0.55))
+            .child(
+                label(self.route_title(id))
+                    .absolute(12., 13.)
+                    .w(220.)
+                    .color(color),
+            )
+            .child(
+                button("disconnect", "Disconnect")
+                    .absolute(width - 146., 8.)
+                    .size(100., 28.)
+                    .child(label("Disconnect").color(rgb(ACCENT)))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.apply(Command::Disconnect(id));
+                    }),
+            )
+            .child(
+                tool("close-inspector", "Close (Esc)", CLOSE, false)
+                    .absolute(width - 38., 8.)
+                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.inspect(None);
+                    }),
+            );
+        if midi {
+            panel = panel.child(
+                button("insert-arp", "Insert Arpeggiator")
+                    .absolute(240., 8.)
+                    .size(148., 28.)
+                    .fill(rgb(RAISED))
+                    .child(label("Insert Arpeggiator"))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.insert_arp(id);
+                    }),
+            );
+        }
+        graph.child(panel)
+    }
+}

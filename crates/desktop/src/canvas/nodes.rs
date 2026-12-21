@@ -27,7 +27,7 @@ const TYPES: [(&str, &str, NodeKind); 11] = [
     ("blender", "Blender", NodeKind::Blender),
 ];
 
-fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
+pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
     let count = project.nodes.iter().filter(|n| n.kind == kind).count();
     let mut name = base.to_owned();
     for serial in 2.. {

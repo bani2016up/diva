@@ -1,0 +1,385 @@
+//! Connections share a single geometry for sockets, previews, click targets and final drawing.
+
+mod inspector;
+mod path;
+use super::{Camera, Geometry};
+use crate::{Workspace, ui::*};
+use diva_domain::{Command, Connection, Id, NodeKind, Port, Project, Signal};
+use path::{Point, Wire};
+use rune::{Cursor, Drag, El, Key, LineCap, Phase, Shape, Tx, canvas, el};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Output(Port),
+    Input(u8),
+}
+
+#[derive(Default)]
+pub(super) struct Routing {
+    pending: Option<(Id, Port)>,
+    pointer: Option<Point>,
+    inspected: Option<Id>,
+}
+
+#[derive(Clone, Copy)]
+struct Contact {
+    node: Id,
+    side: Side,
+    point: Point,
+    signal: Signal,
+    cable: Option<Id>,
+    slot: usize,
+    gap: f32,
+}
+
+impl Contact {
+    fn dimensions(self, camera: Camera) -> Point {
+        let size = (camera.zoom * 17.).max(22.);
+        [size, size.min(self.gap * camera.zoom)]
+    }
+
+    fn view(self, s: &Workspace, camera: Camera) -> El {
+        let node = s
+            .project()
+            .node(self.node)
+            .expect("a socket belongs to a node");
+        let (key, direction, pending) = match self.side {
+            Side::Output(port) => (
+                format!("out-{}-{port:?}", self.node),
+                format!("output {port:?}"),
+                s.canvas.routing.pending == Some((node.id, port)),
+            ),
+            Side::Input(index) => (
+                format!("in-{}-{}", self.node, self.slot),
+                format!("input {}", 1 + index),
+                false,
+            ),
+        };
+        let midi = self.signal == Signal::Midi;
+        let signal = if midi { "MIDI" } else { "audio" };
+        let title = format!("{} {signal} {direction}", node.name);
+        let [x, y] = camera.screen(self.point);
+        let [w, h] = self.dimensions(camera);
+        let dot = (12. * camera.zoom).max(5.).min(h);
+        let branch = self
+            .cable
+            .map(|id| s.project().connection_color(id))
+            .unwrap_or_else(|| s.project().branch_color(node.id));
+        let color = tint(branch);
+        let face = el()
+            .size(dot, dot)
+            .radius(if midi { 1. } else { dot / 2. })
+            .fill(if pending { rgb(ACCENT) } else { rgb(WELL) })
+            .border((2. * camera.zoom).clamp(1., dot / 3.), color);
+        let hit = el()
+            .key(key)
+            .absolute(x - w / 2., y - h / 2.)
+            .size(w, h)
+            .center()
+            .child(face);
+        if s.canvas.pan_tool {
+            return hit;
+        }
+        hit.role("button")
+            .label(&title)
+            .help(title)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .radius(4.)
+            .hover(color.alpha(0.17))
+            .on_drag(move |s: &mut Workspace, d, tx| s.contact_drag(self, d, tx))
+            .on_key(move |s: &mut Workspace, event, tx| {
+                if event.key == Key::Enter {
+                    tx.instant();
+                    s.press_contact(self);
+                    return true;
+                }
+                false
+            })
+    }
+}
+
+fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
+    let mut list = Vec::new();
+    for node in &project.nodes {
+        let id = node.id;
+        let rect = geometry.nodes[&id];
+        let mid = rect.y + rect.h / 2.;
+        if let Some(signal) = node.kind.input() {
+            let incoming: Vec<_> = project.connections.iter().filter(|e| e.to == id).collect();
+            let combiner = node.kind == NodeKind::MidiCombiner;
+            let count = if combiner { 2 } else { incoming.len().max(1) };
+            let gap = if count == 1 {
+                f32::INFINITY
+            } else {
+                let max = if node.kind == NodeKind::Master {
+                    92.
+                } else {
+                    40.
+                };
+                ((rect.h - 46.) / (count - 1) as f32).min(max)
+            };
+            for slot in 0..count {
+                let index = if combiner { slot as u8 } else { 0 };
+                let offset = if count == 1 {
+                    0.
+                } else {
+                    (slot as f32 - (count - 1) as f32 / 2.) * gap
+                };
+                let cable = if combiner {
+                    incoming.iter().find(|e| e.input == index)
+                } else {
+                    incoming.get(slot)
+                }
+                .map(|e| e.id);
+                list.push(Contact {
+                    node: id,
+                    side: Side::Input(index),
+                    point: [rect.x, mid + offset],
+                    signal,
+                    cable,
+                    slot,
+                    gap,
+                });
+            }
+        }
+        for (port, offset) in [
+            (Port::Out, None),
+            (Port::A, Some(0.25)),
+            (Port::B, Some(0.75)),
+        ] {
+            let Some(signal) = node.kind.output(port) else {
+                continue;
+            };
+            let y = offset
+                .map(|n| rect.y + 36. + (rect.h - 37.) * n)
+                .unwrap_or(mid);
+            list.push(Contact {
+                node: id,
+                side: Side::Output(port),
+                point: [rect.x + rect.w, y],
+                signal,
+                cable: None,
+                slot: 0,
+                gap: if offset.is_some() {
+                    (rect.h - 37.) / 2.
+                } else {
+                    f32::INFINITY
+                },
+            });
+        }
+    }
+    list
+}
+
+pub(super) struct Routes {
+    contacts: Vec<Contact>,
+    wires: Vec<(Id, Wire, Signal)>,
+}
+
+impl Routes {
+    pub fn new(project: &Project, geometry: &Geometry, camera: Camera) -> Self {
+        let contacts = contacts(project, geometry);
+        let wires = project
+            .connections
+            .iter()
+            .filter_map(|edge| {
+                let source = contacts
+                    .iter()
+                    .find(|c| c.node == edge.from && c.side == Side::Output(edge.port))?;
+                let dest = contacts.iter().find(|c| c.cable == Some(edge.id))?;
+                let fan_out = project
+                    .connections
+                    .iter()
+                    .any(|e| e.id != edge.id && e.from == edge.from && e.port == edge.port);
+                Some((
+                    edge.id,
+                    Wire::route(source.point, dest.point, geometry, camera, fan_out),
+                    source.signal,
+                ))
+            })
+            .collect();
+        Self { contacts, wires }
+    }
+
+    pub fn lines(&self, mut graph: El, s: &Workspace, camera: Camera) -> El {
+        let [width, height] = s.canvas.size.get();
+        let mut wire_layer = Shape::new();
+        for (id, wire, signal) in &self.wires {
+            let color = tint(s.project().connection_color(*id));
+            let selected = s.canvas.routing.inspected == Some(*id);
+            wire_layer = wire.draw(
+                wire_layer,
+                color,
+                *signal == Signal::Midi,
+                selected,
+                camera.zoom,
+            );
+            if !s.canvas.pan_tool {
+                let cable = *id;
+                let [x, y] = wire.middle;
+                let title = s.route_title(cable);
+                graph = graph.child(
+                    el().key(format!("wire-{id}"))
+                        .absolute(x - 11., y - 10.)
+                        .size(22., 20.)
+                        .role("button")
+                        .label(&title)
+                        .help(title)
+                        .cursor(Cursor::Pointer)
+                        .focusable(true)
+                        .radius(4.)
+                        .hover(color.alpha(0.12))
+                        .press_on_return()
+                        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                            tx.instant();
+                            s.inspect(Some(cable));
+                        }),
+                );
+            }
+        }
+        if let (Some((from, port)), Some(point)) =
+            (s.canvas.routing.pending, s.canvas.routing.pointer)
+            && let Some(source) = self
+                .contacts
+                .iter()
+                .find(|c| c.node == from && c.side == Side::Output(port))
+        {
+            wire_layer = wire_layer.line(
+                camera.screen(source.point),
+                point,
+                2.,
+                LineCap::Round,
+                rgb(ACCENT),
+            );
+        }
+        graph.child(canvas(wire_layer).absolute(0., 0.).size(width, height))
+    }
+
+    pub fn ports(&self, mut graph: El, s: &Workspace, camera: Camera) -> El {
+        for socket in &self.contacts {
+            graph = graph.child(socket.view(s, camera));
+        }
+        s.inspector(graph)
+    }
+}
+
+impl Workspace {
+    fn inspect(&mut self, cable: Option<Id>) {
+        self.canvas.routing = Routing {
+            inspected: cable,
+            ..Routing::default()
+        };
+        self.canvas.members.clear();
+        self.notice = None;
+    }
+
+    pub(super) fn select_route(&mut self, point: Point) {
+        let geometry = Geometry::new(self.project());
+        let routes = Routes::new(self.project(), &geometry, self.canvas.camera());
+        let hit = routes
+            .wires
+            .iter()
+            .map(|(id, wire, _)| (*id, wire.distance(point)))
+            .filter(|(_, d)| *d < 7.)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        self.inspect(hit.map(|(id, _)| id));
+    }
+
+    pub fn close_route(&mut self, key: &Key) -> bool {
+        if *key == Key::Escape
+            && (self.canvas.routing.pending.is_some() || self.canvas.routing.inspected.is_some())
+        {
+            self.inspect(None);
+            return true;
+        }
+        false
+    }
+
+    pub fn clean_routes(&mut self) {
+        let routes = &self.canvas.routing;
+        if routes
+            .pending
+            .is_some_and(|(id, _)| self.project().node(id).is_none())
+            || routes
+                .inspected
+                .is_some_and(|id| self.project().connection(id).is_none())
+        {
+            self.inspect(None);
+        }
+    }
+
+    fn press_contact(&mut self, contact: Contact) {
+        match contact.side {
+            Side::Output(port) => {
+                let next = (contact.node, port);
+                let changed = self.canvas.routing.pending != Some(next);
+                self.inspect(None);
+                self.canvas.routing.pending = changed.then_some(next);
+            }
+            Side::Input(input) => {
+                let Some((from, port)) = self.canvas.routing.pending else {
+                    if contact.cable.is_some() {
+                        self.inspect(contact.cable);
+                    } else {
+                        self.notice =
+                            Some("Choose an output, then click a compatible input.".into());
+                    }
+                    return;
+                };
+                let Some(source) = self.project().node(from) else {
+                    return;
+                };
+                let Some(dest) = self.project().node(contact.node) else {
+                    return;
+                };
+                let route = Connection::new(source, port, dest, input);
+                if self.apply(Command::Connect(route)) {
+                    self.inspect(None);
+                }
+            }
+        }
+    }
+
+    fn contact_drag(&mut self, contact: Contact, d: &mut Drag, tx: &mut Tx) {
+        tx.instant();
+        if d.cancelled() {
+            self.inspect(None);
+            return;
+        }
+        if d.phase == Phase::Down {
+            return;
+        }
+        if d.dx.hypot(d.dy) < 3. {
+            if d.phase == Phase::Up {
+                self.press_contact(contact);
+            }
+            return;
+        }
+        let Side::Output(port) = contact.side else {
+            return;
+        };
+        let [x, y] = d.window_point();
+        let point = [x, y - crate::layout::TOOLBAR];
+        self.canvas.routing = Routing {
+            pending: Some((contact.node, port)),
+            pointer: Some(point),
+            inspected: None,
+        };
+        if d.phase == Phase::Up {
+            self.canvas.routing.pointer = None;
+            let camera = self.canvas.camera();
+            let geometry = Geometry::new(self.project());
+            let hit = contacts(self.project(), &geometry).into_iter().find(|c| {
+                let [x, y] = camera.screen(c.point);
+                let [w, h] = c.dimensions(camera);
+                matches!(c.side, Side::Input(_))
+                    && (x - point[0]).abs() <= w / 2.
+                    && (y - point[1]).abs() <= h / 2.
+            });
+            if let Some(dest) = hit {
+                self.press_contact(dest);
+            }
+        }
+    }
+}

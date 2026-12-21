@@ -68,6 +68,7 @@ impl Workspace {
     fn after_revision(&mut self, previous: LoopRange) {
         self.notice = None;
         self.clean_members();
+        self.clean_routes();
         self.selected
             .retain(|id| self.session.project().placement(*id).is_some());
         let project = self.project();

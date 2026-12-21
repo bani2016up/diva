@@ -5,6 +5,7 @@ mod graph;
 mod groups;
 mod nodes;
 mod palette;
+mod routing;
 use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
@@ -65,6 +66,7 @@ pub struct Canvas {
     pan_start: Option<Camera>,
     members: Vec<diva_domain::Id>,
     palette: Option<palette::Palette>,
+    routing: routing::Routing,
 }
 
 impl Canvas {
@@ -212,6 +214,10 @@ impl Canvas {
             })
             .on_drag(|s: &mut Workspace, d, tx| {
                 if !s.canvas.pan_tool {
+                    if d.phase == Phase::Up && !d.cancelled() && d.dx.hypot(d.dy) < 3. {
+                        tx.instant();
+                        s.select_route([d.x, d.y]);
+                    }
                     return;
                 }
                 tx.instant();

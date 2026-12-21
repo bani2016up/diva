@@ -3,7 +3,7 @@
 use crate::{Workspace, ui::*};
 use rune::{Cursor, El, Key, KeyEvent, Phase, Tx, el, row};
 
-const TOOLBAR: f32 = 40.;
+pub const TOOLBAR: f32 = 40.;
 const TRANSPORT: f32 = 44.;
 
 #[derive(Default, Clone, Copy)]

@@ -302,3 +302,5 @@ fn modifiers(rt: &mut Runtime<Workspace>, mods: rune::Mods) {
     rt.physical_key_input_with_modifier(rune::PhysicalInput::Modifiers(mods), None, None, None);
     rt.frame(0.);
 }
+
+mod routing;
