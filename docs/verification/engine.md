@@ -326,6 +326,38 @@ A deadline comparison alone cannot establish uninterrupted audible playback.
 
 Night Drive's longest observed rewire preparation fell from 342.795 to 17.799 ms under the same debug profile.
 First Light had one 126.887 ms control-side stall. Its largest observed audio callback remained under 3 ms.
+
+### Fixed callback sizes at 48 kHz
+
+The real outputs supplied 512 frames. To test smaller blocks without reconfiguring hardware, a temporary release test drove the production
+`device::output::Output::render::<f32>` on a regular Rust test thread. No Core Audio stream, GUI or real-time scheduling was involved.
+The host was the same Mac14,9. The renderer and native library included the changes through `8ce614c`.
+
+The test reused the [device probe](../../crates/engine/examples/device_probe.rs) project loader, attenuation and percentile calculation.
+For each project under `dist/Examples` it sent Play at bar 13 into a preallocated stereo buffer.
+It rendered 196,608 frames without pacing, equivalent to 4.096 seconds of music, with a status poll every 1,536 frames.
+Three cases covered playback with analysis off, playback with all displays, and all displays with a note edit every 32 ms of song time.
+The 127 edits alternated the first note's velocity between 83 and 94. Each score update ran outside the measured callback.
+Analysis on and off produced identical non-silent stereo buffers for unedited playback in every trial. No analysis packets were skipped.
+
+Each row covers five repetitions of three cases. Times are microseconds. The p50 and p95 ranges show the minimum and maximum across those 15 runs.
+The last two repetitions also used `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` around each render call.
+The last two columns report the largest per-run CPU p95 and the largest single CPU duration in those six runs.
+
+| Song | Frames | Calls | Wall p50 | Wall p95 | Wall max | Over budget | CPU p95 | CPU max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Night Drive | 64 | 46,080 | 35.46–37.83 | 39.50–52.54 | 3,008.46 | 7 | 49.83 | 266.50 |
+| Night Drive | 128 | 23,040 | 62.17–68.79 | 73.04–310.62 | 7,710.83 | 5 | 87.42 | 270.54 |
+| Night Drive | 256 | 11,520 | 124.92–130.38 | 146.33–184.00 | 7,169.25 | 1 | 163.92 | 235.96 |
+| Night Drive | 512 | 5,760 | 249.17–268.04 | 286.33–399.58 | 1,276.96 | 0 | 343.00 | 867.25 |
+| First Light | 64 | 46,080 | 52.08–56.04 | 60.79–111.46 | 11,217.04 | 4 | 105.04 | 420.42 |
+| First Light | 128 | 23,040 | 87.42–89.79 | 104.54–156.29 | 2,171.79 | 0 | 131.29 | 396.75 |
+| First Light | 256 | 11,520 | 173.54–183.17 | 205.71–268.04 | 2,473.67 | 0 | 247.58 | 638.33 |
+| First Light | 512 | 5,760 | 347.21–396.08 | 398.25–842.50 | 25,349.29 | 3 | 482.17 | 1,136.67 |
+
+Elapsed time exceeded frames divided by 48,000 in 20 of 172,800 calls. None of the 69,120 paired thread CPU measurements exceeded that budget.
+The only elapsed overrun in the paired trials used 0.774 ms of thread CPU during 25.349 ms of wall time.
+The other 19 outliers lack CPU data. This offline experiment cannot establish device reliability at smaller buffer sizes.
 USB output, physical reconnect and changing the system default were not tried on this Mac.
 
 ## Deployment floor
