@@ -484,6 +484,9 @@ At 48 kHz, both stereo channels match a sample-by-sample reference ramp over 240
 The test changes tempo after 80 ramp frames and checks for Rust heap activity during both refresh and rendering.
 Other checks cover frozen audition, retargeting, reset, reordered band IDs and joining a moving curve at 44.1, 48 and 96 kHz.
 
+In EQ and Splitter, adding a curve 16 frames into a +9 dB edit preserves the remaining 224 frames of the original ramp.
+A populated curve still reaches its second point at frame 17.
+
 During audition in EQ and Splitter, releasing a 0 dB override starts a ramp toward −9 dB at the stationary playhead.
 Playback resumes after 80 frames. The remaining 160 frames reach +9 dB on the moving curve.
 Both channels match a sample-by-sample reference within 10⁻⁶, including the scheduled voice that joins the audition at playback.
@@ -505,6 +508,7 @@ The [transport tests](../../crates/engine/src/transport_tests.rs) check Instrume
 A point edit followed by an override before the next block still starts the ramp from the previously rendered curve.
 During audition, undoing an unheard edit after 80 ramp frames preserves the remaining 160 frames and the frozen playhead.
 Playback resumes after 0, 80 or 239 ramp frames. Each return to automation ends at the correct moving curve value.
+Adding a curve after 0 or 16 frames and undoing the link after 80 frames preserves the original 240-frame direct edit.
 
 ## Preview and source audibility
 

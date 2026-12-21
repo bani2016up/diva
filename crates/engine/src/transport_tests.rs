@@ -588,3 +588,36 @@ fn play_retargets_volume_and_send_returns_from_a_frozen_curve() {
         }
     }
 }
+
+#[test]
+fn adding_a_curve_and_undoing_it_preserves_direct_volume_and_send_edits() {
+    let (project, _, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        for elapsed in [0, 16] {
+            let mut session = Session::new(project.clone()).unwrap();
+            let mut player = Player::new(plan(&project));
+            player.play();
+            frames(&mut player, 16);
+            session.execute(Command::SetValue(target, -20.)).unwrap();
+            publish(&mut player, session.project());
+            let mut sound = frames(&mut player, elapsed);
+            session.execute(Command::AddCurve(target)).unwrap();
+            publish(&mut player, session.project());
+            sound.extend(frames(&mut player, 80 - elapsed));
+            assert!(session.undo());
+            publish(&mut player, session.project());
+            sound.extend(frames(&mut player, 161));
+            for (i, [level, _]) in sound.into_iter().enumerate() {
+                let expected = 1. - 0.9 * (i as f32 / 240.);
+                assert!(
+                    (level - expected).abs() < 1e-6,
+                    "{target:?} curve at {elapsed}, frame {i}: {level} vs {expected}"
+                );
+            }
+        }
+    }
+}

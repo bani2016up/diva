@@ -22,6 +22,7 @@ enum Source {
 #[derive(Clone, Copy)]
 struct GainOrigin {
     source: Source,
+    base_curve: bool,
     base: f64,
     level: f32,
     remaining: u64,
@@ -118,6 +119,11 @@ impl Lane {
             .unwrap_or_else(|| self.scheduled_gain(frame))
     }
 
+    // AddCurve creates a single point at time zero with the manual value.
+    fn is_base_curve(&self) -> bool {
+        self.points.as_slice() == [(0, self.base)]
+    }
+
     fn origin_at(&self, frame: u64, rendered: u64) -> GainOrigin {
         // Several scores can arrive before another sample is rendered. Every
         // change at this boundary must start from the same audible state.
@@ -130,6 +136,7 @@ impl Lane {
         };
         GainOrigin {
             source: self.source,
+            base_curve: self.is_base_curve(),
             base: self.base,
             level: self.gain(frame, rendered),
             remaining,
@@ -137,10 +144,15 @@ impl Lane {
     }
 
     fn transition_from(&mut self, origin: GainOrigin, window: Window, rate: u32) {
-        let duration = if self.source == origin.source && self.base == origin.base {
-            // Tempo changes can move the endpoint in song time.
+        // Linking the dial at its current value or undoing that link keeps
+        // the direct edit's original deadline. Other points stay scheduled.
+        let linked = origin.source == Source::Manual && self.is_base_curve();
+        let unlinked = origin.base_curve && self.source == Source::Manual;
+        let duration = if self.base == origin.base
+            && (self.source == origin.source || linked || unlinked)
+        {
             origin.remaining
-        } else if self.source != Source::Automated || origin.source == Source::Override {
+        } else if self.source != Source::Automated || origin.source == Source::Override || linked {
             (u64::from(rate) * 5 + 500) / 1000
         } else {
             0

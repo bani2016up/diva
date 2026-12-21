@@ -1138,3 +1138,71 @@ fn play_during_eq_band_release_retargets_the_remaining_ramp() {
 fn play_during_splitter_band_release_retargets_the_remaining_ramp() {
     check_play_during_band_release(NodeKind::Splitter);
 }
+
+fn check_add_curve_during_band_edit(kind: NodeKind) {
+    use crate::{live_tests::no_heap, render::Player};
+    let (project, _, frequency) = shelf_project(kind, true, 20., 0.);
+    let fx = project.node(frequency.owner()).unwrap();
+    let gain = Target::Band(fx.id, fx.bands[0].id, Param::Gain);
+    let render = |add_curve| {
+        let mut session = Session::new(project.clone()).unwrap();
+        let mut live = Player::new(plan(&project));
+        live.play();
+        let mut sound = [[0.; 2]; 257];
+        live.render(&mut sound[..16], &mut ()).unwrap();
+        session.execute(Command::SetValue(gain, 9.)).unwrap();
+        let mut direct = Score::new(session.project(), 48_000, None).unwrap();
+        live.refresh(&mut direct).unwrap();
+        live.render(&mut sound[16..32], &mut ()).unwrap();
+        if add_curve {
+            session.execute(Command::AddCurve(gain)).unwrap();
+            let mut curve = Score::new(session.project(), 48_000, None).unwrap();
+            no_heap(|| live.refresh(&mut curve).unwrap());
+        }
+        no_heap(|| live.render(&mut sound[32..], &mut ()).unwrap());
+        sound
+    };
+    for (i, (actual, expected)) in render(true).into_iter().zip(render(false)).enumerate() {
+        for channel in 0..2 {
+            assert!(
+                (actual[channel] - expected[channel]).abs() < 1e-6,
+                "{kind:?} frame {i}: {actual:?} vs {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn adding_a_curve_during_an_eq_band_edit_preserves_the_remaining_ramp() {
+    check_add_curve_during_band_edit(NodeKind::Effect(Effect::Eq));
+}
+
+#[test]
+fn adding_a_curve_during_a_splitter_band_edit_preserves_the_remaining_ramp() {
+    check_add_curve_during_band_edit(NodeKind::Splitter);
+}
+
+#[test]
+fn linking_a_populated_band_curve_keeps_scheduled_points_at_their_frames() {
+    use crate::dsp::EffectValues;
+    let (mut project, _, frequency) = shelf_project(NodeKind::Effect(Effect::Eq), true, 20., 0.);
+    let id = frequency.owner();
+    let gain = Target::Band(id, project.node(id).unwrap().bands[0].id, Param::Gain);
+    let clock = Clock::new(&project, 48_000).unwrap();
+    let compile = |p: &Project| Parameters::node(p, p.node(id).unwrap(), clock).unwrap();
+    let original = compile(&project);
+    node_mut(&mut project, id).bands[0]
+        .controls
+        .insert(Param::Gain, 9.);
+    let mut manual = compile(&project);
+    manual.transition(&original, 0, Window::running(0, 0), 48_000);
+    automation(
+        &mut project,
+        gain,
+        &[(Time::ZERO, 9.), (Time::new(17, 96_000), -9.)],
+    );
+    let mut linked = compile(&project);
+    let window = Window::running(16, 0);
+    linked.transition(&manual, 16, window, 48_000);
+    assert_eq!(linked.effect_values(window, 1).band(0, Param::Gain), -9.);
+}
