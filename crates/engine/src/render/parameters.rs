@@ -136,8 +136,7 @@ impl Lane {
         }
     }
 
-    fn transition_from(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
-        let origin = old.origin_at(from, window.rendered);
+    fn transition_from(&mut self, origin: GainOrigin, window: Window, rate: u32) {
         let duration = if self.source == origin.source && self.base == origin.base {
             // Tempo changes can move the endpoint in song time.
             origin.remaining
@@ -241,7 +240,8 @@ impl Parameters {
     pub fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         for lane in &mut self.lanes {
             if is_ramped_gain(lane.key) {
-                lane.transition_from(old.get(lane.key), from, window, rate);
+                let origin = old.get(lane.key).origin_at(from, window.rendered);
+                lane.transition_from(origin, window, rate);
             }
         }
         // Plan::refresh requires the same band identities. Structural edits
@@ -252,6 +252,19 @@ impl Parameters {
             }
         }
     }
+
+    pub fn resume_gains(&mut self, window: Window, rate: u32) {
+        for lane in &mut self.lanes {
+            if lane.source == Source::Automated && lane.ramped_gain(window.rendered).is_some() {
+                let origin = lane.origin_at(window.start, window.rendered);
+                lane.transition_from(origin, window, rate);
+            }
+        }
+        for band in &mut self.bands {
+            band.resume_gains(window, rate);
+        }
+    }
+
     pub fn reset(&mut self) {
         for lane in &mut self.lanes {
             lane.transition = None;

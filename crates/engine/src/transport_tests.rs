@@ -549,3 +549,42 @@ fn muted_automation_ends_audition_at_the_exact_sample_and_keeps_other_voices() {
     );
     assert!(player.playing);
 }
+
+#[test]
+fn play_retargets_volume_and_send_returns_from_a_frozen_curve() {
+    let (project, osc, instrument) = reference();
+    for target in [
+        Target::Node(instrument, Param::Volume),
+        Target::Connection(project.connections[1].id, Param::Send),
+        Target::Node(project.master().id, Param::Volume),
+    ] {
+        for elapsed in [0, 80, 239] {
+            let remaining = 240 - elapsed;
+            let mut p = project.clone();
+            automation(
+                &mut p,
+                target,
+                &[
+                    (Time::ZERO, -20.),
+                    (Time::new(remaining as i64, 96_000), 0.),
+                ],
+            );
+            p.curves[0].override_value = Some(0.);
+            let mut player = Player::new(plan(&p));
+            player.audition(osc, 60, 100);
+            frames(&mut player, 16);
+            p.curves[0].override_value = None;
+            publish(&mut player, &p);
+            frames(&mut player, elapsed);
+            crate::live_tests::no_heap(|| player.play());
+            let start = 1. - 0.9 * (elapsed as f32 / 240.);
+            for (i, [level, _]) in frames(&mut player, remaining + 1).into_iter().enumerate() {
+                let expected = start + (1. - start) * (i as f32 / remaining as f32);
+                assert!(
+                    (level - expected).abs() < 1e-6,
+                    "{target:?} after {elapsed} frames, {i}: {level} vs {expected}"
+                );
+            }
+        }
+    }
+}

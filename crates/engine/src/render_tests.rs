@@ -1074,3 +1074,67 @@ fn band_gain_release_joins_the_running_curve_at_the_device_rate() {
         }
     }
 }
+
+fn check_play_during_band_release(kind: NodeKind) {
+    use crate::{live_tests::no_heap, render::Player};
+    let (mut project, _, frequency) = shelf_project(kind, true, 20., 0.);
+    let fx = project.node(frequency.owner()).unwrap();
+    let gain = Target::Band(fx.id, fx.bands[0].id, Param::Gain);
+    let at = |frame| Time::new(frame, 96_000);
+    automation(&mut project, gain, &[(at(0), -9.), (at(160), 9.)]);
+    project.curves[0].override_value = Some(0.);
+    let mut live = Player::new(plan(&project));
+    live.audition(project.connections[0].from, 61, 100);
+    let mut actual = [[0.; 2]; 257];
+    live.render(&mut actual[..16], &mut ()).unwrap();
+    project.curves[0].override_value = None;
+    let mut released = Score::new(&project, 48_000, None).unwrap();
+    no_heap(|| {
+        live.refresh(&mut released).unwrap();
+        live.render(&mut actual[16..96], &mut ()).unwrap();
+        assert_eq!(live.cursor, 0);
+        live.play();
+        live.render(&mut actual[96..], &mut ()).unwrap();
+    });
+
+    // Match the audition voice and the additional scheduled voice at Play.
+    // The first 80 frames head toward -9 dB, then 160 frames reach +9 dB.
+    project.patterns[0]
+        .notes
+        .push(Note::new(61, at(96), Time::new(1, 4), 100));
+    let middle = 1. + (amplitude(-9.) - 1.) * (80. / 240.);
+    let points: Vec<_> = (0..=240)
+        .map(|i| {
+            let level = if i < 80 {
+                1. + (amplitude(-9.) - 1.) * (i as f32 / 240.)
+            } else {
+                middle + (amplitude(9.) - middle) * ((i - 80) as f32 / 160.)
+            };
+            (at(16 + i), (20. * f64::from(level).log10()).min(9.))
+        })
+        .collect();
+    project.curves.clear();
+    automation(&mut project, gain, &points);
+    let mut reference = Player::new(plan(&project));
+    reference.play();
+    let mut expected = [[0.; 2]; 257];
+    reference.render(&mut expected, &mut ()).unwrap();
+    for (i, (frame, reference)) in actual.into_iter().zip(expected).enumerate() {
+        for channel in 0..2 {
+            assert!(
+                (frame[channel] - reference[channel]).abs() < 1e-6,
+                "{kind:?} frame {i}: {frame:?} vs {reference:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn play_during_eq_band_release_retargets_the_remaining_ramp() {
+    check_play_during_band_release(NodeKind::Effect(Effect::Eq));
+}
+
+#[test]
+fn play_during_splitter_band_release_retargets_the_remaining_ramp() {
+    check_play_during_band_release(NodeKind::Splitter);
+}

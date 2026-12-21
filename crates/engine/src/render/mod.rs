@@ -265,6 +265,16 @@ impl Plan {
         }
     }
 
+    fn resume_gains(&mut self, mut window: Window) {
+        window.rendered = self.rendered;
+        for op in &mut self.score.ops {
+            op.controls.resume_gains(window, self.score.rate);
+            for route in &mut op.incoming {
+                route.parameters.resume_gains(window, self.score.rate);
+            }
+        }
+    }
+
     fn release(&mut self) {
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             if let (Stage::Instrument(Some(synth)), Some(part)) = (&mut state.stage, &mut op.part) {

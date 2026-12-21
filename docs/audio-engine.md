@@ -119,6 +119,9 @@ Undo followed by Redo between blocks can therefore restore an uninterrupted curv
 
 When a band Gain edit or override release takes effect, a 5 ms linear amplitude ramp starts from the current level.
 The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.
+
+During paused audition a return to automation targets the curve value at the stationary playhead.
+Resuming playback without seeking retargets the remaining ramp to the curve value at its end frame in the moving song.
 At the endpoint the shelf reads the exact scheduled dB value. Frequency and the original High shelf control keep their existing timing.
 
 The synthetic Splitter comparison uses the selected effect, bypass, its fixed controls, ordered band IDs and values, and both direct send gains.
