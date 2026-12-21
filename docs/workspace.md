@@ -51,22 +51,22 @@ Press **Esc** to cancel a move. A completed move is one **⌘Z** step.
 
 ## Canvas grid and node alignment
 
-The native editor always snaps to the dots. You can turn alignment with other nodes on or off.
+The native editor snaps to dots and the halfway positions between them. You can turn alignment with other nodes on or off.
 See the [implementation and checks](delivery.md#native-canvas-grid) for the snapping rules.
 
 ### Fixed grid
 
 One cell measures **24 × 24 canvas units** at every zoom level. The grid starts at the canvas origin `(0, 0)`.
-All four corners of a node frame land on grid points, including during a drag.
-The top-left coordinates, width and height are multiples of 24. Coordinates can be negative. Dimensions must be positive.
+Positions advance by **12 units** on each axis, including during a drag. Coordinates can be negative.
+Frame widths and heights remain positive multiples of 24.
 Ports, borders and invisible hit areas do not extend the frame used for snapping.
 
 | Action | Result |
 | --- | --- |
 | Place a node at the pointer | Put the frame center as close to the pointer as visibility and clearance allow. |
 | Add a node automatically | Check the final grid position and size against existing nodes and groups. |
-| Drag a node | Keep the original grab offset. Move in whole cells and commit the preview on release. |
-| Move a group | Apply one whole-cell offset to all members. Resizing the group still changes only its padding. |
+| Drag a node | Keep the original grab offset. Move in half-cell steps and commit the preview on release. |
+| Move a group | Apply the same half-cell steps to all members. Resizing the group still changes only its padding. |
 | Connect or disconnect an input | Keep the top-left corner fixed. Master and Blender grow or shrink in whole rows as needed. |
 | Pan, zoom or use Fit | Move only the camera. Dot centers are 24 screen points apart at 100% and 48 at 200%. |
 
@@ -78,7 +78,7 @@ See [opening existing projects](project.md#canvas-positions) for older layouts.
 
 **View → Snap to nodes** is on by default and applies across projects.
 Hold **Control** during a drag to suspend alignment. Release it to resume. The fixed grid stays active throughout.
-Near the midpoint between dots, the editor favors a position that aligns with another node.
+Near the midpoint between two possible positions, the editor favors one that aligns with another node.
 
 ![Delay snaps between EQ and Reverb. The red line joins their centers. Each gap is three cells, or 72 canvas units.](canvas-grid.svg)
 
@@ -88,8 +88,9 @@ Near the midpoint between dots, the editor favors a position that aligns with an
   The guides disappear when the match breaks, you hold Control or the drag ends.
 - A moving group aligns by the combined bounds of its members. Only stationary nodes serve as targets.
 
-**The grid takes precedence.** A seven-cell frame and an eight-cell frame need a half-cell offset to share a center on that axis.
-Skip that match and its guide. Their edges can still align. Two seven-cell frames can share a center between dots.
+**Straight MIDI connections.** An Oscillator is 13 cells tall and an Instrument is eight cells tall.
+Place the Instrument 60 units below the Oscillator, measured from their top edges.
+Their centered ports share the same height, so the cable runs horizontally when the path is clear.
 
 ## Editing by zooming
 

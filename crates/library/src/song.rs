@@ -44,8 +44,8 @@ impl<'a> Song<'a> {
         let (patch, assets) = self
             .files
             .collect(&sound.sfz, &sound.name, &sound.version)?;
-        let source = self.node(NodeKind::Oscillator, names.0, 0., center - 155.);
-        let voice = self.node(NodeKind::Instrument, names.1, 616., center - 90.);
+        let source = self.node(NodeKind::Oscillator, names.0, 0., center - 156.);
+        let voice = self.node(NodeKind::Instrument, names.1, 616., center - 96.);
         self.edits.push(Command::SetPatch(voice.id, patch, assets));
         self.set(&voice, Param::Attack, envelope[0]);
         self.set(&voice, Param::Release, envelope[1]);

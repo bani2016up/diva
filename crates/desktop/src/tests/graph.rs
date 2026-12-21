@@ -55,7 +55,7 @@ fn add_menu_places_every_supported_kind_without_covering_another_node() {
         click(&mut rt, &format!("add-{key}"));
         let node = rt.state.project().nodes.last().unwrap();
         assert_eq!(node.kind, kind);
-        assert_eq!((node.x % 24., node.y % 24.), (0., 0.));
+        assert_eq!((node.x % 12., node.y % 12.), (0., 0.));
     }
     let p = rt.state.project();
     assert_eq!(p.placements.len(), 2);
@@ -116,7 +116,7 @@ fn drag_preview_and_escape_leave_the_committed_node_and_camera_intact() {
     rt.pointer_move(x + 54., y + 18.);
     rt.frame(0.);
     assert_eq!(rt.state.session.project().node(id).unwrap().x, 96.);
-    let expected = 96. + f64::from((54. / start.zoom / 24.).round() * 24.);
+    let expected = 96. + f64::from((54. / start.zoom / 12.).round() * 12.);
     assert!((rt.state.project().node(id).unwrap().x - expected).abs() < 0.01);
     assert_eq!(rt.state.canvas.camera(), start);
     key_event_escape(&mut rt);

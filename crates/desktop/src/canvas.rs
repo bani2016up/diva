@@ -282,7 +282,7 @@ fn grid(layout: Layout, camera: Camera) -> El {
                 #[cfg(test)]
                 crate::tests::retained::GRID.set(crate::tests::retained::GRID.get() + 1);
                 let mut shape = Shape::new();
-                let dot = rgb(0x212226);
+                let dot = rgb(0x303238);
                 let mut x = 0.;
                 while x < w + step {
                     let mut y = 0.;

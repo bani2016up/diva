@@ -3,7 +3,7 @@
 
 use super::{
     Camera, Geometry, Rect,
-    geometry::{CELL, nearest},
+    geometry::{STEP, nearest},
 };
 use crate::{
     Workspace,
@@ -55,13 +55,13 @@ impl Movement {
         if !enabled || self.targets.is_empty() {
             return base;
         }
-        // Each cell already owns half a step on either side. Extend that
-        // interval for an aligned cell without swallowing its neighbor at Fit.
-        let tolerance = (MAGNET_POINTS / zoom).min(CELL / 4.);
+        // Each position already owns half a step on either side. Extend that
+        // interval for an aligned position without swallowing its neighbor at Fit.
+        let tolerance = (MAGNET_POINTS / zoom).min(STEP / 4.);
         let options = |axis: usize| {
             let error = travel[axis] - base[axis];
-            let other = (error.abs() >= CELL / 2. - tolerance)
-                .then_some(base[axis] + CELL * error.signum());
+            let other = (error.abs() >= STEP / 2. - tolerance)
+                .then_some(base[axis] + STEP * error.signum());
             std::iter::once(base[axis]).chain(other)
         };
         let mut best = base;

@@ -19,8 +19,8 @@ fn shift_a(rt: &mut Runtime<Workspace>) {
 fn assert_center(rt: &Runtime<Workspace>, x: f32, y: f32) {
     let node = rt.state.project().nodes.last().unwrap();
     let [l, t, w, h] = rt.presented(&format!("node-{}", node.id)).unwrap().0;
-    let half_step = 12. * rt.state.canvas.camera().zoom;
-    assert_eq!((node.x % 24., node.y % 24.), (0., 0.));
+    let half_step = 6. * rt.state.canvas.camera().zoom;
+    assert_eq!((node.x % 12., node.y % 12.), (0., 0.));
     assert!(
         (l + w / 2. - x).abs() <= half_step + 0.01,
         "left={l}, width={w}, target={x}"
@@ -85,8 +85,8 @@ fn shift_a_captures_the_pointer_after_zoom_and_pan_not_the_menu_item_location() 
     assert_eq!(p.nodes[1].kind, NodeKind::Effect(Effect::Reverb));
     assert!(p.patterns.is_empty() && p.placements.is_empty());
     let [wx, wy] = camera.world([442., 256. - crate::layout::TOOLBAR]);
-    assert_eq!(p.nodes[1].x, f64::from(((wx - 84.) / 24.).round() * 24.));
-    assert_eq!(p.nodes[1].y, f64::from(((wy - 84.) / 24.).round() * 24.));
+    assert_eq!(p.nodes[1].x, f64::from(((wx - 84.) / 12.).round() * 12.));
+    assert_eq!(p.nodes[1].y, f64::from(((wy - 84.) / 12.).round() * 12.));
     assert_eq!(rt.state.canvas.camera(), camera);
     assert_center(&rt, 442., 256.);
 }
@@ -135,7 +135,7 @@ fn toolbar_exposes_the_shortcut_and_keeps_automatic_placement_after_dismissal() 
     click(&mut rt, "add");
     click(&mut rt, "add-inst");
     assert!(rt.state.canvas.manual.is_none());
-    assert_eq!(rt.state.project().nodes[1].x, 888.);
+    assert_eq!(rt.state.project().nodes[1].x, 900.);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_nearby_node_uses_the_nearest_free_edge_instead_of_covering_master() {
     click(&mut rt, "add-inst");
     let id = rt.state.project().nodes[1].id;
     let [u, v, w, k] = rt.presented(&format!("node-{id}")).unwrap().0;
-    assert!((x - (u + w) - 24. * rt.state.canvas.camera().zoom).abs() < 0.05);
+    assert!((x - (u + w) - 12. * rt.state.canvas.camera().zoom).abs() < 0.05);
     assert!((v + k / 2. - y - h / 2.).abs() < 1.);
 }
 
@@ -207,7 +207,7 @@ fn an_oversized_oscillator_keeps_its_header_reachable_without_a_camera_jump() {
     let id = rt.state.project().nodes[1].id;
     let [x, y, w, h] = rt.presented(&format!("node-{id}")).unwrap().0;
     assert!(w > 1512. && h > 643.);
-    let step = 24. * camera.zoom;
+    let step = 12. * camera.zoom;
     assert!((8.0..8. + step).contains(&x) && (48.0..48. + step).contains(&y));
     assert_eq!(rt.state.canvas.camera(), camera);
 }
@@ -531,7 +531,7 @@ fn compact_insertion_uses_the_nearest_space_below_one_node_and_left_of_another()
     shift_a(&mut rt);
     key(&mut rt, Key::Enter, Mods::NONE);
     let [x, y, w, h] = bounds(&rt, 2);
-    let gap = crate::canvas::geometry::CELL * camera.zoom;
+    let gap = crate::canvas::geometry::STEP * camera.zoom;
     assert!((master_x - (x + w) - gap).abs() < 0.1, "x={x}");
     assert!((y - (first_y + first_h) - gap).abs() < 0.1, "y={y}");
     let [_, top, _, height] = rt.presented("canvas").unwrap().0;
@@ -560,7 +560,7 @@ fn an_extreme_zoom_in_a_short_window_keeps_a_grabbable_title_for_fit() {
         key(&mut rt, Key::Enter, Mods::NONE);
         assert_eq!(rt.state.canvas.camera(), camera);
         let osc = &rt.state.project().nodes[1];
-        assert_eq!(osc.y.rem_euclid(24.), 0.);
+        assert_eq!(osc.y.rem_euclid(12.), 0.);
         let title = format!("header-{}", osc.id);
         let [x, y, w, h] = rt
             .elements()

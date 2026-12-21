@@ -63,13 +63,13 @@ fn move_resize_rename_and_ungroup_keep_routing_and_relative_positions() {
     let menu = format!("group-menu-{id}");
     let zoom = rt.state.canvas.camera().zoom;
     drag(&mut rt, &header, 32., -21., true);
-    assert_eq!(rt.state.project().node(a).unwrap().x, 1032.);
+    assert_eq!(rt.state.project().node(a).unwrap().x, 1020.);
     drag(&mut rt, &header, 32., -21., false);
     let p = rt.state.project();
     let x = p.node(a).unwrap().x;
-    assert_eq!(x, 1032. + f64::from((32. / zoom / 24.).round() * 24.));
-    assert_eq!(p.node(b).unwrap().x - x, 408.);
-    assert_eq!(p.node(b).unwrap().y - p.node(a).unwrap().y, 48.);
+    assert_eq!(x, 1020. + f64::from((32. / zoom / 12.).round() * 12.));
+    assert_eq!(p.node(b).unwrap().x - x, 420.);
+    assert_eq!(p.node(b).unwrap().y - p.node(a).unwrap().y, 24.);
     assert_eq!(rt.state.session.revision(), 1);
     drag(&mut rt, &handle, 65., 25., false);
     let g = rt.state.project().group(id).unwrap();

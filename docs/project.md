@@ -69,8 +69,8 @@ The [canvas grid](workspace.md#canvas-grid-and-node-alignment) keeps schema vers
 Store the top-left corner in the existing `x` and `y` fields in canvas units. Derive frame dimensions from node kind and input count.
 The **Snap to nodes** preference stays on the Mac. Guides belong only to the current gesture.
 
-When opening a validated project, round each coordinate to the nearest grid point before starting the editor session.
-An exact half step rounds away from zero. The initial layout is clean and has no undo entries.
+When opening a validated project, round each coordinate to the nearest multiple of 12 before starting the editor session.
+A tie at six units rounds away from zero. The initial layout is clean and has no undo entries.
 Only a manual save writes the adjusted positions. Reopening that save preserves every coordinate.
 Closely spaced frames may overlap after rounding. Keep the original node order, groups, routing and musical data.
 

@@ -86,7 +86,8 @@ fn dragging_or_cancelling_the_second_title_press_never_frames_the_node() {
         rt.pointer_up(x + delta.0, y + delta.1);
         rt.frame(0.);
         assert_eq!(rt.state.canvas.camera(), camera, "{delta:?}");
-        assert_eq!(rt.state.session.can_undo(), delta == (42., 33.));
+        // At 50% the midpoint to the next position is three screen points.
+        assert_eq!(rt.state.session.can_undo(), delta.0 >= 3.);
     }
 }
 
@@ -123,7 +124,7 @@ fn the_scaled_right_and_bottom_margins_move_a_focused_oscillator() {
         rt.pointer_up(u - 26., v - 18.);
         rt.frame(0.);
         assert!(
-            (bounds(&rt, id)[0] - x + 24. * zoom).abs() < 0.05,
+            (bounds(&rt, id)[0] - x + 12. * zoom).abs() < 0.05,
             "miss at {u},{v}"
         );
         click(&mut rt, "undo");
@@ -197,8 +198,8 @@ fn drag_the_free_title_all_four_edges_and_corners_at_overview_and_working_scales
             rt.pointer_move(u + 32., v - 21.);
             rt.frame(0.);
             let [a, b, _, _] = bounds(&rt, id);
-            let dx = (32. / zoom / 24.).round() * 24.;
-            let dy = (-21. / zoom / 24.).round() * 24.;
+            let dx = (32. / zoom / 12.).round() * 12.;
+            let dy = (-21. / zoom / 12.).round() * 12.;
             assert!((a - x - dx * zoom).abs() < 0.05 && (b - y - dy * zoom).abs() < 0.05);
             assert_eq!(rt.state.session.project().node(id).unwrap().x, 0.);
             rt.pointer_up(u + 32., v - 21.);
@@ -236,9 +237,11 @@ fn a_three_point_threshold_uses_window_distance_independently_of_canvas_zoom() {
         assert!(rt.state.preview.is_some());
         rt.pointer_up(u + 3., v);
         rt.frame(0.);
-        assert_eq!(rt.state.session.revision(), 0);
+        let moved = 3. / zoom >= 6.;
+        assert_eq!(rt.state.session.revision(), u64::from(moved));
         assert_eq!(rt.state.canvas.camera(), camera);
-        assert_eq!(bounds(&rt, id)[0], x);
+        let dx = if moved { 12. * zoom } else { 0. };
+        assert!((bounds(&rt, id)[0] - x - dx).abs() < 0.05);
     }
 }
 
@@ -267,7 +270,7 @@ fn a_grouped_node_edge_moves_only_that_node_and_pan_still_takes_precedence() {
     let after = rt.state.project();
     assert_eq!(
         after.node(id).unwrap().x,
-        f64::from((48. / camera.zoom / 24.).round() * 24.)
+        f64::from((48. / camera.zoom / 12.).round() * 12.)
     );
     assert_eq!(after.node(other), p.node(other));
     assert_eq!(after.groups, p.groups);
@@ -314,7 +317,7 @@ fn a_header_drag_stays_captured_across_controls_and_commits_one_reversible_move(
     rt.pointer_up(930., 520.);
     rt.frame(0.);
     let moved = bounds(&rt, id);
-    let step = 24. * camera.zoom;
+    let step = 12. * camera.zoom;
     assert!((moved[0] - a - ((930. - x) / step).round() * step).abs() < 0.05);
     assert!((moved[1] - b - ((520. - y) / step).round() * step).abs() < 0.05);
     assert_eq!(rt.state.session.revision(), 1);

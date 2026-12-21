@@ -17,6 +17,24 @@ fn connect(rt: &mut Runtime<Workspace>, source: Id, port: Port, dest: Id, index:
 }
 
 #[test]
+fn a_half_cell_move_aligns_oscillator_and_instrument_ports() {
+    let (mut rt, osc, inst, _) = oscillator_fixture();
+    connect(&mut rt, osc, Port::Out, inst, 0);
+    let output = format!("out-{osc}-Out");
+    let input = format!("in-{inst}-0");
+    let difference =
+        |rt: &Runtime<Workspace>| rt.find(&input).unwrap().1 - rt.find(&output).unwrap().1;
+    let delta = difference(&rt);
+    assert!((delta - 12. * rt.state.canvas.camera().zoom).abs() < 0.05);
+    drag(&mut rt, &format!("header-{inst}"), 0., -delta, false);
+    assert!(difference(&rt).abs() < 0.05);
+    click(&mut rt, "undo");
+    assert_eq!(difference(&rt), delta);
+    click(&mut rt, "redo");
+    assert!(difference(&rt).abs() < 0.05);
+}
+
+#[test]
 fn pending_ports_recover_from_a_type_mismatch_and_cancel_before_camera_escape() {
     let (mut rt, osc, inst, master) = oscillator_fixture();
     let source = format!("out-{osc}-Out");

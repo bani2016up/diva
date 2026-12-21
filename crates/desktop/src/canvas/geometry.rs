@@ -4,23 +4,26 @@ use super::Camera;
 use diva_domain::{Effect, Group, Id, Node, NodeKind, Project};
 use std::collections::BTreeMap;
 
+// The dots and frame extents use whole cells. Half steps let the centers
+// of odd- and even-height frames share a row without moving their ports.
 pub(super) const CELL: f32 = 24.;
+pub(super) const STEP: f32 = CELL / 2.;
 
 pub(super) fn nearest(value: f32) -> f32 {
-    (value / CELL).round() * CELL
+    (value / STEP).round() * STEP
 }
 
 pub(super) fn ceil(value: f32) -> f32 {
-    (value / CELL).ceil() * CELL
+    (value / STEP).ceil() * STEP
 }
 
 pub(super) fn floor(value: f32) -> f32 {
-    (value / CELL).floor() * CELL
+    (value / STEP).floor() * STEP
 }
 
 // Keep the manifest's precision until the editor has established its initial revision.
 pub(crate) fn align_positions(project: &mut Project) {
-    let step = f64::from(CELL);
+    let step = f64::from(STEP);
     for node in &mut project.nodes {
         node.x = (node.x / step).round() * step;
         node.y = (node.y / step).round() * step;
@@ -59,11 +62,12 @@ impl Rect {
             NodeKind::Splitter => (324., 196.),
             NodeKind::Blender => (202., 196. + 42. * inputs.saturating_sub(2) as f32),
         };
+        let extent = |value: f32| (value / CELL).ceil() * CELL;
         Self {
             x: node.x as f32,
             y: node.y as f32,
-            w: ceil(w),
-            h: ceil(h),
+            w: extent(w),
+            h: extent(h),
         }
     }
 
@@ -216,8 +220,17 @@ mod tests {
             let ws = crate::Workspace::demo(name);
             assert_eq!(ws.project().name, name, "{:?}", ws.notice);
             let geometry = Geometry::new(ws.project());
+            for edge in &ws.project().connections {
+                if ws.project().node(edge.from).unwrap().kind == NodeKind::Oscillator
+                    && ws.project().node(edge.to).unwrap().kind == NodeKind::Instrument
+                {
+                    let a = geometry.nodes[&edge.from];
+                    let b = geometry.nodes[&edge.to];
+                    assert_eq!(a.y + a.h / 2., b.y + b.h / 2., "{name} MIDI ports");
+                }
+            }
             for (i, a) in geometry.nodes.values().enumerate() {
-                assert!([a.x, a.y, a.w, a.h].iter().all(|v| v % 24. == 0.));
+                assert_eq!([a.x % 12., a.y % 12., a.w % 24., a.h % 24.], [0.; 4]);
                 for b in geometry.nodes.values().take(i) {
                     assert!(
                         a.x + a.w <= b.x

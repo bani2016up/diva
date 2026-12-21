@@ -22,7 +22,7 @@ To add a node, right-click an empty spot on the canvas or press **Shift+A**. Cho
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
 
-Node positions and sizes follow a [24-unit grid](docs/workspace.md#canvas-grid-and-node-alignment) at every zoom.
+Nodes move in 12-unit steps, halfway between dots on the [24-unit grid](docs/workspace.md#canvas-grid-and-node-alignment).
 **View → Snap to nodes** aligns edges, centers and equal gaps. Hold **Control** during a drag to use only the grid.
 
 For a fuller arrangement, choose **First Light** from the Project menu.

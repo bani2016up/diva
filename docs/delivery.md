@@ -58,7 +58,8 @@ The [project contract](project.md#canvas-positions) covers existing positions. T
 
 1. **Grid and frames.** [Geometry](../crates/desktop/src/canvas/geometry.rs) rounds each frame up to whole cells after counting inputs.
    Ports, cables, hit testing, group bounds and Fit share these rectangles.
-   The [canvas](../crates/desktop/src/canvas.rs) centers dots on transformed grid points and caches the pattern across pans.
+   The [canvas](../crates/desktop/src/canvas.rs) paints dots every 24 units at working zoom and caches the pattern across pans.
+   Placement, drags and opening a project use 12-unit steps. Both examples align each Oscillator output with its Instrument input.
    When dots would fall less than 15 screen points apart, the canvas doubles the visible spacing until the dots are legible.
 2. **Initial layout.** [Workspace::for_project](../crates/desktop/src/main.rs) rounds coordinates before creating the session for a blank project, an example or an opened file.
    In [Night Drive](../crates/library/src/night_drive.rs), Delay at y = 24 and Reverb at y = 216 leave one cell between their 168-unit frames.
@@ -68,7 +69,7 @@ The [project contract](project.md#canvas-positions) covers existing positions. T
 4. **Drag.** [Node](../crates/desktop/src/canvas/graph.rs) and [group](../crates/desktop/src/canvas/groups.rs) drags use total pointer travel and the initial zoom.
    [Movement](../crates/desktop/src/canvas/alignment.rs) captures the committed frames once and excludes moving nodes.
    [Workspace::gesture](../crates/desktop/src/editor.rs) previews and commits the same resolved command.
-5. **Alignment.** The solver considers the nearest cell and at most one neighbor per axis.
+5. **Alignment.** The solver considers the nearest half-cell position and at most one neighbor per axis.
    It favors matches on both axes, then the shorter move from the pointer target, then the lower target ID.
    The overlay draws only matches satisfied by the preview. Control changes take effect even with the pointer still.
    [Local preferences](../crates/desktop/src/audio/output.rs) default to enabled when an older settings file omits `snapToNodes`.
@@ -79,8 +80,8 @@ The interaction follows Figma Design's [Snap to objects](https://help.figma.com/
 and [equal spacing guides](https://www.figma.com/blog/figmatip-roundup-5-0/).
 [FigCraft's independent measurements](https://github.com/storytold/figcraft/blob/main/docs/ui-parity.md) place Figma's object threshold between 4.4 and 4.6 screen pixels at 100% and 200%.
 
-Diva always keeps the frame on the grid. An aligned cell can attract a drag up to **4.5 screen points beyond the midpoint** between cells.
-The extension is capped at one quarter of a cell so each neighboring position remains reachable at Fit.
+Diva always keeps the frame on the grid. An aligned position can attract a drag up to **4.5 screen points beyond the midpoint** between positions.
+The extension is capped at one quarter of the 12-unit step so each neighboring position remains reachable at Fit.
 This is Diva's adaptation of the measured tolerance. Direct side-by-side testing of Figma's tie-breaking and guide appearance remains open.
 
 ![Rune preview of Delay aligned with EQ and Reverb. Each gap measures 72 canvas units.](screenshots/node-alignment.png)
@@ -92,12 +93,12 @@ This is Diva's adaptation of the measured tolerance. Direct side-by-side testing
 | [Frame geometry and painting](../crates/desktop/src/canvas/geometry.rs) | Master grows from 192 × 288 to 192 × 312 at four inputs. Blender heights for two, three and four inputs are 216, 240 and 288. Both examples fit without overlaps. |
 | [Camera](../crates/desktop/src/tests/retained.rs) | Pixel checks cover panned origins at 100%, 200% and 240%. Pan reuses the dot pattern. |
 | [Creation](../crates/desktop/src/canvas/insert/tests.rs) and [history](../crates/desktop/src/tests/graph/movement.rs) | Check viewport edges, automatic placement, group offsets, cancellation, no-op movement and redo. |
-| [Magnetic alignment](../crates/desktop/src/canvas/alignment/tests.rs) | Check both sides of the midpoint band at two zooms, competing targets, simultaneous axes, equal gaps, incompatible centers and live Control changes. |
+| [Magnetic alignment](../crates/desktop/src/canvas/alignment/tests.rs) | Check both sides of the midpoint band at two zooms, competing targets, simultaneous axes, equal gaps, odd and even frame sizes and live Control changes. |
 | [Project lifecycle](../crates/desktop/src/files/tests/lifecycle.rs) | Opening an off-grid fixture leaves the file and history untouched. Two saves and reopens preserve the rounded layout. |
 | [Preferences](../crates/desktop/src/audio/tests/output.rs) | Toggle alignment, replace the project, reload settings and open a settings file without the new field. |
 
-For a packaged check, drag **EQ 2** in Night Drive from (945, 540) to (953, 512) at 1512 × 982 and Fit.
-The center guide passes through Delay and Reverb. With **View → Snap to nodes** off, EQ 2 lands one column farther right.
+For a packaged check, drag **EQ 2** in Night Drive four screen points to the right at 1512 × 982 and Fit.
+The center guide passes through Delay and Reverb. With **View → Snap to nodes** off, EQ 2 lands half a cell farther right.
 Re-enabling alignment reproduces the first preview.
 
 ## Reference event log

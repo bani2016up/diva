@@ -26,13 +26,13 @@ fn row() -> (Project, Id) {
 fn the_magnetic_band_uses_screen_points_at_both_zooms() {
     let (p, id) = row();
     let mut movement = Movement::new(&p, id);
-    for zoom in [1., 2.] {
-        for (points, expected) in [(4.6, 24.), (4.4, 48.), (-4.4, 48.), (-4.6, 72.)] {
-            let dx = if points > 0. {
-                36. - points / zoom
-            } else {
-                60. - points / zoom
-            };
+    for (zoom, band) in [(1., 3.), (2., 4.5)] {
+        for (dx, expected) in [
+            (42. - (band + 0.1) / zoom, 36.),
+            (42. - (band - 0.1) / zoom, 48.),
+            (54. + (band - 0.1) / zoom, 48.),
+            (54. + (band + 0.1) / zoom, 60.),
+        ] {
             let result = movement.resolve([dx, -24.], zoom, true);
             assert_eq!(result, [expected, -24.]);
             assert_eq!(
@@ -54,11 +54,11 @@ fn competing_cells_choose_the_closer_target_then_the_lower_id() {
     let node = effect("Moving", Effect::Eq, 0., 0.);
     let id = node.id;
     let left = effect("Left", Effect::Delay, 48., 336.);
-    let right = effect("Right", Effect::Reverb, 72., 600.);
-    let tie = if left.id < right.id { 48. } else { 72. };
+    let right = effect("Right", Effect::Reverb, 60., 600.);
+    let tie = if left.id < right.id { 48. } else { 60. };
     p.nodes.extend([node, right, left]);
     let mut movement = Movement::new(&p, id);
-    for (dx, expected) in [(59., 48.), (60., tie), (61., 72.)] {
+    for (dx, expected) in [(53., 48.), (54., tie), (55., 60.)] {
         assert_eq!(movement.resolve([dx, 0.], 1., true), [expected, 0.]);
         assert_eq!(movement.guides.len(), 1);
         assert_eq!(movement.guides[0].from[0], expected + 84.);
@@ -68,36 +68,39 @@ fn competing_cells_choose_the_closer_target_then_the_lower_id() {
 #[test]
 fn equal_gaps_that_require_a_half_step_do_not_attract_or_show_labels() {
     let (mut p, id) = row();
-    p.nodes.last_mut().unwrap().x -= 24.;
+    p.nodes.last_mut().unwrap().x -= 12.;
     let mut movement = Movement::new(&p, id);
-    for dx in [35., 37.] {
+    for dx in [41., 43.] {
         assert_eq!(movement.resolve([dx, -24.], 1., true), [nearest(dx), -24.]);
         assert!(movement.guides.iter().all(|guide| guide.gap.is_none()));
     }
 }
 
 #[test]
-fn centers_between_dots_align_only_when_both_frames_stay_on_the_grid() {
+fn odd_and_even_frame_sizes_share_a_center_using_a_half_cell_move() {
     let mut p = Project::new("Centers");
     let node = effect("Short", Effect::Eq, 0., 0.);
     let id = node.id;
     p.nodes
         .extend([node, Node::new(NodeKind::Instrument, "Tall", 0., 336.)]);
     let mut movement = Movement::new(&p, id);
-    assert_eq!(movement.resolve([39., 0.], 1., true), [48., 0.]);
+    assert_eq!(movement.resolve([40., 0.], 1., true), [48., 0.]);
     assert!(
         movement
             .guides
             .iter()
             .any(|g| g.from[0] == 132. && g.to[0] == 132.)
     );
-    // Compressor is eight cells wide. A seven-cell frame cannot center on it.
+    // Compressor is eight cells wide, EQ is seven.
     p.nodes[2] = effect("Wide", Effect::Compressor, 0., 336.);
     let mut movement = Movement::new(&p, id);
-    for dx in [11., 13.] {
-        assert_eq!(movement.resolve([dx, 0.], 1., true), [nearest(dx), 0.]);
-        assert!(movement.guides.iter().all(|g| g.from[0] != 96.));
-    }
+    assert_eq!(movement.resolve([12., 0.], 1., true), [12., 0.]);
+    assert!(
+        movement
+            .guides
+            .iter()
+            .any(|g| g.from[0] == 96. && g.to[0] == 96.)
+    );
 }
 
 #[test]
@@ -116,7 +119,7 @@ fn a_group_extends_a_column_from_its_member_bounds_and_excludes_itself() {
     ]);
     let mut movement = Movement::new(&p, id);
     assert_eq!(movement.targets.len(), 3);
-    assert_eq!(movement.resolve([0., 33.], 1., true), [0., 48.]);
+    assert_eq!(movement.resolve([0., 40.], 1., true), [0., 48.]);
     assert_eq!(
         movement
             .guides
@@ -125,7 +128,7 @@ fn a_group_extends_a_column_from_its_member_bounds_and_excludes_itself() {
             .count(),
         2
     );
-    assert_eq!(movement.resolve([0., 33.], 1., false), [0., 24.]);
+    assert_eq!(movement.resolve([0., 40.], 1., false), [0., 36.]);
     assert!(movement.guides.is_empty());
 }
 
@@ -142,7 +145,7 @@ fn guides_track_live_control_release_undo_and_cancellation() {
         [n.x, n.y]
     };
     rt.pointer_down(x, y);
-    rt.pointer_move(x + 33., y - 10.);
+    rt.pointer_move(x + 40., y - 16.);
     rt.frame(0.);
     assert_eq!(position(&rt.state), [288., 48.]);
     assert!(rt.presented("node-guides").is_some());
@@ -161,11 +164,11 @@ fn guides_track_live_control_release_undo_and_cancellation() {
         rt.frame(0.04);
         assert_eq!(
             position(&rt.state),
-            if mods.ctrl { [264., 72.] } else { [288., 48.] }
+            if mods.ctrl { [276., 60.] } else { [288., 48.] }
         );
         assert_eq!(rt.presented("node-guides").is_some(), !mods.ctrl);
     }
-    rt.pointer_up(x + 33., y - 10.);
+    rt.pointer_up(x + 40., y - 16.);
     rt.frame(0.);
     assert!(rt.presented("node-guides").is_none());
     assert_eq!(position(&rt.state), [288., 48.]);
@@ -173,10 +176,10 @@ fn guides_track_live_control_release_undo_and_cancellation() {
     click(&mut rt, "undo");
     assert_eq!(position(&rt.state), [240., 72.]);
     rt.pointer_down(x, y);
-    rt.pointer_move(x + 33., y - 10.);
+    rt.pointer_move(x + 40., y - 16.);
     rt.frame(0.);
     key(&mut rt, Key::Escape, Mods::NONE);
-    rt.pointer_up(x + 33., y - 10.);
+    rt.pointer_up(x + 40., y - 16.);
     rt.frame(0.);
     assert!(rt.presented("node-guides").is_none());
     assert!(rt.state.session.can_redo());

@@ -95,8 +95,8 @@ impl Insertion {
         let [left, top] = camera.world([8., 8.]);
         let [right, bottom] = camera.world([width - 8., height - 8.]);
         let left = ceil(left);
-        // At extreme zoom a grid row can be taller than the canvas. Every
-        // title is at least one row tall, so use the nearer row to keep a grip.
+        // Reserve a whole cell for the title when possible. At extreme
+        // zoom the closest half step keeps part of the title within reach.
         let top = if ceil(top) + CELL > bottom {
             nearest(top)
         } else {
