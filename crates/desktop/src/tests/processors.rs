@@ -1,7 +1,7 @@
 use super::*;
 use diva_domain::{
-    Command, Connection, Effect, Node, NodeKind, Note, Param, Pattern, Placement, Port, Target,
-    Time,
+    Command, Connection, Division, Effect, Node, NodeKind, Note, Param, Pattern, Placement, Port,
+    Target, Time,
 };
 use rune::{Key, Mods};
 
@@ -271,6 +271,7 @@ fn tempo_sync_offers_fractions_with_current_equivalents_and_exact_free_entry() {
     for label in [
         "1/2 · 937.5 ms",
         "1/4 · 468.75 ms",
+        "1/6 · 312.5 ms",
         "1/8 · 234.375 ms",
         "1/12 · 156.25 ms",
         "1/16 · 117.1875 ms",
@@ -371,19 +372,19 @@ fn tempo_sync_drag_keys_reset_and_cancellation_keep_sync() {
             .parts()
     };
     drag(&mut rt, &key_id, 0., -42., true);
-    assert_eq!(read(&rt), (1, 4));
+    assert_eq!(read(&rt), (1, 6));
     assert!(!rt.state.session.can_undo());
     click(&mut rt, &key_id);
     key(&mut rt, Key::Left, Mods::NONE);
-    assert_eq!(read(&rt), (3, 16));
+    assert_eq!(read(&rt), (1, 8));
     key(&mut rt, Key::Right, Mods::NONE);
-    assert_eq!(read(&rt), (1, 4));
+    assert_eq!(read(&rt), (1, 6));
     drag(&mut rt, &key_id, 0., -50., false);
-    assert_ne!(read(&rt), (1, 4));
+    assert_ne!(read(&rt), (1, 6));
     rt.frame(1.);
     click(&mut rt, &key_id);
     click(&mut rt, &key_id);
-    assert_eq!(read(&rt), (1, 4));
+    assert_eq!(read(&rt), (1, 6));
 }
 
 fn timing_menu_across_a_playing_point(scope: &str) -> (Runtime<Workspace>, Target) {
@@ -392,6 +393,7 @@ fn timing_menu_across_a_playing_point(scope: &str) -> (Runtime<Workspace>, Targe
     rt.update(|s, tx| {
         assert!(s.apply(Command::Compound(vec![
             Command::SetTempo(128.),
+            Command::SetDivision(target, Division::try_from([1, 4]).unwrap()),
             Command::AddCurve(target),
             Command::SetPoint(target, Time::ONE, 0.5),
         ])));

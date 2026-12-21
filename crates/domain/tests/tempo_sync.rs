@@ -80,6 +80,7 @@ fn sync_fractions_cover_the_full_transport_range_and_one_lfo_cycle_per_period() 
     for (parts, ms) in [
         ([1, 2], 937.5),
         ([1, 4], 468.75),
+        ([1, 6], 312.5),
         ([1, 8], 234.375),
         ([1, 12], 156.25),
         ([1, 16], 117.1875),
@@ -156,7 +157,7 @@ fn switching_manual_modes_never_rewrites_the_linked_curve_or_its_base() {
 fn legacy_physical_automation_stays_linear_under_a_synced_override_and_after_reopen() {
     let (s, target) = delay();
     let mut data = serde_json::to_value(s.project()).unwrap();
-    assert_eq!(data["nodes"][1]["sync"]["time"], serde_json::json!([1, 4]));
+    assert_eq!(data["nodes"][1]["sync"]["time"], serde_json::json!([1, 6]));
     data["nodes"][1].as_object_mut().unwrap().remove("sync");
     let mut legacy = Session::new(serde_json::from_value(data).unwrap()).unwrap();
     legacy

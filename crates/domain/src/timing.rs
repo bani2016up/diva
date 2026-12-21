@@ -134,7 +134,9 @@ impl Param {
         let (unit, default) = match self {
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
-            Self::Time => (Milliseconds, Division(1, 4)),
+            // A quarter-note triplet stays near the original 324 ms and
+            // fits the 380 ms stopped audition at the initial 124 BPM.
+            Self::Time => (Milliseconds, Division(1, 6)),
             Self::Decay => (Seconds, Division(3, 4)),
             _ => return None,
         };

@@ -10,7 +10,7 @@ pub(super) fn fraction(division: Division) -> String {
 }
 
 fn equivalent(key: Param, value: f64) -> String {
-    // Preserve all five reference times at 128 BPM in ms and seconds.
+    // Preserve the reference times at 128 BPM in ms and seconds.
     let digits = if key.spec().units == "s" { 7 } else { 4 };
     let text = format!("{value:.digits$}");
     format!(

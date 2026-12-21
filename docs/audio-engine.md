@@ -114,8 +114,10 @@ At 48 kHz this is 288,000 stereo frames. The echo still contributes zero technic
 
 Reverb updates its feedback coefficients from Decay in seconds. Each Instrument samples Attack and Release at scheduled note onset.
 A tempo edit affects subsequent attacks. Held voices keep their original envelope settings.
-The short keyboard audition still uses the current Attack and its own quick release.
-The [playback and WAV checks](verification/engine.md#tempo-sync) compare echo positions across five musical durations.
+The short keyboard audition uses the current Attack and its own quick release.
+While stopped or paused, releasing the key or reaching 380 ms clears the processor state, including the delay ring.
+The default 1/6 echo arrives inside that window at 124 and 128 BPM. At slower tempos or longer settings it can arrive too late.
+The [playback and WAV checks](verification/engine.md#tempo-sync) compare echo positions across six musical durations.
 
 ### Effect parameter preparation
 

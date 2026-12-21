@@ -716,6 +716,7 @@ fn tempo_sync_exports_each_division_at_128_bpm_and_reopens_a_slow_automated_echo
     for (den, frames) in [
         (2, 45_000),
         (4, 22_500),
+        (6, 15_000),
         (8, 11_250),
         (12, 7_500),
         (16, 5_625),

@@ -128,7 +128,7 @@ The browser's playback approximation uses a fixed 40% mix. A parallel cable can 
 ### Tempo Sync
 
 Before the change, Delay returned the first sample at frame 15,552 for its 324 ms default.
-The new quarter-note fixture expected frame 22,500 at 128 BPM. An attempted three-second SFZ Attack reached nearly full level after just 300 ms.
+The explicit quarter-note fixture expects frame 22,500 at 128 BPM. An attempted three-second SFZ Attack reached nearly full level after just 300 ms.
 
 Run the following checks after [preparing sfizz](#native-dependencies).
 
@@ -145,9 +145,16 @@ Both run at 128 BPM and 48 kHz.
 | --- | ---: | ---: |
 | 1/2 | 937.5 | 45,000 |
 | 1/4 | 468.75 | 22,500 |
+| 1/6 | 312.5 | 15,000 |
 | 1/8 | 234.375 | 11,250 |
 | 1/12 | 156.25 | 7,500 |
 | 1/16 | 117.1875 | 5,625 |
+
+A quarter-note delay initially left stopped keyboard audition silent at the starter tempo.
+For both Delay and Splitter output A, the 1/6 default produces its first sample at frame 15,484 at 124 BPM and frame 15,000 at 128 BPM.
+The preview clears at frame 18,240. Normal playback still renders a selected quarter note at frame 22,500.
+A native sfizz tone through the default Attack and Delay also reaches Master before the preview ends at 124 BPM.
+The audio callback processes 127-frame blocks without Rust heap allocations.
 
 At 44.1 kHz and 112 BPM an eighth lands on frame 11,813. Direct rounding through milliseconds previously produced 11,812.
 Switching to Free on frame 11,813 then lost the only echo. The player now produces that echo exactly once, including on an overridden Splitter.

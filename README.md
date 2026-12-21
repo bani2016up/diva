@@ -33,7 +33,7 @@ Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
 
 New Instrument Attack and Release, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
-Click the value and choose **1/2** to hear a half note at any tempo. At 128 BPM the menu shows 937.5 ms.
+Delay starts at **1/6**, a quarter-note triplet. During playback choose **1/2** for a half note. At 128 BPM the menu shows 937.5 ms.
 Choose **Free · Keep current value** to hold the duration at the playhead, or enter an exact physical value. Existing projects and starter songs keep their original timing.
 
 In an EQ node or a Splitter set to EQ, open **Main** beside the response plot.

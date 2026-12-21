@@ -58,6 +58,7 @@ fn tempo_sync_plays_exact_echoes_in_seven_eight_at_multiple_block_sizes() {
         for (den, offset) in [
             (2, 45_000),
             (4, 22_500),
+            (6, 15_000),
             (8, 11_250),
             (12, 7_500),
             (16, 5_625),
@@ -112,6 +113,9 @@ fn tempo_sync_live_edit_retaps_stored_audio_while_free_holds_time() {
         let (mut s, target) = echo(false);
         if free {
             s.execute(SetValue(target, 468.75)).unwrap();
+        } else {
+            s.execute(SetDivision(target, Division::try_from([1, 4]).unwrap()))
+                .unwrap();
         }
         let mut player = Player::new(plan(s.project()));
         player.play();
@@ -287,4 +291,80 @@ fn tempo_sync_keeps_the_legacy_free_tap_just_below_a_half_frame() {
     let mut player = Player::new(plan_at_rate(s.project(), 44_100));
     player.play();
     check_impulse(&mut player, 11_812, 31);
+}
+
+#[test]
+fn tempo_sync_default_echo_is_audible_in_stopped_audition_at_starter_tempos() {
+    for split in [false, true] {
+        let (mut s, target) = echo(split);
+        let source = s.project().placements[0].oscillator;
+        for (bpm, first) in [(124., 15_484), (128., 15_000)] {
+            s.execute(SetTempo(bpm)).unwrap();
+            let mut player = Player::new(plan(s.project()));
+            let mut output = vec![[0.; 2]; 18_241];
+            no_heap(|| {
+                player.audition(source, 61, 100);
+                player.render(&mut output, &mut ()).unwrap();
+            });
+            assert_eq!(
+                output.iter().position(|f| f[0] != 0.),
+                Some(first),
+                "{bpm} BPM"
+            );
+            assert!(output[first..18_240].iter().all(|&f| f == [1., -0.5]));
+            assert_eq!(output[18_240], [0.; 2]);
+            assert!(!player.active());
+            assert_eq!(player.position(), 0.);
+        }
+        // An explicitly longer delay stays intact for normal playback.
+        s.execute(SetDivision(target, Division::try_from([1, 4]).unwrap()))
+            .unwrap();
+        let mut player = Player::new(plan(s.project()));
+        player.audition(source, 61, 100);
+        let mut output = vec![[0.; 2]; 24_000];
+        player.render(&mut output, &mut ()).unwrap();
+        assert!(output.iter().all(|&f| f == [0.; 2]));
+        player.play();
+        check_impulse(&mut player, 22_500, 127);
+    }
+}
+
+#[test]
+fn tempo_sync_default_attack_and_delay_pass_a_native_sfz_preview_to_master() {
+    use crate::{
+        PatchPaths,
+        fixtures::{collected, node_mut},
+        live::{Action, Controller},
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let (mut p, source, instrument) = reference();
+    p.bpm = 124.;
+    let attack = p.node(instrument).unwrap().sync[&Param::Attack];
+    let path = collected(&mut p, instrument, root.path());
+    // The sample fixture sets Attack to zero for impulse tests.
+    node_mut(&mut p, instrument)
+        .sync
+        .insert(Param::Attack, attack);
+    let delay = Node::new(NodeKind::Effect(Effect::Delay), "Delay", 0., 0.);
+    p.connections.pop();
+    p.connections.extend([
+        Connection::new(p.node(instrument).unwrap(), Port::Out, &delay, 0),
+        Connection::new(&delay, Port::Out, p.master(), 0),
+    ]);
+    p.nodes.push(delay);
+
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&p, &PatchPaths::from([(instrument, path)]))
+        .unwrap();
+    ui.action(Action::Audition(source, 60, 127));
+    let mut output = vec![[0.; 2]; 18_241];
+    no_heap(|| {
+        for chunk in output.chunks_mut(127) {
+            audio.render(chunk);
+        }
+    });
+    assert!(output[..15_484].iter().all(|&f| f == [0.; 2]));
+    assert!(output[15_484..18_240].iter().any(|f| f[0].abs() > 0.05));
+    assert_eq!(output[18_240], [0.; 2]);
 }
