@@ -370,3 +370,24 @@ fn a_play_dropped_at_the_capacity_boundary_never_lights_pause_or_restarts_automa
     assert!(pending(&rt.state).is_empty());
     assert!(!rt.state.status.playing);
 }
+
+#[test]
+fn one_schedule_check_per_score_or_rate_and_none_for_gain_or_visual_edits() {
+    use diva_domain::{Param, Target};
+    let mut s = attached();
+    s.refresh_audio();
+    let master = s.project().master().id;
+    assert!(s.apply(Command::RenameProject("Visual edit".into())));
+    assert!(s.apply(Command::MoveNode(master, 20., 38.)));
+    assert!(s.apply(Command::SetValue(Target::Node(master, Param::Volume), -6.)));
+    assert_eq!(s.preflight.runs, 1);
+    assert!(s.apply(Command::SetTempo(145.)));
+    s.refresh_audio();
+    assert_eq!(s.preflight.runs, 2);
+    s.status.device = Some(diva_engine::DeviceInfo {
+        rate: 96_000,
+        ..Default::default()
+    });
+    s.refresh_audio();
+    assert_eq!(s.preflight.runs, 3);
+}

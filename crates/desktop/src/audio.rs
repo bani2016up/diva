@@ -2,6 +2,8 @@
 //! The audio callback is owned entirely by diva-engine. It never uses this mailbox.
 
 mod output;
+mod preflight;
+pub(crate) use preflight::Preflight;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -140,32 +142,8 @@ impl Workspace {
         ready
     }
 
-    pub fn loop_error(&self, project: &Project) -> Option<String> {
-        if !project.loop_range.enabled {
-            return None;
-        }
-        let rate = self
-            .status
-            .device
-            .as_ref()
-            .map(|d| d.rate)
-            .filter(|r| *r != 0)
-            .unwrap_or(48_000);
-        diva_engine::validate_loop(project, rate)
-            .err()
-            .map(|e| e.to_string())
-    }
-
-    pub fn check_live_loop(&mut self) -> bool {
-        if let Some(error) = self.loop_error(self.project()) {
-            self.notice = Some(error);
-            return false;
-        }
-        true
-    }
-
     pub fn refresh_audio(&mut self) {
-        if !self.files.ready() || !self.check_live_loop() {
+        if !self.files.ready() || !self.check_live_schedule() {
             if let Some(bridge) = &mut self.audio {
                 bridge.detached = true;
             }
@@ -178,13 +156,8 @@ impl Workspace {
             return;
         };
         let needs_position = std::mem::take(&mut bridge.detached);
-        let project = self
-            .preview
-            .as_ref()
-            .map(|p| p.snapshot())
-            .unwrap_or_else(|| self.session.snapshot());
         self.send_audio(Request::Update(
-            project,
+            self.active_snapshot(),
             self.files.dependencies.paths.clone(),
         ));
         if needs_position {
@@ -249,13 +222,12 @@ impl Workspace {
         }
         let output_changed =
             old.device.as_ref().map(|d| d.rate) != status.device.as_ref().map(|d| d.rate);
-        let old_loop_error = output_changed
-            .then(|| self.loop_error(self.project()))
+        let old_error = output_changed
+            .then(|| self.active_schedule_error())
             .flatten();
         self.status = status;
-        if output_changed && (old_loop_error.is_some() || self.loop_error(self.project()).is_some())
-        {
-            if self.notice == old_loop_error {
+        if output_changed && (old_error.is_some() || self.active_schedule_error().is_some()) {
+            if self.notice == old_error {
                 self.notice = None;
             }
             self.refresh_audio();

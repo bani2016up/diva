@@ -43,7 +43,11 @@ impl Workspace {
             }
             return committed;
         }
-        self.preview = self.session.prepare(command).ok();
+        self.preview = self
+            .session
+            .prepare(command)
+            .ok()
+            .filter(|candidate| !live || self.schedule_error(candidate.snapshot()).is_none());
         if live {
             self.refresh_audio();
         }
@@ -51,13 +55,11 @@ impl Workspace {
     }
 
     fn commit(&mut self, prepared: diva_domain::Prepared) -> bool {
-        let current = self.session.project();
-        let candidate = prepared.project();
-        let previous = current.loop_range;
-        if (previous != candidate.loop_range
-            || current.meter != candidate.meter
-            || current.bpm != candidate.bpm)
-            && let Some(message) = self.loop_error(candidate)
+        let previous = self.session.project().loop_range;
+        // A project opened with an incompatible schedule can require several repairs.
+        // Never replace a playable score with one the current device cannot accept.
+        if let Some(message) = self.schedule_error(prepared.snapshot())
+            && self.schedule_error(self.session.snapshot()).is_none()
         {
             self.notice = Some(message);
             return false;

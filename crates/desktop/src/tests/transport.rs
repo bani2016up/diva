@@ -344,3 +344,5 @@ fn a_loaded_loop_can_be_repaired_and_history_never_plays_an_invalid_revision() {
     click(&mut rt, "play");
     assert!(rt.state.status.playing);
 }
+
+mod preflight;

@@ -6,7 +6,7 @@ use rune::El;
 
 impl Workspace {
     pub fn audition(&mut self, source: Id, pitch: u8, velocity: u8) {
-        if !self.check_live_loop() {
+        if !self.check_live_schedule() {
             return;
         }
         if self.files.ready() {

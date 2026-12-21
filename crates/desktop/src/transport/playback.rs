@@ -21,7 +21,7 @@ impl Workspace {
             self.pause();
             return;
         }
-        if !self.check_live_loop() {
+        if !self.check_live_schedule() {
             return;
         }
         if self.output.suspended() {
