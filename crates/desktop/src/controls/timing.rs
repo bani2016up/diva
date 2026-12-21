@@ -9,6 +9,14 @@ pub(super) fn fraction(division: Division) -> String {
     format!("{num}/{den}")
 }
 
+fn timing_id(division: Option<Division>) -> String {
+    let Some(division) = division else {
+        return "timing-free".into();
+    };
+    let (num, den) = division.parts();
+    format!("division-{num}-{den}")
+}
+
 fn equivalent(key: Param, value: f64) -> String {
     // Preserve the reference times at 128 BPM in ms and seconds.
     let digits = if key.spec().units == "s" { 7 } else { 4 };
@@ -78,29 +86,28 @@ impl Workspace {
         let spec = key.spec();
         let Some(timing) = key.timing() else { return };
         let bpm = self.project().bpm;
-        let current = self.project().division(target, self.transport.cursor);
-        let mut menu = Menu::new(format!("{} · Sync at {bpm} BPM", spec.name));
+        let mut menu = Menu::new(format!("{} · Sync at {bpm} BPM", spec.name))
+            .checked_item(move |s| timing_id(s.project().division(target, s.transport.cursor)));
         for &division in Division::ALL.iter().rev() {
-            let (num, den) = division.parts();
             let physical = timing.unit.resolve(Some(division), spec.default, bpm);
             menu = menu.item(
-                format!("division-{num}-{den}"),
+                timing_id(Some(division)),
                 format!(
                     "{} · {}{}",
                     fraction(division),
                     equivalent(key, physical),
                     alias(division)
                 ),
-                current == Some(division),
+                false,
                 move |s, _| {
                     s.apply(Command::SetDivision(target, division));
                 },
             );
         }
         menu.item(
-            "timing-free",
+            timing_id(None),
             "Free · Keep current value",
-            current.is_none(),
+            false,
             move |s, _| {
                 // Capture at click time, including on an active Free curve.
                 s.apply(Command::SetValue(target, s.value(target)));

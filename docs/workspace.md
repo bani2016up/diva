@@ -322,6 +322,7 @@ Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-
 Click the value below an Instrument’s Attack or Release label, or below a Delay Time or Reverb Decay dial.
 Splitter and linked timeline rows offer the same menu. **Sync** lists whole-note fractions beside their physical durations at the current BPM.
 Choose **1/2** for 937.5 ms at 128 BPM. Drag the dial or fader to move between divisions. Arrow keys move one choice at a time.
+The checkmark follows the playhead while the menu stays open.
 Hover the control to check its current physical value. Double-click to reset in the selected mode.
 
 New Delay nodes and the Splitter’s Delay start at **1/6**, a quarter-note triplet. At 124 BPM this is about 323 ms.

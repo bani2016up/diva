@@ -164,7 +164,8 @@ The player checks tempo changes during an echo and counts Rust heap operations d
 One Free Delay ramp jumps from 875 to 468.75 ms at the first quarter note in 7/8.
 After a 1/8 Sync override ends, the outgoing tap produces the first echo at frame 22,500 for both block sizes.
 The [timeline tests](../../crates/desktop/src/tests/automation.rs) verify Option-drag under both opposite-mode overrides.
-Two [menu tests](../../crates/desktop/src/tests/processors.rs) advance the playhead from 1/4 to 1/2 while the menu stays open.
+The [menu tests](../../crates/desktop/src/tests/processors.rs) advance the playhead from 1/4 to 1/2 while the menu stays open.
+Both node and automation menus move the checkmark to 1/2. Seeking back restores 1/4. The checkmark also follows Free overrides and resumed automation.
 At 128 BPM, choosing Free or opening the numeric prompt reads 937.5 ms. Both previously captured 468.75 ms when the menu opened.
 A Free ramp from 300 to 600 ms kept moving after choosing Free at its midpoint.
 The [automation test](../../crates/desktop/src/tests/automation.rs) now verifies a 450 ms hold, Undo, Redo and a return to 600 ms on resume.

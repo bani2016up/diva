@@ -437,3 +437,37 @@ fn tempo_sync_free_entry_uses_the_playhead_when_the_prompt_opens() {
     assert!(!rt.state.project().synced(target));
     assert_eq!(rt.state.value(target), 937.5);
 }
+
+#[test]
+fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
+    // The checkmark and its raised row are rendered by the same menu branch.
+    let checked = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.role == "menuitem" && e.fill == ui::rgb(ui::RAISED))
+            .filter_map(|e| e.key)
+            .collect::<Vec<_>>()
+    };
+    for scope in ["node", "curve"] {
+        let (mut rt, target) = timing_menu_across_a_playing_point(scope);
+        assert_eq!(checked(&rt), ["division-1-2"]);
+        rt.update(|s, tx| {
+            s.seek(Time::ZERO);
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(checked(&rt), ["division-1-4"]);
+        rt.update(|s, tx| {
+            assert!(s.apply(Command::SetValue(target, 300.)));
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(checked(&rt), ["timing-free"]);
+        rt.update(|s, tx| {
+            assert!(s.apply(Command::ResumeAutomation(Some(target))));
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert_eq!(checked(&rt), ["division-1-4"]);
+    }
+}
