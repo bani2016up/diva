@@ -3,6 +3,7 @@
 The [decision index](decisions.md) assigns each contract to one specification.
 The [HTML study](../mockup/index.html) supplies the visual layout, gestures and Night Drive data.
 This record explains where the native implementation needs a choice beyond either reference.
+The [verification map](verification/acceptance.md) links the decisions to tests, listening notes and local commits.
 
 ## What changes for a musician
 
@@ -52,6 +53,23 @@ This record explains where the native implementation needs a choice beyond eithe
 | Timing | Convert absolute rational positions to the nearest frame. Preserve positive gates and original overlap even when endpoints round together. | [Reference log](delivery.md#reference-event-log) and [observed events](verification/engine.md) |
 | Monitoring | CPAL 0.18.2 uses Core Audio with a system-default or explicit device. Retain the current device rate and buffer by default. | [Device negotiation](verification/engine.md#core-audio-adapter) and [virtual output trials](verification/engine.md#virtual-device-trials) |
 | Display | Copy bounded observations for analysis. Use the specified 8 kHz synthetic preview only for the Splitter comparison. | [Workspace display rules](workspace.md#signals-on-connections) and [analysis checks](verification/engine.md) |
+
+### Processing and resource limits
+
+- **Diva effects.** The five processors use Diva's sample clock, bypass state and reset operations directly.
+  This keeps Splitter subtraction and control timing in one render plan. FunDSP was considered during design. No comparative CPU trial was run.
+  Direct Core Audio input and output via AUHAL remains a candidate for a future recording workflow.
+- **DSP choices.** EQ combines a second-order Butterworth low cut with a 5 kHz high shelf at delivery rates.
+  Compressor follows the louder channel with a 2 ms attack and 80 ms recovery. Saturator mixes in a hyperbolic tangent waveshaper.
+  Reverb uses eight damped feedback delay lines. See the [impulse and mix tests](verification/engine.md#d9-d11-and-d15-processors).
+- **Precision.** Playback and WAV rendering use stereo 32-bit floating-point frames.
+  The synthetic Splitter comparison uses double precision for its specified 10⁻¹⁰ error threshold.
+- **Work per block.** Preparation rejects more than 4,096 elementary transitions in a 128-frame window.
+  Checks cover each MIDI feed and the [combined event load](verification/engine.md#held-midi-observation-and-total-event-density).
+  Dense musical material elsewhere in a song does not consume that window's budget.
+- **Visual detail.** The analyzer uses a 4,096-frame Hann window, 64 bands and at most 30 updates per second per signal.
+  The audio thread skips analysis packets under pressure. Independent clip latches stay active.
+  Quiet scopes show their magnification. Short bends keep the cable clickable and leave detailed readings in its inspector.
 
 ## Evidence boundaries
 
