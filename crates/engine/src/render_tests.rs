@@ -667,3 +667,55 @@ fn vertical_jump_repeats_sample_accurately_on_loop_and_seek_at_different_block_s
         assert!((out[0][0] - amplitude(-24.)).abs() < 1e-6);
     }
 }
+
+#[test]
+fn returning_to_a_gain_curve_never_smears_a_scheduled_vertical_jump() {
+    for send in [false, true] {
+        let (mut p, _, instrument) = reference();
+        let connection = &p.connections[1];
+        let target = if send {
+            Target::Connection(connection.id, Param::Send)
+        } else {
+            Target::Node(instrument, Param::Volume)
+        };
+        let key = target.param();
+        automation(
+            &mut p,
+            target,
+            &[(Time::ZERO, 0.), (Time::ONE, 0.), (Time::ONE, -20.)],
+        );
+        p.validate().unwrap();
+        let clock = Clock::new(&p, 48_000).unwrap();
+        let parameters = |project: &Project| {
+            if send {
+                Parameters::connection(project, &project.connections[1], clock).unwrap()
+            } else {
+                Parameters::node(project, project.node(instrument).unwrap(), clock).unwrap()
+            }
+        };
+        for level in [0., -6.] {
+            let mut over = p.clone();
+            over.curves[0].override_value = Some(level);
+            let manual = parameters(&over);
+            for before in [240, 120, 1, 0] {
+                let frame = 96_000 - before;
+                let window = Window::running(frame, 0);
+                let mut resumed = parameters(&p);
+                resumed.transition(&manual, frame, window, 48_000);
+                for i in 0..=241 {
+                    let expected = if i < before {
+                        amplitude(level) + (1. - amplitude(level)) * i as f32 / before as f32
+                    } else {
+                        amplitude(-20.)
+                    };
+                    let actual = resumed.gain(key, window, i as usize);
+                    assert!(
+                        (actual - expected).abs() < 1e-6,
+                        "{key:?}, override {level}, release {before} frames before jump, frame {}: {actual} vs {expected}",
+                        frame + i
+                    );
+                }
+            }
+        }
+    }
+}

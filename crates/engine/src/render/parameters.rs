@@ -24,6 +24,8 @@ struct Lane {
     base: f64,
     static_gain: f32,
     points: Vec<(u64, f64)>,
+    // First incoming point at each discontinuity, compiled outside the callback.
+    jumps: Vec<usize>,
     ramp: Option<Ramp>,
 }
 
@@ -48,7 +50,15 @@ impl Lane {
                 }
             }
         };
+        let jumps = points
+            .windows(2)
+            .enumerate()
+            .filter_map(|(i, pair)| {
+                (pair[0].0 == pair[1].0 && (i == 0 || points[i - 1].0 != pair[0].0)).then_some(i)
+            })
+            .collect();
         Ok(Self {
+            jumps,
             key: target.param(),
             source,
             base,
@@ -88,6 +98,24 @@ impl Lane {
         }
     }
 
+    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
+        if window.moving && !self.jumps.is_empty() {
+            let first = self
+                .jumps
+                .partition_point(|&i| self.points[i].0 < window.start);
+            if let Some(&i) = self.jumps.get(first) {
+                let (frame, incoming) = self.points[i];
+                let until = frame - window.start;
+                if until <= duration {
+                    // Approach the incoming value. At the boundary, gain()
+                    // reads the outgoing point directly from the schedule.
+                    return (until, amplitude(incoming));
+                }
+            }
+        }
+        (duration, amplitude(self.at(window.at(duration as usize))))
+    }
+
     fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         let start = window.rendered;
         let duration = if self.source == old.source && self.base == old.base {
@@ -104,11 +132,12 @@ impl Lane {
         } else {
             return;
         };
+        let (duration, to) = self.ramp_target(window, duration);
         self.ramp = Some(Ramp {
             start,
             duration,
             from: old.gain(from, start),
-            to: self.gain(window.at(duration as usize), start + duration),
+            to,
         });
     }
 }
