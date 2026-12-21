@@ -408,3 +408,35 @@ fn command_delete_never_repeats_into_a_retained_placement_after_command_is_relea
     click(&mut rt, "undo");
     assert_eq!(rt.state.project(), &before);
 }
+
+#[test]
+fn command_delete_cannot_act_after_leaving_a_distant_editor_with_escape() {
+    use rune::{Key, Mods};
+    let mut p = Project::new("Camera");
+    let keys = Node::new(NodeKind::Instrument, "Keys", 0., 0.);
+    let id = keys.id;
+    p.nodes.push(keys);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("node-{id}"));
+    assert!(rt.find("back-to-graph").is_some());
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find("back-to-graph").is_none());
+    key(&mut rt, Key::Backspace, Mods::CMD | Mods::LOGO);
+    assert!(rt.state.project().node(id).is_some());
+}
+
+#[test]
+fn command_delete_owns_the_highlighted_node_after_dragging_its_header() {
+    use rune::{Key, Mods};
+    let (mut rt, id, _, _, _) = super::catalog::arrangement();
+    let header = format!("header-{id}");
+    click(&mut rt, &header);
+    let before = rt.state.project().node(id).unwrap().x;
+    drag(&mut rt, &header, 54., 18., false);
+    assert_ne!(before, rt.state.project().node(id).unwrap().x);
+    let moved = rt.state.project().clone();
+    key(&mut rt, Key::Backspace, Mods::CMD | Mods::LOGO);
+    assert!(rt.state.project().node(id).is_none());
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &moved);
+}

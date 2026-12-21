@@ -43,9 +43,6 @@ impl Workspace {
         }
         if event.key == rune::Key::Escape && !self.canvas.members.is_empty() {
             self.canvas.members.clear();
-            if tx.focused().is_some_and(|key| key.starts_with("node-")) {
-                tx.blur();
-            }
             return true;
         }
         false

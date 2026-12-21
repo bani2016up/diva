@@ -48,6 +48,9 @@ impl Workspace {
             return;
         }
         self.move_frame(id, d, zoom, tx);
+        if d.phase == Phase::Up && self.canvas.members.contains(&id) {
+            tx.focus(format!("node-{id}"), false);
+        }
     }
 
     pub fn focus_node(&mut self, id: Id) {

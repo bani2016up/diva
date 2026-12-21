@@ -326,14 +326,11 @@ impl Workspace {
         self.inspect(routes.wire_at(point));
     }
 
-    pub fn close_route(&mut self, key: &Key, tx: &mut Tx) -> bool {
+    pub fn close_route(&mut self, key: &Key) -> bool {
         if *key == Key::Escape
             && (self.canvas.routing.pending.is_some() || self.canvas.routing.inspected.is_some())
         {
             self.inspect(None);
-            if tx.focused().is_some_and(|key| key.starts_with("node-")) {
-                tx.blur();
-            }
             return true;
         }
         false
