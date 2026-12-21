@@ -1,14 +1,19 @@
 //! Native project lifecycle. Workers own all file access and sampler preparation.
+mod dialogs;
+mod lifecycle;
+mod menu;
 #[cfg(test)]
 mod tests;
 mod worker;
 
 use crate::Workspace;
+use dialogs::Dialog;
 use diva_domain::{Project, Time};
 use diva_library::{Library, LibraryError};
 use diva_storage::{DependencyReport, ProjectFiles};
-use rune::{App, CloseResponse, Tx};
-use worker::Worker;
+use lifecycle::{Change, Folder, close_request, quit_request};
+use rune::App;
+use worker::{Task, Worker};
 
 #[derive(Default)]
 pub(crate) struct Files {
@@ -16,19 +21,14 @@ pub(crate) struct Files {
     pub(crate) library: Option<Library>,
     pub(crate) dependencies: DependencyReport,
     worker: Option<Worker>,
+    dialog: Option<Dialog>,
+    title: Option<(String, bool)>,
 }
 
 pub(crate) fn file_app(app: App<Workspace>) -> App<Workspace> {
-    app.on_close_request(close_request)
-}
-
-fn close_request(s: &mut Workspace, _: &mut Tx) -> CloseResponse {
-    if s.files.worker.is_some() {
-        s.notice = Some("Wait for the current file operation to finish".into());
-        CloseResponse::Defer
-    } else {
-        CloseResponse::Close
-    }
+    menu::native(app)
+        .on_close_request(close_request)
+        .on_quit_request(quit_request)
 }
 
 struct Loaded {
@@ -86,7 +86,8 @@ impl Workspace {
     fn load_demo(&mut self, name: &'static str) {
         let base = self.session.snapshot();
         self.work(
-            move || Loaded::demo(name),
+            Task::Load,
+            move |_| Loaded::demo(name),
             move |s, result, _| {
                 if s.matches_base(&base) {
                     s.finish_demo(result);

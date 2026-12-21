@@ -2,33 +2,64 @@
 use crate::Workspace;
 use diva_domain::Project;
 use rune::Tx;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
 type Finish = Box<dyn FnOnce(&mut Workspace, &mut Tx) + Send>;
 
+pub(super) enum Task {
+    Load,
+    Save,
+}
+
+#[derive(Default)]
+pub(super) struct Progress {
+    cancel: AtomicBool,
+}
+
+impl Progress {
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
 pub(super) struct Worker {
+    pub task: Task,
+    pub progress: Arc<Progress>,
     output: mpsc::Receiver<Finish>,
 }
 
 impl Workspace {
     pub(super) fn work<T: Send + 'static>(
         &mut self,
-        run: impl FnOnce() -> T + Send + 'static,
+        task: Task,
+        run: impl FnOnce(&Progress) -> T + Send + 'static,
         finish: impl FnOnce(&mut Workspace, T, &mut Tx) + Send + 'static,
     ) {
         if self.files.worker.is_some() {
             self.notice = Some("Wait for the current file operation to finish".into());
             return;
         }
+        let progress = Arc::new(Progress::default());
+        let token = progress.clone();
         let (sender, output) = mpsc::channel::<Finish>();
         match thread::Builder::new()
             .name("Diva files".into())
             .spawn(move || {
-                let result = run();
+                let result = run(&token);
                 let _ = sender.send(Box::new(move |s, tx| finish(s, result, tx)));
             }) {
-            Ok(_) => self.files.worker = Some(Worker { output }),
+            Ok(_) => {
+                self.files.worker = Some(Worker {
+                    task,
+                    progress,
+                    output,
+                })
+            }
             Err(error) => self.notice = Some(error.to_string()),
         }
     }
@@ -43,8 +74,20 @@ impl Workspace {
     }
 
     pub(crate) fn poll_files(&mut self, tx: &mut Tx) -> bool {
+        let name = &self.session.project().name;
+        let dirty = self.session.is_dirty();
+        let changed = self
+            .files
+            .title
+            .as_ref()
+            .is_none_or(|(old, was)| old != name || dirty != *was);
+        if changed {
+            self.files.title = Some((name.clone(), dirty));
+            tx.set_title(format!("{name} — Diva"));
+            tx.set_document_edited(dirty);
+        }
         let Some(work) = &self.files.worker else {
-            return false;
+            return changed;
         };
         match work.output.try_recv() {
             Ok(finish) => {
@@ -55,7 +98,7 @@ impl Workspace {
             }
             Err(mpsc::TryRecvError::Empty) => {
                 tx.wake_at(tx.clock() + 0.033);
-                false
+                changed
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.files.worker = None;

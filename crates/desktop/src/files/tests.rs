@@ -76,3 +76,5 @@ fn interactive_startup_wakes_rune_without_pointer_or_keyboard_input() {
     assert_eq!(rt.state.project().name, "Night Drive");
     assert_eq!(rt.state.files.dependencies.paths.len(), 3);
 }
+
+mod lifecycle;
