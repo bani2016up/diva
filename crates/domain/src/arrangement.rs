@@ -143,6 +143,11 @@ impl Placement {
         self.start + self.duration
     }
 
+    pub(crate) fn checked_source_end(&self) -> Result<Time, crate::TimeError> {
+        self.offset
+            .checked_add(self.duration.checked_mul(self.rate)?)
+    }
+
     pub fn source_time(&self, time: Time) -> Time {
         self.offset + (time - self.start) * self.rate
     }

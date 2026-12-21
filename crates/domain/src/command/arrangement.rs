@@ -116,6 +116,11 @@ impl Project {
         slice.offset = slice.offset.checked_add(source_delta)?;
         slice.start = start;
         slice.duration = end.checked_sub(start)?;
+        // Other placements keep their own slices even when the shared source grows.
+        let source_end = slice.checked_source_end()?;
+        let pattern_id = slice.pattern;
+        let pattern = self.pattern_mut(pattern_id)?;
+        pattern.length = pattern.length.max(source_end);
         Ok(())
     }
 

@@ -250,9 +250,7 @@ impl Workspace {
                 Command::Trim(id, start, p.end())
             }
             Edit::End => {
-                let pattern = original.pattern(p.pattern).expect("validated placement");
-                let maximum = p.start + (pattern.length - p.offset) / p.rate;
-                let end = (p.end() + delta).clamp(p.start + step, maximum);
+                let end = (p.end() + delta).max(p.start + step);
                 Command::Trim(id, p.start, end)
             }
         };

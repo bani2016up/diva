@@ -56,7 +56,7 @@ DeletePlacements(Vec<Id>)
 Repeat(Id)
 MakeIndependent(Id)
 ReplacePattern(Id, Id)                       // Placement and replacement pattern.
-Trim(Id, Time, Time)                         // New start and exclusive end in song time.
+Trim(Id, Time, Time)                         // New start and exclusive end in song time. Grow the pattern if required.
 SetRate(Id, Time)                            // 1/2, 1 or 2.
 
 SetValue(Target, f64)

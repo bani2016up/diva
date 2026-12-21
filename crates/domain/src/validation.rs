@@ -216,9 +216,7 @@ impl Project {
                 "Use a playback rate of 0.5×, 1× or 2×",
             )?;
             let end = placement.start.checked_add(placement.duration)?;
-            let source_end = placement
-                .offset
-                .checked_add(placement.duration.checked_mul(placement.rate)?)?;
+            let source_end = placement.checked_source_end()?;
             require(
                 placement.start >= Time::ZERO
                     && end <= self.length

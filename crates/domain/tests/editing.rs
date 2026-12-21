@@ -190,3 +190,57 @@ fn points_and_placements_extend_the_song_at_whole_bar_boundaries_only() {
     s.execute(RemoveCurve(volume)).unwrap();
     assert_eq!(s.project().length, Time::bars(34));
 }
+
+#[test]
+fn extending_a_shared_pattern_accounts_for_source_offset_rate_and_other_rows() {
+    for rate in [Time::new(1, 2), Time::ONE, Time::bars(2)] {
+        let (mut s, _, pattern, first) = setup();
+        let other = Node::new(NodeKind::Oscillator, "Unchanged", 0., 200.);
+        let use_elsewhere =
+            Placement::new(other.id, s.project().pattern(pattern).unwrap(), Time::ZERO);
+        s.execute(Compound(vec![
+            AddNode(other),
+            AddPlacement(use_elsewhere.clone()),
+            Trim(first, Time::bars(2), Time::bars(4)),
+            SetRate(first, rate),
+        ]))
+        .unwrap();
+        let before = s.snapshot();
+        let new_end = Time::bars(2) + Time::bars(5) / rate;
+        s.execute(Trim(first, Time::bars(2), new_end)).unwrap();
+        let source = s.project().pattern(pattern).unwrap();
+        assert_eq!(source.length, Time::bars(6));
+        assert_eq!(source.notes, before.patterns[0].notes);
+        assert_eq!(
+            s.project().placement(use_elsewhere.id),
+            Some(&use_elsewhere)
+        );
+        let changed = s.project().placement(first).unwrap();
+        assert_eq!(
+            (changed.offset, changed.rate, changed.end()),
+            (Time::ONE, rate, new_end)
+        );
+        assert!(s.undo());
+        assert_eq!(s.snapshot(), before);
+        assert!(s.redo());
+        round_trip(&mut s);
+
+        // A shorter use still refers to all the music in the expanded pattern.
+        let added = Note::new(66, Time::bars(5), Time::ONE, 90);
+        s.execute(AddNote(pattern, added.clone())).unwrap();
+        s.execute(Trim(first, Time::bars(2), Time::bars(3)))
+            .unwrap();
+        let source = s.project().pattern(pattern).unwrap();
+        assert_eq!(source.length, Time::bars(6));
+        assert_eq!(source.notes.last(), Some(&added));
+        s.execute(Trim(first, Time::bars(2), new_end)).unwrap();
+        assert_eq!(
+            s.project().pattern(pattern).unwrap().notes.last(),
+            Some(&added)
+        );
+        assert_eq!(
+            s.project().placement(use_elsewhere.id),
+            Some(&use_elsewhere)
+        );
+    }
+}

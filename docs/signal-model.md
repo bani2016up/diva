@@ -160,7 +160,14 @@ source position = offset + (song position − start) × rate
 
 Read only attacks within the source slice. Clip each note end to the slice boundary. A left trim through a sustained note omits its onset. A right trim releases it at the boundary. Natural releases can ring past a placement.
 
-Trimming from the left advances the offset. Trimming from the right shortens the slice. The end cannot pass the pattern boundary. Changing rate preserves the source slice. Overlapping placements on one row are rejected. The [transport loop](workspace.md#transport) repeats a time range across all rows, including parameter curves. Changing the loop leaves patterns and placements intact.
+Trimming from the left advances the offset. Moving the right edge inward hides notes and keeps the full pattern.
+Moving it outward first reveals existing material, then appends empty time to that same pattern.
+The new pattern length is `max(old length, offset + duration × rate)`. All other placements keep their original slices, even on other Oscillators.
+
+For example, extend one full two-bar placement to four bars at 1×. Both added bars are empty.
+A note written in bar three plays only in uses whose slice includes its attack.
+
+Changing rate preserves the source slice. Overlapping placements on one row are rejected. The [transport loop](workspace.md#transport) repeats a time range across all rows, including parameter curves. Changing the loop leaves patterns and placements intact.
 
 ### Parameter curves
 

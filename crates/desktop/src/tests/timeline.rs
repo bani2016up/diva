@@ -408,3 +408,38 @@ fn the_timeline_names_a_one_bar_song() {
             .any(|e| e.path.contains("/timeline/") && e.text.as_deref() == Some("1 bar"))
     );
 }
+
+#[test]
+fn extending_a_shared_pattern_opens_empty_bars_and_preserves_every_other_use() {
+    let (mut rt, osc, verse, pattern, _) = arrangement();
+    let repeated = rt.state.project().placements[1].id;
+    assert!(rt.state.apply(diva_domain::Command::MovePlacements(
+        vec![repeated],
+        Time::bars(2)
+    )));
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let clip = format!("clip-{verse}");
+    let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), true);
+    assert_eq!(rt.state.project(), &before);
+    at(&mut rt, &clip, (0.98, 0.5), (unit * 2.5, 0.), false);
+    assert_eq!(
+        rt.state.project(),
+        &before,
+        "collision must roll back both lengths"
+    );
+    at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), false);
+    let p = rt.state.project();
+    assert_eq!(p.pattern(pattern).unwrap().length, Time::bars(4));
+    assert_eq!(p.placement(verse).unwrap().duration, Time::bars(4));
+    assert_eq!(p.placements[1..], before.placements[1..]);
+    assert_eq!(p.patterns[0].notes, before.patterns[0].notes);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, "redo");
+    for page in 1..4 {
+        click(&mut rt, &format!("next-page-{osc}"));
+        assert_eq!(rt.state.roll(osc).page, page);
+    }
+}

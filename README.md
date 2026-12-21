@@ -100,6 +100,7 @@ It uses a demo synth, illustrative meters and a separate file format. Save befor
 - Click **Tap** on each quarter note. Turn on the visual metronome and press **Space**. Drag the top of the timeline to resize it.
 - Select **Bridge** at bar 28 and click **Selection**. Leave **Follow** on to watch the piano roll advance through four bars. Press **L** to leave the loop.
 - Select the **Chords** placement at bar 7 and press **⌘D** to fill bar 8. Drag either edge to trim only that copy. Click a row name to focus its node.
+- Extend a placement into a gap to [add empty bars](docs/signal-model.md#song-time) beyond its pattern. Other placements keep their lengths.
 - Drag across empty time to choose a [project MIDI pattern](docs/workspace.md#project-patterns). **Repeat** shares notes. **Make independent** creates a project pattern for that placement. Shift-click several placements to move them together.
 - Click **Glass Keys** in the timeline and seek from bar 9 to 13. Watch Volume rise. Move its slider and press **Re-enable automation** to return to the curve. Use **+ Parameter → Reverb → Decay** to draw another curve.
 - Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.

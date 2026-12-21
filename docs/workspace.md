@@ -26,7 +26,7 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 | Start writing | Add an Oscillator and enter notes against a piano keyboard | An empty project starts with Master and no Oscillator rows |
 | Make a sound | Connect the MIDI output to an Instrument, then route audio to Master | Both conversions and destinations are visible |
 | Trace a change | Connect an effect and inspect the signals on either side | The signal type stays visible while inspecting levels |
-| Arrange a section | Copy, move or trim a placement on the Oscillator's row | The canvas layout and source pattern stay intact |
+| Arrange a section | Copy, move or trim a placement on the Oscillator's row | The layout and existing notes stay intact |
 | Raise volume in a section | Add the Instrument's Volume parameter and draw a rise | The graph control follows the same curve as the timeline slider |
 | Edit a detail | Pinch over a control or use **Fit** in the node header | The same controls stay attached to the node |
 | Organize effects | Select a set of nodes and create a named group | Connections can cross the frame in either direction |
@@ -269,12 +269,14 @@ Adding an Oscillator creates one row. The mockup gives it an empty, named patter
 | Drag a placement | Move it along its own row. Timeline snap uses 1, 1/2, 1/4 or 1/8 of a bar independently of note snap. |
 | Shift-click placements and drag | Toggle membership across rows. Move the entire selection by one snapped delta. Preserve row, gaps, trim, rate and pattern IDs. Reject the entire move on collision or a negative start. |
 | Option-drag or select and press **⌘D** | Copy the placement to an empty spot or repeat it immediately after itself. Both share the pattern. |
-| Drag either edge | Trim the start or end. Drag back to restore material within the pattern. |
+| Drag either edge | Trim the placement. Drag back to reveal hidden notes. Extend the right edge beyond the pattern to add empty bars in the Oscillator. |
 | Select a placement and change **Rate** | Play that slice at 0.5×, 1× or 2×. A slower reading needs more space. |
 | Press **Delete** | Remove all selected placements in one command. Keep rows and shared patterns. |
 | Click a row name | Center its node. Piano roll edits update placements that reference the displayed pattern. |
 
 In **Night Drive**, add an Oscillator. Drag from bar 5 to bar 13 in its new row. Choose **Bridge**. It fills bars 5–8. Press **⌘D** to fill bars 9–12. Choose **Make independent** on the second placement. Change a note and compare the two placements.
+
+Extend the first placement into a gap. The [shared pattern grows](signal-model.md#song-time) once the clip uses all available material. Other placements keep their lengths. Undo restores both lengths together.
 
 Trim the second placement from the left. Only this placement starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement. Automation stays at absolute song time. Trim, source changes, Rate and Repeat operate on a single placement.
 
