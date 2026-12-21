@@ -1,11 +1,11 @@
-use crate::{Workspace, menu::Menu, ui::*};
+use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
 use diva_domain::{Command, Effect, Id, NodeKind, Param, Target};
 use rune::{El, Tx};
 
 impl Workspace {
     pub fn target_name(&self, target: Target) -> String {
         match target {
-            Target::Node(id, _) => self
+            Target::Node(id, _) | Target::Band(id, _, _) => self
                 .project()
                 .node(id)
                 .map(|n| n.name.clone())
@@ -55,9 +55,7 @@ impl Workspace {
         let p = self.project();
         let mut choices = Vec::new();
         if let Some(node) = p.node(id) {
-            for param in node.controls.keys() {
-                choices.push(Target::Node(id, *param));
-            }
+            choices.extend(node.targets());
         } else if let Some(cable) = p.connection(id) {
             for param in cable.controls.keys() {
                 choices.push(Target::Connection(id, *param));
@@ -68,31 +66,34 @@ impl Workspace {
         };
         let mut menu = Menu::new(self.target_name(first));
         for target in choices {
-            let key = target.param();
             let title = self.full_parameter_name(target);
-            menu = menu.item(
-                format!("add-{id}-{key:?}"),
-                title,
-                p.curve(target).is_some(),
-                move |s, tx| s.add_curve(target, tx),
-            );
+            menu = menu
+                .item(
+                    control_id("add", target),
+                    title,
+                    p.curve(target).is_some(),
+                    move |s, tx| s.add_curve(target, tx),
+                )
+                .describe_last(self.parameter_details(target));
         }
         menu.show(self, tx);
     }
 
-    pub(super) fn full_parameter_name(&self, target: Target) -> String {
-        let name = target.param().spec().name;
-        if self
-            .project()
-            .node(target.owner())
-            .is_some_and(|n| n.kind == NodeKind::Splitter)
-            && let Some(i) = Effect::ALL
-                .iter()
-                .position(|fx| fx.params().contains(&target.param()))
-        {
-            return format!("{} · {name}", Param::Effect.spec().choices[i]);
+    pub fn full_parameter_name(&self, target: Target) -> String {
+        let mut name = target.param().spec().name.to_owned();
+        if let Some(node) = self.project().node(target.owner()) {
+            if let Target::Band(_, band, _) = target
+                && let Some(index) = node.bands.iter().position(|b| b.id == band)
+            {
+                name = format!("Band {} · {name}", index + 1);
+            }
+            if node.kind == NodeKind::Splitter
+                && let Some(i) = Effect::ALL.iter().position(|fx| fx.owns(target))
+            {
+                name = format!("{} · {name}", Param::Effect.spec().choices[i]);
+            }
         }
-        name.into()
+        name
     }
 
     pub(super) fn row_menu(&mut self, target: Target, tx: &mut Tx) {
@@ -104,6 +105,14 @@ impl Workspace {
             self.target_name(target),
             self.full_parameter_name(target)
         ));
+        if curve.points.windows(2).any(|p| p[0].time == p[1].time) {
+            menu = menu.item(
+                "jump-endpoints",
+                "Jump endpoints…",
+                false,
+                move |s, tx| s.jump_endpoints(target, tx),
+            );
+        }
         if curve.override_value.is_some() {
             menu = menu.item(
                 "resume-curve",
@@ -121,6 +130,59 @@ impl Workspace {
             s.apply(Command::RemoveCurve(target));
         })
         .show(self, tx);
+    }
+
+    /// On a dense row individual endpoints can be smaller than the hit area.
+    fn jump_endpoints(&mut self, target: Target, tx: &mut Tx) {
+        let Some(curve) = self.project().curve(target) else {
+            return;
+        };
+        let mut menu = Menu::new("Jump endpoints");
+        let mut count = 0;
+        for pair in curve.points.windows(2).filter(|p| p[0].time == p[1].time) {
+            count += 1;
+            for (p, side) in pair.iter().zip(["Incoming", "Outgoing"]) {
+                let (id, at, value) = (p.id, p.time, p.value);
+                let title = format!(
+                    "{count} · {side} · {} · {}",
+                    super::bar_number(at),
+                    crate::controls::parameter_value(target.param(), value)
+                );
+                menu = menu.item(
+                    format!("endpoint-{id}"),
+                    title.clone(),
+                    false,
+                    move |s, tx| {
+                        Menu::new(&title)
+                            .item("set-endpoint", "Set value…", false, move |s, tx| {
+                                let spec = target.param().spec();
+                                let prompt =
+                                    format!("{side} · {} to {} {}", spec.min, spec.max, spec.units);
+                                s.ask(&prompt, value.to_string(), tx, move |s, raw, _| {
+                                    if let Ok(v) = raw.parse::<f64>()
+                                        && (spec.min..=spec.max).contains(&v)
+                                    {
+                                        s.apply(Command::MovePoint(target, id, at, v));
+                                    } else {
+                                        s.notice = Some(format!(
+                                            "Enter a number between {} and {}.",
+                                            spec.min, spec.max
+                                        ));
+                                    }
+                                });
+                            })
+                            .item("remove-endpoint", "Remove endpoint", false, move |s, tx| {
+                                s.remove_point(target, id, tx)
+                            })
+                            .show(s, tx);
+                    },
+                );
+            }
+        }
+        if count > 6 {
+            menu = menu.searchable();
+        }
+        menu.show(self, tx);
     }
 
     pub fn automation_button(&self, bar: El, width: f32) -> El {

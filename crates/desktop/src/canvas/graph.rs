@@ -34,14 +34,23 @@ impl Workspace {
                     self.select_member(id);
                 } else if matches!(target, NodeTarget::DistantEditor) {
                     self.focus_node(id);
+                    return;
                 } else {
                     self.canvas.members.clear();
                     self.canvas.members.push(id);
+                }
+                if let Some(selected) = self.canvas.members.last() {
+                    tx.focus(format!("node-{selected}"), false);
+                } else {
+                    tx.blur();
                 }
             }
             return;
         }
         self.move_frame(id, d, zoom, tx);
+        if d.phase == Phase::Up && self.canvas.members.contains(&id) {
+            tx.focus(format!("node-{id}"), false);
+        }
     }
 
     pub fn focus_node(&mut self, id: Id) {

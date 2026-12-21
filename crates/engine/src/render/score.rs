@@ -14,6 +14,7 @@ pub(crate) struct Topology {
     pub(super) project: Id,
     nodes: Vec<(Id, NodeKind, Option<Id>)>,
     cables: Vec<(Id, Id, Port, Id, u8)>,
+    bands: Vec<(Id, Id)>,
 }
 
 impl Topology {
@@ -24,6 +25,11 @@ impl Topology {
                 .nodes
                 .iter()
                 .map(|n| (n.id, n.kind, n.patch.as_ref().map(|patch| patch.id)))
+                .collect(),
+            bands: p
+                .nodes
+                .iter()
+                .flat_map(|node| node.bands.iter().map(|band| (node.id, band.id)))
                 .collect(),
             cables: p
                 .connections

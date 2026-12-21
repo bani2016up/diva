@@ -528,3 +528,147 @@ fn audio_player_confirming_an_offset_trimmed_past_file_end_is_a_no_op() {
     );
     confirm_unchanged(&mut rt, &format!("source-offset-{player}"));
 }
+
+fn fractional_recording(
+    rt: &mut Runtime<Workspace>,
+    player: Id,
+    take: Id,
+    start: Time,
+    end: Time,
+) -> Id {
+    let clip = diva_domain::AudioPlacement::new(player, take, start, end - start);
+    let id = clip.id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::AddAudioPlacement(clip)), "{:?}", s.notice);
+    });
+    rt.frame(0.);
+    id
+}
+
+#[test]
+fn audio_player_fits_clicks_and_drag_selections_next_to_a_fine_boundary() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let edge = Time::bars(7) + Time::new(1, 1_000_000_000_000_000_001);
+    fractional_recording(&mut rt, player, a, Time::ZERO, edge);
+    let lane = format!("lane-{player}");
+    let before = rt.state.session.snapshot();
+    at(&mut rt, &lane, (8.05 / 32., 0.5), (0., 0.), false);
+    let p = rt
+        .state
+        .project()
+        .audio_placement(rt.state.selected[0])
+        .unwrap();
+    assert_eq!(
+        (p.recording, p.start, p.duration),
+        (b, Time::bars(8), Time::new(1, 4))
+    );
+    click(&mut rt, "undo");
+    for (from, width) in [(7.05, 0.95), (8., -0.95)] {
+        at(&mut rt, &lane, (from / 32., 0.5), (width / 32., 0.), false);
+        click(&mut rt, &format!("use-recording-{b}"));
+        let p = rt
+            .state
+            .project()
+            .audio_placement(rt.state.selected[0])
+            .unwrap();
+        assert_eq!((p.start, p.end()), (edge, Time::bars(8)));
+        click(&mut rt, "undo");
+        assert_eq!(rt.state.session.snapshot(), before);
+    }
+}
+
+#[test]
+fn audio_player_overdragging_clamps_without_adding_unrepresentable_deltas() {
+    let fine = Time::new(1, 4_000_000_000_000_000_000);
+    for left in [true, false] {
+        let (mut rt, player) = draft();
+        let (a, _) = pair(&mut rt, player);
+        let (start, end, x, bars) = if left {
+            (Time::new(1, 2) + fine, Time::bars(2), 0.02, 4.)
+        } else {
+            (Time::ZERO, Time::new(3, 2) + fine, 0.98, -4.)
+        };
+        let id = fractional_recording(&mut rt, player, a, start, end);
+        let old = rt.state.session.snapshot();
+        at(
+            &mut rt,
+            &format!("clip-{id}"),
+            (x, 0.5),
+            (bars / 1.5, 0.),
+            false,
+        );
+        let p = rt.state.project().audio_placement(id).unwrap();
+        assert_eq!(p.duration, Time::new(1, 4));
+        assert_eq!(p.start, if left { Time::new(7, 4) } else { start });
+        assert_eq!(p.offset_nanos, if left { 2_500_000_000 } else { 0 });
+        click(&mut rt, "undo");
+        assert_eq!(rt.state.session.snapshot(), old);
+    }
+}
+
+#[test]
+fn audio_player_rejects_an_unrepresentable_trim_without_changing_history() {
+    let (mut rt, player) = draft();
+    let (a, _) = pair(&mut rt, player);
+    let edge = Time::bars(7) + Time::new(1, 1_000_000_000_000_000_001);
+    let id = fractional_recording(&mut rt, player, a, Time::ZERO, edge);
+    let old = rt.state.session.snapshot();
+    let revision = rt.state.session.revision();
+    for x in [0.98, 0.02] {
+        at(
+            &mut rt,
+            &format!("clip-{id}"),
+            (x, 0.5),
+            (0.25 / 7., 0.),
+            false,
+        );
+        assert!(rt.state.notice.is_some());
+        assert_eq!(rt.state.session.snapshot(), old);
+        assert_eq!(rt.state.session.revision(), revision);
+        click(&mut rt, "dismiss-notice");
+    }
+}
+
+#[test]
+fn audio_player_uses_the_whole_natural_window_when_one_grid_step_would_overflow() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let edge = Time::bars(7) + Time::new(1, 1_000_000_000_000_000_001);
+    assert!(rt.state.apply(Command::SetMeter(diva_domain::Meter {
+        beats: 1,
+        denominator: 4
+    })));
+    assert_eq!(
+        rt.state.files.dependencies.waveforms[&b]
+            .info
+            .snapped_duration(rt.state.project(), 4)
+            .unwrap(),
+        Time::ONE
+    );
+    fractional_recording(&mut rt, player, a, Time::ZERO, edge);
+    for end in [edge + Time::ONE, Time::new(15, 2), Time::new(29, 4)] {
+        let bounded = end < edge + Time::ONE;
+        if bounded {
+            fractional_recording(&mut rt, player, a, end, Time::bars(9));
+        }
+        at(
+            &mut rt,
+            &format!("lane-{player}"),
+            (7.05 / 32., 0.5),
+            (0., 0.),
+            false,
+        );
+        assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+        let p = rt
+            .state
+            .project()
+            .audio_placement(rt.state.selected[0])
+            .unwrap();
+        assert_eq!((p.recording, p.start, p.end()), (b, edge, end));
+        click(&mut rt, "undo");
+        if bounded {
+            click(&mut rt, "undo");
+        }
+    }
+}

@@ -6,8 +6,8 @@ mod identities;
 mod routing;
 
 use crate::{
-    Asset, AudioPlacement, Connection, Error, Group, Id, LoopRange, Meter, Metronome, Node, Note,
-    Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
+    Asset, AudioPlacement, Connection, EqBand, Error, Group, Id, LoopRange, Meter, Metronome, Node,
+    Note, Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,9 +57,13 @@ pub enum Command {
     Trim(Id, Time, Time),
     SetRate(Id, Time),
 
+    AddBand(Id, EqBand),
+    MoveBand(Id, Id, usize),
+    DeleteBand(Id, Id),
     SetValue(Target, f64),
     AddCurve(Target),
     SetPoint(Target, Time, f64),
+    InsertPoint(Target, Time, f64),
     MovePoint(Target, Id, Time, f64),
     DeletePoint(Target, Id),
     SetCurveVisible(Target, bool),
@@ -69,17 +73,23 @@ pub enum Command {
 
 impl Command {
     pub(crate) fn apply(self, project: &mut Project) -> Result<(), Error> {
-        self.edit(project)?;
+        // A compound can add the pattern after adding and trimming its first
+        // placement. Hold only unresolved source lengths until that command.
+        self.edit(project, &mut std::collections::BTreeMap::new())?;
         project.extend_song()?;
         project.prune_dependencies();
         Ok(())
     }
 
-    fn edit(self, p: &mut Project) -> Result<(), Error> {
+    fn edit(
+        self,
+        p: &mut Project,
+        pending: &mut std::collections::BTreeMap<Id, Time>,
+    ) -> Result<(), Error> {
         match self {
             Self::Compound(commands) => {
                 for command in commands {
-                    command.edit(p)?;
+                    command.edit(p, pending)?;
                 }
             }
             Self::RenameProject(name) => p.name = name,
@@ -125,7 +135,12 @@ impl Command {
                 p.groups.retain(|group| group.id != id);
             }
 
-            Self::AddPattern(pattern) => p.patterns.push(pattern),
+            Self::AddPattern(mut pattern) => {
+                if let Some(end) = pending.remove(&pattern.id) {
+                    pattern.length = pattern.length.max(end);
+                }
+                p.patterns.push(pattern);
+            }
             Self::RenamePattern(id, name) => p.pattern_mut(id)?.name = name,
             Self::AddNote(pattern, note) => p.pattern_mut(pattern)?.notes.push(note),
             Self::EditNote(pattern, note) => {
@@ -174,12 +189,37 @@ impl Command {
             Self::Trim(id, start, end) if p.audio_placement(id).is_some() => {
                 p.trim_audio(id, start, end)?
             }
-            Self::Trim(id, start, end) => p.trim(id, start, end)?,
+            Self::Trim(id, start, end) => p.trim(id, start, end, pending)?,
             Self::SetRate(id, rate) => p.set_rate(id, rate)?,
 
+            Self::AddBand(id, band) => p.node_mut(id)?.bands.push(band),
+            Self::MoveBand(id, band, index) => {
+                let bands = &mut p.node_mut(id)?.bands;
+                let from = bands
+                    .iter()
+                    .position(|b| b.id == band)
+                    .ok_or(Error::Missing("band", band))?;
+                if index >= bands.len() {
+                    return Err(Error::Invalid("Invalid EQ band position"));
+                }
+                let moved = bands.remove(from);
+                bands.insert(index, moved);
+            }
+            Self::DeleteBand(id, band) => {
+                let bands = &mut p.node_mut(id)?.bands;
+                let index = bands
+                    .iter()
+                    .position(|b| b.id == band)
+                    .ok_or(Error::Missing("band", band))?;
+                bands.remove(index);
+                p.curves.retain(|curve| !matches!(curve.target, Target::Band(owner, b, _) if owner == id && b == band));
+            }
             Self::SetValue(target, value) => p.set_value(target, value)?,
             Self::AddCurve(target) => p.add_curve(target)?,
             Self::SetPoint(target, time, value) => p.curve_mut(target)?.set_point(time, value),
+            Self::InsertPoint(target, time, value) => {
+                p.curve_mut(target)?.insert_point(time, value)
+            }
             Self::MovePoint(target, id, time, value) => {
                 p.curve_mut(target)?.move_point(id, time, value)?
             }

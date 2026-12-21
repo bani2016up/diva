@@ -580,3 +580,200 @@ fn export_estimate_and_worker_share_the_same_duration_and_riff_limits() {
         Err(StorageError::TooLarge)
     ));
 }
+
+#[test]
+fn legacy_eq_reopens_with_its_curves_and_new_bands_export_to_float_wav() {
+    use Command::*;
+    let parent = tempdir().unwrap();
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let eq = Node::new(NodeKind::Splitter, "Filter", 0., 0.);
+    let id = eq.id;
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &eq, 0),
+        Connection::new(&eq, Port::A, project.master(), 0),
+    ]);
+    project.nodes.push(eq);
+    let mut session = Session::new(project).unwrap();
+    let old = Target::Node(id, Param::HighShelf);
+    session
+        .execute(Compound(vec![
+            AddCurve(old),
+            SetPoint(old, Time::new(1, 16), 6.),
+        ]))
+        .unwrap();
+    files
+        .save_as(session.project(), parent.path(), "Legacy")
+        .unwrap();
+    let root = files.root().unwrap();
+    let path = root.join("project.diva.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let filter = data["nodes"].as_array_mut().unwrap().last_mut().unwrap();
+    assert!(filter.get("bands").is_none());
+    filter["controls"]
+        .as_object_mut()
+        .unwrap()
+        .remove("shelfFrequency")
+        .unwrap();
+    fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+    let (reopened, legacy) = ProjectFiles::open(root).unwrap();
+    assert_eq!(&legacy, session.project());
+    let mut session = Session::new(legacy).unwrap();
+    let (a, b) = (EqBand::default(), EqBand::default());
+    let gain = Target::Band(id, a.id, Param::Gain);
+    let other = Target::Band(id, b.id, Param::Gain);
+    session
+        .execute(Compound(vec![
+            AddBand(id, a.clone()),
+            AddBand(id, b.clone()),
+            SetValue(Target::Node(id, Param::ShelfFrequency), 750.),
+            SetValue(Target::Band(id, b.id, Param::Frequency), 4000.),
+            AddCurve(gain),
+            SetPoint(gain, Time::new(1, 64), 7.5),
+            AddCurve(other),
+            SetValue(other, -3.2),
+            MoveBand(id, a.id, 1),
+        ]))
+        .unwrap();
+    reopened.save(session.project()).unwrap();
+    let (files, project) = ProjectFiles::open(root).unwrap();
+    assert_eq!(&project, session.project());
+    let paths = files.check(&project).paths;
+    for rate in [44_100, 48_000] {
+        let options = ExportOptions {
+            rate,
+            format: WaveFormat::Float32,
+            end: Time::new(1, 16),
+            ..two_bars(&project)
+        };
+        let path = parent.path().join(format!("{rate}.wav"));
+        let report = files
+            .export(&project, &path, &options, ExportConsent::default(), |_| {
+                true
+            })
+            .unwrap();
+        assert!(report.peak > 0.);
+        let wav = fs::read(&path).unwrap();
+        let data = payload(&wav);
+        assert_eq!(data.len(), report.frames as usize * 8);
+        // Match the source sampler's internal 128-frame calls in the WAV writer.
+        for size in [128, 512] {
+            let mut offline =
+                diva_engine::Offline::new(&project, &paths, rate, options.start, options.end, 0.)
+                    .unwrap();
+            let mut rendered = vec![[0.; 2]; report.frames as usize];
+            for block in rendered.chunks_mut(size) {
+                assert_eq!(offline.read(block).unwrap(), block.len());
+            }
+            for (frame, &sample) in rendered.iter().flatten().zip(data.as_chunks::<4>().0) {
+                let exported = f32::from_le_bytes(sample);
+                assert_eq!(*frame, exported, "rate {rate} read size {size}");
+            }
+        }
+    }
+}
+
+#[test]
+fn vertical_jump_reopens_and_starts_a_partial_wav_on_the_outgoing_value() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    let target = Target::Node(project.master().id, Param::Volume);
+    project.placements[1].start = Time::ONE;
+    let mut lane = Curve::new(target, 0.);
+    lane.points
+        .extend([Point::new(Time::ONE, -6.), Point::new(Time::ONE, -24.)]);
+    project.curves.push(lane);
+    let dir = tempdir().unwrap();
+    files.save_as(&project, dir.path(), "Jump").unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(project, reopened);
+    let export = |project: &Project, name: &str| {
+        let options = ExportOptions {
+            start: Time::ONE,
+            end: Time::bars(2),
+            format: WaveFormat::Float32,
+            ..two_bars(project)
+        };
+        let path = dir.path().join(name);
+        files
+            .export(project, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        fs::read(path).unwrap()
+    };
+    let jumped = export(&reopened, "jump.wav");
+    project.curves.clear();
+    let mut s = Session::new(project).unwrap();
+    s.execute(Command::SetValue(target, -24.)).unwrap();
+    let constant = export(s.project(), "reference.wav");
+    assert!(payload(&constant).iter().any(|b| *b != 0));
+    assert!(payload(&jumped) == payload(&constant));
+}
+
+#[test]
+fn extending_a_shared_pattern_preserves_independent_lengths_on_disk_and_in_wav() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    project.length = Time::bars(8);
+    project.patterns[0].length = Time::bars(2);
+    project.placements[1].start = Time::bars(4);
+    for clip in &mut project.placements {
+        clip.duration = Time::bars(2);
+    }
+    let first = project.placements[0].id;
+    let pattern = project.patterns[0].id;
+    let mut s = Session::new(project).unwrap();
+    s.execute(Command::Trim(first, Time::ZERO, Time::bars(4)))
+        .unwrap();
+    s.execute(Command::AddNote(
+        pattern,
+        Note::new(60, Time::bars(2), Time::new(1, 8), 127),
+    ))
+    .unwrap();
+    let parent = tempdir().unwrap();
+    files
+        .save_as(s.project(), parent.path(), "Extended")
+        .unwrap();
+    let (files, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(&project, s.project());
+    assert_eq!(project.placements[0].duration, Time::bars(4));
+    assert_eq!(project.placements[1].duration, Time::bars(2));
+
+    let target = parent.path().join("Extended.wav");
+    let options = ExportOptions {
+        format: WaveFormat::Float32,
+        ..ExportOptions::defaults(&project, &[])
+    };
+    files
+        .export(
+            &project,
+            &target,
+            &options,
+            ExportConsent::default(),
+            |_| true,
+        )
+        .unwrap();
+    let data = fs::read(target).unwrap();
+    let audio = payload(&data);
+    for (bar, audible) in [(0, true), (2, true), (4, true), (6, false)] {
+        let start = bar * 96_000 * 8;
+        assert_eq!(
+            audio[start..start + 8_000]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|bytes| f32::from_le_bytes(*bytes).abs() > 0.001),
+            audible,
+            "bar index {bar}"
+        );
+    }
+}

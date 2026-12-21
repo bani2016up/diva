@@ -56,7 +56,11 @@ impl Roll {
     fn reveal(&mut self, project: &Project, placement: &Placement, time: Time) {
         self.placement = Some(placement.id);
         self.normalize(project, placement.oscillator, time);
-        self.page = placement.source_time(time).floor();
+        self.page = super::source_cursor(placement, time).floor().min(
+            project
+                .pattern(placement.pattern)
+                .map_or(0, |p| p.length.ceil() - 1),
+        );
     }
 }
 

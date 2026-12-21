@@ -1,7 +1,16 @@
 //! Control-side compilation of automation. Rendering reads immutable point arrays.
 use super::Window;
-use crate::{EngineError, clock::Clock, dsp::amplitude};
-use diva_domain::{Connection, Controls, Node, Param, Project, Target};
+use crate::{
+    EngineError,
+    clock::Clock,
+    dsp::{EffectValues, amplitude},
+};
+use diva_domain::{Connection, Controls, Id, Node, Param, Project, Target, Time};
+
+/// Use the same keys for pending edit coalescing and audible gain ramps.
+pub(crate) fn is_ramped_gain(key: Param) -> bool {
+    matches!(key, Param::Volume | Param::Send | Param::Gain)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
@@ -11,20 +20,35 @@ enum Source {
 }
 
 #[derive(Clone, Copy)]
-struct Ramp {
+struct GainOrigin {
+    source: Source,
+    base_curve: bool,
+    base: f64,
+    level: f32,
+    remaining: u64,
+}
+
+struct GainTransition {
     start: u64,
+    origin: GainOrigin,
+    // A manual ramp can outlive the creation of its automation lane.
+    target_source: Source,
+    // Zero retains the boundary state without smoothing scheduled points.
     duration: u64,
-    from: f32,
     to: f32,
 }
 
 struct Lane {
     key: Param,
+    stepped: bool,
     source: Source,
+    base_curve: bool,
     base: f64,
     static_gain: f32,
     points: Vec<(u64, f64)>,
-    ramp: Option<Ramp>,
+    // Index incoming points by musical equality, before sample rounding.
+    jumps: Vec<usize>,
+    transition: Option<GainTransition>,
 }
 
 impl Lane {
@@ -35,26 +59,44 @@ impl Lane {
         clock: Clock,
     ) -> Result<Self, EngineError> {
         let mut points = Vec::new();
-        let (source, base) = match project.curve(target) {
-            None => (Source::Manual, base),
-            Some(curve) => {
-                if let Some(value) = curve.override_value {
-                    (Source::Override, value)
-                } else {
-                    for point in &curve.points {
-                        points.push((clock.at(point.time)?, point.value));
+        let mut jumps = Vec::new();
+        let (source, base, base_curve) =
+            match project.curve(target) {
+                None => (Source::Manual, base, false),
+                Some(curve) => {
+                    if let Some(value) = curve.override_value {
+                        (Source::Override, value, false)
+                    } else {
+                        // Recognize AddCurve's initial point before rounding musical
+                        // time to frames. A moved point can still land on frame zero.
+                        let base_curve = matches!(curve.points.as_slice(), [point]
+                        if point.time == Time::ZERO && point.value == base);
+                        jumps.extend(
+                            curve.points.windows(2).enumerate().filter_map(|(i, pair)| {
+                                (pair[0].time == pair[1].time).then_some(i)
+                            }),
+                        );
+                        for point in &curve.points {
+                            points.push((clock.at(point.time)?, point.value));
+                        }
+                        (Source::Automated, base, base_curve)
                     }
-                    (Source::Automated, base)
                 }
-            }
-        };
+            };
         Ok(Self {
             key: target.param(),
+            stepped: target.param().stepped(),
             source,
+            base_curve,
             base,
-            static_gain: amplitude(base),
+            static_gain: if is_ramped_gain(target.param()) {
+                amplitude(base)
+            } else {
+                1.
+            },
             points,
-            ramp: None,
+            jumps,
+            transition: None,
         })
     }
 
@@ -67,20 +109,22 @@ impl Lane {
             return self.points[0].1;
         }
         let (start, a) = self.points[index - 1];
-        if index == self.points.len() || self.key.stepped() {
+        if index == self.points.len() || self.stepped {
             return a;
         }
         let (end, b) = self.points[index];
         a + (b - a) * ((frame - start) as f64 / (end - start) as f64)
     }
 
-    fn gain(&self, frame: u64, rendered: u64) -> f32 {
-        if let Some(ramp) = self.ramp
-            && let Some(elapsed) = rendered.checked_sub(ramp.start)
-            && elapsed < ramp.duration
-        {
-            return ramp.from + (ramp.to - ramp.from) * (elapsed as f32 / ramp.duration as f32);
-        }
+    fn ramped_gain(&self, rendered: u64) -> Option<f32> {
+        let ramp = self.transition.as_ref()?;
+        let elapsed = rendered.checked_sub(ramp.start)?;
+        let from = ramp.origin.level;
+        (elapsed < ramp.duration)
+            .then(|| from + (ramp.to - from) * (elapsed as f32 / ramp.duration as f32))
+    }
+
+    fn scheduled_gain(&self, frame: u64) -> f32 {
         if self.points.is_empty() {
             self.static_gain
         } else {
@@ -88,41 +132,119 @@ impl Lane {
         }
     }
 
-    fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
-        let start = window.rendered;
-        let duration = if self.source == old.source && self.base == old.base {
-            // A tempo edit can move a curve endpoint in song time. Keep the
-            // current level and only the unrendered part of the transition.
-            let Some(ramp) = old.ramp else { return };
-            let elapsed = start.saturating_sub(ramp.start);
-            if elapsed >= ramp.duration {
-                return;
+    fn gain(&self, frame: u64, rendered: u64) -> f32 {
+        self.ramped_gain(rendered)
+            .unwrap_or_else(|| self.scheduled_gain(frame))
+    }
+
+    fn origin_at(&self, frame: u64, rendered: u64) -> GainOrigin {
+        // Several scores can arrive before another sample is rendered. Every
+        // change at this boundary must start from the same audible state.
+        let (source, remaining) = match &self.transition {
+            Some(change) if change.start == rendered => return change.origin,
+            Some(change) => {
+                let elapsed = rendered.saturating_sub(change.start);
+                if elapsed < change.duration {
+                    (change.target_source, change.duration - elapsed)
+                } else {
+                    (self.source, 0)
+                }
             }
-            ramp.duration - elapsed
-        } else if self.source != Source::Automated || old.source == Source::Override {
+            None => (self.source, 0),
+        };
+        GainOrigin {
+            source,
+            base_curve: self.base_curve,
+            base: self.base,
+            level: self.gain(frame, rendered),
+            remaining,
+        }
+    }
+
+    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
+        if !self.jumps.is_empty() {
+            let first = self
+                .jumps
+                .partition_point(|&i| self.points[i].0 < window.start);
+            if let Some(&i) = self.jumps.get(first) {
+                let frame = self.points[i].0;
+                let until = frame - window.start;
+                if until == 0 || (window.moving && until <= duration) {
+                    // A distinct earlier point may round to this same frame.
+                    // Lane::at approaches its first level, then takes the last.
+                    let incoming = self.points[..i].partition_point(|p| p.0 < frame);
+                    return (until, amplitude(self.points[incoming].1));
+                }
+            }
+        }
+        (duration, self.scheduled_gain(window.at(duration as usize)))
+    }
+
+    fn transition_from(&mut self, origin: GainOrigin, window: Window, rate: u32) {
+        // The initial point carries a direct edit until the user supplies
+        // actual automation. A return from an override already targets the
+        // curve, so editing its points only retargets the remaining ramp.
+        let target_source = if origin.source == Source::Manual && self.base_curve {
+            Source::Manual
+        } else {
+            self.source
+        };
+        let unlinked = origin.base_curve && self.source == Source::Manual;
+        let duration = if self.base == origin.base && (target_source == origin.source || unlinked) {
+            origin.remaining
+        } else if target_source != Source::Automated || origin.source == Source::Override {
             (u64::from(rate) * 5 + 500) / 1000
         } else {
-            return;
+            0
         };
-        self.ramp = Some(Ramp {
-            start,
+        let (duration, to) = if duration == 0 {
+            (0, origin.level)
+        } else {
+            self.ramp_target(window, duration)
+        };
+        self.transition = Some(GainTransition {
+            start: window.rendered,
+            origin,
+            target_source,
             duration,
-            from: old.gain(from, start),
-            to: self.gain(window.at(duration as usize), start + duration),
+            to,
         });
     }
 }
 
 // Index only inside the prepared plan. Parameter identity in the project always uses Param.
-const COUNT: usize = Param::Effect as usize + 1;
 pub(crate) struct Parameters {
-    slots: [u8; COUNT],
+    slots: Box<[usize]>,
     lanes: Box<[Lane]>,
+    bands: Box<[Parameters]>,
+    // DSP reads bands in signal order. Score changes pair them in stable ID
+    // order, prepared here to avoid sorting or searching on the audio thread.
+    band_slots: Box<[(Id, usize)]>,
 }
 
 impl Parameters {
     pub fn node(p: &Project, n: &Node, clock: Clock) -> Result<Self, EngineError> {
-        Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)
+        let mut result = Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)?;
+        result.bands = n
+            .bands
+            .iter()
+            .map(|band| {
+                Self::compile(
+                    p,
+                    &band.controls,
+                    |key| Target::Band(n.id, band.id, key),
+                    clock,
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        result.band_slots = n
+            .bands
+            .iter()
+            .enumerate()
+            .map(|(slot, band)| (band.id, slot))
+            .collect();
+        result.band_slots.sort_unstable_by_key(|&(id, _)| id);
+        Ok(result)
     }
     pub fn connection(p: &Project, c: &Connection, clock: Clock) -> Result<Self, EngineError> {
         Self::compile(p, &c.controls, |key| Target::Connection(c.id, key), clock)
@@ -133,19 +255,26 @@ impl Parameters {
         target: impl Fn(Param) -> Target,
         clock: Clock,
     ) -> Result<Self, EngineError> {
-        let mut slots = [u8::MAX; COUNT];
+        // Size the lookup from the registered keys, independent of enum declaration order.
+        let count = controls
+            .keys()
+            .next_back()
+            .map_or(0, |&key| key as usize + 1);
+        let mut slots = vec![usize::MAX; count].into_boxed_slice();
         let mut lanes = Vec::with_capacity(controls.len());
         for (&key, &value) in controls {
-            slots[key as usize] = lanes.len() as u8;
+            slots[key as usize] = lanes.len();
             lanes.push(Lane::new(p, target(key), value, clock)?);
         }
         Ok(Self {
             slots,
             lanes: lanes.into_boxed_slice(),
+            bands: Box::default(),
+            band_slots: Box::default(),
         })
     }
     fn get(&self, key: Param) -> &Lane {
-        &self.lanes[self.slots[key as usize] as usize]
+        &self.lanes[self.slots[key as usize]]
     }
     pub fn at(&self, key: Param, frame: u64) -> f64 {
         self.get(key).at(frame)
@@ -154,16 +283,88 @@ impl Parameters {
         self.get(key)
             .gain(window.at(index), window.rendered + index as u64)
     }
+    pub fn effect_values(&self, window: Window, index: usize) -> impl EffectValues + '_ {
+        FrameValues {
+            controls: self,
+            frame: window.at(index),
+            rendered: window.rendered + index as u64,
+        }
+    }
+
     pub fn transition(&mut self, old: &Self, from: u64, window: Window, rate: u32) {
         for lane in &mut self.lanes {
-            if matches!(lane.key, Param::Volume | Param::Send) {
-                lane.transition(old.get(lane.key), from, window, rate);
+            if is_ramped_gain(lane.key) {
+                let origin = old.get(lane.key).origin_at(from, window.rendered);
+                lane.transition_from(origin, window, rate);
+            }
+        }
+        // Plan::refresh requires the same band identities. Structural edits
+        // get a new plan and never inherit another band's gain history.
+        for (&(id, slot), &(previous, old_slot)) in self.band_slots.iter().zip(&old.band_slots) {
+            if id == previous {
+                self.bands[slot].transition(&old.bands[old_slot], from, window, rate);
             }
         }
     }
+
+    pub fn resume_gains(&mut self, window: Window, rate: u32) {
+        for lane in &mut self.lanes {
+            if lane.source == Source::Automated && lane.ramped_gain(window.rendered).is_some() {
+                let origin = lane.origin_at(window.start, window.rendered);
+                lane.transition_from(origin, window, rate);
+            }
+        }
+        for band in &mut self.bands {
+            band.resume_gains(window, rate);
+        }
+    }
+
     pub fn reset(&mut self) {
         for lane in &mut self.lanes {
-            lane.ramp = None;
+            lane.transition = None;
         }
+        for band in &mut self.bands {
+            band.reset();
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FrameValues<'a> {
+    controls: &'a Parameters,
+    frame: u64,
+    rendered: u64,
+}
+
+impl EffectValues for FrameValues<'_> {
+    fn value(self, key: Param) -> f64 {
+        self.controls.at(key, self.frame)
+    }
+    fn band(self, index: usize, key: Param) -> f64 {
+        let lane = self.controls.bands[index].get(key);
+        if key == Param::Gain
+            && let Some(gain) = lane.ramped_gain(self.rendered)
+        {
+            // The shelf expects dB. Only an active manual transition is in
+            // linear amplitude. Scheduled points retain their full precision.
+            return 20. * f64::from(gain).log10();
+        }
+        lane.at(self.frame)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diva_domain::{Effect, NodeKind};
+
+    #[test]
+    fn frequency_lanes_do_not_apply_decibel_conversion() {
+        let project = Project::new("Filter");
+        let node = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+        let clock = Clock::new(&project, 48000).unwrap();
+        let params = Parameters::node(&project, &node, clock).unwrap();
+        assert_eq!(params.at(Param::ShelfFrequency, 0), 5000.);
+        assert!(params.get(Param::ShelfFrequency).static_gain.is_finite());
     }
 }

@@ -15,6 +15,7 @@ Each topic has one owner document. Read the corresponding section before changin
 | Patch preparation, SFZ implementation and starter library | [Instruments](instruments.md) |
 | Frame scheduling, transport discontinuities, rendering, state and failures | [Audio engine](audio-engine.md) |
 | Platform, adapters and device evidence | [Technical stack](technical-stack.md) |
+| Post-V1 VST3 discovery, host ownership, capabilities and failure boundary | [macOS VST3 host](vst3.md) |
 | Gates, fixtures and integrated evidence | [Delivery](delivery.md) |
 
 Use the same vocabulary everywhere. A **pattern** stores notes. A **placement** reads a slice. An **Oscillator** emits MIDI. An **Instrument** renders MIDI as audio. An **Audio Player** plays project recordings. A **MIDI Combiner** joins note streams. A **Blender** sums audio. A **group** organizes the canvas. A **connection** carries one signal. A **curve** controls one parameter.
@@ -31,7 +32,7 @@ The ranking below is an engineering hypothesis. No native performance measuremen
 | High · Analysis on every connection | Spectrum work scales with the number of visible signals | Compare identical playback with analysis off, selected only and all visible. Record CPU, memory, frame times and audio dropouts. | Analyze the selected connection first |
 | High · Shared routing | A shared effect must process its combined inputs once | Feed one Reverb from two Instruments. Remove one connection and verify the other path. Try a cycle and verify recovery. | Start with an acyclic graph |
 | High · Splitter timing | A misaligned effect output changes the remainder | Test an impulse, silence, effect bypass and a two-stage split. Sum the leaves at unity and compare samples against the aligned input. | One input, two outputs and a built-in effect with zero processing latency |
-| Deferred · VST hosting | Third-party processing adds compatibility, state and failure cases | Revisit with a separate proposal and a list of required plugins | Exclude from the first release |
+| Post-V1 · VST3 hosting | Third-party processing adds compatibility, state and failure cases | [Native scanner, processor and state checks](verification/vst3.md) | Validate the shared host before graph and editor integration |
 
 These cuts protect a first experiment. They do not remove capabilities from the product brief.
 

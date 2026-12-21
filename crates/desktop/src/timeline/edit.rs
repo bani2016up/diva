@@ -2,7 +2,7 @@
 
 use super::Axis;
 use crate::{Workspace, menu::Menu, ui::*};
-use diva_domain::{Command, Id, NodeKind, Time};
+use diva_domain::{Command, Id, NodeKind, PlacementWindow, Project, Time};
 use rune::{Drag, El, Key, KeyEvent, Phase, Tx, el};
 
 pub(super) struct Range {
@@ -17,6 +17,122 @@ pub(super) enum Edit {
     End,
     Copy,
     Move,
+}
+
+// Use the full gap when the pattern is longer. Otherwise try the requested
+// interval before evaluating an unneeded, potentially unrepresentable bound.
+fn fit_gap(
+    origin: Time,
+    length: Time,
+    left: Time,
+    right: Time,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    if right.checked_sub(left).is_ok_and(|space| space <= length) {
+        return Ok((left, right));
+    }
+    let start = origin.max(left);
+    if let Ok(end) = start.checked_add(length)
+        && end <= right
+    {
+        return Ok((start, end));
+    }
+    let latest = right.checked_sub(length)?;
+    if latest > start {
+        return Err(diva_domain::TimeError::Overflow);
+    }
+    let start = latest.max(left);
+    right.checked_sub(start)?;
+    Ok((start, right))
+}
+
+fn fit_selection(
+    start: Time,
+    end: Time,
+    step: Time,
+    left: Time,
+    right: Time,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    // At a fractional clip boundary one step may overflow even though
+    // both selected edges and their full distance are representable.
+    if end.checked_sub(start).is_ok_and(|width| width >= step) {
+        return Ok((start, end));
+    }
+    let (start, min_end) = fit_gap(start, step, left, right)?;
+    let end = end.max(min_end);
+    end.checked_sub(start)?;
+    Ok((start, end))
+}
+
+// Preserve the click position and extend the song when there is no next
+// placement. A whole recording may fit even if a single step would overflow.
+fn fit_recording(
+    start: Time,
+    natural: Time,
+    left: Time,
+    right: Time,
+    axis: Axis,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    if right == axis.length || start.checked_add(natural).is_ok_and(|end| end <= right) {
+        return Ok((start, natural));
+    }
+    let (start, end) = fit_selection(start, right, axis.step(), left, right)?;
+    Ok((start, natural.min(end.checked_sub(start)?)))
+}
+
+fn trim_edges(
+    project: &Project,
+    p: PlacementWindow,
+    edit: Edit,
+    axis: Axis,
+    dx: f32,
+) -> Result<Command, diva_domain::TimeError> {
+    let delta = axis.snapped(dx);
+    let step = axis.step().min(p.duration);
+    // Compare the drag against the step before touching a fine-grained
+    // duration. Even a very large overshoot must clamp to the final cell.
+    let (start, end) = if edit == Edit::Start {
+        let start = if dx < 0.
+            && let Some(audio) = project.audio_placement(p.id)
+        {
+            let limit = project.audio_start_limit(audio);
+            // Restore source zero when the pointer reaches it, even when
+            // the nearest grid step would leave a partial source offset.
+            if axis.x(p.start) + dx <= axis.x(limit) + 0.5 {
+                limit
+            } else {
+                p.start.checked_add(delta)?.max(limit)
+            }
+        } else if delta < Time::ZERO {
+            let p = project.placement(p.id).expect("validated MIDI placement");
+            // Clamp the amount revealed, then subtract only that amount.
+            // The unclipped source can reach far before the song origin.
+            let reveal = Time::ZERO.checked_sub(delta)?.min(p.start);
+            let amount = if reveal
+                .checked_mul(p.rate)
+                .is_ok_and(|source| source <= p.offset)
+            {
+                reveal
+            } else {
+                p.offset.checked_div(p.rate)?.min(p.start)
+            };
+            p.start.checked_sub(amount)?
+        } else if step == p.duration || step.checked_add(delta)? >= p.duration {
+            p.end().checked_sub(step)?
+        } else {
+            p.start.checked_add(delta)?
+        };
+        (start, p.end())
+    } else {
+        let end = if delta < Time::ZERO
+            && (step == p.duration || step.checked_sub(delta)? >= p.duration)
+        {
+            p.start.checked_add(step)?
+        } else {
+            p.end().checked_add(delta)?
+        };
+        (p.start, end)
+    };
+    Ok(Command::Trim(p.id, start, end))
 }
 
 impl Workspace {
@@ -149,7 +265,7 @@ impl Workspace {
             self.selected.clear();
             return;
         }
-        let step = axis.step().min(right - left);
+        let step = axis.step();
         let Some(node) = self.project().node(id) else {
             return;
         };
@@ -160,7 +276,7 @@ impl Workspace {
             }
             let origin = Time::new((at * axis.snap as f64).floor() as i64, axis.snap);
             if audio {
-                let start = origin.clamp(left, right - step);
+                let start = origin.max(left);
                 let Some(take) = self.idle_recording(node) else {
                     self.recording_menu(id, None, Some((start, right)), tx);
                     return;
@@ -176,12 +292,10 @@ impl Workspace {
                         return;
                     }
                 };
-                let length = if right == axis.length {
-                    natural
-                } else {
-                    natural.min(right - start)
-                };
-                self.place_recording(id, take, start, length);
+                match fit_recording(start, natural, left, right, axis) {
+                    Ok((start, length)) => self.place_recording(id, take, start, length),
+                    Err(error) => self.notice = Some(error.to_string()),
+                }
                 return;
             }
             let Some(pattern) = self
@@ -189,17 +303,20 @@ impl Workspace {
                 .pattern
                 .and_then(|pid| self.project().pattern(pid))
             else {
-                self.pattern_menu(
-                    id,
-                    None,
-                    Some((origin.clamp(left, right - step), right)),
-                    tx,
-                );
+                match fit_selection(origin.max(left), right, step, left, right) {
+                    Ok(range) => self.pattern_menu(id, None, Some(range), tx),
+                    Err(error) => self.notice = Some(error.to_string()),
+                }
                 return;
             };
-            let length = pattern.length.min(right - left);
-            let start = origin.clamp(left, right - length);
-            if self.apply(Command::PlaceRange(id, pattern.id, start, start + length))
+            let (start, end) = match fit_gap(origin, pattern.length, left, right) {
+                Ok(range) => range,
+                Err(error) => {
+                    self.notice = Some(error.to_string());
+                    return;
+                }
+            };
+            if self.apply(Command::PlaceRange(id, pattern.id, start, end))
                 && let Some(p) = self.project().active_placement(id, start)
             {
                 self.select_placement(p.id);
@@ -208,8 +325,16 @@ impl Workspace {
         }
         let origin = axis.snapped(d.start_x).clamp(left, right);
         let edge = axis.snapped(d.x).clamp(left, right);
-        let start = origin.min(edge).min(right - step);
-        let end = origin.max(edge).max(start + step);
+        let range = fit_selection(origin.min(edge), origin.max(edge), step, left, right);
+        let (start, end) = match range {
+            Ok(range) => range,
+            Err(error) => {
+                if d.phase == Phase::Up {
+                    self.notice = Some(error.to_string());
+                }
+                return;
+            }
+        };
         if d.phase == Phase::Up {
             if audio {
                 self.recording_menu(id, None, Some((start, end)), tx);
@@ -282,41 +407,21 @@ impl Workspace {
         let Some(p) = original.placement_window(id) else {
             return;
         };
-        let delta = axis.snapped(d.dx);
         let count = original.placements.len();
         let audio_count = original.audio_placements.len();
-        let step = axis.step().min(p.duration);
         let command = match edit {
-            Edit::Move => Command::MovePlacements(self.selected.clone(), delta),
-            Edit::Copy => Command::CopyPlacements(self.selected.clone(), delta),
-            Edit::Start => {
-                let requested = (p.start + delta).min(p.end() - step);
-                let start = if let Some(audio) = original.audio_placement(id) {
-                    let limit = original.audio_start_limit(audio);
-                    // Reaching the original source edge must restore it even if
-                    // the nearest grid line rounds back into the recording.
-                    if d.dx < 0. && axis.x(p.start) + d.dx <= axis.x(limit) + 0.5 {
-                        limit
-                    } else {
-                        requested.max(limit)
+            Edit::Move => Command::MovePlacements(self.selected.clone(), axis.snapped(d.dx)),
+            Edit::Copy => Command::CopyPlacements(self.selected.clone(), axis.snapped(d.dx)),
+            Edit::Start | Edit::End => match trim_edges(original, p, edit, axis, d.dx) {
+                Ok(command) => command,
+                Err(error) => {
+                    self.preview = None;
+                    if d.phase == Phase::Up {
+                        self.notice = Some(error.to_string());
                     }
-                } else {
-                    let midi = original.placement(id).expect("validated placement");
-                    requested
-                        .max(p.start - midi.offset / midi.rate)
-                        .max(Time::ZERO)
-                };
-                Command::Trim(id, start, p.end())
-            }
-            Edit::End => {
-                let mut end = (p.end() + delta).max(p.start + step);
-                if let Some(midi) = original.placement(id) {
-                    let pattern = original.pattern(midi.pattern).expect("validated placement");
-                    let maximum = p.start + (pattern.length - midi.offset) / midi.rate;
-                    end = end.min(maximum);
+                    return;
                 }
-                Command::Trim(id, p.start, end)
-            }
+            },
         };
         if self.gesture(command, d) {
             if edit == Edit::Copy {

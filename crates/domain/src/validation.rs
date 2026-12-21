@@ -1,4 +1,6 @@
-use crate::{AssetKind, Controls, Id, NodeKind, PALETTE, Project, Signal, Time, TimeError};
+use crate::{
+    AssetKind, Controls, Effect, EqBand, Id, NodeKind, PALETTE, Project, Signal, Time, TimeError,
+};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
@@ -91,6 +93,9 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            for band in &node.bands {
+                add(band.id)?;
+            }
         }
         for cable in &self.connections {
             add(cable.id)?;
@@ -143,6 +148,14 @@ impl Project {
                 "Only Instruments can load patches",
             )?;
             controls(&node.controls, node.kind.controls())?;
+            require(
+                node.bands.is_empty()
+                    || matches!(node.kind, NodeKind::Effect(Effect::Eq) | NodeKind::Splitter),
+                "Only EQ and Splitter can own EQ bands",
+            )?;
+            for band in &node.bands {
+                controls(&band.controls, EqBand::defaults())?;
+            }
         }
         self.topological_order()?;
         for cable in &self.connections {
@@ -234,9 +247,7 @@ impl Project {
                 "Use a playback rate of 0.5×, 1× or 2×",
             )?;
             let end = placement.start.checked_add(placement.duration)?;
-            let source_end = placement
-                .offset
-                .checked_add(placement.duration.checked_mul(placement.rate)?)?;
+            let source_end = placement.checked_source_end()?;
             require(
                 placement.start >= Time::ZERO
                     && end <= self.length
@@ -273,13 +284,20 @@ impl Project {
                 "Hide the row or remove the curve instead of deleting its last point",
             )?;
             let mut last = None;
+            let mut paired = false;
             for point in &curve.points {
                 require(
                     point.time >= Time::ZERO
                         && point.time <= self.length
-                        && last.is_none_or(|time| time < point.time),
-                    "Curve points must have unique, increasing times inside the song",
+                        && last.is_none_or(|time| time <= point.time),
+                    "Keep curve points in time order inside the song",
                 )?;
+                let same_time = last == Some(point.time);
+                require(
+                    !same_time || (!paired && !curve.target.param().stepped()),
+                    "Only continuous parameters allow two points at one time. Move or remove an endpoint first.",
+                )?;
+                paired = same_time;
                 require(
                     spec.accepts(point.value),
                     "The point is outside the parameter range",

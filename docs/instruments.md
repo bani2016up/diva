@@ -25,7 +25,10 @@ Solid arrows carry signals. Dashed arrows show a parameter binding and alternati
 
 For example, two nodes can use the same piano recordings with different release times. Each has its own voices and parameters. A change to one leaves the other untouched.
 
-An eventual VST instrument can open its own window. Its node stays on the canvas. A plugin that processes audio follows the Effect port contract. The graph never needs a VST-specific route.
+The [VST3 host](vst3.md) can prepare an Instrument or Effect from the same class.
+Eligibility depends on the declared roles, buses and requested processing mode. The host rejects classes with control voltage buses.
+An Instrument receives one MIDI feed. A hosted Effect receives the mixed audio input.
+The host exposes individual output buses for later routing. Graph integration and native editor windows remain separate work.
 
 ## Adding to the node library
 
@@ -63,7 +66,7 @@ Search includes the display name, section, category and optional aliases. Family
 The default list preserves registration order. The Instruments section puts playable sounds before Empty Instrument.
 
 The registry describes available implementations. Adding a new processor still requires its ports, editor and sound engine.
-The library has no preset or external plugin scanner.
+The library has no preset or external plugin scanner. The [standalone VST3 scan](verification/vst3.md#reproduce) runs independently of the library.
 
 Run `cargo test --locked -p diva-library --test catalog` to check the banks, including real sample attacks.
 Run `cargo test --locked -p diva-desktop -- library::tests::` to check search, navigation and filtering.

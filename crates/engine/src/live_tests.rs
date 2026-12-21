@@ -78,11 +78,15 @@ fn live_bridge_moves_native_synths_and_retires_off_callback_without_rust_heap_wo
     ui.poll(&mut status);
     assert!(status.playing);
     assert_eq!(status.voices[&inst], 1);
+    // The following score supersedes the pending gain and must release the held note.
+    node_mut(&mut p, master).controls.insert(Param::Volume, -5.);
+    assert_eq!(ui.update(&p, &patches).unwrap(), Edit::Gain);
     p.patterns[0].notes.clear();
     assert_eq!(ui.update(&p, &patches).unwrap(), Edit::Score);
     no_heap(|| audio.render(&mut out));
     ui.poll(&mut status);
     assert!(status.midi[&osc].is_empty());
+    assert_eq!(audio.coalesced(), 3);
     assert!(status.playing);
     p.connections.pop();
     assert_eq!(ui.update(&p, &patches).unwrap(), Edit::Plan);
@@ -263,4 +267,353 @@ fn graph_replacement_preserves_same_project_clip_latches_until_stop() {
     ui.poll(&mut status);
     assert_eq!(status.master.clip, [false; 2]);
     assert_eq!(status.signals[&cable].clip, [false; 2]);
+}
+
+#[test]
+fn live_effect_lanes_match_offline_audio_without_callback_allocation() {
+    let dir = tempdir().unwrap();
+    let (mut original, _, inst) = reference();
+    let patches = PatchPaths::from([(inst, collected(&mut original, inst, dir.path()))]);
+    let render = |project: &Project, size: usize| {
+        let mut offline =
+            crate::Offline::new(project, &patches, 48_000, Time::ZERO, Time::new(1, 32), 0.)
+                .unwrap();
+        let mut output = vec![[0.; 2]; 3000];
+        for chunk in output.chunks_mut(size) {
+            assert_eq!(offline.read(chunk).unwrap(), chunk.len());
+        }
+        output
+    };
+    let dry = render(&original, 128);
+    assert!(dry.iter().any(|frame| frame[0].abs() > 0.01));
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        let mut p = original.clone();
+        let mut fx = Node::new(kind, "Shelves", 0., 0.);
+        let id = fx.id;
+        let mut low = EqBand::default();
+        let mut high = EqBand::default();
+        low.controls.insert(Param::Frequency, 200.);
+        high.controls.insert(Param::Frequency, 8000.);
+        high.controls.insert(Param::Gain, -4.);
+        let target = Target::Band(id, low.id, Param::Gain);
+        fx.bands.extend([high, low]);
+        p.connections.pop();
+        let port = if kind == NodeKind::Splitter {
+            Port::A
+        } else {
+            Port::Out
+        };
+        p.connections.extend([
+            Connection::new(p.node(inst).unwrap(), Port::Out, &fx, 0),
+            Connection::new(&fx, port, p.master(), 0),
+        ]);
+        p.nodes.push(fx);
+        let at = |frame| Time::new(frame, 96000);
+        automation(&mut p, target, &[(Time::ZERO, -7.), (at(1900), 8.)]);
+        automation(
+            &mut p,
+            Target::Node(id, Param::ShelfFrequency),
+            &[(Time::ZERO, 300.), (at(2400), 8000.)],
+        );
+        automation(
+            &mut p,
+            Target::Node(id, Param::Bypass),
+            &[(Time::ZERO, 0.), (at(1700), 1.), (at(2400), 0.)],
+        );
+        if kind == NodeKind::Splitter {
+            automation(
+                &mut p,
+                Target::Node(id, Param::Effect),
+                &[(Time::ZERO, 0.), (at(630), 4.), (at(900), 0.)],
+            );
+            let mut sum = p.clone();
+            sum.connections.push(Connection::new(
+                sum.node(id).unwrap(),
+                Port::B,
+                sum.master(),
+                0,
+            ));
+            for (frame, input) in render(&sum, 128).iter().flatten().zip(dry.iter().flatten()) {
+                assert!((frame - input).abs() < 1e-6);
+            }
+        }
+        let expected = render(&p, 128);
+        assert_ne!(expected[..600], dry[..600]);
+        assert_eq!(expected[1700..2400], dry[1700..2400]);
+        for block in [31, 128, 511] {
+            let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+            assert_eq!(ui.update(&p, &patches).unwrap(), Edit::Plan);
+            ui.action(Action::Play);
+            let mut output = vec![[0.; 2]; expected.len()];
+            for samples in output.chunks_mut(block) {
+                no_heap(|| audio.render(samples));
+            }
+            // The upstream SFZ voice must see the same block boundaries in both paths.
+            let equivalent = render(&p, block);
+            for (live, offline) in output.iter().flatten().zip(equivalent.iter().flatten()) {
+                assert!(
+                    (live - offline).abs() < 1e-6,
+                    "{kind:?} · {block} · {live} vs {offline}"
+                );
+            }
+            let mut edited = p.clone();
+            for db in [1., 3., 6.] {
+                node_mut(&mut edited, id).bands[0]
+                    .controls
+                    .insert(Param::Gain, db);
+                assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Gain);
+                assert!(crate::same_schedule(&p, &edited));
+            }
+            no_heap(|| audio.render(&mut output[..block]));
+            assert_eq!(audio.coalesced(), 2);
+            for value in [Some(-3.), Some(4.), None] {
+                let previous = edited.clone();
+                edited.curves[0].override_value = value;
+                assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Gain);
+                assert!(crate::same_schedule(&previous, &edited));
+            }
+            no_heap(|| audio.render(&mut output[..block]));
+            assert_eq!(audio.coalesced(), 4);
+            let mut status = AudioStatus::default();
+            ui.poll(&mut status);
+            assert!(status.playing && status.error.is_none());
+            node_mut(&mut edited, id).bands.remove(0);
+            assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Plan);
+            ui.action(Action::PlayFrom(Time::ZERO));
+            no_heap(|| audio.render(&mut output[..block]));
+            assert_eq!(output[..block], render(&edited, block)[..block]);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PendingGain {
+    ResumeBand,
+    ResumeAll,
+    ChangeFrequencyThenResumeBand,
+    ChangeFrequencyThenResumeAll,
+    UndoRedo,
+}
+
+fn check_pending_band_override(kind: NodeKind, action: PendingGain) {
+    use PendingGain::*;
+    let resume_all = matches!(action, ResumeAll | ChangeFrequencyThenResumeAll | UndoRedo);
+    let change_frequency = matches!(
+        action,
+        ChangeFrequencyThenResumeBand | ChangeFrequencyThenResumeAll
+    );
+    let dir = tempdir().unwrap();
+    let (mut project, instrument, frequency) =
+        crate::render_tests::shelf_project(kind, true, 20., 0.);
+    let paths = PatchPaths::from([(instrument, collected(&mut project, instrument, dir.path()))]);
+    let fx = project.node(frequency.owner()).unwrap();
+    let gain = Target::Band(fx.id, fx.bands[0].id, Param::Gain);
+    let at = |frame| Time::new(frame, 96_000);
+    automation(
+        &mut project,
+        gain,
+        &[(at(16), 0.), (at(136), 9.), (at(256), 0.)],
+    );
+
+    let shelf = Target::Node(frequency.owner(), Param::ShelfFrequency);
+    if resume_all || change_frequency {
+        // The main shelf is flat, so releasing its override should leave the signal unchanged.
+        automation(&mut project, shelf, &[(Time::ZERO, 5000.)]);
+    }
+
+    // Give the sampler identical block boundaries in the untouched reference.
+    let mut reference =
+        crate::Offline::new(&project, &paths, 48_000, Time::ZERO, at(257), 0.).unwrap();
+    let mut expected = [[0.; 2]; 257];
+    assert_eq!(reference.read(&mut expected[..16]).unwrap(), 16);
+    assert_eq!(reference.read(&mut expected[16..]).unwrap(), 241);
+    assert!(reference.peak() > 0.1);
+
+    let mut session = Session::new(project).unwrap();
+    if resume_all {
+        session.execute(Command::SetValue(shelf, 301.)).unwrap();
+    }
+    if action == UndoRedo {
+        session.execute(Command::SetValue(gain, -3.)).unwrap();
+        session.execute(Command::ResumeAutomation(None)).unwrap();
+    }
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(session.project(), &paths).unwrap();
+    ui.action(Action::Play);
+    let mut actual = [[0.; 2]; 257];
+    no_heap(|| audio.render(&mut actual[..16]));
+    if action == UndoRedo {
+        let before = session.snapshot();
+        assert!(session.undo());
+        assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Score);
+        assert!(session.redo());
+        assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Score);
+        assert_eq!(session.snapshot(), before);
+    } else {
+        session.execute(Command::SetValue(gain, -3.)).unwrap();
+        assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Gain);
+        if change_frequency {
+            session.execute(Command::SetValue(shelf, 700.)).unwrap();
+            assert_eq!(ui.update(session.project(), &paths).unwrap(), Edit::Score);
+        }
+        let target = if resume_all { None } else { Some(gain) };
+        session.execute(Command::ResumeAutomation(target)).unwrap();
+        assert_eq!(
+            ui.update(session.project(), &paths).unwrap(),
+            if resume_all { Edit::Score } else { Edit::Gain }
+        );
+    }
+    no_heap(|| audio.render(&mut actual[16..]));
+    for (frame, (live, offline)) in actual.iter().zip(&expected).enumerate() {
+        for (a, b) in live.iter().zip(offline) {
+            assert!(
+                (a - b).abs() < 1e-6,
+                "{kind:?} {action:?} frame {frame}: {a} vs {b}"
+            );
+        }
+    }
+    assert_eq!(audio.coalesced(), u64::from(action != UndoRedo));
+}
+
+#[test]
+fn pending_eq_band_override_and_resume_preserve_the_scheduled_peak() {
+    check_pending_band_override(NodeKind::Effect(Effect::Eq), PendingGain::ResumeBand);
+}
+
+#[test]
+fn pending_splitter_band_override_and_resume_preserve_the_scheduled_peak() {
+    check_pending_band_override(NodeKind::Splitter, PendingGain::ResumeBand);
+}
+
+#[test]
+fn resume_all_preserves_the_eq_peak_after_a_pending_band_override() {
+    check_pending_band_override(NodeKind::Effect(Effect::Eq), PendingGain::ResumeAll);
+}
+
+#[test]
+fn resume_all_preserves_the_splitter_peak_after_a_pending_band_override() {
+    check_pending_band_override(NodeKind::Splitter, PendingGain::ResumeAll);
+}
+
+#[test]
+fn undo_redo_between_blocks_preserves_the_eq_peak() {
+    check_pending_band_override(NodeKind::Effect(Effect::Eq), PendingGain::UndoRedo);
+}
+
+#[test]
+fn undo_redo_between_blocks_preserves_the_splitter_peak() {
+    check_pending_band_override(NodeKind::Splitter, PendingGain::UndoRedo);
+}
+
+#[test]
+fn changing_frequency_before_resuming_the_band_preserves_automation() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        check_pending_band_override(kind, PendingGain::ChangeFrequencyThenResumeBand);
+    }
+}
+
+#[test]
+fn changing_frequency_before_resuming_all_preserves_automation() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        check_pending_band_override(kind, PendingGain::ChangeFrequencyThenResumeAll);
+    }
+}
+
+#[test]
+fn coalescing_preserves_non_gain_edits_and_stops_at_transport_and_graph_changes() {
+    let dir = tempdir().unwrap();
+    let (mut project, instrument, frequency) =
+        crate::render_tests::shelf_project(NodeKind::Effect(Effect::Eq), true, 20., 0.);
+    let paths = PatchPaths::from([(instrument, collected(&mut project, instrument, dir.path()))]);
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&project, &paths).unwrap();
+    ui.action(Action::Play);
+    let mut out = [[0.; 2]; 16];
+    no_heap(|| audio.render(&mut out));
+
+    let mut edit = |key, value| {
+        node_mut(&mut project, frequency.owner()).bands[0]
+            .controls
+            .insert(key, value);
+        ui.update(&project, &paths).unwrap()
+    };
+    assert_eq!(edit(Param::Frequency, 100.), Edit::Score);
+    assert_eq!(edit(Param::Frequency, 400.), Edit::Score);
+    assert_eq!(edit(Param::Gain, 3.), Edit::Gain);
+    ui.action(Action::Pause);
+    node_mut(&mut project, frequency.owner()).bands[0]
+        .controls
+        .insert(Param::Gain, 6.);
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Gain);
+    node_mut(&mut project, frequency.owner()).bands.clear();
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Plan);
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(audio.coalesced(), 0);
+    let mut status = AudioStatus::default();
+    ui.poll(&mut status);
+    assert!(!status.playing && status.error.is_none());
+}
+
+#[test]
+fn band_gain_allows_preflight_reuse_but_frequency_and_point_edits_do_not() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        let (mut original, _, frequency) = crate::render_tests::shelf_project(kind, true, 20., 0.);
+        let id = frequency.owner();
+        let gain = Target::Band(id, original.node(id).unwrap().bands[0].id, Param::Gain);
+        automation(
+            &mut original,
+            gain,
+            &[(Time::ZERO, 0.), (Time::new(1, 2), 9.)],
+        );
+        let mut pending = original.clone();
+        pending.curves[0].override_value = Some(-3.);
+        assert!(crate::same_schedule(&original, &pending));
+        assert!(crate::same_schedule(&pending, &original));
+
+        let mut frequency_edit = pending.clone();
+        node_mut(&mut frequency_edit, id).bands[0]
+            .controls
+            .insert(Param::Frequency, 1000.);
+        assert!(!crate::same_schedule(&original, &frequency_edit));
+        pending.curves[0].points[1].value = 6.;
+        assert!(!crate::same_schedule(&original, &pending));
+    }
+}
+
+#[test]
+fn extending_a_shared_pattern_never_repeats_added_notes_in_shorter_live_uses() {
+    let dir = tempdir().unwrap();
+    let (mut project, osc, instrument) = reference();
+    project.length = Time::bars(8);
+    project.loop_range.enabled = false;
+    project.placements[1].start = Time::bars(4);
+    let path = collected(&mut project, instrument, dir.path());
+    let patches = PatchPaths::from([(instrument, path)]);
+    let first = project.placements[0].id;
+    let pattern = project.patterns[0].id;
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    let mut session = Session::new(project).unwrap();
+    ui.update(session.project(), &patches).unwrap();
+    ui.action(Action::Play);
+    let mut out = [[0.; 2]; 512];
+    audio.render(&mut out);
+    session
+        .execute(Command::Trim(first, Time::ZERO, Time::bars(3)))
+        .unwrap();
+    session
+        .execute(Command::AddNote(
+            pattern,
+            Note::new(60, Time::bars(2), Time::new(1, 4), 110),
+        ))
+        .unwrap();
+    assert_eq!(ui.update(session.project(), &patches).unwrap(), Edit::Score);
+    let mut status = AudioStatus::default();
+    for (bar, audible) in [(2, true), (6, false)] {
+        ui.action(Action::Seek(Time::bars(bar)));
+        no_heap(|| audio.render(&mut out));
+        ui.poll(&mut status);
+        assert!(status.playing);
+        assert_eq!(out.iter().any(|frame| frame[0].abs() > 0.01), audible);
+        assert_eq!(status.midi[&osc].len(), usize::from(audible));
+    }
 }

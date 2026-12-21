@@ -49,6 +49,41 @@ impl Default for Roll {
     }
 }
 
+/// Only the moving display cursor may need rounding. An imported offset
+/// and a device timestamp can have coprime denominators whose sum cannot
+/// be stored as Time, even though both placement boundaries fit.
+fn source_cursor(p: &diva_domain::Placement, time: Time) -> Time {
+    if let Ok(exact) = time
+        .checked_sub(p.start)
+        .and_then(|elapsed| elapsed.checked_mul(p.rate))
+        .and_then(|span| p.offset.checked_add(span))
+    {
+        return exact;
+    }
+    // For an active placement, elapsed time is nonnegative. The products
+    // of two i64 values and a validated rate of 1/2, 1 or 2 fit in i128.
+    let elapsed = (i128::from(time.num()) * i128::from(p.start.den())
+        - i128::from(p.start.num()) * i128::from(time.den()))
+        * i128::from(p.rate.num());
+    let scale = i128::from(time.den()) * i128::from(p.start.den()) * i128::from(p.rate.den());
+    let remainder = elapsed.rem_euclid(scale);
+    let divisor = i128::from(p.offset.den());
+    let offset = i128::from(p.offset.num()).rem_euclid(divisor);
+    // Compare the elapsed fraction to the remaining offset fraction.
+    // Split the product before multiplication to avoid needing 192 bits.
+    let missing = divisor - offset;
+    let boundary =
+        (scale / divisor) * missing + ((scale % divisor) * missing + divisor - 1) / divisor;
+    let carry = i128::from(remainder >= boundary);
+    let bars = (i128::from(p.offset.floor()) + elapsed.div_euclid(scale) + carry)
+        .clamp(0, i128::from(i64::MAX) - 1);
+    // Round only the on-screen position inside that exact page.
+    let precision = (i128::from(i64::MAX) / (bars + 1)).min(1_000_000_000);
+    let partial = remainder as f64 / scale as f64 + offset as f64 / divisor as f64 - carry as f64;
+    let fraction = ((partial * precision as f64) as i128).clamp(0, precision - 1);
+    Time::new((bars * precision + fraction) as i64, precision as i64)
+}
+
 impl Roll {
     fn normalize(&mut self, project: &Project, id: Id, position: Time) {
         let current = self.placement.and_then(|key| project.placement(key));
@@ -65,7 +100,7 @@ impl Roll {
             self.page = placement
                 .map(|p| {
                     if p.start <= position && position < p.end() {
-                        p.source_time(position)
+                        source_cursor(p, position)
                     } else {
                         p.offset
                     }
@@ -97,6 +132,10 @@ impl Roll {
 
     fn page_end(self) -> Time {
         Time::bars(self.page + 1)
+    }
+
+    fn fraction(self, at: Time) -> f64 {
+        (at.clamp(self.page_start(), self.page_end()) - self.page_start()).as_f64()
     }
 
     fn visible(self, n: &diva_domain::Note) -> bool {

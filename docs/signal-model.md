@@ -91,6 +91,7 @@ Input x ──┬──▶ Effect F ──┬────────▶ A = F(x
 ```
 
 - **Recombination.** Adding A and B at unity gain recovers x within floating-point precision. Compare the samples before clipping or other downstream processing.
+  When A is much larger than x, rounding B to float32 can erase x. The [native comparison](workspace.md#splitter-and-blender) checks the rounded sum.
 - **Bypass.** A carries x. B carries silence. No cables move.
 - **Delay.** With a single impulse and a fully wet delay without feedback, A carries the delayed impulse. B carries the original impulse and a negative delayed impulse. The latter cancels when summed with A.
 - **EQ.** B contains whatever the EQ changed, including any phase or gain differences. A fixed high or low label would be misleading.
@@ -109,7 +110,7 @@ In Night Drive, **Air & Space** groups EQ, Delay, Reverb and Compressor. The cab
 ## Song time
 
 **Decision** · Each Oscillator and Audio Player has one timeline row. Each placement schedules a slice of a pattern or recording.
-Placements on the same row cannot overlap. Copy a placement to repeat it. The transport loop spans all rows.
+Placements on the same row cannot overlap. Copy a placement to repeat it. The Oscillator has no repeat switch. The transport loop spans all rows.
 
 The Oscillator emits MIDI into the connected graph. Instruments, effects, Blender, Splitter and Master follow their connections. They need no placements. A gap stops new note starts from that source. Shared paths can still receive input from other sources.
 
@@ -177,6 +178,8 @@ Chords and Fill can feed the same Instrument through a MIDI Combiner. At bar 7.5
 A new placement starts at the beginning of a drawn range. Its duration at 1× is the shorter of the range and the pattern. Any unused time stays empty. A shorter range preserves the full source for later use.
 
 The playhead maps to the source pattern in bars. Copies on different Oscillators follow their respective routes.
+When the exact sum of an imported offset and a live cursor position cannot fit in a Time fraction, only the piano roll readout rounds it.
+The project, source boundaries and scheduled notes keep their original values.
 
 ```text
 source position = offset + (song position − start) × rate
@@ -184,7 +187,14 @@ source position = offset + (song position − start) × rate
 
 Read only attacks within the source slice. Clip each note end to the slice boundary. A left trim through a sustained note omits its onset. A right trim releases it at the boundary. Natural releases can ring past a placement.
 
-Trimming from the left advances the offset. Trimming from the right shortens the slice. The end cannot pass the pattern boundary. Changing rate preserves the source slice. Overlapping placements on one row are rejected. The [transport loop](workspace.md#transport) repeats a time range across all rows, including parameter curves. Changing the loop leaves patterns and placements intact.
+Trimming from the left advances the offset. Moving the right edge inward hides notes and keeps the full pattern.
+Moving it outward first reveals existing material, then appends empty time to that same pattern.
+The new pattern length is `max(old length, offset + duration × rate)`. All other placements keep their original slices, even on other Oscillators.
+
+For example, extend one full two-bar placement to four bars at 1×. Both added bars are empty.
+A note written in bar three plays only in uses whose slice includes its attack.
+
+Changing rate preserves the source slice. Overlapping placements on one row are rejected. The [transport loop](workspace.md#transport) repeats a time range across all rows, including parameter curves. Changing the loop leaves patterns and placements intact.
 
 ### Parameter curves
 
@@ -213,7 +223,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Attack 0–300 ms (40), Release 0–1200 ms (640) | Mute and Solo off |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
-| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3) | Bypass off |
+| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
+| Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
 | Reverb | Decay 0.2–8 s (2.4), Mix 0–100% (38) | Bypass off |
 | Delay | Time 40–900 ms (324), Feedback 0–95% (42) | Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
@@ -221,9 +232,26 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
 
+The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
+`Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
+EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate linearly before display rounding.
+The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
+
+```text
+EQ or Splitter
+├─ Node ID          → Low cut, High shelf, Shelf freq
+├─ Node ID + band A → Frequency, Gain ← curve for band A
+└─ Node ID + band B → Frequency, Gain ← independent curve for band B
+```
+
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, placement settings, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 
-Store the original base and ordered time/value points. A new curve starts flat at the base. Replace an existing value at the same time. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values linearly in their own units at full precision. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
+
+A continuous curve can have two points at one time. Their order in the project is significant.
+The preceding segment ends at the incoming value. At the shared time, the outgoing value takes effect and starts the next segment.
+For example, a 100% → 50% ramp with a drop to 0% at bar 2 reads 75% halfway through bar 1.
+At bar 2 it reads 0%. Each endpoint keeps its own ID. Stepped parameters have one point per time.
 
 | Interaction | Effective value | Points |
 | --- | --- | --- |

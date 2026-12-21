@@ -206,18 +206,47 @@ impl Project {
             .length;
         let slice = self.placement_mut(id)?;
         let span = slice.duration.checked_mul(slice.rate)?.min(length);
-        slice.offset = slice.offset.min(length.checked_sub(span)?);
+        // Changing back to an extended pattern must not depend on the
+        // latest possible offset when this slice already fits exactly.
+        if !slice
+            .offset
+            .checked_add(span)
+            .is_ok_and(|end| end <= length)
+        {
+            slice.offset = slice.offset.min(length.checked_sub(span)?);
+        }
         slice.duration = span.checked_div(slice.rate)?;
         slice.pattern = pattern;
         Ok(())
     }
 
-    pub(super) fn trim(&mut self, id: Id, start: Time, end: Time) -> Result<(), Error> {
+    pub(super) fn trim(
+        &mut self,
+        id: Id,
+        start: Time,
+        end: Time,
+        pending: &mut std::collections::BTreeMap<Id, Time>,
+    ) -> Result<(), Error> {
         let slice = self.placement_mut(id)?;
         let source_delta = start.checked_sub(slice.start)?.checked_mul(slice.rate)?;
         slice.offset = slice.offset.checked_add(source_delta)?;
         slice.start = start;
         slice.duration = end.checked_sub(start)?;
+        // Other placements keep their own slices even when the shared source grows.
+        // A later command in the same gesture may replace an intermediate
+        // slice. Final placement validation always checks its source end.
+        let Ok(source_end) = slice.checked_source_end() else {
+            return Ok(());
+        };
+        let pattern_id = slice.pattern;
+        if let Some(pattern) = self.patterns.iter_mut().find(|p| p.id == pattern_id) {
+            pattern.length = pattern.length.max(source_end);
+        } else {
+            pending
+                .entry(pattern_id)
+                .and_modify(|end| *end = (*end).max(source_end))
+                .or_insert(source_end);
+        }
         Ok(())
     }
 

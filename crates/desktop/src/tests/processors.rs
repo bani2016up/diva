@@ -69,10 +69,14 @@ fn instrument_mix_faders_accept_drag_keyboard_cancel_and_one_step_undo() {
 }
 
 #[test]
-fn all_effects_offer_two_dials_and_bypass_without_discarding_their_values() {
+fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values() {
     for effect in Effect::ALL {
         let (mut rt, id) = processor(NodeKind::Effect(effect));
-        for p in effect.params() {
+        for &p in effect.params() {
+            if p == Param::ShelfFrequency {
+                click(&mut rt, &format!("fx-page-{id}"));
+                click(&mut rt, &format!("fx-choose-{id}-ShelfFrequency"));
+            }
             let key = control(id, p);
             let initial = rt.state.value(Target::Node(id, p));
             drag(&mut rt, &key, 0., -27., false);
@@ -192,4 +196,62 @@ fn right_clicking_the_fader_is_a_project_curve_shortcut() {
         rt.state.project().curve(target).unwrap().override_value,
         Some(-4.)
     );
+}
+
+#[test]
+fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        let page = format!("fx-page-{id}");
+        click(&mut rt, &page);
+        click(&mut rt, &format!("fx-choose-{id}-ShelfFrequency"));
+        assert!(
+            rt.find(&format!("node-{id}-ShelfFrequency")).is_some(),
+            "{kind:?}"
+        );
+        click(&mut rt, &page);
+        click(&mut rt, "add-eq-band");
+        let a = rt.state.project().node(id).unwrap().bands[0].id;
+        let key = format!("node-{id}-{a}-Gain");
+        let gain = Target::Band(id, a, Param::Gain);
+        secondary(&mut rt, &key);
+        let curve = rt.state.project().curve(gain).unwrap().id;
+        drag(&mut rt, &key, 0., -30., false);
+        assert!(rt.state.value(gain) > 0.);
+        click(&mut rt, "resume-all");
+        assert_eq!(rt.state.value(gain), 0.);
+        click(&mut rt, &page);
+        click(&mut rt, "add-eq-band");
+        let b = rt.state.project().node(id).unwrap().bands[1].id;
+        click(&mut rt, &page);
+        click(&mut rt, "move-band-earlier");
+        assert_eq!(rt.state.project().node(id).unwrap().bands[0].id, b);
+        assert!(rt.find(&format!("node-{id}-{b}-Gain")).is_some());
+        assert_eq!(rt.state.project().curve(gain).unwrap().id, curve);
+        click(&mut rt, "add-parameter");
+        click(&mut rt, &format!("parameter-owner-{id}"));
+        for band in [a, b] {
+            for name in ["Gain", "Frequency"] {
+                assert!(rt.find(&format!("add-{id}-{band}-{name}")).is_some());
+            }
+        }
+        assert!(rt.a11y_json().contains("Band 2 · Gain"));
+        click(&mut rt, &format!("add-{id}-{b}-Gain"));
+        let other = Target::Band(id, b, Param::Gain);
+        assert_ne!(rt.state.project().curve(other).unwrap().id, curve);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Delay");
+            assert!(rt.find(&format!("unused-{curve}")).is_some());
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Eq");
+            assert!(rt.find(&format!("unused-{curve}")).is_none());
+        }
+        click(&mut rt, &page);
+        click(&mut rt, "delete-eq-band");
+        assert!(rt.state.project().curve(other).is_none());
+        assert_eq!(rt.state.project().curve(gain).unwrap().id, curve);
+        click(&mut rt, "undo");
+        assert!(rt.state.project().curve(other).is_some());
+    }
 }

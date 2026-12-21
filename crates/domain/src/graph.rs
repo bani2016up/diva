@@ -1,4 +1,4 @@
-use crate::{Id, Param, Patch};
+use crate::{Id, Param, Patch, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -29,13 +29,23 @@ impl Effect {
         Self::Saturator,
     ];
 
-    pub const fn params(self) -> [Param; 2] {
+    /// Selectable processor ownership excludes the node's Bypass and selector.
+    pub fn owns(self, target: Target) -> bool {
+        match target {
+            Target::Node(_, key) => self.params().contains(&key),
+            Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
+            Target::Connection(..) => false,
+        }
+    }
+
+    /// Fixed controls in editor order. Processors read them by name.
+    pub const fn params(self) -> &'static [Param] {
         match self {
-            Self::Eq => [Param::LowCut, Param::HighShelf],
-            Self::Reverb => [Param::Decay, Param::ReverbMix],
-            Self::Delay => [Param::Time, Param::Feedback],
-            Self::Compressor => [Param::Threshold, Param::Ratio],
-            Self::Saturator => [Param::Drive, Param::SaturatorMix],
+            Self::Eq => &[Param::LowCut, Param::HighShelf, Param::ShelfFrequency],
+            Self::Reverb => &[Param::Decay, Param::ReverbMix],
+            Self::Delay => &[Param::Time, Param::Feedback],
+            Self::Compressor => &[Param::Threshold, Param::Ratio],
+            Self::Saturator => &[Param::Drive, Param::SaturatorMix],
         }
     }
 }
@@ -99,6 +109,14 @@ impl NodeKind {
         }
     }
 
+    pub fn control_default(self, key: Param) -> f64 {
+        match (self, key) {
+            (Self::Splitter, Param::LowCut) => 90.,
+            (Self::Splitter, Param::HighShelf) => 0.,
+            _ => key.spec().default,
+        }
+    }
+
     pub(crate) fn controls(self) -> Controls {
         let keys: &[Param] = match self {
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
@@ -120,12 +138,13 @@ impl NodeKind {
         let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
         for effect in Effect::ALL {
             if self == Self::Effect(effect) || self == Self::Splitter {
-                controls.extend(effect.params().map(|p| (p, p.spec().default)));
+                controls.extend(
+                    effect
+                        .params()
+                        .iter()
+                        .map(|&p| (p, self.control_default(p))),
+                );
             }
-        }
-        if self == Self::Splitter {
-            controls.insert(Param::LowCut, 90.);
-            controls.insert(Param::HighShelf, 0.);
         }
         controls
     }
@@ -143,6 +162,43 @@ impl NodeKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EqBand {
+    pub id: Id,
+    pub controls: Controls,
+}
+
+impl EqBand {
+    pub const PARAMS: &'static [Param] = &[Param::Frequency, Param::Gain];
+
+    pub(crate) fn defaults() -> Controls {
+        Self::PARAMS
+            .iter()
+            .map(|&p| (p, p.spec().default))
+            .collect()
+    }
+}
+
+impl Default for EqBand {
+    fn default() -> Self {
+        Self {
+            id: Id::new(),
+            controls: Self::defaults(),
+        }
+    }
+}
+
+// Older schema 1 EQ and Splitter nodes use the original fixed 5 kHz shelf.
+fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
+    let mut controls = Controls::deserialize(d)?;
+    if controls.contains_key(&Param::HighShelf) {
+        controls
+            .entry(Param::ShelfFrequency)
+            .or_insert(Param::ShelfFrequency.spec().default);
+    }
+    Ok(controls)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: Id,
     pub name: String,
@@ -151,13 +207,26 @@ pub struct Node {
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
+    #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<EqBand>,
     pub x: f64,
     pub y: f64,
     pub color: u8,
 }
 
 impl Node {
+    /// Discover every automatable target, including inactive Splitter settings.
+    pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
+        let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
+        fixed.chain(self.bands.iter().flat_map(|band| {
+            band.controls
+                .keys()
+                .map(|&key| Target::Band(self.id, band.id, key))
+        }))
+    }
+
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
         Self {
             id: Id::new(),
@@ -166,6 +235,7 @@ impl Node {
             patch: None,
             recordings: Vec::new(),
             controls: kind.controls(),
+            bands: Vec::new(),
             x,
             y,
             color: 0,

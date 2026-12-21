@@ -69,7 +69,11 @@ fn malformed_schema_time_identity_and_unsupported_bindings_fail_in_isolation() {
         |p| p.curves[0].override_value = Some(8.),
         |p| p.curves[0].points[0].time = Time::bars(33),
         |p| p.curves[0].points[0].value = f64::NAN,
-        |p| p.curves[0].points.push(Point::new(Time::ZERO, 1.)),
+        |p| {
+            p.curves[0]
+                .points
+                .extend([Point::new(Time::ZERO, 1.), Point::new(Time::ZERO, 2.)])
+        },
         |p| p.curves.push(Curve::new(p.curves[0].target, 0.)),
     ];
     let original = phrase();

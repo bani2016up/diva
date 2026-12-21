@@ -13,12 +13,12 @@ mod score;
 mod short_loop;
 mod voices;
 pub use offline::Offline;
-pub(crate) use parameters::Parameters;
+pub(crate) use parameters::{Parameters, is_ramped_gain};
 pub(crate) use player::Player;
 pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};
 
-use crate::dsp::{DelayLine, EffectUnit, Frame, Splitter, alignment, balance};
+use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Instrument, Sampler};
 use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use score::Operation;
@@ -84,7 +84,7 @@ enum Stage {
     Transfer(Slot),
     Instrument(Option<Box<dyn Instrument>>),
     AudioPlayer,
-    Effect(Effect, EffectUnit),
+    Effect(EffectUnit),
     Splitter(Box<Splitter>),
     Blender,
     Master,
@@ -93,7 +93,7 @@ impl Stage {
     fn latency(&self) -> usize {
         match self {
             Self::Transfer(slot) => slot.latency,
-            Self::Effect(_, fx) => fx.latency(),
+            Self::Effect(fx) => fx.latency(),
             Self::Splitter(s) => s.latency(),
             _ => 0,
         }
@@ -102,7 +102,7 @@ impl Stage {
     fn reset(&mut self) {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
-            Self::Effect(_, fx) => fx.reset(),
+            Self::Effect(fx) => fx.reset(),
             Self::Splitter(s) => s.reset(),
             _ => (),
         }
@@ -212,8 +212,12 @@ impl Plan {
                 match node.kind {
                     NodeKind::Instrument => Stage::Instrument(factory(node)?),
                     NodeKind::AudioPlayer => Stage::AudioPlayer,
-                    NodeKind::Effect(kind) => Stage::Effect(kind, EffectUnit::new(kind, rate)),
-                    NodeKind::Splitter => Stage::Splitter(Box::new(Splitter::new(rate))),
+                    NodeKind::Effect(kind) => {
+                        Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
+                    }
+                    NodeKind::Splitter => {
+                        Stage::Splitter(Box::new(Splitter::new(rate, node.bands.len())))
+                    }
                     NodeKind::Blender => Stage::Blender,
                     NodeKind::Master => Stage::Master,
                     _ => unreachable!("MIDI nodes compile into Instrument schedules"),
@@ -280,6 +284,16 @@ impl Plan {
             op.controls.reset();
             for route in &mut op.incoming {
                 route.parameters.reset()
+            }
+        }
+    }
+
+    fn resume_gains(&mut self, mut window: Window) {
+        window.rendered = self.rendered;
+        for op in &mut self.score.ops {
+            op.controls.resume_gains(window, self.score.rate);
+            for route in &mut op.incoming {
+                route.parameters.resume_gains(window, self.score.rate);
             }
         }
     }
@@ -422,25 +436,18 @@ impl Processing {
                 recordings::render(&op.regions, window, frames);
                 mix_source(op, crate::Layout::Stereo, window, frames, &mut self.other);
             }
-            Stage::Effect(kind, fx) => {
-                let keys = kind.params();
+            Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let at = window.at(i);
-                    let parameters = keys.map(|key| controls.at(key, at));
-                    *sample = fx.process(*sample, parameters, controls.at(Param::Bypass, at) == 1.);
+                    let values = controls.effect_values(window, i);
+                    *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let at = window.at(i);
-                    let kind = Effect::ALL[controls.at(Param::Effect, at) as usize];
-                    let parameters = kind.params().map(|key| controls.at(key, at));
-                    (*sample, self.other[i]) = split.process(
-                        *sample,
-                        kind,
-                        parameters,
-                        controls.at(Param::Bypass, at) == 1.,
-                    );
+                    let values = controls.effect_values(window, i);
+                    let kind = Effect::ALL[values.value(Param::Effect) as usize];
+                    (*sample, self.other[i]) =
+                        split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
             }
             Stage::Master => {

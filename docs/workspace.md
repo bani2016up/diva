@@ -26,7 +26,7 @@ The canvas answers **how the sound is built**. The timeline answers **when it pl
 | Start writing | Add an Oscillator and enter notes against a piano keyboard | An empty project starts with Master and no Oscillator rows |
 | Make a sound | Connect the MIDI output to an Instrument, then route audio to Master | Both conversions and destinations are visible |
 | Trace a change | Connect an effect and inspect the signals on either side | The signal type stays visible while inspecting levels |
-| Arrange a section | Copy, move or trim a placement on the Oscillator's row | The canvas layout and source pattern stay intact |
+| Arrange a section | Copy, move or trim a placement on the Oscillator's row | The layout and existing notes stay intact |
 | Raise volume in a section | Add the Instrument's Volume parameter and draw a rise | The graph control follows the same curve as the timeline slider |
 | Edit a detail | Pinch over a control or use **Fit** in the node header | The same controls stay attached to the node |
 | Organize effects | Select a set of nodes and create a named group | Connections can cross the frame in either direction |
@@ -71,6 +71,17 @@ In the Select tool, drag a node by the title, an edge or a corner.
 A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.
 Drag a port to make a connection. Drag a note to edit it.
 Press **Esc** to cancel a move. A completed move is one **⌘Z** step.
+
+Click a node header or edge, then press **⌘Delete** to remove the node. **⌘Forward Delete** also works.
+Shift-click headers to include several nodes in the same edit. Master stays in place even in a mixed selection.
+The shortcut also works directly after adding a node from the library or dragging a selected frame.
+With macOS Keyboard navigation enabled, use Tab to focus a frame and Enter to select it. Escape clears the selection.
+A new node is selected immediately. Search moves focus to its result. Returning from a dialog never selects the old frame by itself.
+The focused frame must remain visible. Holding Return cannot select it again.
+Select the frame again after moving focus to another editor. Holding the key never repeats the edit.
+
+Deletion removes [owned placements, automation and connections](project.md) together. The project keeps the patterns.
+Press **⌘Z** to restore the complete edit. Plain **Delete** still removes selected timeline placements.
 
 ## Canvas grid and node alignment
 
@@ -125,7 +136,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
-| Splitter | One effect selector, bypass, two dials and previews of A and B |
+| Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum and incoming connections |
 
@@ -237,7 +248,7 @@ The roll shows one bar and octave at a time. Page through a pattern and choose a
 | Click or drag empty space | Insert velocity 100 and one grid step by default. Drag right for a longer gate. |
 | Drag body or right edge | Move in time and pitch or resize duration. Minimum one grid step for a new note. Keep the end within the pattern. Reject same-pitch intersections in one pattern. |
 | Click an existing note | Remove it. Escape cancels a drag. Undo restores one gesture. |
-| Use keyboard focus | Arrow keys move the cell cursor. Enter toggles an onset. Shift + Left or Right resizes an onset by one step. |
+| Use keyboard focus | Arrow keys move the cell cursor. Enter toggles an onset. In the last partial cell, the note stops at the pattern end. Shift + Left or Right resizes an onset by one step. |
 | Drag a velocity stem | Set the paired note to 1–127. Left and Right navigate stems. Up and Down adjust velocity. Collapse the lane without changing values. |
 | Use speaker or piano keys | Audition on entry defaults on. A key previews the pitch without inserting. Native preview uses the connected Instrument paths, respects the mix and stops on release or after 380 ms. |
 
@@ -292,12 +303,14 @@ Adding an Oscillator creates one row. The mockup gives it an empty, named patter
 | Drag a placement | Move it along its own row. Timeline snap uses 1, 1/2, 1/4 or 1/8 of a bar independently of note snap. |
 | Shift-click placements and drag | Toggle membership across rows. Move the entire selection by one snapped delta. Preserve row, gaps, trim, rate and pattern IDs. Reject the entire move on collision or a negative start. |
 | Option-drag or select and press **⌘D** | Copy the placement to an empty spot or repeat it immediately after itself. Both share the pattern. |
-| Drag either edge | Trim the start or end. Drag back to restore material within the pattern. |
+| Drag either edge | Trim the placement. Drag back to reveal hidden notes. Extend the right edge beyond the pattern to add empty bars in the Oscillator. |
 | Select a placement and change **Rate** | Play that slice at 0.5×, 1× or 2×. A slower reading needs more space. |
 | Press **Delete** | Remove all selected placements in one command. Keep rows and shared patterns. |
 | Click a row name | Center its node. Piano roll edits update placements that reference the displayed pattern. |
 
 In **Night Drive**, add an Oscillator. Drag from bar 5 to bar 13 in its new row. Choose **Bridge**. It fills bars 5–8. Press **⌘D** to fill bars 9–12. Choose **Make independent** on the second placement. Change a note and compare the two placements.
+
+Move the second placement to bar 13. Extend the first placement by two bars into the gap. The [shared pattern grows](signal-model.md#song-time) once the clip uses all available material. Other placements keep their lengths. Undo restores both lengths together.
 
 Trim the second placement from the left. Only this placement starts later. Press **Esc** during a drag to cancel. A collision preserves the previous arrangement. Automation stays at absolute song time. Trim, source changes, Rate and Repeat operate on a single placement.
 
@@ -310,7 +323,46 @@ Trim the second placement from the left. Only this placement starts later. Press
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
+To draw a drop, set Mix to 100% at bar 1 and 50% at bar 2.
+Click lower on the same grid line at bar 2 or Option-drag the existing handle down to 0%.
+The ramp reaches 50% from the left. The output switches to 0% exactly at bar 2.
+
+Dragging an earlier point onto another makes it the incoming value. A later point becomes the outgoing value.
+Drag either handle to edit it, or right-click it to remove only that side.
+Close values have separate handles on the left and right of the vertical line. The line marks their shared time.
+Near a neighboring point, a thin guide connects a displaced handle to its exact position.
+In a crowded row, open **Automation options → Jump endpoints…**. Choose the numbered jump and side to edit a precise value or remove that endpoint.
+The numbers follow chronological order. Search long lists by side, bar or value.
+A horizontal drag preserves the exact stored value, even when the display rounds it.
+Returning a drag to its starting point restores the original sound without adding a history entry.
+At the start of the song, clicking the first grid line sets the initial value directly.
+Only continuous parameters support pairs. Diva rejects a third point at the same time.
+
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+
+### Effect controls
+
+The native editor shows up to two dials at once. A menu beside the response plot opens the other controls.
+In EQ, **Main** shows Low cut and High shelf. **Page 2** adjusts the frequency of that shelf.
+**Add high shelf band** creates a flat band and selects its Frequency and Gain.
+The same menu appears in Splitter when EQ is selected.
+
+Select **Band 1** or **Band 2** to edit that band. **Move band earlier** and **Move band later** update the displayed order.
+**Delete band and its curves** removes the selected band in one undoable edit.
+These [structural edits](audio-engine.md#changes-during-playback) pause playback.
+Switching control pages leaves the song running and stays outside Undo.
+
+Right-click Gain or choose **+ Parameter → EQ → Band 1 · Gain**.
+Moving a band updates its row label while keeping its curve. Hover a dial or menu item for its range, default, step and interpolation.
+A manual edit overrides the curve until **Re-enable automation**.
+During playback, band Gain moves to the edited level or back to its curve over 5 ms.
+Adding a curve at the current value keeps the manual transition on time.
+Edit the first point or add another point to start following the curve immediately.
+During a return from an override, editing the curve updates the destination for the remaining transition.
+If you resume playback with **Shift+Space** during an audition, Gain follows the moving curve when the transition ends.
+If you re-enable automation before the next audio block, the pending Gain override leaves its curve uninterrupted.
+The same applies when you re-enable all automation or use Undo and Redo to restore the curve between blocks.
+The curve's scheduled points retain their original timing.
 
 ## Routing examples
 
@@ -350,11 +402,25 @@ Drag the title to move all members. Drag the lower-right corner to adjust the fr
 
 Click Splitter on the Sub Pulse path. When both outputs run directly to a nearby Blender, the camera frames both nodes together. Each remains independently editable.
 
-Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. Each choice keeps its dial values for this session. A shows the effect output. B shows the input minus A. The waveforms share a scale. Delay and Reverb use a longer time window to show their tails.
+Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. The native project saves each choice’s values, bands and curves. The mock keeps dial values for the session. A shows the effect output. B shows the input minus A. The waveforms share a scale. Delay and Reverb use a longer time window to show their tails.
 
-Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly. **Matches input** means the largest absolute difference is below 10⁻¹⁰ in the preview. **Modified sum** means it exceeds or meets that threshold.
+Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly.
+The native sum plot uses the same 32-bit samples and Send gains as the renderer.
+Hover over the comparison label to see both maximum absolute errors.
 
-The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. See the [signal model](signal-model.md#splitter) for the calculation.
+| Native preview | Meaning |
+| --- | --- |
+| **Matches input** | The plotted sum differs from the input by less than 10⁻⁶. The double-precision reference differs by less than 10⁻¹⁰. |
+| **Modified sum** | The Send gains change the reference sum. |
+| **Precision loss** | The branches fail to recover the input at unity, or the reference matches while the 32-bit samples fail. |
+
+Large EQ boosts can erase quiet samples when the branches cancel. Reduce the boost to improve reconstruction.
+The preview measures its synthetic note. Results for other material can differ.
+
+If a trace exceeds the display range, the native editor hides that comparison and shows **Preview unavailable**.
+Reduce the gain or bypass the effect to restore the preview.
+
+The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz. [Playback and export](audio-engine.md#eq-shelf-frequencies) use the output sample rate. See the [signal model](signal-model.md#splitter) for the calculation.
 
 ## Desktop mockup
 
