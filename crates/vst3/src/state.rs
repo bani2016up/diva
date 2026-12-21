@@ -4,7 +4,7 @@ use crate::{Bus, Class, Installed, Role, Scan, module::Component, stream};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use diva_domain::{Id, Requirement};
 use serde::{Deserialize, Serialize};
-use vst3::Steinberg::Vst::*;
+use vst3::Steinberg::{Vst::*, kNotImplemented, kResultOk};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -141,11 +141,16 @@ impl Component {
             |src| unsafe { self.component.setState(src) },
         )?;
         if let Some(controller) = self.controller() {
-            stream::restore(
-                "controller.setComponentState",
-                state.component,
-                |src| unsafe { controller.setComponentState(src) },
-            )?;
+            stream::restore("controller.setComponentState", state.component, |src| {
+                let result = unsafe { controller.setComponentState(src) };
+                // A controller may have no use for the processor's state.
+                // Restoring either stream of its own still requires success.
+                if result == kNotImplemented {
+                    kResultOk
+                } else {
+                    result
+                }
+            })?;
             if let Some(bytes) = state.controller {
                 stream::restore("controller.setState", bytes, |src| unsafe {
                     controller.setState(src)

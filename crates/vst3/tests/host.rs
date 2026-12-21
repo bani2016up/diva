@@ -483,7 +483,31 @@ fn states(scan: &Scan) {
     payload["component"] = STANDARD.encode([0xff, 0, 25]).into();
     payload["controller"] = STANDARD.encode([0xfe, 0, 128]).into();
     edited.state = Some(payload.to_string());
-    let mut modified = plugin.restore(b_id, LIVE, &edited).unwrap();
+    for (field, bytes, operation) in [
+        (
+            "component",
+            [0xffu8, 0, 254],
+            "controller.setComponentState",
+        ),
+        ("component", [0xff, 0, 255], "component.setState"),
+        ("controller", [0xfe, 0, 255], "controller.setState"),
+    ] {
+        let mut bad = payload.clone();
+        bad["component"] = STANDARD.encode([0xff, 0, 50]).into();
+        bad[field] = STANDARD.encode(bytes).into();
+        let mut item = edited.clone();
+        item.state = Some(bad.to_string());
+        assert!(
+            plugin
+                .restore(b_id, LIVE, &item)
+                .err()
+                .unwrap()
+                .contains(operation)
+        );
+    }
+    let mut modified = plugin
+        .restore(b_id, LIVE, &edited)
+        .expect("an optional controller mirror can return kNotImplemented");
     let saved = modified.requirement().unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(saved.state.as_ref().unwrap()).unwrap(),

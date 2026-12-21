@@ -24,6 +24,10 @@ pub(super) fn read_state(stream: *mut IBStream, tag: u8, value: &Cell<u8>) -> tr
     {
         return kResultFalse;
     }
+    // A reserved fixture byte simulates an unsupported mandatory stream.
+    if data[2] == 255 {
+        return kNotImplemented;
+    }
     value.set(data[2]);
     kResultOk
 }
@@ -52,7 +56,15 @@ impl IPluginBaseTrait for Controller {
 
 impl IEditControllerTrait for Controller {
     unsafe fn setComponentState(&self, stream: *mut IBStream) -> tresult {
-        read_state(stream, 0xff, &self.gain)
+        let result = read_state(stream, 0xff, &self.gain);
+        if result != kResultOk {
+            return result;
+        }
+        match self.gain.get() {
+            25 => kNotImplemented, // Controller does not mirror component state.
+            254 => kResultFalse,   // Explicit rejection must abort restoration.
+            _ => kResultOk,
+        }
     }
     unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
         read_state(stream, 0xfe, &self.ui)
