@@ -66,7 +66,7 @@ pub(crate) struct Autosave {
 impl Autosave {
     pub(crate) fn configure(&mut self, settings: AutosaveSettings) {
         let settings = settings.normalized();
-        if settings.keep != self.settings.keep && self.last_revision.is_some() {
+        if settings.keep != self.settings.keep {
             self.cleanup_due = true;
         }
         self.settings = settings;

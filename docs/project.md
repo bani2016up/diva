@@ -119,7 +119,9 @@ When the adjacent manual file is malformed or contains an unsafe asset path, the
 If the manual file is unreadable, belongs to another project or uses an unsupported schema, the copy can still open.
 Use **Save As** before resuming autosaves or rotating snapshots to avoid writing into an unrelated project folder.
 A rotation error after publication leaves the newest snapshot available. The next interval retries cleanup even after Undo or an in-place Save. A return to the manual version only retries cleanup.
-Changing **Keep** schedules cleanup on the next interval for an open snapshot or an automatically saved revision.
+Changing **Keep** schedules cleanup on the next interval, including after manual Save or opening a clean project.
+If a potentially newer snapshot cannot be read, Diva retries later before assigning a sequence or completing cleanup.
+Readable malformed documents never establish publication order. Explicit manual Save remains available.
 Opening an older copy and changing this limit leaves newer versions first.
 Before the first new publication, reversing an edit back to the opened manual file or snapshot also leaves newer versions first.
 This comparison uses the initial editor layout, including automatic alignment when opening a project.
