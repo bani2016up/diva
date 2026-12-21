@@ -1,6 +1,7 @@
 use super::Axis;
 use crate::{Workspace, transport::position, ui::*};
-use diva_domain::{Node, Note, Param, Placement, PlacementWindow};
+use diva_domain::{AudioPlacement, Id, Node, NodeKind, Note, Param, Placement};
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 struct Miniature<'a>(&'a [Note]);
@@ -13,6 +14,16 @@ impl Hash for Miniature<'_> {
     }
 }
 use rune::{Cursor, El, Shape, TextStyle, Tx, canvas, el};
+
+enum Clip<'a> {
+    Midi(&'a Placement),
+    Audio(&'a AudioPlacement),
+}
+
+struct RowSelection {
+    ids: HashSet<Id>,
+    source: Option<Id>,
+}
 
 impl Axis {
     pub(super) fn lane_grid(self, height: f32) -> El {
@@ -36,8 +47,10 @@ impl Axis {
 impl Workspace {
     pub(super) fn lane(&self, axis: Axis, node: &Node, h: f32) -> El {
         let id = node.id;
-        let tint = tint(self.project().branch_color(id));
-        let active = self.project().audible(id, self.transport.cursor);
+        let project = self.project();
+        let color = project.branch_color(id);
+        let tint = tint(color);
+        let active = project.audible(id, self.transport.cursor);
         let mut row = el()
             .key(format!("lane-{id}"))
             .absolute(axis.sidebar, 0.)
@@ -48,8 +61,26 @@ impl Workspace {
             .cursor(Cursor::Crosshair)
             .on_drag(move |s: &mut Workspace, d, tx| s.empty_drag(axis, id, d, tx))
             .opacity(if active { 1. } else { 0.38 });
-        for p in self.project().placement_windows().filter(|p| p.node == id) {
-            row = row.child(self.clip(axis, p, h));
+        // Keep the placement borrowed throughout drawing. Only the single
+        // selected source can require a lookup outside this row.
+        let audio = node.kind == NodeKind::AudioPlayer;
+        let selection = RowSelection {
+            ids: self.selected.iter().copied().collect(),
+            source: match self.selected.as_slice() {
+                [id] if audio => project.audio_placement(*id).map(|p| p.recording),
+                [id] => project.placement(*id).map(|p| p.pattern),
+                _ => None,
+            },
+        };
+        let draw = |clip| self.clip(axis, clip, h, color, &selection);
+        if audio {
+            for p in project.audio_placements.iter().filter(|p| p.player == id) {
+                row = row.child(draw(Clip::Audio(p)));
+            }
+        } else {
+            for p in project.placements.iter().filter(|p| p.oscillator == id) {
+                row = row.child(draw(Clip::Midi(p)));
+            }
         }
         if let Some(range) = self.timeline.range.as_ref().filter(|r| r.node == id) {
             row = row.child(
@@ -128,54 +159,56 @@ impl Workspace {
         )
     }
 
-    fn clip(&self, axis: Axis, p: PlacementWindow, h: f32) -> El {
-        let id = p.id;
-        let selected = self.selected.contains(&id);
-        let other = self
-            .selected
-            .first()
-            .filter(|_| !selected && self.selected.len() == 1);
-        let w = (axis.x(p.duration) - 1.).max(1.);
+    fn clip(
+        &self,
+        axis: Axis,
+        placement: Clip<'_>,
+        h: f32,
+        color: Option<u8>,
+        selection: &RowSelection,
+    ) -> El {
+        let (id, start, duration, source) = match placement {
+            Clip::Midi(p) => (p.id, p.start, p.duration, p.pattern),
+            Clip::Audio(p) => (p.id, p.start, p.duration, p.recording),
+        };
+        let selected = selection.ids.contains(&id);
+        let shared = !selected && selection.source == Some(source);
+        let w = (axis.x(duration) - 1.).max(1.);
         let height = h - 5.;
-        let color = self.project().branch_color(p.node);
         let tint = tint(color);
-        let (glyphs, name, shared) = if let Some(audio) = self.project().audio_placement(id) {
-            let start = audio.offset_seconds();
-            let end = start + p.duration.as_f64() * self.project().seconds_per_bar();
-            let glyphs = self.waveform(
-                format!("clip-wave-{id}"),
-                audio.recording,
-                color,
-                [w, height],
-                start..end,
-            );
-            let shared = other
-                .and_then(|id| self.project().audio_placement(*id))
-                .is_some_and(|s| s.recording == audio.recording);
-            (glyphs, self.recording_title(audio.recording), shared)
-        } else {
-            let midi = self.project().placement(id).expect("validated placement");
-            let name = self
-                .project()
-                .pattern(midi.pattern)
-                .expect("validated placement")
-                .name
-                .clone();
-            let shared = other
-                .and_then(|id| self.project().placement(*id))
-                .is_some_and(|s| s.pattern == midi.pattern);
-            (self.midi_glyphs(midi, w, height, color), name, shared)
+        let (glyphs, name) = match placement {
+            Clip::Audio(audio) => {
+                let offset = audio.offset_seconds();
+                let end = offset + duration.as_f64() * self.project().seconds_per_bar();
+                let glyphs = self.waveform(
+                    format!("clip-wave-{id}"),
+                    audio.recording,
+                    color,
+                    [w, height],
+                    offset..end,
+                );
+                (glyphs, self.recording_title(audio.recording))
+            }
+            Clip::Midi(midi) => {
+                let name = self
+                    .project()
+                    .pattern(midi.pattern)
+                    .expect("validated placement")
+                    .name
+                    .clone();
+                (self.midi_glyphs(midi, w, height, color), name)
+            }
         };
         let title = format!(
             "{} · {} · drag to move, Option-drag to copy",
             name,
-            position(p.start, self.project().meter)
+            position(start, self.project().meter)
         );
         let mut clip = el()
             .key(format!("clip-{id}"))
             .label(&title)
             .help(title)
-            .absolute(axis.x(p.start), 2.)
+            .absolute(axis.x(start), 2.)
             .size(w, height)
             .radius(2.)
             .clip_soft(2.)
@@ -184,8 +217,8 @@ impl Workspace {
             .child(glyphs)
             .on_drag(move |s: &mut Workspace, d, tx| s.clip_drag(axis, id, d, tx));
         if self.status.playing
-            && p.start <= self.transport.cursor
-            && self.transport.cursor < p.end()
+            && start <= self.transport.cursor
+            && self.transport.cursor < start + duration
         {
             clip = clip.child(
                 el().key(format!("current-{id}"))
@@ -307,5 +340,76 @@ impl Workspace {
                         s.focus_node(source);
                     }),
             )
+    }
+}
+
+#[test]
+fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selected_source() {
+    use diva_domain::{Asset, AssetKind, Pattern, Project, Time};
+    const COUNT: usize = 4096;
+    let mut project = Project::new("Repeats");
+    let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 32., 48.);
+    let oscillator = Node::new(NodeKind::Oscillator, "Notes", 32., 480.);
+    let (voice, notes) = (player.id, oscillator.id);
+    let take = Id::new();
+    player.recordings.push(take);
+    project.assets.push(Asset {
+        id: take,
+        kind: AssetKind::Recording,
+        path: format!("Assets/{take}/voice.wav"),
+        bytes: 48,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    });
+    let pattern = Pattern::new("Repeat", Time::ONE);
+    project.length = Time::bars(COUNT as i64);
+    for bar in 0..COUNT {
+        let start = Time::bars(bar as i64);
+        project
+            .audio_placements
+            .push(AudioPlacement::new(voice, take, start, Time::ONE));
+        project
+            .placements
+            .push(Placement::new(notes, &pattern, start));
+    }
+    let audio = project.audio_placements.last().unwrap().id;
+    let midi = project.placements.last().unwrap().id;
+    let axis = Axis {
+        sidebar: 200.,
+        width: 1200.,
+        length: project.length,
+        snap: 4,
+    };
+    project.nodes.extend([player, oscillator]);
+    project.patterns.push(pattern);
+    let mut ws = Workspace::for_project(project);
+    for (node, selected, shared) in [
+        (voice, audio, COUNT - 1),
+        (notes, midi, COUNT - 1),
+        (voice, midi, 0),
+        (notes, audio, 0),
+    ] {
+        ws.selected = vec![selected];
+        let source = ws.project().node(node).unwrap();
+        let view = ws.lane(axis, source, 60.);
+        let clips = view
+            .children
+            .last()
+            .unwrap()
+            .children
+            .iter()
+            .filter(|child| {
+                child
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("clip-"))
+            });
+        assert_eq!(clips.clone().count(), COUNT);
+        let markers = clips
+            .flat_map(|clip| &clip.children)
+            .filter_map(|el| el.key.as_deref())
+            .filter(|key| key.starts_with("shared-"))
+            .count();
+        assert_eq!(markers, shared);
     }
 }
