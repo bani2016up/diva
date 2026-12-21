@@ -146,6 +146,16 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
 }
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let before = s.session.revision();
+    let handled = dispatch_shortcut(s, event, tx);
+    if s.session.revision() != before || event.is_command('z') {
+        // A captured drag must never commit a delta against a different command revision.
+        tx.cancel_pointer();
+    }
+    handled
+}
+
+fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.file_key(event, tx) {
         return true;
     }

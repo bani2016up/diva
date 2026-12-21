@@ -102,8 +102,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
                         rect.w - 57.
                     },
                 ),
-        )
-        .child(icon(FIT, 14., rgb(MUTED)).absolute(rect.w - 25., (header - 14.) / 2.));
+        );
     let distant = ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused;
     let focus = move |s: &mut Workspace, tx: &mut Tx| {
         tx.instant();
@@ -127,6 +126,13 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
     }
     let body = ws.processor_view(node, rect.w - 2., rect.h - 2.);
     frame = frame.child(if distant { body.inert() } else { body });
+    frame = frame.child(
+        button(format!("fit-node-{id}"), "Fit node")
+            .absolute(rect.w - 31., 1.)
+            .size(26., header - 2.)
+            .child(icon(FIT, 14., rgb(MUTED)))
+            .on_press(focus),
+    );
     if ws.canvas.pan_tool {
         return frame.inert();
     }

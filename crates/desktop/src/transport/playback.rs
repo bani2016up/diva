@@ -12,6 +12,7 @@ impl Workspace {
     fn stop(&mut self) {
         self.status.playing = false;
         self.seek(Time::ZERO);
+        self.clear_clip_display();
         self.send_audio(Request::Stop);
     }
 

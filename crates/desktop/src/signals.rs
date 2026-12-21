@@ -145,6 +145,10 @@ fn level_meter(side: &str, level: Option<f32>, w: f32) -> El {
 impl Workspace {
     pub fn clear_clip(&mut self) {
         self.send_audio(crate::audio::Request::ResetClip);
+        self.clear_clip_display();
+    }
+
+    pub fn clear_clip_display(&mut self) {
         self.status.master.clip = [false; 2];
         for reading in self.status.signals.values_mut() {
             reading.clip = [false; 2];

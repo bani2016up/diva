@@ -5,6 +5,8 @@ use rune::{Cursor, El, Key, KeyEvent, Phase, Tx, el, row};
 
 pub const TOOLBAR: f32 = 40.;
 const TRANSPORT: f32 = 44.;
+// Keep the full audio inspector and its two 11-point margins visible.
+const RESERVED: f32 = TOOLBAR + TRANSPORT + 156. + 22.;
 
 #[derive(Default, Clone, Copy)]
 pub struct Dock {
@@ -19,13 +21,13 @@ impl Dock {
             return 37.;
         }
         let default = (0.26 * window_height).round().clamp(236., 312.);
-        self.height.unwrap_or(default).min(window_height - 230.)
+        self.height.unwrap_or(default).min(window_height - RESERVED)
     }
 
     fn set(&mut self, height: f32, window_height: f32) {
         self.folded = height < 95.;
         if !self.folded {
-            self.height = Some(height.clamp(120., (window_height - 230.).max(120.)));
+            self.height = Some(height.clamp(120., (window_height - RESERVED).max(120.)));
         }
     }
 }

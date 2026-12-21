@@ -129,3 +129,107 @@ fn fan_in_contacts_remain_distinct_and_cycles_preserve_the_old_graph() {
     key(&mut rt, Key::Escape, Mods::NONE);
     assert!(rt.find("cancel-connection").is_none());
 }
+
+fn instrument_route() -> (Runtime<Workspace>, Id, Id) {
+    let (mut rt, osc, instrument, master) = oscillator_fixture();
+    connect(&mut rt, osc, Port::Out, instrument, 0);
+    connect(&mut rt, instrument, Port::Out, master, 0);
+    (rt, osc, instrument)
+}
+
+#[test]
+fn undo_during_a_header_drag_preserves_the_prior_revision_and_its_redo_branch() {
+    let (mut rt, _, instrument) = instrument_route();
+    let (x, y) = rt.find(&format!("header-{instrument}")).unwrap();
+    let before = rt.state.project().node(instrument).unwrap().clone();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 90., y + 35.);
+    rt.frame(0.);
+    key(
+        &mut rt,
+        Key::Command('z'),
+        Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+    );
+    rt.pointer_up(x + 90., y + 35.);
+    rt.frame(0.);
+    assert_eq!(rt.state.project().node(instrument), Some(&before));
+    assert_eq!(rt.state.project().connections.len(), 1);
+    assert!(rt.state.session.can_redo());
+}
+
+#[test]
+fn keyboard_commands_during_captured_drags_never_replay_against_changed_projects() {
+    let (mut rt, _, instrument) = instrument_route();
+    let (x, y) = rt.find(&format!("header-{instrument}")).unwrap();
+    let before = rt.state.project().node(instrument).unwrap().clone();
+    rt.pointer_down(x, y);
+    key(&mut rt, Key::Text("l".into()), Mods::NONE);
+    rt.pointer_move(x + 90., y + 35.);
+    rt.pointer_up(x + 90., y + 35.);
+    rt.frame(0.);
+    assert_eq!(rt.state.project().node(instrument), Some(&before));
+    assert!(rt.state.project().loop_range.enabled);
+}
+
+#[test]
+fn dedicated_fit_targets_work_at_the_right_edge_of_instrument_and_oscillator_headers() {
+    let (mut rt, osc, instrument) = instrument_route();
+    for id in [osc, instrument] {
+        let header = format!("header-{id}");
+        click(&mut rt, &header);
+        click(&mut rt, "zoom-out");
+        let zoom = rt.state.canvas.camera().zoom;
+        let [x, _, w, _] = rt.presented(&format!("node-{id}")).unwrap().0;
+        let (_, cy) = rt.find(&header).unwrap();
+        let pointer = x + w - 18. * zoom;
+        rt.pointer_down(pointer, cy);
+        rt.pointer_up(pointer, cy);
+        rt.frame(0.);
+        assert!(rt.state.canvas.camera().zoom > zoom + 0.001);
+        click(&mut rt, "fit-canvas");
+    }
+}
+
+#[test]
+fn maximum_timeline_height_keeps_the_complete_inspector_inside_the_smallest_window() {
+    let (rt, _, _) = instrument_route();
+    let cable = rt.state.project().connections[1].id;
+    let mut rt = application()
+        .with_state(Workspace::for_project(rt.state.project().clone()))
+        .headless_runtime(
+            (960., 520.),
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+    rt.frame(0.);
+    click(&mut rt, &format!("wire-{cable}"));
+    drag(&mut rt, "resize-timeline", 0., -180., false);
+    let [_, top, _, h] = rt.presented("canvas").unwrap().0;
+    let [_, y, _, ih] = rt.presented("inspector").unwrap().0;
+    assert!(y + ih <= top + h, "{y}+{ih}>{top}+{h}");
+}
+
+#[test]
+fn pause_and_seek_preserve_clips_while_stop_clears_all_latches_without_waiting_for_audio() {
+    let (mut rt, _, _) = instrument_route();
+    let wire = rt.state.project().connections[1].id;
+    click(&mut rt, "play");
+    rt.update(move |s, tx| {
+        s.status.master.clip = [true, false];
+        s.status.signals.entry(wire).or_default().clip = [true, true];
+        tx.instant()
+    });
+    rt.frame(0.);
+    click(&mut rt, "pause");
+    click(&mut rt, "home");
+    assert_eq!(rt.state.status.master.clip, [true, false]);
+    assert_eq!(rt.state.status.signals[&wire].clip, [true, true]);
+    click(&mut rt, "stop");
+    assert_eq!(rt.state.status.master.clip, [false, false]);
+    assert_eq!(rt.state.status.signals[&wire].clip, [false, false]);
+}
