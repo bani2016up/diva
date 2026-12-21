@@ -147,13 +147,18 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         use signals::master::{HEIGHT, MARGIN, WIDTH};
         let beside =
             s.canvas.shows_master(layout) && layout.canvas_height() < HEIGHT + 2. * MARGIN + 56.;
+        // Leave room for both the Master peak and the normalized WAV results.
+        const NOTICE_WIDTH: f32 = 776.;
         let (x, width) = if beside {
-            (MARGIN, (layout.width - WIDTH - 3. * MARGIN).min(700.))
+            (
+                MARGIN,
+                (layout.width - WIDTH - 3. * MARGIN).min(NOTICE_WIDTH),
+            )
         } else {
-            let width = (layout.width - 32.).min(700.);
+            let width = (layout.width - 32.).min(NOTICE_WIDTH);
             ((layout.width - width) / 2., width)
         };
-        let rows = if beside && width < 700. { 5 } else { 1 };
+        let rows = if width < NOTICE_WIDTH { 5 } else { 1 };
         let lines = || message.splitn(rows, " · ");
         let height = 38. + 19. * (lines().count() - 1) as f32;
         let mut notice = el()

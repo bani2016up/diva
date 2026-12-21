@@ -77,3 +77,9 @@ It also counts Rust heap operations inside each callback and reports the 128-fra
 In a local run at 48 kHz, the 512 blocks per mode had no Rust heap operations and no missed 2.67 ms deadlines.
 Off measured 34 µs median and 57 µs at p99. All measured 34 µs median and 50 µs at p99.
 These are in-process measurements on one instrument without a hardware output. Machine load affects wall times.
+
+### Export results
+
+The [Rune layout tests](../../crates/desktop/src/tests/routing.rs) display the Master peak and the normalized WAV results for 22,050,000 frames.
+At 1200 × 800 the entire message fits one line. At 960 × 520 the meter and individual readings remain visible side by side.
+Both checks inspect text clipping, including the final normalization indicator.

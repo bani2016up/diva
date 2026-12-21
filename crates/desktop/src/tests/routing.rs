@@ -534,7 +534,7 @@ fn master_meter_notice_keeps_the_complete_panel_readable_on_a_short_canvas() {
         );
     rt.frame(0.);
     drag(&mut rt, "resize-timeline", 0., -180., false);
-    let result = "Exported 12345678 frames · WAV -12.9 LUFS · -0.75 dBTP · -1.00 dBFS (normalized)";
+    let result = "Exported 22050000 frames · Master peak -20.00 dBFS · WAV -20.0 LUFS · -0.75 dBTP · -1.00 dBFS (normalized)";
     rt.update(|s, tx| {
         s.notice = Some(result.into());
         tx.instant();
@@ -550,7 +550,41 @@ fn master_meter_notice_keeps_the_complete_panel_readable_on_a_short_canvas() {
     );
     let [_, top, _, height] = rt.presented("canvas").unwrap().0;
     assert!(nx >= 0. && nx + nw <= 960. && ny >= top && ny + nh <= top + height);
+    for line in result.split(" · ") {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(line) && !e.text_cut),
+            "{line}"
+        );
+    }
     click(&mut rt, "dismiss-notice");
     assert!(rt.state.notice.is_none());
     assert!(rt.find("master-meter").is_some());
+}
+
+#[test]
+fn master_meter_notice_shows_the_normalization_flag_without_hovering() {
+    let result = "Exported 22050000 frames · Master peak -20.00 dBFS · WAV -20.0 LUFS · -0.75 dBTP · -1.00 dBFS (normalized)";
+    let mut rt = application()
+        .with_state(Workspace::for_project(Project::new("Results")))
+        .headless_runtime(
+            (1200., 800.),
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.notice = Some(result.into());
+        tx.instant();
+    });
+    rt.frame(0.);
+    let elements = rt.elements();
+    let line = elements
+        .iter()
+        .find(|e| e.text.as_deref() == Some(result))
+        .unwrap();
+    assert!(!line.text_cut, "{:?}", line.text);
 }
