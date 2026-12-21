@@ -81,7 +81,7 @@ impl Window {
 enum Stage {
     Transfer(Slot),
     Instrument(Option<Box<dyn Instrument>>),
-    Effect(Effect, EffectUnit),
+    Effect(EffectUnit),
     Splitter(Box<Splitter>),
     Blender,
     Master,
@@ -90,7 +90,7 @@ impl Stage {
     fn latency(&self) -> usize {
         match self {
             Self::Transfer(slot) => slot.latency,
-            Self::Effect(_, fx) => fx.latency(),
+            Self::Effect(fx) => fx.latency(),
             Self::Splitter(s) => s.latency(),
             _ => 0,
         }
@@ -99,7 +99,7 @@ impl Stage {
     fn reset(&mut self) {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
-            Self::Effect(_, fx) => fx.reset(),
+            Self::Effect(fx) => fx.reset(),
             Self::Splitter(s) => s.reset(),
             _ => (),
         }
@@ -189,8 +189,12 @@ impl Plan {
             } else {
                 match node.kind {
                     NodeKind::Instrument => Stage::Instrument(factory(node)?),
-                    NodeKind::Effect(kind) => Stage::Effect(kind, EffectUnit::new(kind, rate)),
-                    NodeKind::Splitter => Stage::Splitter(Box::new(Splitter::new(rate))),
+                    NodeKind::Effect(kind) => {
+                        Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
+                    }
+                    NodeKind::Splitter => {
+                        Stage::Splitter(Box::new(Splitter::new(rate, node.bands.len())))
+                    }
                     NodeKind::Blender => Stage::Blender,
                     NodeKind::Master => Stage::Master,
                     _ => unreachable!("MIDI nodes compile into Instrument schedules"),
@@ -386,23 +390,24 @@ impl Processing {
                 }
                 observer.voices(op.id, synth.active_voices());
             }
-            Stage::Effect(kind, fx) => {
-                let keys = kind.params();
+            Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
                     let at = window.at(i);
-                    let parameters = keys.map(|key| controls.at(key, at));
-                    *sample = fx.process(*sample, parameters, controls.at(Param::Bypass, at) == 1.);
+                    *sample = fx.process(
+                        *sample,
+                        (controls, at),
+                        controls.at(Param::Bypass, at) == 1.,
+                    );
                 }
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
                     let at = window.at(i);
                     let kind = Effect::ALL[controls.at(Param::Effect, at) as usize];
-                    let parameters = kind.params().map(|key| controls.at(key, at));
                     (*sample, self.other[i]) = split.process(
                         *sample,
                         kind,
-                        parameters,
+                        (controls, at),
                         controls.at(Param::Bypass, at) == 1.,
                     );
                 }

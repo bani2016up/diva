@@ -1,4 +1,6 @@
-use crate::{AssetKind, Controls, Id, NodeKind, PALETTE, Project, Signal, Time, TimeError};
+use crate::{
+    AssetKind, Controls, Effect, EqBand, Id, NodeKind, PALETTE, Project, Signal, Time, TimeError,
+};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
@@ -91,6 +93,9 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            for band in &node.bands {
+                add(band.id)?;
+            }
         }
         for cable in &self.connections {
             add(cable.id)?;
@@ -143,6 +148,14 @@ impl Project {
                 "Only Instruments can load patches",
             )?;
             controls(&node.controls, node.kind.controls())?;
+            require(
+                node.bands.is_empty()
+                    || matches!(node.kind, NodeKind::Effect(Effect::Eq) | NodeKind::Splitter),
+                "Only EQ and Splitter can own EQ bands",
+            )?;
+            for band in &node.bands {
+                controls(&band.controls, EqBand::defaults())?;
+            }
         }
         self.topological_order()?;
         for cable in &self.connections {

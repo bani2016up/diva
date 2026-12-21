@@ -25,11 +25,16 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
     for effect in Effect::ALL {
         click(&mut rt, &selector);
         click(&mut rt, &format!("split-{effect:?}"));
-        let [first, second] = effect.params();
-        for key in [first, second] {
-            assert!(rt.find(&format!("node-{split}-{key:?}")).is_some());
+        for page in effect.params().chunks(2).rev() {
+            if effect.params().len() > 2 {
+                click(&mut rt, &format!("fx-page-{split}"));
+                click(&mut rt, &format!("fx-choose-{split}-{:?}", page[0]));
+            }
+            for key in page {
+                assert!(rt.find(&format!("node-{split}-{key:?}")).is_some());
+            }
         }
-        let dial = format!("node-{split}-{first:?}");
+        let dial = format!("node-{split}-{:?}", effect.params()[0]);
         drag(&mut rt, &dial, 0., -23., false);
         assert!(rt.find(&format!("matches-{blend}")).is_some(), "{effect:?}");
     }

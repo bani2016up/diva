@@ -7,7 +7,7 @@ mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
-pub use dsp::{SplitPreview, splitter_preview};
+pub use dsp::{SplitPreview, SplitPreviewSettings, splitter_preview};
 mod render;
 mod sampler;
 mod schedule;

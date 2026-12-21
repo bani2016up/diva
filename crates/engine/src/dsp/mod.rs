@@ -5,8 +5,8 @@ mod preview;
 mod reverb;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
-use diva_domain::Effect;
-pub use preview::{SplitPreview, splitter_preview};
+use diva_domain::{Effect, Param};
+pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 
 pub(crate) type Frame = [f32; 2];
 
@@ -38,6 +38,13 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
     ]
 }
 
+/// Live lanes and the synthetic preview read the same named inputs. Band slots
+/// belong to one prepared graph. Only setup resolves project identities.
+pub(crate) trait EffectValues: Copy {
+    fn value(self, key: Param) -> f64;
+    fn band(self, index: usize, key: Param) -> f64;
+}
+
 enum Processor {
     Eq(eq::Eq),
     Delay(DelayLine<Frame>),
@@ -57,10 +64,10 @@ pub(crate) struct EffectUnit {
 }
 
 impl EffectUnit {
-    pub fn new(effect: Effect, rate: u32) -> Self {
+    pub fn new(effect: Effect, rate: u32, bands: usize) -> Self {
         let time_constant = |seconds: f32| 1. - (-1. / (rate as f32 * seconds)).exp();
         let processor = match effect {
-            Effect::Eq => Processor::Eq(eq::Eq::new(rate)),
+            Effect::Eq => Processor::Eq(eq::Eq::new(rate, bands)),
             Effect::Reverb => Processor::Reverb(Box::new(reverb::Room::new(rate))),
             Effect::Delay => Processor::Delay(DelayLine::new(rate as usize)),
             Effect::Compressor => Processor::Compressor {
@@ -91,7 +98,7 @@ impl EffectUnit {
         }
     }
 
-    pub fn process(&mut self, input: Frame, controls: [f64; 2], bypass: bool) -> Frame {
+    pub fn process(&mut self, input: Frame, controls: impl EffectValues, bypass: bool) -> Frame {
         if bypass != self.bypass {
             self.reset();
             self.bypass = bypass;
@@ -101,9 +108,16 @@ impl EffectUnit {
         }
         match &mut self.processor {
             Processor::Eq(eq) => eq.process(input, controls),
-            Processor::Reverb(room) => room.process(input, controls),
+            Processor::Reverb(room) => room.process(
+                input,
+                [
+                    controls.value(Param::Decay),
+                    controls.value(Param::ReverbMix),
+                ],
+            ),
             Processor::Delay(line) => {
-                let [ms, feedback] = controls;
+                let ms = controls.value(Param::Time);
+                let feedback = controls.value(Param::Feedback);
                 let delay = (self.rate * ms / 1000.).round() as usize;
                 let echo = line.tap(delay);
                 let coeff = (feedback / 100.) as f32;
@@ -115,7 +129,8 @@ impl EffectUnit {
                 attack,
                 release,
             } => {
-                let [db, ratio] = controls;
+                let db = controls.value(Param::Threshold);
+                let ratio = controls.value(Param::Ratio);
                 let peak = input[0].abs().max(input[1].abs());
                 let coefficient = if peak > *envelope { *attack } else { *release };
                 *envelope += coefficient * (peak - *envelope);
@@ -127,7 +142,8 @@ impl EffectUnit {
                 input.map(|v| v * gain)
             }
             Processor::Saturator => {
-                let [drive, amount] = controls;
+                let drive = controls.value(Param::Drive);
+                let amount = controls.value(Param::SaturatorMix);
                 let gain = amplitude(drive);
                 mix(
                     input,
@@ -146,8 +162,8 @@ pub(crate) struct Splitter {
 }
 
 impl Splitter {
-    pub fn new(rate: u32) -> Self {
-        let effects = Effect::ALL.map(|kind| EffectUnit::new(kind, rate));
+    pub fn new(rate: u32, bands: usize) -> Self {
+        let effects = Effect::ALL.map(|kind| EffectUnit::new(kind, rate, bands));
         let latency = effects
             .iter()
             .map(EffectUnit::latency)
@@ -170,7 +186,7 @@ impl Splitter {
         &mut self,
         input: Frame,
         kind: Effect,
-        controls: [f64; 2],
+        controls: impl EffectValues,
         bypass: bool,
     ) -> (Frame, Frame) {
         let fx = &mut self.effects[kind as usize];

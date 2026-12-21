@@ -96,6 +96,7 @@ impl Sources {
             };
             if prior.kind != node.kind
                 || prior.patch != node.patch
+                || prior.bands.len() != node.bands.len()
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;

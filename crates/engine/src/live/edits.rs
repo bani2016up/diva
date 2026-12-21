@@ -62,6 +62,9 @@ impl Edit {
         }
         for (a, b) in old.nodes.iter().zip(&new.nodes) {
             edit.controls(&a.controls, &b.controls);
+            for (old_band, new_band) in a.bands.iter().zip(&b.bands) {
+                edit.controls(&old_band.controls, &new_band.controls);
+            }
         }
         for (a, b) in old.connections.iter().zip(&new.connections) {
             edit.controls(&a.controls, &b.controls);

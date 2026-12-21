@@ -20,6 +20,7 @@ struct Ramp {
 
 struct Lane {
     key: Param,
+    stepped: bool,
     source: Source,
     base: f64,
     static_gain: f32,
@@ -50,9 +51,13 @@ impl Lane {
         };
         Ok(Self {
             key: target.param(),
+            stepped: target.param().stepped(),
             source,
             base,
-            static_gain: amplitude(base),
+            static_gain: match target.param() {
+                Param::Volume | Param::Send => amplitude(base),
+                _ => 1.,
+            },
             points,
             ramp: None,
         })
@@ -67,7 +72,7 @@ impl Lane {
             return self.points[0].1;
         }
         let (start, a) = self.points[index - 1];
-        if index == self.points.len() || self.key.stepped() {
+        if index == self.points.len() || self.stepped {
             return a;
         }
         let (end, b) = self.points[index];
@@ -114,15 +119,28 @@ impl Lane {
 }
 
 // Index only inside the prepared plan. Parameter identity in the project always uses Param.
-const COUNT: usize = Param::Effect as usize + 1;
 pub(crate) struct Parameters {
-    slots: [u8; COUNT],
+    slots: Box<[usize]>,
     lanes: Box<[Lane]>,
+    bands: Box<[Parameters]>,
 }
 
 impl Parameters {
     pub fn node(p: &Project, n: &Node, clock: Clock) -> Result<Self, EngineError> {
-        Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)
+        let mut result = Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)?;
+        result.bands = n
+            .bands
+            .iter()
+            .map(|band| {
+                Self::compile(
+                    p,
+                    &band.controls,
+                    |key| Target::Band(n.id, band.id, key),
+                    clock,
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(result)
     }
     pub fn connection(p: &Project, c: &Connection, clock: Clock) -> Result<Self, EngineError> {
         Self::compile(p, &c.controls, |key| Target::Connection(c.id, key), clock)
@@ -133,19 +151,25 @@ impl Parameters {
         target: impl Fn(Param) -> Target,
         clock: Clock,
     ) -> Result<Self, EngineError> {
-        let mut slots = [u8::MAX; COUNT];
+        // Size the lookup from the registered keys, independent of enum declaration order.
+        let count = controls
+            .keys()
+            .next_back()
+            .map_or(0, |&key| key as usize + 1);
+        let mut slots = vec![usize::MAX; count].into_boxed_slice();
         let mut lanes = Vec::with_capacity(controls.len());
         for (&key, &value) in controls {
-            slots[key as usize] = lanes.len() as u8;
+            slots[key as usize] = lanes.len();
             lanes.push(Lane::new(p, target(key), value, clock)?);
         }
         Ok(Self {
             slots,
             lanes: lanes.into_boxed_slice(),
+            bands: Box::default(),
         })
     }
     fn get(&self, key: Param) -> &Lane {
-        &self.lanes[self.slots[key as usize] as usize]
+        &self.lanes[self.slots[key as usize]]
     }
     pub fn at(&self, key: Param, frame: u64) -> f64 {
         self.get(key).at(frame)
@@ -165,5 +189,30 @@ impl Parameters {
         for lane in &mut self.lanes {
             lane.ramp = None;
         }
+    }
+}
+
+impl crate::dsp::EffectValues for (&Parameters, u64) {
+    fn value(self, key: Param) -> f64 {
+        self.0.at(key, self.1)
+    }
+    fn band(self, index: usize, key: Param) -> f64 {
+        self.0.bands[index].at(key, self.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diva_domain::{Effect, NodeKind};
+
+    #[test]
+    fn frequency_lanes_do_not_apply_decibel_conversion() {
+        let project = Project::new("Filter");
+        let node = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+        let clock = Clock::new(&project, 48000).unwrap();
+        let params = Parameters::node(&project, &node, clock).unwrap();
+        assert_eq!(params.at(Param::ShelfFrequency, 0), 5000.);
+        assert!(params.get(Param::ShelfFrequency).static_gain.is_finite());
     }
 }

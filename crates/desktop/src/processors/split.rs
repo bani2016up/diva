@@ -7,8 +7,8 @@ use crate::{
     signals::{db, trace},
     ui::*,
 };
-use diva_domain::{Command, Connection, Effect, Id, NodeKind, Param, Port, Project, Target};
-use diva_engine::{SplitPreview, splitter_preview};
+use diva_domain::{Command, Connection, Effect, Id, NodeKind, Param, Project, Target};
+use diva_engine::{SplitPreview, SplitPreviewSettings};
 use rune::{Color, El, Tx, el};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
@@ -44,7 +44,7 @@ fn comparison_plot(
 }
 
 struct Entry {
-    values: [f64; 6],
+    values: SplitPreviewSettings,
     preview: Rc<SplitPreview>,
 }
 
@@ -63,35 +63,14 @@ impl Comparisons {
 
 impl Workspace {
     fn comparison(&self, id: Id, blend: Option<Id>) -> Option<Rc<SplitPreview>> {
-        let control = |p| self.value(Target::Node(id, p));
-        let fx = control(Param::Effect);
-        let [a, b] = Effect::ALL[fx as usize].params();
-        let gain = |port| {
-            blend
-                .and_then(|to| {
-                    self.project()
-                        .connections
-                        .iter()
-                        .find(|e| e.to == to && e.port == port && e.from == id)
-                })
-                .map(|edge| self.value(Target::Connection(edge.id, Param::Send)))
-                .unwrap_or(0.)
-        };
-        let values = [
-            fx,
-            control(Param::Bypass),
-            control(a),
-            control(b),
-            gain(Port::A),
-            gain(Port::B),
-        ];
+        let values =
+            SplitPreviewSettings::capture(self.project(), id, blend, self.transport.cursor).ok()?;
         let key = (id, blend);
         let mut cache = self.comparisons.0.borrow_mut();
         if let Some(hit) = cache.get(&key).filter(|e| e.values == values) {
             return Some(hit.preview.clone());
         }
-        let preview =
-            Rc::new(splitter_preview(self.project(), id, blend, self.transport.cursor).ok()?);
+        let preview = Rc::new(values.render());
         cache.insert(
             key,
             Entry {
@@ -286,5 +265,44 @@ impl Workspace {
                 );
         }
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diva_domain::EqBand;
+
+    #[test]
+    fn preview_cache_tracks_all_active_values_and_ignores_hidden_processors() {
+        let mut p = Project::new("Preview");
+        let mut split = diva_domain::Node::new(NodeKind::Splitter, "Split", 0., 0.);
+        let id = split.id;
+        let band = EqBand::default();
+        let gain = Target::Band(id, band.id, Param::Gain);
+        split.bands.push(band);
+        p.nodes.push(split);
+        let mut s = Workspace::for_project(p);
+        let initial = s.comparison(id, None).unwrap();
+        s.apply(Command::SetValue(Target::Node(id, Param::Feedback), 27.));
+        assert!(Rc::ptr_eq(&initial, &s.comparison(id, None).unwrap()));
+        s.apply(Command::SetValue(Target::Node(id, Param::HighShelf), 5.));
+        let shelf = s.comparison(id, None).unwrap();
+        s.apply(Command::SetValue(
+            Target::Node(id, Param::ShelfFrequency),
+            500.,
+        ));
+        let moved = s.comparison(id, None).unwrap();
+        assert_ne!(shelf.a, moved.a);
+        s.apply(Command::SetValue(gain, -6.));
+        let cut = s.comparison(id, None).unwrap();
+        assert_ne!(cut.a, moved.a);
+        assert!(cut.matches_input);
+        s.apply(Command::SetValue(Target::Node(id, Param::Effect), 2.));
+        let delay = s.comparison(id, None).unwrap();
+        s.apply(Command::SetValue(gain, 3.));
+        assert!(Rc::ptr_eq(&delay, &s.comparison(id, None).unwrap()));
+        s.apply(Command::SetValue(Target::Node(id, Param::Effect), 0.));
+        assert_ne!(s.comparison(id, None).unwrap().a, cut.a);
     }
 }

@@ -171,6 +171,9 @@ impl Project {
         let controls = match target {
             Target::Node(id, _) => &self.node(id)?.controls,
             Target::Connection(id, _) => &self.connection(id)?.controls,
+            Target::Band(id, band, _) => {
+                &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls
+            }
         };
         controls.get(&target.param()).copied()
     }
