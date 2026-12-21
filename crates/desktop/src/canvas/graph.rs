@@ -76,16 +76,30 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
             },
         )
         .hover_border(rgb(MUTED));
+    frame = frame.child(
+        el().absolute(0., 0.)
+            .size(rect.w - 2., header)
+            .fill(rgb(RAISED)),
+    );
+    let title_width = if node.kind == NodeKind::Oscillator {
+        124.
+    } else {
+        rect.w - 2.
+    };
     let title = el()
         .key(format!("header-{id}"))
-        .size(rect.w - 2., header)
+        .size(title_width, header)
         .fill(rgb(RAISED))
         .child(icon(glyph(node.kind), 15., color).absolute(8., (header - 15.) / 2.))
         .child(
             label(&node.name)
                 .color(color)
                 .absolute(28., (header - 15.) / 2.)
-                .w(rect.w - 85.),
+                .w(if node.kind == NodeKind::Oscillator {
+                    93.
+                } else {
+                    rect.w - 85.
+                }),
         )
         .child(icon(FIT, 14., rgb(MUTED)).absolute(rect.w - 25., (header - 14.) / 2.));
     let distant = ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused;

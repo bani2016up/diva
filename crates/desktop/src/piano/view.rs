@@ -22,7 +22,10 @@ pub(super) fn tiny(value: impl Into<String>) -> El {
 impl Workspace {
     pub fn piano_view(&self, id: Id) -> El {
         let roll = self.roll(id);
-        let panel = el().absolute(0., 0.).size(W, 308.);
+        let panel = el().absolute(0., 0.).size(W, 308.).child(
+            self.pattern_trigger(id, roll.placement, format!("pattern-{id}"), 158.)
+                .absolute(126., 4.),
+        );
         let Some(pattern) = roll.pattern.and_then(|key| self.project().pattern(key)) else {
             return panel.child(label("No pattern").absolute(18., 52.));
         };

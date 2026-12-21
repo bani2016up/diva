@@ -257,6 +257,8 @@ impl Workspace {
 
     pub fn seek(&mut self, time: Time) {
         self.transport.cursor = time.clamp(Time::ZERO, self.project().length);
+        self.piano
+            .reveal(self.session.project(), self.transport.cursor);
     }
 
     pub fn transport_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {

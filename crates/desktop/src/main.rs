@@ -37,11 +37,12 @@ impl Default for Workspace {
 
 impl Workspace {
     fn for_project(project: Project) -> Self {
+        let piano = piano::Piano::new(&project);
         Self {
             session: Session::new(project).expect("new or validated project"),
             preview: None,
             prompt: None,
-            piano: piano::Piano::default(),
+            piano,
             selected: vec![],
             notice: None,
             transport: transport::Transport::default(),

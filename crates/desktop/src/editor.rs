@@ -67,6 +67,8 @@ impl Workspace {
 
     fn after_revision(&mut self, previous: LoopRange) {
         self.notice = None;
+        self.piano
+            .reconcile(self.session.project(), self.transport.cursor);
         self.clean_members();
         self.clean_routes();
         self.selected
