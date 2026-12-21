@@ -57,11 +57,11 @@ flowchart LR
 
 [Discovery](../crates/vst3/src/scan.rs) uses the user and system `Library/Audio/Plug-Ins/VST3` directories and the app's `Contents/VST3`.
 An explicit scan can supply different roots. Walk nested directories once per canonical path. Stop at bundle boundaries.
-A bundle can have the `.vst3` extension on its canonical path or on a symlink.
-Aliases of the same bundle produce one probe, regardless of root order.
-Resolve directory entries and package boundaries before starting any probes.
-Treat a [macOS executable package](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html) with `Contents/Info.plist` and `Contents/MacOS` as opaque even before finding a VST3 alias.
-Exclude nested bundles and private resource links from the catalog.
+A `.vst3` extension on a path or symlink requests a probe. Each canonical target receives one probe, regardless of root order.
+An invalid alias reports a failure without hiding valid classes inside the ordinary directory it targets.
+Resolve package boundaries before probing. The scanner checks canonical ancestors, including when a link points directly into private resources.
+A canonical VST3 directory or [macOS executable package](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html) containing `Contents/Info.plist` and `Contents/MacOS` forms a boundary.
+The application's [embedded plugin library](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module_mac.mm) at `Contents/VST3` remains a valid scan root.
 Absent standard directories are optional. A missing explicit root or an ordinary file supplied as a root produces a failure.
 The command exits unsuccessfully on any failure and still reports classes from healthy roots.
 Probe and CLI JSON use strings for UTF-8 paths. Other paths use arrays of native bytes to preserve the exact name.
@@ -106,6 +106,8 @@ A class can support both roles.
 The scanner retains [factory subcategories](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/base/ipluginbase.h#L226-L227) from Unicode and extended metadata.
 `Class::supports(role)` checks live eligibility. `Class::supports_mode(role, mode)` checks a specific mode.
 The CLI reports these results in `roles` for live and `offline_roles` for offline processing.
+A [standalone `Analyzer`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L76) cannot act as an insert Effect in either mode.
+An [`Fx|Analyzer`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L44) remains eligible when its audio buses and processing mode are compatible.
 
 | [Processing restriction](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L77-L80) | Live | Offline |
 | --- | --- | --- |

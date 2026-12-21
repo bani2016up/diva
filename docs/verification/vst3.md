@@ -43,6 +43,9 @@ The scan found the same classes through `Contents/..`, an extensionless symlink 
 The tests supplied aliases and canonical paths in both orders.
 The scanner returned only the twelve outer classes when another VST3 bundle appeared under `Contents/Resources`.
 The scanner also excluded private outgoing links, a broken symlink and a link back to the parent directory.
+A `.vst3` link to the current directory and a link to a normal folder each produced one diagnostic while preserving the valid classes.
+A public link to a private plugin yielded zero classes, including when it was the only root.
+The application-local `Contents/VST3` directory still yielded twelve classes.
 With no explicit root, `--scan-vst3` probes installed bundles in the [standard directories](../vst3.md#ownership-and-failures).
 Scanning executes third-party native code in child processes. Only scan trusted locations.
 
@@ -75,6 +78,10 @@ Surround exposed basic metadata only. The host retained the factory vendor `Diva
 A native counter verified that incompatible modes and CV buses never reached `setupProcessing`, even with stale catalog metadata.
 The supported modes rendered a note in both roles. Hybrid's synthetic `OnlyRTPreview` tag matched no restriction.
 A saved audio layout without the new control voltage field still restored.
+
+With the `analyzers` fixture feature, Echo advertised `Analyzer` and Hybrid advertised `Fx|Analyzer`.
+Echo was ineligible for the Effect role in live and offline modes.
+Hybrid processed the test input in both modes.
 
 The harness also built the test plugin with the `malformed-factory` feature.
 The scanner kept five classes and reported seven failures by factory index.
@@ -146,6 +153,10 @@ A subsequent workspace run used `RUST_TEST_THREADS=3` without a concurrent packa
 | Workspace | Live | 48,000 Hz | 128 | 263 µs | 309 µs | 487 µs | 0 |
 | Workspace | Offline | 44,100 Hz | 256 | 524 µs | 883 µs | 2,040 µs | 0 |
 
+A later run at `a5b69b7` exceeded the audio duration in 14 live blocks at 64 frames and seven at 128 frames.
+The same run recorded 29 long offline blocks, with a 55.329 ms maximum.
+A repeat at `4b439d4` recorded no overruns across the three configurations.
+The workspace run at `7434f6a` recorded one offline block of 11.765 ms above its audio duration and no live overruns.
 The measurements do not separate scheduling delays from execution time.
 Offline rendering has no device deadline. No device dropout rate can be derived from this experiment.
 The test executable counted zero Rust host heap allocations and deallocations during the measured loops and resets.
