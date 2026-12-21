@@ -348,3 +348,47 @@ fn effect_controls_and_parameter_menu_describe_the_same_registered_law() {
     assert!(menu.contains("20 Hz to 10000 Hz · Default 5000 Hz · Step 1 Hz · Linear"));
     assert!(menu.contains("Default EQ · Stepped"));
 }
+
+#[test]
+fn tempo_sync_automation_rows_follow_their_own_mode_when_overridden_and_resumed() {
+    let (mut rt, id) = processor(NodeKind::Instrument);
+    let target = Target::Node(id, Param::Attack);
+    let node_button = format!("node-timing-{id}-Attack");
+    let row_button = format!("curve-timing-{id}-Attack");
+    let cid = add(&mut rt, id, Param::Attack);
+    let plot = format!("curve-{cid}");
+    at(&mut rt, &plot, (0.25, 0.3), (0., 0.), false);
+    let curve = rt.state.project().curve(target).unwrap();
+    assert!(curve.synced && curve.stepped());
+    assert_eq!(curve.points[1].value, 0.25);
+    assert_eq!(curve.value(Time::bars(7)), curve.base);
+    assert_eq!(curve.value(Time::bars(8)), 0.25);
+    let before = curve.points.clone();
+    click(&mut rt, &row_button);
+    click(&mut rt, "timing-free");
+    assert!(!rt.state.project().synced(target));
+    assert_eq!(rt.state.project().curve(target).unwrap().points, before);
+    let point = format!("point-{}", before[1].id);
+    let height = rt.presented(&plot).unwrap().0[3];
+    drag(&mut rt, &point, 0., -0.15 * height, false);
+    let edited = rt.state.project().curve(target).unwrap();
+    assert_eq!(edited.points[1].value, 0.5);
+    assert!(!edited.override_synced);
+    click(&mut rt, "resume-all");
+    assert!(rt.state.project().synced(target));
+    click(&mut rt, &node_button);
+    click(&mut rt, "division-1-12");
+    let curve = rt.state.project().curve(target).unwrap();
+    assert!(curve.override_synced);
+    assert_eq!(curve.override_value, Some(1. / 12.));
+    assert_eq!(curve.points[1].value, 0.5);
+    click(&mut rt, "undo");
+    assert!(
+        rt.state
+            .project()
+            .curve(target)
+            .unwrap()
+            .override_value
+            .is_none()
+    );
+}

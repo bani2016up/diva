@@ -1,13 +1,21 @@
 //! Every visible copy of a project control reads and writes the same target.
 
+mod timing;
+
 use crate::{Workspace, ui::*};
-use diva_domain::{Command, Id, Param, Target};
+use diva_domain::{Command, Division, Id, Param, Target};
 use rune::{El, Tx};
 
 impl Workspace {
     pub fn value(&self, target: Target) -> f64 {
         self.project()
             .value(target, self.transport.cursor)
+            .unwrap_or_default()
+    }
+
+    fn control_value(&self, target: Target) -> f64 {
+        self.project()
+            .control_value(target, self.transport.cursor)
             .unwrap_or_default()
     }
 
@@ -109,10 +117,12 @@ pub fn parameter_value(param: Param, value: f64) -> String {
         };
     }
     let digits = usize::from(spec.precision);
-    let mut reading = format!("{value:.digits$}");
-    if digits > 0 && reading.ends_with(".0") {
-        reading.truncate(reading.len() - 2);
-    }
+    let reading = format!("{value:.digits$}");
+    let reading = if digits > 0 {
+        reading.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &reading
+    };
     let gap = if matches!(spec.units, "%" | ":1" | "") {
         ""
     } else {
@@ -121,14 +131,61 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     format!("{reading}{gap}{}", spec.units)
 }
 
-pub fn normalized(spec: Spec, value: f64) -> f32 {
-    ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
+/// The graph and curve editor share equal spacing for each musical choice.
+/// A curve keeps its own scale even when its override uses a different mode.
+#[derive(Clone, Copy)]
+pub struct ControlScale {
+    spec: Spec,
+    synced: bool,
 }
 
-pub fn scaled(spec: Spec, ratio: f32) -> f64 {
-    let raw = spec.min + f64::from(ratio.clamp(0., 1.)) * (spec.max - spec.min);
-    let scale = 10f64.powi(i32::from(spec.precision));
-    (raw * scale).round() / scale
+impl ControlScale {
+    pub fn new(key: Param, synced: bool) -> Self {
+        Self {
+            spec: key.spec(),
+            synced,
+        }
+    }
+
+    pub fn normalized(self, value: f64) -> f32 {
+        if self.synced {
+            let i = Division::ALL.partition_point(|d| d.fraction() < value);
+            return i as f32 / (Division::ALL.len() - 1) as f32;
+        }
+        let spec = self.spec;
+        ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
+    }
+
+    pub fn scaled(self, ratio: f32) -> f64 {
+        let ratio = ratio.clamp(0., 1.);
+        if self.synced {
+            let index = (ratio * (Division::ALL.len() - 1) as f32).round() as usize;
+            return Division::ALL[index].fraction();
+        }
+        let spec = self.spec;
+        let raw = spec.min + f64::from(ratio) * (spec.max - spec.min);
+        let scale = 10f64.powi(i32::from(spec.precision));
+        (raw * scale).round() / scale
+    }
+
+    fn nudge(self, value: f64, sign: f64) -> f64 {
+        if self.synced {
+            return self
+                .scaled(self.normalized(value) + sign as f32 / (Division::ALL.len() - 1) as f32);
+        }
+        let spec = self.spec;
+        let step = 10f64.powi(-i32::from(spec.precision));
+        (value + sign * step).clamp(spec.min, spec.max)
+    }
+
+    fn command(self, target: Target, value: f64) -> Command {
+        if self.synced {
+            let division = Division::from_fraction(value).expect("a registered division");
+            Command::SetDivision(target, division)
+        } else {
+            Command::SetValue(target, value)
+        }
+    }
 }
 
 pub fn control_id(scope: &str, target: Target) -> String {
@@ -161,8 +218,17 @@ impl Workspace {
         }
     }
 
+    fn control_scale(&self, target: Target) -> ControlScale {
+        ControlScale::new(target.param(), self.project().synced(target))
+    }
+
     fn control_default(&self, target: Target) -> f64 {
         let key = target.param();
+        if let Some(timing) = key.timing()
+            && self.project().synced(target)
+        {
+            return timing.default.fraction();
+        }
         self.project()
             .node(target.owner())
             .map_or(key.spec().default, |n| n.kind.control_default(key))
@@ -171,6 +237,12 @@ impl Workspace {
     pub fn parameter_details(&self, target: Target) -> String {
         let key = target.param();
         let spec = key.spec();
+        if let Some(timing) = key.timing()
+            && self.project().synced(target)
+        {
+            let default = timing::fraction(timing.default);
+            return format!("Sync · 1/128 to 1/1 · Default {default} · Stepped");
+        }
         let default = parameter_value(key, self.control_default(target));
         if key.stepped() {
             return format!("{} · Default {default} · Stepped", spec.choices.join(" / "));
@@ -189,11 +261,10 @@ impl Workspace {
     }
 
     fn set_control(&mut self, target: Target, style: Motion, d: &mut Drag, tx: &mut Tx) {
-        let param = target.param();
-        let spec = param.spec();
+        let scale = self.control_scale(target);
         tx.instant();
         if d.phase == Phase::Down {
-            d.data = normalized(spec, self.value(target));
+            d.data = scale.normalized(self.control_value(target));
         }
         let fine = if d.press_mods().shift || tx.mods().shift {
             0.12
@@ -214,18 +285,21 @@ impl Workspace {
                 Motion::Horizontal => (d.x - 3.) / (d.w - 6.).max(1.),
                 Motion::Vertical => d.data - fine * d.dy / 148.,
             };
-            scaled(spec, ratio)
+            scale.scaled(ratio)
         };
-        self.gesture(Command::SetValue(target, value), d);
+        self.gesture(scale.command(target, value), d);
     }
 
     fn control(&self, scope: &str, target: Target, style: Motion) -> El {
         let id = control_id(scope, target);
-        let spec = target.param().spec();
         let title = format!(
             "{} · {} · {} · Right-click for automation",
             self.full_parameter_name(target),
-            parameter_value(target.param(), self.value(target)),
+            self.control_description(
+                target.param(),
+                self.control_value(target),
+                self.project().synced(target)
+            ),
             self.parameter_details(target)
         );
         let pointer = if style == Motion::Horizontal {
@@ -255,24 +329,29 @@ impl Workspace {
                     Key::Left | Key::Down => -1.,
                     _ => return false,
                 };
-                let step = 10f64.powi(-i32::from(spec.precision));
-                let value = (s.value(target) + sign * step).clamp(spec.min, spec.max);
+                let scale = s.control_scale(target);
+                let value = scale.nudge(s.control_value(target), sign);
                 tx.instant();
-                s.apply(Command::SetValue(target, value));
+                s.apply(scale.command(target, value));
                 true
             })
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {
-        let spec = target.param().spec();
-        let value = self.value(target);
-        let ratio = normalized(spec, value);
+        let scale = self.control_scale(target);
+        let spec = scale.spec;
+        let ratio = scale.normalized(self.control_value(target));
         let anchor = match target.param() {
             Param::VelocityScale => 100.,
             _ => 0_f64.clamp(spec.min, spec.max),
         };
         let x = 3. + ratio * (width - 6.);
-        let mark = 3. + normalized(spec, anchor) * (width - 6.);
+        let mark = 3.
+            + if scale.synced {
+                0.
+            } else {
+                scale.normalized(anchor) * (width - 6.)
+            };
         let tint = self.target_tint(target);
         let mut fader = self
             .control(scope, target, Motion::Horizontal)
@@ -322,7 +401,9 @@ impl Workspace {
     }
 
     pub fn dial(&self, target: Target, width: f32) -> El {
-        let ratio = normalized(target.param().spec(), self.value(target));
+        let ratio = self
+            .control_scale(target)
+            .normalized(self.control_value(target));
         let color = self.target_tint(target);
         let at = |t: f32, r: f32| {
             let angle = (135. + 270. * t).to_radians();
@@ -350,7 +431,7 @@ impl Workspace {
                 el().absolute(0., 46.)
                     .size(width, 14.)
                     .center()
-                    .child(self.reading(target)),
+                    .child(self.timing_reading("node", target, width - 4.)),
             )
     }
 }

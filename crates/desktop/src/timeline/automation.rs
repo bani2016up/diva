@@ -3,11 +3,7 @@
 mod menu;
 
 use super::{Axis, CURVE as HEIGHT};
-use crate::{
-    Workspace,
-    controls::{normalized, parameter_value, scaled},
-    ui::*,
-};
+use crate::{Workspace, controls::ControlScale, ui::*};
 use diva_domain::{Command, Curve, Effect, Id, NodeKind, Param, Point, Target, Time};
 use rune::{Cursor, Drag, El, Shape, TextStyle, Tx, canvas, el};
 
@@ -32,6 +28,7 @@ impl Workspace {
         let tint = self.target_tint(target);
         let id = curve.id;
         let key = target.param();
+        let scale = ControlScale::new(key, curve.synced);
         let inactive = curve.override_value.is_some();
         let unused = self.unused(target);
         let mut controls = el()
@@ -75,7 +72,7 @@ impl Workspace {
                     .font(TextStyle::new(11., 500.)),
             )
             .child(
-                self.reading(target)
+                self.timing_reading("curve", target, 66.)
                     .absolute(axis.sidebar - 69., 25.)
                     .w(66.),
             )
@@ -120,11 +117,11 @@ impl Workspace {
         for point in &curve.points {
             let location = point.id;
             let x = axis.x(point.time);
-            let y = (1. - normalized(key.spec(), point.value)) * PLOT;
+            let y = (1. - scale.normalized(point.value)) * PLOT;
             let description = format!(
                 "Bar {} · {}",
                 crate::transport::decimal(point.time + Time::ONE),
-                parameter_value(key, point.value)
+                self.control_description(key, point.value, curve.synced)
             );
             let ink = if inactive || unused { rgb(MUTED) } else { tint };
             plot = plot.child(
@@ -155,11 +152,11 @@ impl Workspace {
     }
 
     pub(super) fn curve_shape(&self, axis: Axis, curve: &Curve, height: f32) -> El {
-        let key = curve.target.param();
+        let scale = ControlScale::new(curve.target.param(), curve.synced);
         let at = |point: &Point| {
             [
                 axis.x(point.time),
-                (1. - normalized(key.spec(), point.value)) * height,
+                (1. - scale.normalized(point.value)) * height,
             ]
         };
         let mut line = Vec::new();
@@ -168,7 +165,7 @@ impl Workspace {
             line.push([0., last]);
             for point in &curve.points {
                 let [x, y] = at(point);
-                if key.stepped() {
+                if curve.stepped() {
                     line.push([x, last]);
                 }
                 line.push([x, y]);
@@ -200,14 +197,12 @@ impl Workspace {
     ) {
         tx.instant();
         self.selected.clear();
-        let spec = target.param().spec();
+        let Some(curve) = self.session.project().curve(target) else {
+            return;
+        };
+        let scale = ControlScale::new(target.param(), curve.synced);
         let command = if let Some(id) = point {
-            let Some(original) = self
-                .session
-                .project()
-                .curve(target)
-                .and_then(|c| c.points.iter().find(|p| p.id == id))
-            else {
+            let Some(original) = curve.points.iter().find(|p| p.id == id) else {
                 return;
             };
             if d.dx.hypot(d.dy) < 1. {
@@ -216,11 +211,11 @@ impl Workspace {
             }
             let delta = axis.snapped(d.dx);
             let time = (original.time + delta).clamp(Time::ZERO, axis.length);
-            let ratio = normalized(spec, original.value) - d.dy / PLOT;
-            Command::MovePoint(target, id, time, scaled(spec, ratio))
+            let ratio = scale.normalized(original.value) - d.dy / PLOT;
+            Command::MovePoint(target, id, time, scale.scaled(ratio))
         } else {
             let time = axis.snapped(d.x).clamp(Time::ZERO, axis.length);
-            Command::SetPoint(target, time, scaled(spec, 1. - d.y / PLOT))
+            Command::SetPoint(target, time, scale.scaled(1. - d.y / PLOT))
         };
         self.gesture(command, d);
     }

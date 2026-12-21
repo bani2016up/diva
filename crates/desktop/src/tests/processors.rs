@@ -255,3 +255,133 @@ fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
         assert!(rt.state.project().curve(other).is_some());
     }
 }
+
+#[test]
+fn tempo_sync_offers_fractions_with_current_equivalents_and_exact_free_entry() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    rt.update(|s, tx| {
+        s.apply(Command::SetTempo(128.));
+        tx.instant();
+    });
+    rt.frame(0.);
+    let target = Target::Node(id, Param::Time);
+    let edit = format!("node-timing-{id}-Time");
+    click(&mut rt, &edit);
+    let menu = rt.a11y_json();
+    for label in [
+        "1/2 · 937.5 ms",
+        "1/4 · 468.75 ms",
+        "1/8 · 234.375 ms",
+        "1/12 · 156.25 ms",
+        "1/16 · 117.1875 ms",
+    ] {
+        assert!(menu.contains(label), "{label}");
+    }
+    click(&mut rt, "division-1-2");
+    assert_eq!(rt.state.value(target), 937.5);
+    click(&mut rt, &edit);
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.value(target), 937.5);
+    rt.update(|s, tx| {
+        s.apply(Command::SetTempo(64.));
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.value(target), 937.5);
+    click(&mut rt, &edit);
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "223.75");
+    assert_eq!(rt.state.value(target), 223.75);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.value(target), 937.5);
+}
+
+#[test]
+fn tempo_sync_all_native_timing_controls_and_only_those_offer_editable_divisions() {
+    for (kind, keys) in [
+        (NodeKind::Instrument, vec![Param::Attack, Param::Release]),
+        (NodeKind::Effect(Effect::Delay), vec![Param::Time]),
+        (NodeKind::Effect(Effect::Reverb), vec![Param::Decay]),
+        (NodeKind::Splitter, vec![Param::Decay, Param::Time]),
+    ] {
+        let (mut rt, id) = processor(kind);
+        for p in [
+            Param::LowCut,
+            Param::ShelfFrequency,
+            Param::Volume,
+            Param::Feedback,
+        ] {
+            assert!(rt.find(&format!("node-timing-{id}-{p:?}")).is_none());
+        }
+        for p in keys {
+            if kind == NodeKind::Splitter {
+                click(&mut rt, &format!("split-effect-{id}"));
+                click(
+                    &mut rt,
+                    if p == Param::Decay {
+                        "split-Reverb"
+                    } else {
+                        "split-Delay"
+                    },
+                );
+            }
+            let target = Target::Node(id, p);
+            let edit = format!("node-timing-{id}-{p:?}");
+            let original = rt.state.project().division(target, Time::ZERO).unwrap();
+            click(&mut rt, &edit);
+            let menu = rt.a11y_json();
+            assert!(menu.contains("dotted 1/8"));
+            assert!(menu.contains("1/8 triplet"));
+            click(&mut rt, "division-3-16");
+            assert_eq!(
+                rt.state
+                    .project()
+                    .division(target, Time::ZERO)
+                    .unwrap()
+                    .parts(),
+                (3, 16)
+            );
+            click(&mut rt, "undo");
+            assert_eq!(
+                rt.state.project().division(target, Time::ZERO),
+                Some(original)
+            );
+            click(&mut rt, &edit);
+            click(&mut rt, "timing-entry");
+            enter(&mut rt, "NaN");
+            assert!(rt.state.notice.is_some());
+            assert_eq!(
+                rt.state.project().division(target, Time::ZERO),
+                Some(original)
+            );
+        }
+    }
+}
+
+#[test]
+fn tempo_sync_drag_keys_reset_and_cancellation_keep_sync() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+    let target = Target::Node(id, Param::Time);
+    let key_id = control(id, Param::Time);
+    let read = |rt: &Runtime<Workspace>| {
+        rt.state
+            .project()
+            .division(target, Time::ZERO)
+            .unwrap()
+            .parts()
+    };
+    drag(&mut rt, &key_id, 0., -42., true);
+    assert_eq!(read(&rt), (1, 4));
+    assert!(!rt.state.session.can_undo());
+    click(&mut rt, &key_id);
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(read(&rt), (3, 16));
+    key(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(read(&rt), (1, 4));
+    drag(&mut rt, &key_id, 0., -50., false);
+    assert_ne!(read(&rt), (1, 4));
+    rt.frame(1.);
+    click(&mut rt, &key_id);
+    click(&mut rt, &key_id);
+    assert_eq!(read(&rt), (1, 4));
+}

@@ -38,7 +38,7 @@ fn comparison_plot(
     scale: f32,
 ) -> El {
     let count = match effect {
-        Effect::Delay | Effect::Reverb => 12000,
+        Effect::Delay | Effect::Reverb => samples.len(),
         _ => 1260,
     };
     let samples = &samples[..count.min(samples.len())];
