@@ -21,7 +21,10 @@ pub struct DependencyIssue {
 #[derive(Clone, Debug, Default)]
 pub struct DependencyReport {
     pub issues: Vec<DependencyIssue>,
+    /// SFZ definitions keyed by Instrument node ID.
     pub paths: BTreeMap<Id, PathBuf>,
+    /// Standalone copies keyed by asset ID, shared by every consumer.
+    pub recordings: BTreeMap<Id, PathBuf>,
 }
 
 impl DependencyReport {
@@ -101,6 +104,13 @@ pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<()> {
     if !digest(path)?.1.eq_ignore_ascii_case(&asset.checksum) {
         return Err(mismatch("SHA-256 checksum mismatch"));
     }
+    if asset.kind == AssetKind::Recording {
+        diva_engine::inspect_recording(path).map_err(|error| {
+            mismatch(&format!(
+                "Invalid or unsupported mono/stereo WAV or FLAC recording. {error}"
+            ))
+        })?;
+    }
     Ok(())
 }
 
@@ -116,7 +126,22 @@ pub(crate) fn copy_verified(
     }
     let parent = target.parent().expect("collected asset directory");
     fs::create_dir_all(parent)?;
-    let mut temporary = NamedTempFile::new_in(parent)?;
+    if !fs::metadata(source)?.is_file() {
+        return Err(StorageError::Asset(
+            source.into(),
+            "Choose a regular file".into(),
+        ));
+    }
+    let mut temporary = if asset.kind == AssetKind::Recording {
+        // Validate Locate using the expected decoder even if the backup was renamed.
+        let ext = target
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .ok_or_else(|| StorageError::UnsafePath(target.into()))?;
+        NamedTempFile::with_suffix_in(format!(".{ext}"), parent)?
+    } else {
+        NamedTempFile::new_in(parent)?
+    };
     io::copy(&mut File::open(source)?, &mut temporary)?;
     temporary.as_file().sync_all()?;
     verify(asset, temporary.path())?;
@@ -210,13 +235,56 @@ impl ProjectFiles {
         Ok((patch, assets))
     }
 
+    /// On a file worker, stage and verify an immutable copy before binding it with SetRecordings.
+    /// No source path or dependency is retained on failure.
+    pub fn collect_recording(&mut self, source: &Path) -> Result<Asset> {
+        let name =
+            source
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or(StorageError::Invalid(
+                    "Choose a WAV or FLAC recording with a UTF-8 filename",
+                ))?;
+        if !fs::metadata(source)?.is_file()
+            || !source.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("flac")
+            })
+        {
+            return Err(StorageError::Asset(
+                source.into(),
+                "Choose a WAV or FLAC file".into(),
+            ));
+        }
+        let id = Id::new();
+        let path = format!("Assets/{id}/{name}");
+        let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
+        let target = safe_path(directory.path(), &path)?;
+        let (bytes, checksum) = digest(source)?;
+        let asset = Asset {
+            id,
+            kind: AssetKind::Recording,
+            path,
+            bytes,
+            checksum,
+            patches: vec![],
+        };
+        copy_verified(&asset, source, &target, false).map_err(|error| match error {
+            StorageError::Asset(_, reason) => StorageError::Asset(source.into(), reason),
+            other => other,
+        })?;
+        self.recordings.insert(id, Arc::new(asset.clone()));
+        self.sources
+            .insert(id, Source::Collected(Arc::new(directory)));
+        Ok(asset)
+    }
+
     pub fn locate(&self, project: &Project, asset_id: Id, replacement: &Path) -> Result<()> {
         let asset = project
             .assets
             .iter()
             .find(|a| a.id == asset_id)
             .ok_or(StorageError::Invalid("Choose an asset from this project"))?;
-        let target = safe_path(self.asset_root(asset_id)?, &asset.path)?;
+        let target = safe_path(self.asset_root(asset)?, &asset.path)?;
         copy_verified(asset, replacement, &target, true)
     }
 
@@ -225,10 +293,28 @@ impl ProjectFiles {
         let mut blocked = HashSet::new();
         for asset in &project.assets {
             let result = self
-                .asset_root(asset.id)
+                .asset_root(asset)
                 .and_then(|root| safe_path(root, &asset.path))
-                .and_then(|path| verify(asset, &path));
-            if let Err(error) = result {
+                .and_then(|path| verify(asset, &path).map(|_| path));
+            if asset.kind == AssetKind::Recording {
+                match result {
+                    Ok(path) => {
+                        report.recordings.insert(asset.id, path);
+                    }
+                    Err(error) => report.issues.push(DependencyIssue {
+                        asset: Some(asset.id),
+                        expected: asset.path.clone(),
+                        version: format!("SHA-256 {:.12}", asset.checksum),
+                        reason: error.to_string(),
+                        nodes: project
+                            .nodes
+                            .iter()
+                            .filter(|node| node.recordings.contains(&asset.id))
+                            .map(|node| node.id)
+                            .collect(),
+                    }),
+                }
+            } else if let Err(error) = result {
                 let affected: Vec<_> = project
                     .nodes
                     .iter()
@@ -260,8 +346,8 @@ impl ProjectFiles {
                 .filter(|node| node.patch.as_ref() == Some(patch))
                 .map(|node| node.id)
                 .collect();
-            match self
-                .asset_root(patch.definition)
+            match definition(project, patch)
+                .and_then(|asset| self.asset_root(asset))
                 .and_then(|root| verify_bank(project, patch, root))
             {
                 Ok(path) => report
@@ -291,6 +377,7 @@ impl ProjectFiles {
         }
         if !report.is_ready() {
             report.paths.clear();
+            report.recordings.clear();
         }
         report
     }

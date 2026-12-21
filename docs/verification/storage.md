@@ -8,6 +8,7 @@ The [project lifecycle](../project.md) defines the manifest, dependency and expo
 Run `cargo test --locked -p diva-storage -p diva-desktop autosave`.
 The [storage suite](../../crates/storage/tests/autosave.rs) checks the 101st distinct save, restart, manual save ordering, cancellation, project identity and an unsafe directory.
 It replaces an SFZ patch, removes the original bank and opens the earlier snapshot after moving the folder.
+The [recording tests](../../crates/storage/tests/recordings.rs) transfer two snapshots with shared audio before a manual save. They also reject a change to an installed recording ID.
 The [staging test](../../crates/storage/src/project/autosave.rs) injects a storage-full error after a partial write in a temporary directory.
 The [Rune suite](../../crates/desktop/src/files/tests/autosave.rs) advances the clock, interleaves Save As with edits and checks failure recovery while playback is active.
 [Settings](../../crates/desktop/src/audio/tests/output.rs) cover persistence and defaults when an older preferences file lacks these fields.
@@ -42,6 +43,72 @@ cargo clippy -p diva-storage --all-targets --no-deps -- -D warnings
 
 All 16 checks passed on macOS 27.2 arm64 with Rust 1.100.1 and sfizz 1.2.3.
 The move test uses a different local folder with the source bank removed. It does not claim verification on a second Mac.
+
+## Standalone recordings
+
+The first [manifest checks](../../crates/storage/tests/recording_manifest.rs) rejected `kind: "recording"` and silently accepted a dangling node reference.
+The SFZ-only fixture opened and saved with identical JSON fields before and after the change.
+A playback check also verifies that a running SFZ voice keeps producing samples after a corrupt recording import fails.
+
+A review reproduced two FLAC failures in both collection and decoding.
+Changing only `STREAMINFO` could produce a peak of 255.93 or change the reported rate from 44,100 Hz to 7,236 Hz.
+Swapping entire frames also passed their individual checksums. Both paths now reject those files.
+The [frame checks](../audio-engine.md#preparing-recordings) cover changes after the first frame and valid short tails with both blocking strategies.
+
+A second review replaced one FLAC frame with another of the same size, number and format, with its own valid CRC.
+Collection, inspection and decoding accepted changed audio despite the original PCM checksum.
+All three now reject the mismatch. Matching and all-zero `STREAMINFO` digests pass.
+Bundled 16-bit mono and 24-bit stereo recordings also pass with their original digests.
+A separate local check used `flac` 1.5.0 with `--verify` to encode 64 stereo frames at each tested bit depth.
+Inspection and decoding preserved the expected rate, layout and values at 8, 12, 16, 20 and 24 bits.
+Claxon rejected the valid 32-bit file.
+
+A stereo frame with valid CRCs produced an 8-bit right channel value of 382.
+Truncating it to one byte gave 126, so a checksum over those bytes could miss the error.
+The reader now rejects the entire frame before delivering any samples, even if the PCM digest is absent.
+Tests cover both channels, both signed limits and a digest matching the truncated bytes.
+
+| Check | Coverage |
+| --- | --- |
+| [Domain](../../crates/domain/tests/recordings.rs) | Shared assets, independent controls, immutable IDs, atomic edits, patch replacement and history |
+| [Reader](../../crates/engine/tests/recordings.rs) | Mono and stereo WAV and FLAC, sample values, sample rates, bounded output, truncated chunks and nonfinite samples |
+| [Storage](../../crates/storage/tests/recordings.rs) | Staged playback data, cancelled saves, hidden history, offline ZIP relocation, invalid imports, checksum and format checks, links and dependency repair |
+| [Desktop](../../crates/desktop/src/files/tests/dependencies.rs) | Worker checks after Undo and Redo, all affected consumers, stale checks and the Locate dialog |
+
+Run the focused checks from the repository root with the usual native dependencies prepared.
+
+```sh
+cargo test --locked -p diva-domain --test recordings
+cargo test --locked -p diva-engine --test recordings --test sampler_integrity
+cargo test --locked -p diva-engine --lib -- changing_which_node_uses_a_recording
+cargo test --locked -p diva-storage --test recording_manifest --test recordings
+cargo test --locked -p diva-desktop -- recording_references_refresh
+```
+
+The local ZIP test removes both original `take.wav` files before Save, then uses Save As.
+It archives the new folder, removes both project folders and reopens the extracted copy in a fresh directory.
+It compares the entire manifest, both files and their decoded frames. This test ran on one Mac.
+
+### Second Mac handoff
+
+The physical handoff remains unverified. Run the following on the first Mac to retain a fresh archive.
+Choose an unused path. The test refuses to overwrite an existing archive.
+
+```sh
+DIVA_HANDOFF_ZIP="$HOME/Portable.zip" cargo test --locked -p diva-storage --test recordings -- --exact same_named_takes_survive_save_as_and_offline_zip_relocation
+```
+
+Transfer only `Portable.zip` to a second Mac with this checkout and dependencies already installed.
+Disconnect the network and original storage. Extract into a fresh folder and run the receiver check there.
+
+```sh
+destination="$(mktemp -d)"
+unzip -q "$HOME/Portable.zip" -d "$destination"
+DIVA_HANDOFF_DIRECTORY="$destination/Portable" cargo test --locked --offline -p diva-storage --test recordings -- --ignored --exact verify_transferred_recordings
+```
+
+The receiver checks both asset references, independent Attack values, original bytes and decoded channel values.
+Record the receiving Mac, operating system, revision and outcome separately from local relocation.
 
 ## Stereo WAV
 
