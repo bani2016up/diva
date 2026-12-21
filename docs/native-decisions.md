@@ -66,7 +66,7 @@ The [file worker](verification/files.md) can finish saving an older revision whi
 - **Loop resolution.** Disabled bounds keep their exact fractions. A tempo or meter change that collapses an active loop is rejected before commit.
   Incompatible bounds after a device change remain editable. Full-song and custom exports ignore the active loop.
 - **Overload recovery.** If the 64-command desktop queue fills, the editor requests a pause and retains the latest document, playhead and start marker.
-  The next explicit Play or audition sends that state to the engine before making sound. Playback never resumes automatically.
+  The next explicit Play or audition restores the document and playhead. Play then starts from the marker. Playback never resumes automatically.
 - **Project commands.** The toolbar Project menu and native File menu share the same actions. Both example songs open in temporary storage.
   Save As uses a new or empty child folder and keeps the project name. Rename Project changes the name separately.
 - **Portable imports.** Each new bank receives a unique directory. The SFZ collector resolves paths beside their declaring definition and handles nested includes.

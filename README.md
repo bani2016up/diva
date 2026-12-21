@@ -75,6 +75,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Create a song from scratch, move its folder and export a selection | [Blank project session](docs/verification/session.md) |
 | Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
 | Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
+| Repeating a passage, resuming after Pause and sample timing | [Start marker checks](docs/verification/start-marker.md) |
 | Text entry, dragging, node creation and contrast | [Canvas and input checks](docs/verification/canvas-interactions.md) |
 | Keyboard focus, menu behavior and visual comparison | [Independent editor review](docs/verification/review-desktop.md) |
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
