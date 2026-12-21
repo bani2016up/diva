@@ -162,3 +162,85 @@ fn negative_octave_labels_leave_a_gap_before_the_scale_mark() {
         }
     }
 }
+
+fn check_frame(rt: &mut Runtime<Workspace>, id: Id, selected: bool) {
+    for _ in 0..8 {
+        rt.frame(0.03);
+    }
+    let [left, top, width, height] = rt.presented("canvas").unwrap().0;
+    let [x, y, w, h] = rt.presented(&format!("node-{id}")).unwrap().0;
+    let zoom = rt.state.canvas.camera().zoom;
+    let image = sample(rt, "canvas");
+    let pixel = |u: f32, v: f32| image((x + u - left) / width, (y + v - top) / height);
+    let highlighted = |u, v| {
+        let c = pixel(u, v);
+        contrast(c, super::rgb(super::RAISED)) >= 3. && (c.r > 2. * c.g) == selected
+    };
+    // Sweep each side, including the title, keys, grid and velocity lane.
+    // The MIDI output is painted over the right edge.
+    for i in 1..40 {
+        let u = w * i as f32 / 40.;
+        let v = h * i as f32 / 40.;
+        for (u, v, du, dv) in [
+            (u, 0., 0., 1.),
+            (u, h, 0., -1.),
+            (0., v, 1., 0.),
+            (w, v, -1., 0.),
+        ] {
+            if u == w && (v - h / 2.).abs() < (7. * zoom).max(3.) {
+                continue;
+            }
+            assert!(
+                (-7..=2).any(|n| highlighted(u + du * n as f32 / 2., v + dv * n as f32 / 2.)),
+                "missing frame at ({u},{v}) of {w}×{h}, selected={selected}"
+            );
+        }
+    }
+    for (u, v, du, dv) in [
+        (0., 0., 1., 1.),
+        (w, 0., -1., 1.),
+        (0., h, 1., -1.),
+        (w, h, -1., -1.),
+    ] {
+        assert!(
+            (-7..=5).any(|n| highlighted(u + du * n as f32 / 2., v + dv * n as f32 / 2.)),
+            "missing corner at ({u},{v}), selected={selected}"
+        );
+    }
+    assert!(
+        pixel(w, h / 2.).luminance() < 0.05,
+        "MIDI port center is covered"
+    );
+}
+
+#[test]
+fn hover_reaches_the_whole_frame_at_fit_and_working_zoom() {
+    for scale in [1., 2.] {
+        let (mut rt, id) = oscillator(None, scale);
+        let (x, y) = rt.find(&format!("header-{id}")).unwrap();
+        rt.pointer_move(x, y);
+        check_frame(&mut rt, id, false);
+        click(&mut rt, &format!("fit-node-{id}"));
+        let (x, y) = rt.find(&format!("key-{id}-65")).unwrap();
+        rt.pointer_move(x, y);
+        check_frame(&mut rt, id, false);
+    }
+}
+
+#[test]
+fn selection_stays_distinct_from_hover_on_a_tinted_node_and_during_pan() {
+    for scale in [1., 2.] {
+        let (mut rt, id) = oscillator(Some(24), scale);
+        let title = format!("header-{id}");
+        let (x, y) = rt.find(&title).unwrap();
+        rt.pointer_move(x, y);
+        click(&mut rt, &title);
+        check_frame(&mut rt, id, true);
+        click(&mut rt, &format!("fit-node-{id}"));
+        click(&mut rt, &title);
+        rt.pointer_move(2., 2.);
+        check_frame(&mut rt, id, true);
+        click(&mut rt, "pan-tool");
+        check_frame(&mut rt, id, true);
+    }
+}

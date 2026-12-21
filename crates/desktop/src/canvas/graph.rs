@@ -1,7 +1,7 @@
 use super::{Camera, Geometry, Rect, groups::group_frame, palette::Tint};
 use crate::{Workspace, ui::*};
 use diva_domain::{Command, Id, Node, NodeKind};
-use rune::{Cursor, Drag, El, Phase, Tx, el};
+use rune::{Color, Cursor, Drag, El, Phase, Tx, el};
 
 enum NodeTarget {
     Frame,
@@ -84,6 +84,29 @@ fn frame_edges(mut frame: El, id: Id, rect: Rect, zoom: f32, distant: bool) -> E
     frame
 }
 
+fn frame_outline(rect: Rect, zoom: f32, selected: bool) -> El {
+    // Draw above the title and piano keys but below the ports. The dark inner
+    // edge separates bright keys from the highlight at every working zoom.
+    let edge = el()
+        .absolute(0., 0.)
+        .size(rect.w, rect.h)
+        .radius(3.)
+        .border(1., rgb(LINE))
+        .inert();
+    let points = if selected { 2.5 } else { 1.75 };
+    let width = (points / zoom).min(12.);
+    let ring = el()
+        .absolute(-width, -width)
+        .size(rect.w + 2. * width, rect.h + 2. * width)
+        .radius(3. + width);
+    edge.child(if selected {
+        ring.border(width, rgb(ACCENT))
+    } else {
+        ring.border(width, Color::TRANSPARENT)
+            .group_border(rgb(NEUTRAL))
+    })
+}
+
 pub fn render(mut graph: El, ws: &Workspace, geometry: &Geometry, camera: Camera) -> El {
     for group in &ws.project().groups {
         if let Some(&rect) = geometry.groups.get(&group.id) {
@@ -137,15 +160,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
         .help(&node.name)
         .radius(3.)
         .fill(rgb(SURFACE))
-        .border(
-            1.,
-            if ws.canvas.members.contains(&id) {
-                rgb(ACCENT)
-            } else {
-                rgb(LINE)
-            },
-        )
-        .hover_border(rgb(MUTED));
+        .hover_group();
     let title_width = match node.kind {
         NodeKind::Oscillator => 124.,
         NodeKind::Instrument => 114.,
@@ -176,6 +191,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
     let bar = el()
         .absolute(0., 0.)
         .size(rect.w - 2., header)
+        .corners([3., 3., 0., 0.])
         .fill(rgb(RAISED))
         .child(title);
     // Rune's click slop is per axis. Even a diagonal double click must stay
@@ -209,10 +225,11 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
             .child(icon(FIT, 14., rgb(MUTED)))
             .on_press(focus),
     );
+    let outline = frame_outline(rect, zoom, ws.canvas.members.contains(&id));
     if ws.canvas.pan_tool {
-        return frame.inert();
+        return frame.child(outline).inert();
     }
-    let frame = frame_edges(frame, id, rect, zoom, distant);
+    let frame = frame_edges(frame, id, rect, zoom, distant).child(outline);
     if distant {
         frame
             .cursor(Cursor::Pointer)
