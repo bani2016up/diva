@@ -38,7 +38,7 @@ Use the [decision index](decisions.md) to locate the specification for each beha
 
 ## Scope from the brief
 
-V1 is a personal macOS DAW written in Rust. The musical source is project MIDI. Local SFZ Instruments turn that MIDI into audio.
+V1 is a personal macOS DAW written in Rust. The current arrangement plays project MIDI through local SFZ Instruments. Projects can also own standalone recordings.
 
 | V1 includes | Boundary |
 | --- | --- |
@@ -48,9 +48,10 @@ V1 is a personal macOS DAW written in Rust. The musical source is project MIDI. 
 | Instrument mixing, connection sends, automation of every adjustable musical parameter and temporary overrides | No live gesture recording |
 | Canvas, visual groups, signal inspection, Follow and branch colors | No mandatory track hierarchy |
 | Project-wide undo and redo from the first edit, manual save, portable project folders and dependency checks | Restore saved content after moving the folder. History lasts for the editing session. |
+| [Project-owned recordings](project.md#standalone-recordings) alongside SFZ resources | Shared import, file validation, relocation and repair. Consumer editors and playback have separate scopes. |
 | Bounded stereo WAV export with tail, rate, format and peak controls | Render the Master mix |
 
-**Outside V1** · Audio clips and external audio sources, recording, hardware MIDI input, VST hosting, downloads, a store, additional MIDI merge modes, automatic saving and moving automation with placements. Sample files inside SFZ patches are Instrument resources. Distribution, pricing and branding have no bearing on the personal build.
+**Outside V1** · Audio clip placement, live audio input and capture, hardware MIDI input, VST hosting, downloads, a store, additional MIDI merge modes, automatic saving and moving automation with placements. Sample files inside SFZ patches are Instrument resources. Distribution, pricing and branding have no bearing on the personal build.
 
 The [post-V1 VST3 host](vst3.md) establishes the macOS adapter. User-facing hosted nodes and editors remain separate work.
 

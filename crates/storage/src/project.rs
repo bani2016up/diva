@@ -1,6 +1,6 @@
 use crate::assets::{check_paths, copy_verified, safe_path, verify, verify_bank};
 use crate::{Result, StorageError};
-use diva_domain::{Asset, Id, Project};
+use diva_domain::{Asset, AssetKind, Id, Project};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
@@ -10,11 +10,13 @@ use tempfile::{NamedTempFile, TempDir};
 
 pub const MANIFEST: &str = "project.diva.json";
 
-/// Clones used by a worker keep all staged banks alive, including resources retained for Undo.
+/// Clones used by a worker keep all staged assets alive, including resources retained for Undo.
 #[derive(Default, Debug, Clone)]
 pub struct ProjectFiles {
     location: Option<Location>,
     pub(crate) sources: HashMap<Id, Source>,
+    // Pin import/open identity even for staged and Undo-only recordings outside the publication.
+    pub(crate) recordings: HashMap<Id, Arc<Asset>>,
 }
 
 #[derive(Clone, Debug)]
@@ -212,24 +214,39 @@ impl ProjectFiles {
                 manifest,
                 publication: Arc::new(Mutex::new(publication)),
             }),
+            recordings: project
+                .assets
+                .iter()
+                .filter(|asset| asset.kind == AssetKind::Recording)
+                .map(|asset| (asset.id, Arc::new(asset.clone())))
+                .collect(),
             ..Self::default()
         };
         Ok((files, project))
     }
 
-    pub(crate) fn asset_root(&self, id: Id) -> Result<&Path> {
+    fn check_recording_identity(&self, asset: &Asset) -> Result<()> {
+        let expected = self.recordings.get(&asset.id).map(Arc::as_ref);
+        if expected != (asset.kind == AssetKind::Recording).then_some(asset) {
+            return Err(StorageError::Invalid("A recording cannot change in place"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn asset_root(&self, asset: &Asset) -> Result<&Path> {
+        self.check_recording_identity(asset)?;
         if let Some(location) = &self.location
             && location
                 .publication
                 .lock()
                 .expect("file worker")
                 .installed
-                .contains_key(&id)
+                .contains_key(&asset.id)
         {
             return Ok(&location.root);
         }
         self.sources
-            .get(&id)
+            .get(&asset.id)
             .map(Source::path)
             .ok_or(StorageError::Invalid(
                 "Asset was not collected by this project",
@@ -254,6 +271,7 @@ impl ProjectFiles {
         let mut next = Self {
             location: Some(location),
             sources: self.sources.clone(),
+            recordings: self.recordings.clone(),
         };
         let active: HashSet<_> = project.assets.iter().map(|a| a.id).collect();
         if let Some(previous) = &self.location {
@@ -318,6 +336,7 @@ impl ProjectFiles {
             if cancelled() {
                 return Err(StorageError::Cancelled);
             }
+            self.check_recording_identity(asset)?;
             if publication.installed.contains_key(&asset.id) {
                 continue;
             }

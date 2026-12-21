@@ -1,8 +1,46 @@
 //! sfizz may keep a region even when its sample decodes only partially.
-//! Verify the samples off the audio thread before a patch switch is allowed.
+//! Verify SFZ samples and prepare standalone recordings off the audio thread.
+mod flac;
+
+use super::Layout;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordingInfo {
+    pub sample_rate: u32,
+    pub frames: u64,
+    pub layout: Layout,
+}
+
+const CHUNK: usize = 4096;
+type Sink<'a> = &'a mut dyn FnMut(&[[f32; 2]]);
+
+/// Validate a complete recording on a worker, with memory use independent of duration.
+pub fn inspect_recording(path: &Path) -> io::Result<RecordingInfo> {
+    read_recording(path, None)
+}
+
+/// Read native-rate frames in chunks of at most 4,096. Mono is duplicated to stereo.
+/// Discard the candidate if decoding fails, including after any successfully read chunks.
+pub fn decode_recording(
+    path: &Path,
+    mut output: impl FnMut(&[[f32; 2]]),
+) -> io::Result<RecordingInfo> {
+    read_recording(path, Some(&mut output))
+}
+
+fn read_recording(path: &Path, output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
+    let ext = path.extension().ok_or_else(invalid)?;
+    if ext.eq_ignore_ascii_case("wav") {
+        wave(File::open(path)?, WaveUse::Recording)?.read(output)
+    } else if ext.eq_ignore_ascii_case("flac") {
+        flac(File::open(path)?, output)
+    } else {
+        Err(invalid())
+    }
+}
 
 pub(super) fn channels(path: &Path) -> io::Result<u16> {
     let file = File::open(path)?;
@@ -10,9 +48,9 @@ pub(super) fn channels(path: &Path) -> io::Result<u16> {
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"))
     {
-        flac(file)
+        flac::sfz_channels(file)
     } else {
-        wave(file)
+        Ok(wave(file, WaveUse::Sfz)?.format.channels)
     }
 }
 
@@ -20,23 +58,124 @@ fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-fn flac(file: File) -> io::Result<u16> {
+fn flac(file: File, mut output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
     let mut decoder = claxon::FlacReader::new(file).map_err(|_| invalid())?;
     let info = decoder.streaminfo();
-    let mut frames = decoder.blocks();
-    let mut data = Vec::new();
-    let mut decoded = 0u64;
-    while let Some(block) = frames.read_next_or_eof(data).map_err(|_| invalid())? {
-        decoded += u64::from(block.duration());
-        data = block.into_buffer();
-    }
-    if decoded == 0 || info.samples.is_some_and(|n| n != decoded) {
+    if !(1..=2).contains(&info.channels) || !(4..=32).contains(&info.bits_per_sample) {
         return Err(invalid());
     }
-    Ok(info.channels as u16)
+    let scale = 1. / (1_u32 << (info.bits_per_sample - 1)) as f32;
+    let mut frames = flac::Frames::new(&mut decoder);
+    let mut buffer = [[0.; 2]; CHUNK];
+    let mut data = Vec::new();
+    while let Some(block) = frames.next(data)? {
+        if let Some(emit) = &mut output {
+            let left = block.channel(0);
+            let right = block.channel(info.channels - 1);
+            for (l, r) in left.chunks(CHUNK).zip(right.chunks(CHUNK)) {
+                for (frame, (&a, &b)) in buffer.iter_mut().zip(l.iter().zip(r)) {
+                    *frame = [a as f32 * scale, b as f32 * scale];
+                }
+                emit(&buffer[..l.len()]);
+            }
+        }
+        data = block.into_buffer();
+    }
+    Ok(RecordingInfo {
+        sample_rate: info.sample_rate,
+        frames: frames.samples,
+        layout: if info.channels == 1 {
+            Layout::Mono
+        } else {
+            Layout::Stereo
+        },
+    })
 }
 
-fn wave(file: File) -> io::Result<u16> {
+struct WaveFormat {
+    channels: u16,
+    rate: u32,
+    block: u16,
+    encoding: u16,
+    bits: u16,
+}
+
+struct Wave {
+    reader: BufReader<File>,
+    format: WaveFormat,
+    data_start: u64,
+    frames: u64,
+}
+
+impl Wave {
+    fn read(mut self, mut output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
+        let fmt = &self.format;
+        // SFZ playback also supports A-law and μ-law through sfizz.
+        if !matches!(fmt.encoding, 1 | 3) {
+            return Err(invalid());
+        }
+        let info = RecordingInfo {
+            sample_rate: fmt.rate,
+            frames: self.frames,
+            layout: if fmt.channels == 1 {
+                Layout::Mono
+            } else {
+                Layout::Stereo
+            },
+        };
+        // Any aligned PCM bit pattern is finite. Float recordings need a complete scan.
+        if output.is_none() && fmt.encoding == 1 {
+            return Ok(info);
+        }
+        let stride = usize::from(fmt.block);
+        let width = usize::from(fmt.bits / 8);
+        let mut bytes = vec![0; CHUNK * stride];
+        let mut buffer = [[0.; 2]; CHUNK];
+        self.reader.seek(SeekFrom::Start(self.data_start))?;
+        let mut remaining = self.frames;
+        while remaining != 0 {
+            let count = remaining.min(CHUNK as u64) as usize;
+            let data = &mut bytes[..count * stride];
+            self.reader.read_exact(data)?;
+            for (frame, raw) in buffer.iter_mut().zip(data.chunks_exact(stride)) {
+                let left = fmt.sample(&raw[..width])?;
+                let right = if fmt.channels == 1 {
+                    left
+                } else {
+                    fmt.sample(&raw[width..])?
+                };
+                *frame = [left, right];
+            }
+            if let Some(emit) = &mut output {
+                emit(&buffer[..count]);
+            }
+            remaining -= count as u64;
+        }
+        Ok(info)
+    }
+}
+
+impl WaveFormat {
+    fn sample(&self, bytes: &[u8]) -> io::Result<f32> {
+        let sample = match (self.encoding, bytes.len()) {
+            (1, 1) => (f32::from(bytes[0]) - 128.) / 128.,
+            (1, 2) => f32::from(i16::from_le_bytes(bytes.try_into().unwrap())) / 32768.,
+            (1, 3) => i32::from_le_bytes([0, bytes[0], bytes[1], bytes[2]]) as f32 / 2147483648.,
+            (1, 4) => i32::from_le_bytes(bytes.try_into().unwrap()) as f32 / 2147483648.,
+            (3, 4) => f32::from_le_bytes(bytes.try_into().unwrap()),
+            (3, 8) => f64::from_le_bytes(bytes.try_into().unwrap()) as f32,
+            _ => return Err(invalid()),
+        };
+        sample.is_finite().then_some(sample).ok_or_else(invalid)
+    }
+}
+
+enum WaveUse {
+    Sfz,
+    Recording,
+}
+
+fn wave(file: File, usage: WaveUse) -> io::Result<Wave> {
     let file_len = file.metadata()?.len();
     let mut reader = BufReader::new(file);
     let mut header = [0; 12];
@@ -46,6 +185,7 @@ fn wave(file: File) -> io::Result<u16> {
         return Err(invalid());
     }
     let mut format = None;
+    let mut data_start = 0;
     let mut data_len = 0;
     while reader.stream_position()? + 8 <= end {
         let mut chunk = [0; 8];
@@ -59,20 +199,33 @@ fn wave(file: File) -> io::Result<u16> {
             b"fmt " if format.is_none() && len >= 16 => {
                 format = Some(wave_format(&mut reader, len)?)
             }
-            b"data" if format.is_some() && data_len == 0 && len > 0 => data_len = len,
+            b"data" if format.is_some() && data_len == 0 && len > 0 => {
+                data_start = next - len;
+                data_len = len;
+            }
             b"fmt " | b"data" => return Err(invalid()),
             _ => (),
         }
         reader.seek(SeekFrom::Start(next + len % 2))?;
     }
-    let (channels, block) = format.ok_or_else(invalid)?;
-    if block == 0 || data_len == 0 || !data_len.is_multiple_of(u64::from(block)) {
+    // SFZ preflight historically ignores a tail shorter than a chunk header.
+    if matches!(usage, WaveUse::Recording) && reader.stream_position()? < end {
         return Err(invalid());
     }
-    Ok(channels)
+    let format = format.ok_or_else(invalid)?;
+    let stride = u64::from(format.block);
+    if stride == 0 || data_len == 0 || !data_len.is_multiple_of(stride) {
+        return Err(invalid());
+    }
+    Ok(Wave {
+        reader,
+        format,
+        data_start,
+        frames: data_len / stride,
+    })
 }
 
-fn wave_format(reader: &mut impl Read, len: u64) -> io::Result<(u16, u16)> {
+fn wave_format(reader: &mut impl Read, len: u64) -> io::Result<WaveFormat> {
     let mut fmt = [0; 16];
     reader.read_exact(&mut fmt)?;
     let word = |i: usize| u16::from_le_bytes([fmt[i], fmt[i + 1]]);
@@ -110,5 +263,11 @@ fn wave_format(reader: &mut impl Read, len: u64) -> io::Result<(u16, u16)> {
     {
         return Err(invalid());
     }
-    Ok((channels, block))
+    Ok(WaveFormat {
+        channels,
+        rate,
+        block,
+        encoding,
+        bits,
+    })
 }
