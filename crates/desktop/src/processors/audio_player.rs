@@ -1,0 +1,218 @@
+//! The node displays the selected placement on its own row. The idle recording
+//! is local editor state. Only the player's bindings and placements are saved.
+mod chooser;
+mod waveform;
+
+use super::small;
+use crate::{
+    Workspace,
+    transport::{decimal, positive_bars},
+    ui::*,
+};
+use diva_domain::{AudioPlacement, Command, Node, Param, Target};
+use diva_engine::RecordingInfo;
+use rune::{El, Tx, col, el};
+use std::time::Duration;
+
+const OFFLINE_OFFSET: &str = "Locate the recording to edit Offset.";
+
+fn nanos(seconds: f64) -> Option<u64> {
+    Duration::try_from_secs_f64(seconds)
+        .ok()?
+        .as_nanos()
+        .try_into()
+        .ok()
+}
+
+impl Workspace {
+    pub(super) fn audio_player(&self, mut body: El, node: &Node, w: f32) -> El {
+        let id = node.id;
+        let selected = match self.selected.as_slice() {
+            [placement] => self
+                .project()
+                .audio_placement(*placement)
+                .filter(|p| p.player == id),
+            _ => None,
+        };
+        let recording = selected
+            .map(|p| p.recording)
+            .or_else(|| self.idle_recording(node));
+        let width = w - 16.;
+        body = body
+            .child(
+                self.recording_trigger(node, selected, format!("recording-{id}"), width - 100.)
+                    .absolute(8., 34.),
+            )
+            .child(
+                button(
+                    format!("import-recording-{id}"),
+                    "Import WAV or FLAC recording",
+                )
+                .absolute(w - 100., 34.)
+                .size(92., 28.)
+                .fill(rgb(RAISED))
+                .child(label("Import…"))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| s.import_recording(id, tx)),
+            );
+        let info = recording.and_then(|take| {
+            self.files
+                .dependencies
+                .waveforms
+                .get(&take)
+                .map(|wave| (take, wave.info))
+        });
+        if let Some((take, info)) = info {
+            let seconds = info.frames as f64 / f64::from(info.sample_rate);
+            body = body.child(
+                self.source_region(node, take, selected, width, seconds)
+                    .absolute(8., 68.),
+            );
+            if selected.is_none() {
+                body = body.child(
+                    small(format!(
+                        "{seconds:.3} s  ·  {} Hz  ·  Draw on this row to place audio",
+                        info.sample_rate
+                    ))
+                    .key(format!("recording-info-{id}"))
+                    .w(width)
+                    .absolute(8., 164.)
+                    .color(rgb(MUTED)),
+                );
+            }
+        } else {
+            let message = if recording.is_some() {
+                "Recording unavailable"
+            } else {
+                "Import WAV or FLAC, then draw on this row."
+            };
+            let mut placeholder = col()
+                .key(format!("recording-placeholder-{id}"))
+                .absolute(8., 68.)
+                .size(width, if selected.is_some() { 82. } else { 116. })
+                .fill(rgb(WELL))
+                .center()
+                .gap(4.)
+                .child(label(message).color(rgb(MUTED)));
+            if selected.is_some() {
+                placeholder = placeholder.child(
+                    small(OFFLINE_OFFSET)
+                        .key(format!("offset-help-{id}"))
+                        .color(rgb(MUTED)),
+                );
+            }
+            body = body.child(placeholder);
+        }
+        // Offset and Window belong to the placement, even without audio.
+        if let Some(p) = selected {
+            body = body.child(
+                self.source_fields(p, width, info.map(|(_, info)| info))
+                    .key(format!("recording-fields-{id}"))
+                    .absolute(8., 156.),
+            );
+        }
+        let half = (width - 12.) / 2.;
+        body.child(
+            self.compact_range(Target::Node(id, Param::Volume), half)
+                .absolute(8., 195.),
+        )
+        .child(
+            self.compact_range(Target::Node(id, Param::Pan), half)
+                .absolute(20. + half, 195.),
+        )
+    }
+
+    fn edit_placement_field(
+        &mut self,
+        title: &str,
+        initial: String,
+        tx: &mut Tx,
+        submit: impl FnOnce(&mut Workspace, &str) + 'static,
+    ) {
+        self.ask(title, initial.clone(), tx, move |s, text, _| {
+            // A rounded window or a trim beyond file end can be valid in the
+            // model even when the displayed text cannot reproduce it.
+            if text != initial {
+                submit(s, &text);
+            }
+        });
+    }
+
+    fn source_fields(&self, p: &AudioPlacement, w: f32, info: Option<RecordingInfo>) -> El {
+        let id = p.id;
+        let start = p.start;
+        let source = Duration::from_nanos(p.offset_nanos);
+        let length = p.duration;
+        let duration = length.as_f64() * self.project().seconds_per_bar();
+        let initial = format!("{}.{:09}", source.as_secs(), source.subsec_nanos())
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned();
+        let offset = |title: String| {
+            button(format!("source-offset-{}", p.player), title)
+                .size(146., 28.)
+                .child(label(format!("Offset {initial} s")).w(134.))
+        };
+        let offset = if let Some(info) = info {
+            let seconds = info.frames as f64 / f64::from(info.sample_rate);
+            offset(format!("Source offset in seconds · {seconds:.3} s recording"))
+                .fill(rgb(RAISED))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    s.edit_placement_field(
+                        "Source offset in seconds",
+                        initial.clone(),
+                        tx,
+                        move |s, input| {
+                            let parsed = input
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|v| *v < seconds)
+                                .and_then(nanos)
+                                // The renderer reads whole nanoseconds. Rounding can
+                                // move an otherwise valid entry to or past file end.
+                                .filter(|&value| {
+                                    u128::from(value) * u128::from(info.sample_rate)
+                                        < u128::from(info.frames) * 1_000_000_000
+                                });
+                            if let Some(value) = parsed {
+                                s.apply(Command::SetRecordingOffset(id, value));
+                            } else {
+                                s.notice = Some(
+                                    "Enter a nonnegative offset that rounds to a time before the recording ends.".into()
+                                );
+                            }
+                        },
+                    )
+                })
+        } else {
+            offset(format!("Offset {initial} s · {OFFLINE_OFFSET}"))
+                .fill(rgb(WELL))
+                .disabled(true)
+        };
+        el().size(w, 28.).child(offset).child(
+            button(
+                format!("window-duration-{}", p.player),
+                "Playback window in bars",
+            )
+            .absolute(154., 0.)
+            .size(w - 154., 28.)
+            .fill(rgb(RAISED))
+            .child(label(format!("Window {} bars · {duration:.3} s", decimal(length))).w(w - 166.))
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                s.edit_placement_field(
+                    "Playback window in bars",
+                    decimal(length),
+                    tx,
+                    move |s, input| {
+                        if let Some(end) =
+                            positive_bars(input).and_then(|bars| start.checked_add(bars).ok())
+                        {
+                            s.apply(Command::Trim(id, start, end));
+                        } else {
+                            s.notice = Some("Enter a positive number of bars.".into());
+                        }
+                    },
+                )
+            }),
+        )
+    }
+}

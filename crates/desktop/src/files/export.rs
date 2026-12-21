@@ -5,13 +5,10 @@ mod view;
 use super::{Dialog, Task, Workspace};
 use crate::ui::{count_label, field};
 use diva_domain::{Project, Time};
-use diva_storage::{
-    DependencyReport, ExportConsent, ExportOptions, ExportReport, StorageError, WaveFormat,
-};
+use diva_storage::{ExportConsent, ExportOptions, ExportReport, StorageError, WaveFormat};
 use range::{Range, bar, parse};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use std::path::PathBuf;
-use std::sync::Arc;
 pub(super) use view::progress_panel;
 
 pub(super) struct Wave {
@@ -198,7 +195,6 @@ impl Workspace {
         let target = editor.target.clone();
         let files = self.files.project.clone();
         let snapshot = self.session.snapshot();
-        let base = Arc::clone(&snapshot);
         self.work(
             Task::Export,
             move |progress| {
@@ -206,15 +202,11 @@ impl Workspace {
                     progress.update(fraction)
                 })
             },
-            move |s, result, _| s.finish_export(base, result),
+            |s, result, _| s.finish_export(result),
         );
     }
 
-    fn finish_export(
-        &mut self,
-        snapshot: Arc<Project>,
-        result: Result<ExportReport, StorageError>,
-    ) {
+    fn finish_export(&mut self, result: Result<ExportReport, StorageError>) {
         match result {
             Ok(report) => {
                 use crate::signals::master::value;
@@ -243,15 +235,16 @@ impl Workspace {
                 }
                 return;
             }
-            Err(StorageError::Unresolved(issues)) => {
-                self.verified(
-                    snapshot,
-                    DependencyReport {
-                        issues,
-                        ..Default::default()
-                    },
-                    true,
-                );
+            Err(StorageError::Unresolved(_)) => {
+                // Storage returns only issues. Recheck the current document on
+                // the file worker to retain waveforms for every verified take.
+                // If the files have already returned, let the user retry.
+                if let Some(editor) = self.wave_mut() {
+                    editor.warning = None;
+                    editor.consent = ExportConsent::default();
+                    editor.error = Some("A resource was unavailable. Retry the export.".into());
+                }
+                self.check_dependencies(false);
                 return;
             }
             Err(StorageError::Cancelled) => self.notice = Some("Export cancelled".into()),
@@ -267,19 +260,50 @@ mod tests {
     #[test]
     fn master_meter_export_keeps_the_original_peak_alongside_the_normalized_file() {
         let mut s = Workspace::default();
-        s.finish_export(
-            s.session.snapshot(),
-            Ok(ExportReport {
-                frames: 48000,
-                peak: 0.25,
-                gain: 3.565,
-                sample_peak_db: [-1., -2.],
-                true_peak_db: [-0.8, -1.9],
-                integrated_lufs: Some(-14.),
-            }),
-        );
+        s.finish_export(Ok(ExportReport {
+            frames: 48000,
+            peak: 0.25,
+            gain: 3.565,
+            sample_peak_db: [-1., -2.],
+            true_peak_db: [-0.8, -1.9],
+            integrated_lufs: Some(-14.),
+        }));
         let message = s.notice.unwrap();
         assert!(message.contains("Master peak -12.04 dBFS"), "{message}");
         assert!(message.contains("-1.00 dBFS") && message.contains("normalized"));
     }
+}
+
+#[test]
+fn resources_restored_before_the_export_check_require_new_replacement_consent() {
+    use crate::tests::{click, run_workspace};
+    use diva_storage::DependencyIssue;
+
+    let mut rt = run_workspace();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Previous.wav");
+    std::fs::write(&path, "Keep this file").unwrap();
+    rt.update(|s, _| {
+        s.open_export();
+        s.wave_mut().unwrap().target = path.clone();
+        s.finish_export(Err(StorageError::NeedsReplacement));
+        assert!(s.wave_mut().unwrap().consent.replace);
+        // The worker found an issue that is already gone in the active document.
+        s.finish_export(Err(StorageError::Unresolved(vec![DependencyIssue {
+            asset: Some(diva_domain::Id::new()),
+            expected: "Take.wav".into(),
+            version: "Missing".into(),
+            reason: "Recording unavailable".into(),
+            nodes: vec![],
+        }])));
+        assert!(!s.files.ready());
+    });
+    super::tests::drain(&mut rt);
+    assert!(rt.state.files.ready());
+    assert!(rt.find("file-error").is_some());
+    click(&mut rt, "wave-render");
+    super::tests::drain(&mut rt);
+    assert!(rt.find("wave-warning").is_some());
+    assert!(rt.a11y_json().contains("Replace the existing WAV file?"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "Keep this file");
 }

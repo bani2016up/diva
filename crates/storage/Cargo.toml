@@ -9,6 +9,8 @@ diva-domain.workspace = true
 diva-sfz = { path = "../sfz" }
 diva-engine = { path = "../engine" }
 serde_json.workspace = true
-sha2 = "0.10"
 tempfile = "3"
 thiserror.workspace = true
+
+[dev-dependencies]
+sha2 = "0.10"

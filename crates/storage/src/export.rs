@@ -1,4 +1,4 @@
-use crate::{DependencyReport, ProjectFiles, Result, StorageError, WaveFormat};
+use crate::{ProjectFiles, Result, StorageError, WaveFormat};
 use diva_domain::{Id, Project, Time};
 use diva_engine::{MasterMeter, Offline, frames_for_range};
 use std::fs::File;
@@ -100,11 +100,18 @@ impl ProjectFiles {
         let target = self.export_path(target, consent.replace)?;
         let parent = target.parent().expect("absolute export destination");
         update(&mut progress, 0.)?;
-        let DependencyReport { paths, issues, .. } = self.check(project);
-        if !issues.is_empty() {
-            return Err(StorageError::Unresolved(issues));
+        let report = self.check(project);
+        if !report.is_ready() {
+            return Err(StorageError::Unresolved(report.issues));
         }
-        let mut renderer = Offline::new(project, &paths, rate, start, end, tail_seconds)?;
+        let mut renderer = Offline::new(
+            project,
+            &report.render_paths(),
+            rate,
+            start,
+            end,
+            tail_seconds,
+        )?;
         if self.export_parent(parent, true)? != parent {
             return Err(StorageError::UnsafePath(parent.into()));
         }

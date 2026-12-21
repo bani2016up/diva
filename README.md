@@ -1,7 +1,7 @@
 # Diva
 
-Diva is a native macOS digital audio workstation for writing music with MIDI patterns and local SFZ Instruments.
-Connect nodes on a dotted canvas, arrange patterns on a timeline and follow the signal to Master.
+Diva is a native macOS digital audio workstation for writing music with MIDI patterns, local SFZ Instruments and audio recordings.
+Connect nodes on a dotted canvas, arrange patterns and recordings on a timeline and follow the signal to Master.
 Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback and stereo WAV export use the same Diva renderer.
 
 ![Night Drive playing at bar 13 in the native Rune editor](docs/screenshots/night-drive.png)
@@ -18,10 +18,12 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 4. Choose **Project → Save As…** to keep an example in a folder of your own. For a new composition, use **Project → New Project…**.
 5. To move a project, copy its whole folder. To share the music, choose **Project → Export WAV…**.
 
-Extend a placement into a gap to [add empty bars](docs/signal-model.md#song-time) beyond its pattern. Other placements keep their lengths.
+Extend a MIDI placement into a gap to [add empty bars](docs/signal-model.md#song-time) beyond its pattern. Other placements keep their lengths.
 
-The [native project format](docs/project.md#standalone-recordings) also supports standalone mono and stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings) recordings.
-The shared importer verifies project-owned copies. File pickers and playback belong to the separate Sampler and Audio Player features.
+To [arrange a recording](docs/workspace.md#place-a-recording), press **Shift+A**, type **Audio Player** and press **Return**.
+Connect its stereo output to Master or an effect. Use **Import…** in the node for mono or stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings).
+Drag on its timeline row and choose a recording. Select the placement to set its source offset on the waveform or resize its window.
+The project keeps [verified copies](docs/project.md#standalone-recordings), so the originals can stay behind when you move it.
 
 Open **Signals → Master meters** to see [loudness, true peak and phase](docs/workspace.md#master-meters) during playback.
 The completion notice measures the actual WAV, including normalization and its tail.
@@ -99,6 +101,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | What the check covers | Evidence |
 | --- | --- |
 | Create a song from scratch, move its folder and export a selection | [Blank project session](docs/verification/session.md) |
+| Audio Player gestures, source timing and portable WAV export | [Audio Player checks](docs/verification/audio-player.md) |
 | Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
 | Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
 | Repeating a passage, resuming after Pause and sample timing | [Start marker checks](docs/verification/start-marker.md) |
@@ -182,7 +185,7 @@ Read the [V1 decision index](docs/decisions.md#source-of-truth) first. It assign
 | --- | --- |
 | What would make Diva worth switching to? | [Product brief](docs/product.md) |
 | What flows between nodes? | [Signal model and worked examples](docs/signal-model.md) |
-| How do I arrange patterns and change a control over time? | [Timeline interactions](docs/workspace.md#timeline) |
+| How do I arrange patterns, place recordings and change a control over time? | [Timeline interactions](docs/workspace.md#timeline) |
 | How do undo, portable folders and WAV export work? | [Project lifecycle](docs/project.md) |
 | Where do Instruments get their sounds? | [Shared node contract and local SFZ library](docs/instruments.md) |
 | How will the graph produce sound during editing? | [Audio engine architecture](docs/audio-engine.md) |

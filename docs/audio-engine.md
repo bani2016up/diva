@@ -14,6 +14,7 @@ flowchart TB
     Compiler -->|Prepared plan| Render["Audio renderer"]
     Project -->|Parameter changes| Render
     Events["Oscillators"] -->|MIDI with frame offsets| Render
+    Players["Audio Players"] -->|Scheduled recording windows| Render
     Render -->|Master| Device["Device output"]
     Render -->|Master| Test["Offline test buffer or stereo WAV"]
     Render -.->|Selected signal| Worker["Spectrum analysis"]
@@ -53,13 +54,59 @@ The reader passes up to 4,096 native-rate stereo frames per call, duplicating mo
 Discard all provisional output if decoding fails. A consumer owns resampling, playback state and any buffering needed before rendering.
 A changed recording binding invalidates that node's processor even when another node keeps the same asset alive.
 
+### Audio Player scheduling
+
+The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
+The source view and timeline combine bins when drawing compressed waveforms.
+Each visible column uses one rectangle spanning both extrema of all bins that overlap that column.
+At higher zoom, each bin keeps its projected position and width. A window beyond the file ends in silence.
+`DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
+The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
+All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
+On a cache miss, verify byte length and SHA-256 against the manifest. Decode from the same open file and check for changes before publishing.
+Each live update requires a nonempty path keyed by asset ID for every recording in the manifest, including loaded recordings without placements.
+[AudioEngine::update](../crates/engine/src/device/mod.rs) checks those bindings even when the selected output is unavailable.
+A missing binding leaves the last accepted project and playhead intact.
+Without an output, the engine defers file access until it prepares the live plan on reconnection.
+The live worker checks the length and SHA-256 of unplaced recordings at first preparation or when their path, file identity or manifest entry changes.
+It stores only the verified file identity for those recordings. They need no decoded buffer until placed.
+An invalid replacement rejects the entire update, including an unrelated gain edit.
+Waveform generation uses the same verification. A byte-identical replacement is valid. A different recording at the same path fails preparation and leaves the previous plan intact.
+The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute at 48 kHz.
+A long recording needs proportionally more preparation time and memory.
+[Project export](../crates/storage/src/export.rs) first checks the complete dependency report.
+The offline renderer itself only needs paths and separate PCM buffers for placed recordings.
+Failed allocation or decoding rejects the candidate before it reaches the callback.
+
+A failed update can leave the previous plan playing. The workspace and control worker block new starts, resumes and auditions until an update succeeds.
+The worker checks even starts queued behind the failed update. Pause, Stop, seek and note release remain available.
+After restoring a damaged recording, use **Project → Dependencies → Recheck**. Preparing the verified project enables playback again without starting it automatically.
+
+The editor and renderer share the exact ratio of seconds per bar derived from the stored tempo and meter.
+The renderer reads only `offsetNanos` for the source offset. The [net left trim](project.md#reversible-left-trims) belongs to the editor.
+For click placement, convert the native frame count directly to grid steps using the same ratio.
+Round up once. With quarter-bar snap at 100 BPM in 4/4, 201,600 frames at 48 kHz occupy seven beats. One additional frame requires eight.
+
+Sort each row's windows by rounded absolute output frame. Find the first intersecting window by binary search.
+The source position comes from the current absolute frame, including after seek, resume, transport wrap and a mid-recording export start.
+
+```text
+elapsed frames = output frame − placement start frame
+source frames  = source rate × (offset seconds + elapsed frames / output rate)
+```
+
+Compute phase with integers and linearly interpolate adjacent native frames. Hold the final sample through its last source-frame interval.
+Stop reading at the first exclusive end, either the file or the placement. Silent gaps and frozen transport windows feed no recording audio.
+Mix pan, pre/post taps, mute, solo and volume through the same path as an Instrument.
+Effects can continue ringing after a window or during export tails. See [marked-waveform tests](verification/audio-player.md).
+
 ## One block of audio
 
 During playback, the audio system periodically calls a function to fill its next output buffer. This function is the **audio callback**. The device adapter asks the renderer for a block at a given start frame and frame count.
 
 One frame contains one sample per channel. The first experiment uses a preallocated `f32` buffer per channel and stereo output at Master. The adapter handles any conversion to the device's sample format and channel layout.
 
-The timeline determines which Oscillators are active and when. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
+The timeline schedules both Audio Player windows and Oscillator activity. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
 
 ```text
 Frame       5760             5806                       5888
@@ -239,6 +286,7 @@ The [native fixture checks](verification/vst3.md) exercise this boundary indepen
 | --- | --- |
 | Move a node or change a visual group | Update the editor only |
 | Edit notes in a pattern | Update scheduled events while keeping the routing plan |
+| Edit an audio placement or select another loaded recording | Prepare the next score on the worker. Switch at a block boundary while preserving playback position. |
 | Turn a gain dial | Send a parameter change and smooth the gain in the renderer |
 | Inspect a connection | Enable a bounded copy of its signal for analysis |
 | Edit an effect value or curve | Replace the prepared score at a block boundary while preserving processor history. |

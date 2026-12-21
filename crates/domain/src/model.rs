@@ -1,6 +1,6 @@
 use crate::{
-    Connection, Curve, Division, Group, LoopRange, Meter, Metronome, Mode, Node, NodeKind, Pattern,
-    Placement, Rhythm, Scale, Target, Time,
+    AudioPlacement, Connection, Curve, Division, Error, Group, LoopRange, Meter, Metronome, Mode,
+    Node, NodeKind, Pattern, Placement, PlacementWindow, Rhythm, Scale, Target, Time,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -89,10 +89,33 @@ pub struct Project {
     pub groups: Vec<Group>,
     pub patterns: Vec<Pattern>,
     pub placements: Vec<Placement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_placements: Vec<AudioPlacement>,
     pub curves: Vec<Curve>,
     pub assets: Vec<Asset>,
     pub requirements: Vec<Requirement>,
     pub instrument_ordinal: u64,
+}
+
+#[cfg(feature = "test-placement-comparisons")]
+thread_local! {
+    static PLACEMENT_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count placement ID comparisons on this test thread during a single draw.
+#[cfg(feature = "test-placement-comparisons")]
+#[doc(hidden)]
+pub fn count_placement_comparisons<T>(draw: impl FnOnce() -> T) -> (T, usize) {
+    let before = PLACEMENT_COMPARISONS.get();
+    let result = draw();
+    (result, PLACEMENT_COMPARISONS.get() - before)
+}
+
+#[inline]
+fn placement_id_matches(candidate: Id, requested: Id) -> bool {
+    #[cfg(feature = "test-placement-comparisons")]
+    PLACEMENT_COMPARISONS.set(PLACEMENT_COMPARISONS.get() + 1);
+    candidate == requested
 }
 
 impl Project {
@@ -128,6 +151,7 @@ impl Project {
             groups: Vec::new(),
             patterns: Vec::new(),
             placements: Vec::new(),
+            audio_placements: Vec::new(),
             curves: Vec::new(),
             assets: Vec::new(),
             requirements: Vec::new(),
@@ -158,7 +182,59 @@ impl Project {
     }
 
     pub fn placement(&self, id: Id) -> Option<&Placement> {
-        self.placements.iter().find(|placement| placement.id == id)
+        self.placements
+            .iter()
+            .find(|p| placement_id_matches(p.id, id))
+    }
+
+    pub fn audio_placement(&self, id: Id) -> Option<&AudioPlacement> {
+        self.audio_placements
+            .iter()
+            .find(|p| placement_id_matches(p.id, id))
+    }
+
+    pub fn placement_windows(&self) -> impl Iterator<Item = PlacementWindow> + '_ {
+        self.placements
+            .iter()
+            .map(|p| PlacementWindow {
+                id: p.id,
+                node: p.oscillator,
+                start: p.start,
+                duration: p.duration,
+            })
+            .chain(self.audio_placements.iter().map(|p| PlacementWindow {
+                id: p.id,
+                node: p.player,
+                start: p.start,
+                duration: p.duration,
+            }))
+    }
+
+    pub fn placement_window(&self, id: Id) -> Option<PlacementWindow> {
+        self.placement_windows()
+            .find(|p| placement_id_matches(p.id, id))
+    }
+
+    pub fn seconds_per_bar(&self) -> f64 {
+        240. * f64::from(self.meter.beats) / (self.bpm * f64::from(self.meter.denominator))
+    }
+
+    /// Exact seconds per bar for converting between musical and source time.
+    /// The stored tempo uses a 53-bit significand and at most 48 fraction bits.
+    pub fn seconds_per_bar_ratio(&self) -> Result<(u128, u128), Error> {
+        if !(40.0..=240.0).contains(&self.bpm)
+            || self.meter.beats == 0
+            || self.meter.denominator == 0
+        {
+            return Err(Error::Invalid("Invalid tempo or meter"));
+        }
+        let bits = self.bpm.to_bits();
+        let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
+        let exponent = 1075 - (bits >> 52);
+        Ok((
+            (240 * u128::from(self.meter.beats)) << exponent,
+            u128::from(self.meter.denominator) * u128::from(mantissa),
+        ))
     }
 
     pub fn pattern(&self, id: Id) -> Option<&Pattern> {
@@ -232,11 +308,11 @@ impl Project {
     }
 
     pub fn selection_span(&self, ids: &[Id]) -> Option<(Time, Time)> {
-        let first = self.placement(*ids.first()?)?;
+        let first = self.placement_window(*ids.first()?)?;
         ids[1..]
             .iter()
             .try_fold((first.start, first.end()), |(start, end), &id| {
-                let placement = self.placement(id)?;
+                let placement = self.placement_window(id)?;
                 Some((start.min(placement.start), end.max(placement.end())))
             })
     }

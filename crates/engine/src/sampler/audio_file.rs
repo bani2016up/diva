@@ -19,7 +19,7 @@ type Sink<'a> = &'a mut dyn FnMut(&[[f32; 2]]);
 
 /// Validate a complete recording on a worker, with memory use independent of duration.
 pub fn inspect_recording(path: &Path) -> io::Result<RecordingInfo> {
-    read_recording(path, None)
+    read_recording(path, File::open(path)?, None)
 }
 
 /// Read native-rate frames in chunks of at most 4,096. Mono is duplicated to stereo.
@@ -28,15 +28,31 @@ pub fn decode_recording(
     path: &Path,
     mut output: impl FnMut(&[[f32; 2]]),
 ) -> io::Result<RecordingInfo> {
-    read_recording(path, Some(&mut output))
+    read_recording(path, File::open(path)?, Some(&mut output))
 }
 
-fn read_recording(path: &Path, output: Option<Sink<'_>>) -> io::Result<RecordingInfo> {
+/// Decode the exact file verified against its project manifest. As with
+/// `decode_recording`, discard the output if any part of preparation fails.
+pub fn decode_verified_recording(
+    asset: &diva_domain::Asset,
+    path: &Path,
+    mut output: impl FnMut(&[[f32; 2]]),
+) -> io::Result<RecordingInfo> {
+    crate::with_verified_asset(asset, path, |file| {
+        read_recording(path, file.try_clone()?, Some(&mut output))
+    })
+}
+
+pub(crate) fn read_recording(
+    path: &Path,
+    file: File,
+    output: Option<Sink<'_>>,
+) -> io::Result<RecordingInfo> {
     let ext = path.extension().ok_or_else(invalid)?;
     if ext.eq_ignore_ascii_case("wav") {
-        wave(File::open(path)?, WaveUse::Recording)?.read(output)
+        wave(file, WaveUse::Recording)?.read(output)
     } else if ext.eq_ignore_ascii_case("flac") {
-        flac(File::open(path)?, output)
+        flac(file, output)
     } else {
         Err(invalid())
     }

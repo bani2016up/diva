@@ -24,6 +24,11 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
         let (generation, commands) = mail.lock().expect("audio mailbox").take();
         let mut changed_transport = false;
         for request in commands {
+            // A start may have been queued before a previous Update in this
+            // batch failed. Never send that start to the retained plan.
+            if !mail.lock().expect("audio mailbox").permits(&request) {
+                continue;
+            }
             changed_transport |= matches!(
                 request,
                 Request::Play
@@ -37,9 +42,8 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                 Request::Update(project, paths) => {
                     #[cfg(test)]
                     let start = Instant::now();
-                    if let Err(error) = engine.update(&project, &paths) {
-                        mail.lock().expect("audio mailbox").error = Some(error.to_string());
-                    }
+                    let result = engine.update(&project, &paths);
+                    mail.lock().expect("audio mailbox").prepared(result);
                     #[cfg(test)]
                     mail.lock()
                         .expect("audio mailbox")

@@ -323,7 +323,7 @@ pub fn drag(rt: &mut Runtime<Workspace>, id: &str, dx: f32, dy: f32, cancel: boo
     rt.frame(0.);
 }
 
-fn enter(rt: &mut Runtime<Workspace>, value: &str) {
+pub(crate) fn enter(rt: &mut Runtime<Workspace>, value: &str) {
     key(rt, rune::Key::Text(value.into()), rune::Mods::NONE);
     key(rt, rune::Key::Enter, rune::Mods::NONE);
 }
@@ -341,7 +341,13 @@ mod catalog;
 pub(crate) mod piano;
 mod timeline;
 
-fn at(rt: &mut Runtime<Workspace>, id: &str, from: (f32, f32), delta: (f32, f32), cancel: bool) {
+pub(crate) fn at(
+    rt: &mut Runtime<Workspace>,
+    id: &str,
+    from: (f32, f32),
+    delta: (f32, f32),
+    cancel: bool,
+) {
     let [x, y, w, h] = rt.presented(id).unwrap_or_else(|| panic!("missing {id}")).0;
     let left = x + w * from.0;
     let top = y + h * from.1;

@@ -1,6 +1,6 @@
 use super::{Axis, RULER, TOOLS};
 use crate::{Workspace, menu::Menu, transport::position, ui::*};
-use diva_domain::{Command, NodeKind, Param, Time};
+use diva_domain::{Command, LoopRange, Param, Time, TimeError};
 use rune::{Cursor, Drag, El, Key, Phase, Shape, TextStyle, Tx, canvas, el};
 
 #[derive(Clone, Copy)]
@@ -8,6 +8,61 @@ enum Brace {
     Start,
     Move,
     End,
+}
+
+impl Brace {
+    fn adjust(self, mut range: LoopRange, axis: Axis, delta: Time) -> Result<LoopRange, TimeError> {
+        use std::cmp::Ordering::*;
+        let duration = range.end.checked_sub(range.start)?;
+        let step = axis.step().min(duration);
+        // Clamp a shrinking loop before adding a potentially huge overshoot.
+        // On moves, only the leading edge needs a clamp against the song.
+        match (self, delta.cmp(&Time::ZERO)) {
+            (Self::Start, Greater) => {
+                range.start = if step == duration
+                    || delta >= duration
+                    || step.checked_add(delta)? >= duration
+                {
+                    range.end.checked_sub(step)?
+                } else {
+                    range.start.checked_add(delta)?
+                };
+            }
+            (Self::End, Less) => {
+                range.end = if step == duration
+                    || delta <= Time::ZERO.checked_sub(duration)?
+                    || step.checked_sub(delta)? >= duration
+                {
+                    range.start.checked_add(step)?
+                } else {
+                    range.end.checked_add(delta)?
+                };
+            }
+            (_, Less) => {
+                range.start = if delta <= Time::ZERO.checked_sub(range.start)? {
+                    Time::ZERO
+                } else {
+                    range.start.checked_add(delta)?
+                };
+                if matches!(self, Self::Move) {
+                    range.end = range.start.checked_add(duration)?;
+                }
+            }
+            (_, Greater) => {
+                range.end =
+                    if delta >= axis.length || range.end >= axis.length.checked_sub(delta)? {
+                        axis.length
+                    } else {
+                        range.end.checked_add(delta)?
+                    };
+                if matches!(self, Self::Move) {
+                    range.start = range.end.checked_sub(duration)?;
+                }
+            }
+            (_, Equal) => {}
+        }
+        Ok(range)
+    }
 }
 
 fn division_label(snap: u8) -> String {
@@ -140,7 +195,7 @@ impl Workspace {
             .project()
             .nodes
             .iter()
-            .filter(|n| n.kind == NodeKind::Oscillator)
+            .filter(|n| n.kind.has_placements())
             .collect();
         let h = 24. / rows.len().max(1) as f32;
         let mut preview = Shape::new();
@@ -148,9 +203,8 @@ impl Workspace {
             let color = tint(self.project().branch_color(node.id)).alpha(0.68);
             for p in self
                 .project()
-                .placements
-                .iter()
-                .filter(|p| p.oscillator == node.id)
+                .placement_windows()
+                .filter(|p| p.node == node.id)
             {
                 preview = preview.rect(
                     [
@@ -218,7 +272,7 @@ impl Workspace {
             .size(axis.sidebar + axis.width, RULER)
             .fill(rgb(SURFACE))
             .child(icon(OSC, 15., rgb(MUTED)).absolute(13., 4.))
-            .child(label("Oscillators").absolute(34., 5.).color(rgb(MUTED)))
+            .child(label("Sources").absolute(34., 5.).color(rgb(MUTED)))
             .child(self.unmute_all_button().absolute(axis.sidebar - 87., 2.))
             .child(ticks)
     }
@@ -226,7 +280,7 @@ impl Workspace {
     fn unmute_all_button(&self) -> El {
         let enabled = self.active_flags(Param::Mute).next().is_some();
         button("unmute-all", "Unmute All")
-            .help("Unmute all Oscillators and Instruments")
+            .help("Unmute all sources and Instruments")
             .size(78., 20.)
             .fill(rgb(RAISED))
             .disabled(!enabled)
@@ -287,18 +341,21 @@ impl Workspace {
 
     fn loop_drag(&mut self, axis: Axis, kind: Brace, d: &mut Drag, tx: &mut Tx) {
         tx.instant();
-        let delta = axis.snapped(d.dx);
-        let mut range = self.session.project().loop_range;
-        let duration = range.end - range.start;
-        let step = axis.step().min(duration);
-        match kind {
-            Brace::Start => range.start = (range.start + delta).clamp(Time::ZERO, range.end - step),
-            Brace::End => range.end = (range.end + delta).clamp(range.start + step, axis.length),
-            Brace::Move => {
-                range.start = (range.start + delta).clamp(Time::ZERO, axis.length - duration);
-                range.end = range.start + duration;
-            }
+        if d.cancelled() {
+            self.preview = None;
+            return;
         }
+        let current = self.session.project().loop_range;
+        let range = match kind.adjust(current, axis, axis.snapped(d.dx)) {
+            Ok(range) => range,
+            Err(error) => {
+                self.preview = None;
+                if d.phase == Phase::Up {
+                    self.notice = Some(error.to_string());
+                }
+                return;
+            }
+        };
         self.gesture(Command::SetLoop(range), d);
     }
 }

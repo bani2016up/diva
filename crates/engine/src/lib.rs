@@ -1,4 +1,6 @@
 //! Diva's device-independent audio renderer and macOS output adapter.
+mod asset;
+pub use asset::{asset_digest, with_verified_asset};
 mod analysis;
 pub use analysis::{Analysis, MasterMeter, MasterReading, MeterReading};
 mod live;
@@ -14,8 +16,8 @@ mod schedule;
 pub use clock::frames_for_range;
 pub use render::{Fault, Offline, PatchPaths, control_value_at, validate_schedule};
 pub use sampler::{
-    Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording, inspect_patch,
-    inspect_recording,
+    Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
+    decode_verified_recording, inspect_patch, inspect_recording,
 };
 pub use schedule::{MidiGate, midi_preview};
 
@@ -59,6 +61,8 @@ pub enum EngineError {
 
 #[cfg(test)]
 mod analysis_tests;
+#[cfg(test)]
+mod audio_player_tests;
 #[cfg(test)]
 mod dsp_tests;
 #[cfg(test)]

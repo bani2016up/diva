@@ -8,6 +8,7 @@ pub(crate) use callback::Callback;
 pub(crate) use control::Controller;
 pub(crate) use edits::Edit;
 pub use edits::same_schedule;
+pub(crate) use sources::require_recording_paths;
 
 use crate::{
     Analysis, Fault, MeterReading, MidiGate,

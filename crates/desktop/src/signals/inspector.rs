@@ -50,7 +50,7 @@ impl Workspace {
             .child(self.clip_latch("cable-clip", reading).absolute(556., 42.));
         if edge.controls.contains_key(&Param::Tap) {
             panel = panel.child(
-                button("tap-point", "Instrument tap · Post or Pre fader")
+                button("tap-point", "Audio source tap · Post or Pre fader")
                     .absolute(445., 8.)
                     .size(84., 28.)
                     .fill(rgb(RAISED))
