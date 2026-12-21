@@ -1,4 +1,4 @@
-use crate::{Error, Id, Pattern, Placement, Project, Time};
+use crate::{AudioPlacement, Error, Id, Pattern, Placement, Project, Time};
 use std::collections::HashSet;
 
 impl Project {
@@ -14,6 +14,36 @@ impl Project {
             .iter_mut()
             .find(|p| p.id == id)
             .ok_or(Error::Missing("placement", id))
+    }
+
+    pub(super) fn audio_placement_mut(&mut self, id: Id) -> Result<&mut AudioPlacement, Error> {
+        self.audio_placements
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or(Error::Missing("audio placement", id))
+    }
+
+    pub(super) fn trim_audio(&mut self, id: Id, start: Time, end: Time) -> Result<(), Error> {
+        let seconds = self.seconds_per_bar();
+        let slice = self.audio_placement_mut(id)?;
+        let delta = start.checked_sub(slice.start)?.as_f64() * seconds;
+        let elapsed = std::time::Duration::try_from_secs_f64(delta.abs())
+            .ok()
+            .and_then(|d| u64::try_from(d.as_nanos()).ok())
+            .ok_or(Error::Invalid(
+                "Audio trim exceeds the supported time range",
+            ))?;
+        slice.offset_nanos = if start < slice.start {
+            slice.offset_nanos.checked_sub(elapsed)
+        } else {
+            slice.offset_nanos.checked_add(elapsed)
+        }
+        .ok_or(Error::Invalid(
+            "Keep the trim within the recording time range",
+        ))?;
+        slice.start = start;
+        slice.duration = end.checked_sub(start)?;
+        Ok(())
     }
 
     pub(super) fn place_range(
@@ -36,8 +66,7 @@ impl Project {
         let selected: HashSet<_> = ids.iter().copied().collect();
         if selected.len() != ids.len()
             || self
-                .placements
-                .iter()
+                .placement_windows()
                 .filter(|p| selected.contains(&p.id))
                 .count()
                 != selected.len()
@@ -50,6 +79,7 @@ impl Project {
     pub(super) fn delete_placements(&mut self, ids: &[Id]) -> Result<(), Error> {
         let selected = self.selected_placements(ids)?;
         self.placements.retain(|p| !selected.contains(&p.id));
+        self.audio_placements.retain(|p| !selected.contains(&p.id));
         Ok(())
     }
 
@@ -78,6 +108,24 @@ impl Project {
             }
         }
         self.placements.extend(copies);
+        let mut audio_copies = Vec::new();
+        for slice in self
+            .audio_placements
+            .iter_mut()
+            .filter(|p| selected.contains(&p.id))
+        {
+            let start = slice.start.checked_add(delta)?;
+            if copy {
+                audio_copies.push(AudioPlacement {
+                    id: Id::new(),
+                    start,
+                    ..slice.clone()
+                });
+            } else {
+                slice.start = start;
+            }
+        }
+        self.audio_placements.extend(audio_copies);
         Ok(())
     }
 
@@ -128,7 +176,7 @@ impl Project {
 
     pub(super) fn extend_song(&mut self) -> Result<(), Error> {
         let mut end = self.length.max(self.loop_range.end);
-        for placement in &self.placements {
+        for placement in self.placement_windows() {
             end = end.max(placement.start.checked_add(placement.duration)?);
         }
         for point in self.curves.iter().filter_map(|curve| curve.points.last()) {

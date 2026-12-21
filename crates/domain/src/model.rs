@@ -1,6 +1,6 @@
 use crate::{
-    Connection, Curve, Group, LoopRange, Meter, Metronome, Mode, Node, NodeKind, Pattern,
-    Placement, Rhythm, Scale, Target, Time,
+    AudioPlacement, Connection, Curve, Group, LoopRange, Meter, Metronome, Mode, Node, NodeKind,
+    Pattern, Placement, PlacementWindow, Rhythm, Scale, Target, Time,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -89,6 +89,8 @@ pub struct Project {
     pub groups: Vec<Group>,
     pub patterns: Vec<Pattern>,
     pub placements: Vec<Placement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_placements: Vec<AudioPlacement>,
     pub curves: Vec<Curve>,
     pub assets: Vec<Asset>,
     pub requirements: Vec<Requirement>,
@@ -128,6 +130,7 @@ impl Project {
             groups: Vec::new(),
             patterns: Vec::new(),
             placements: Vec::new(),
+            audio_placements: Vec::new(),
             curves: Vec::new(),
             assets: Vec::new(),
             requirements: Vec::new(),
@@ -161,6 +164,35 @@ impl Project {
         self.placements.iter().find(|placement| placement.id == id)
     }
 
+    pub fn audio_placement(&self, id: Id) -> Option<&AudioPlacement> {
+        self.audio_placements.iter().find(|p| p.id == id)
+    }
+
+    pub fn placement_windows(&self) -> impl Iterator<Item = PlacementWindow> + '_ {
+        self.placements
+            .iter()
+            .map(|p| PlacementWindow {
+                id: p.id,
+                node: p.oscillator,
+                start: p.start,
+                duration: p.duration,
+            })
+            .chain(self.audio_placements.iter().map(|p| PlacementWindow {
+                id: p.id,
+                node: p.player,
+                start: p.start,
+                duration: p.duration,
+            }))
+    }
+
+    pub fn placement_window(&self, id: Id) -> Option<PlacementWindow> {
+        self.placement_windows().find(|p| p.id == id)
+    }
+
+    pub fn seconds_per_bar(&self) -> f64 {
+        240. * f64::from(self.meter.beats) / (self.bpm * f64::from(self.meter.denominator))
+    }
+
     pub fn pattern(&self, id: Id) -> Option<&Pattern> {
         self.patterns.iter().find(|pattern| pattern.id == id)
     }
@@ -190,11 +222,11 @@ impl Project {
     }
 
     pub fn selection_span(&self, ids: &[Id]) -> Option<(Time, Time)> {
-        let first = self.placement(*ids.first()?)?;
+        let first = self.placement_window(*ids.first()?)?;
         ids[1..]
             .iter()
             .try_fold((first.start, first.end()), |(start, end), &id| {
-                let placement = self.placement(id)?;
+                let placement = self.placement_window(id)?;
                 Some((start.min(placement.start), end.max(placement.end())))
             })
     }

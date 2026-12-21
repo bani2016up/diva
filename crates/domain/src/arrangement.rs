@@ -147,3 +147,52 @@ impl Placement {
         self.offset + (time - self.start) * self.rate
     }
 }
+
+/// A musical window into a recording at its original speed. The source offset
+/// is independent of the tempo, meter and output device sample rate.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioPlacement {
+    pub id: Id,
+    pub player: Id,
+    pub recording: Id,
+    pub start: Time,
+    pub duration: Time,
+    pub offset_nanos: u64,
+}
+
+impl AudioPlacement {
+    pub fn new(player: Id, recording: Id, start: Time, duration: Time) -> Self {
+        Self {
+            id: Id::new(),
+            player,
+            recording,
+            start,
+            duration,
+            offset_nanos: 0,
+        }
+    }
+
+    pub fn end(&self) -> Time {
+        self.start + self.duration
+    }
+
+    pub fn offset_seconds(&self) -> f64 {
+        self.offset_nanos as f64 / 1e9
+    }
+}
+
+/// Common timeline geometry for selection, snapping and export across both row types.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlacementWindow {
+    pub id: Id,
+    pub node: Id,
+    pub start: Time,
+    pub duration: Time,
+}
+
+impl PlacementWindow {
+    pub fn end(self) -> Time {
+        self.start + self.duration
+    }
+}

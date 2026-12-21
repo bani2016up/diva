@@ -69,6 +69,7 @@ impl Command {
             Self::AddGroup(group) => claim(group.id, Claim::Exclusive)?,
             Self::AddNote(_, note) => claim(note.id, Claim::Exclusive)?,
             Self::AddPlacement(slice) => claim(slice.id, Claim::Exclusive)?,
+            Self::AddAudioPlacement(slice) => claim(slice.id, Claim::Exclusive)?,
             Self::Connect(cable) => claim(cable.id, Claim::Exclusive)?,
             Self::SetPatch(_, _, assets) | Self::SetRecordings(_, _, assets) => {
                 if let Self::SetPatch(_, patch, _) = self {
