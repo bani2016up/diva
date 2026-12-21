@@ -122,6 +122,7 @@ A rotation error after publication leaves the newest snapshot available. The nex
 Changing **Keep** schedules cleanup on the next interval, including after a manual Save.
 Opening the manual manifest schedules one check against the current limit. Closing before that check cannot discard a changed limit.
 An opened historical snapshot stays on disk until a new snapshot is published or Keep changes while it is open.
+Editing back to either the opened version or the newest copy skips publication. Such an edit alone cannot evict the opened snapshot.
 An access failure on a recording interrupts cleanup and schedules a retry. Missing or corrupt files never count toward the limit.
 If a potentially newer snapshot cannot be read, Diva retries later before assigning a sequence or completing cleanup.
 Readable malformed documents never establish publication order. Explicit manual Save remains available.

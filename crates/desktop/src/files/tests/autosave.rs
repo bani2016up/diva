@@ -330,7 +330,7 @@ fn autosave_does_not_promote_an_opened_snapshot_when_edits_cancel_out() {
         }
         assert_eq!(rt.state.project(), &a);
         tick(&mut rt, 600.);
-        assert_eq!(files.autosaves(b.id).unwrap()[0], newest);
+        assert_eq!(files.autosaves(b.id).unwrap(), [newest, first]);
         assert!(rt.state.session.is_dirty());
     }
 }
@@ -427,4 +427,46 @@ fn autosave_clean_open_reconciles_keep_changed_before_the_timer_fired() {
     assert_eq!(files.autosaves(rt.state.project().id).unwrap(), [latest]);
     assert_eq!(fs::read(path).unwrap(), original);
     assert!(!rt.state.session.is_dirty());
+}
+
+#[test]
+fn autosave_only_rotates_an_open_snapshot_on_publication_or_an_explicit_limit_change() {
+    for change_limit in [false, true] {
+        let (_dir, mut rt) = project();
+        let files = rt.state.files.project.clone();
+        let mut a = rt.state.project().clone();
+        a.bpm = 112.;
+        let mut b = a.clone();
+        b.bpm = 119.;
+        let first = files.autosave(&a, 2, || false).unwrap().unwrap();
+        let newest = files.autosave(&b, 2, || false).unwrap().unwrap();
+        rt.update(|s, tx| {
+            s.files.autosave.configure(AutosaveSettings {
+                minutes: 5,
+                keep: if change_limit { 2 } else { 1 },
+            });
+            s.change(Change::Open(first.path.clone()), tx);
+        });
+        drain(&mut rt);
+        rt.update(|s, _| {
+            s.files.autosave.configure(AutosaveSettings {
+                minutes: 5,
+                keep: 1,
+            });
+            assert!(s.apply(Command::SetTempo(b.bpm)));
+        });
+        tick(&mut rt, 0.);
+        tick(&mut rt, 300.);
+        let expected = if change_limit {
+            vec![newest]
+        } else {
+            vec![newest, first]
+        };
+        assert_eq!(files.autosaves(b.id).unwrap(), expected);
+        rt.update(|s, _| assert!(s.apply(Command::SetTempo(139.))));
+        tick(&mut rt, 600.);
+        let history = files.autosaves(b.id).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(ProjectFiles::open(&history[0].path).unwrap().1.bpm, 139.);
+    }
 }

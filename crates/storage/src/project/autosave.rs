@@ -486,9 +486,13 @@ impl ProjectFiles {
             || latest.is_some_and(|path| read_manifest(path).is_ok_and(|copy| copy == *project))
         {
             VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
-            rotate(older, project.id, keep, cancelled, |path| {
-                remove_snapshot(loc, path)
-            })?;
+            // A skipped write must not evict the historical document in the
+            // editor. An explicit Keep change has its own cleanup request.
+            if publication.opened.is_none() || publication.opened_content.is_none() {
+                rotate(older, project.id, keep, cancelled, |path| {
+                    remove_snapshot(loc, path)
+                })?;
+            }
             return Ok(None);
         }
         let order = SaveOrder::next(

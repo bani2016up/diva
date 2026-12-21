@@ -183,6 +183,7 @@ impl Workspace {
                     let snapshot = changed.then(|| self.session.snapshot());
                     let files = self.files.project.clone();
                     let keep = state.settings.keep;
+                    let cleanup_due = state.cleanup_due;
                     let (send, reply) = mpsc::channel();
                     let token = Arc::new(Progress::default());
                     let progress = token.clone();
@@ -192,7 +193,16 @@ impl Workspace {
                             let result = if let Some(snapshot) = snapshot {
                                 files
                                     .autosave(&snapshot, keep, || progress.cancelled())
-                                    .map(|_| ())
+                                    .and_then(|saved| {
+                                        if saved.is_none() && cleanup_due && files.opened_snapshot()
+                                        {
+                                            files.retry_retention_cancellable(keep, || {
+                                                progress.cancelled()
+                                            })
+                                        } else {
+                                            Ok(())
+                                        }
+                                    })
                             } else if progress.cancelled() {
                                 Err(StorageError::Cancelled)
                             } else {
