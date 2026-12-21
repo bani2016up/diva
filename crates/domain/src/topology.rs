@@ -1,4 +1,4 @@
-use crate::{Connection, Error, Id, Node, NodeKind, Param, Project, Signal, Target, Time};
+use crate::{Connection, Error, Id, Node, NodeKind, Param, Port, Project, Signal, Target, Time};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 impl Project {
@@ -123,29 +123,37 @@ impl Project {
                     .any(|other| other.kind == node.kind && on(other.id, Param::Solo)))
     }
 
-    /// Follow MIDI downstream and audio upstream. Sharing depends on the Instrument identity.
+    /// Reachable Instruments once each, in project order regardless of connection order.
+    pub fn branch_instruments(&self, id: Id) -> Vec<&Node> {
+        self.node(id)
+            .map(|node| self.branch(node).collect())
+            .unwrap_or_default()
+    }
+
+    /// Sharing depends on the Instrument identity, even when two colors match.
     pub fn branch_color(&self, id: Id) -> Option<u8> {
         let node = self.node(id)?;
         if node.kind == NodeKind::Master {
             return None;
         }
-        let midi = matches!(
-            node.kind,
-            NodeKind::Oscillator | NodeKind::MidiCombiner | NodeKind::Arpeggiator
-        );
-        let mut pending = vec![id];
+        let mut instruments = self.branch(node);
+        let first = instruments.next()?;
+        instruments.next().is_none().then_some(first.color)
+    }
+
+    /// Follow MIDI downstream and audio upstream, stopping at each Instrument.
+    fn branch(&self, node: &Node) -> impl Iterator<Item = &Node> {
+        let midi = node.kind.output(Port::Out) == Some(Signal::Midi);
+        let mut pending = vec![node.id];
         let mut visited = HashSet::new();
-        let mut color = None;
         while let Some(next) = pending.pop() {
             if !visited.insert(next) {
                 continue;
             }
-            let current = self.node(next)?;
-            if current.kind == NodeKind::Instrument {
-                if color.is_some() {
-                    return None;
-                }
-                color = Some(current.color);
+            if self
+                .node(next)
+                .is_none_or(|n| n.kind == NodeKind::Instrument)
+            {
                 continue;
             }
             pending.extend(self.connections.iter().filter_map(|edge| {
@@ -156,7 +164,9 @@ impl Project {
                 }
             }));
         }
-        color
+        self.nodes
+            .iter()
+            .filter(move |n| n.kind == NodeKind::Instrument && visited.contains(&n.id))
     }
 
     pub fn connection_color(&self, id: Id) -> Option<u8> {

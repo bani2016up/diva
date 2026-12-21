@@ -308,3 +308,32 @@ fn groups_have_distinct_members_and_asset_references_are_structural() {
     p.assets[0].patches = vec![Id::new()];
     assert!(p.validate().is_err());
 }
+
+#[test]
+fn branch_instruments_identify_midi_destinations_and_shared_audio_sources_once_in_project_order() {
+    let mut p = phrase();
+    let arp = Node::new(NodeKind::Arpeggiator, "Up", 0., 0.);
+    let second = Node::new(NodeKind::Instrument, "Bass", 0., 0.);
+    let fx = Node::new(NodeKind::Effect(Effect::Reverb), "Reverb", 0., 0.);
+    let dry = Node::new(NodeKind::Effect(Effect::Eq), "Unused", 0., 0.);
+    p.connections.extend([
+        Connection::new(&p.nodes[1], Port::Out, &arp, 0),
+        Connection::new(&arp, Port::Out, &second, 0),
+        Connection::new(&second, Port::Out, &fx, 0),
+        Connection::new(&p.nodes[2], Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, p.master(), 0),
+    ]);
+    p.nodes
+        .extend([second.clone(), fx.clone(), arp.clone(), dry.clone()]);
+    p.validate().unwrap();
+    let expected = vec![&p.nodes[2], &p.nodes[3]];
+    assert_eq!(p.branch_instruments(p.nodes[1].id), expected);
+    assert_eq!(p.branch_instruments(arp.id), [&p.nodes[3]]);
+    assert_eq!(p.branch_instruments(second.id), [&p.nodes[3]]);
+    assert_eq!(p.branch_instruments(fx.id), expected);
+    assert_eq!(p.branch_instruments(p.master().id), expected);
+    assert!(p.branch_instruments(dry.id).is_empty());
+    assert!(p.branch_instruments(Id::new()).is_empty());
+    assert_eq!(p.branch_color(fx.id), None);
+    assert_eq!(p.branch_color(p.master().id), None);
+}

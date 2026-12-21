@@ -81,6 +81,7 @@ An Instrument receives its next palette color on addition. Combine `SetColor` wi
 Use `Project.node(id)`, `.connection(id)`, `.placement(id)`, `.pattern(id)`, `.curve(target)` and `.group(id)` for optional references.
 `Project.master()` returns a reference in a validated project. `Project.value(target, time)` resolves the effective value.
 `Project.branch_color(node_id)` returns a palette index for a single source. Shared paths and Master return `None`.
+`Project.branch_instruments(node_id)` returns each Instrument once in project order. MIDI traversal follows outputs, and audio traversal follows inputs.
 `Project.active_placement(oscillator_id, time)` returns the scheduled slice. `Placement.source_time(time)` maps it to the pattern.
 `Project.selection_span(&[Id])` returns the earliest start and exclusive end. `Project.uses(pattern_id)` counts placement references.
 
@@ -112,3 +113,8 @@ The development run used a separate target directory to avoid waiting on concurr
 
 All 40 tests passed together. `cargo clippy -p diva-domain --all-targets -- -D warnings` passed.
 This tests the project contract without an audio device. Native delivery checks use the engine and desktop adapters separately.
+
+
+The shared processor label check initially failed on a missing branch query.
+Its test covers a MIDI fan-out, an Arpeggiator, a shared return, Master and a disconnected processor.
+All 41 domain tests and strict Clippy passed after the change. Independent review confirmed the traversal shared by labels and colors.
