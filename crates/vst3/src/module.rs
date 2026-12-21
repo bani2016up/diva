@@ -38,19 +38,24 @@ impl vst3::Class for Host {
 
 impl IHostApplicationTrait for Host {
     unsafe fn getName(&self, name: *mut String128) -> tresult {
-        let Some(name) = (unsafe { name.as_mut() }) else {
+        if name.is_null() {
             return kInvalidArgument;
-        };
-        name.fill(0);
-        for (out, ch) in name.iter_mut().zip("Diva".encode_utf16()) {
+        }
+        let mut value = [0; 128];
+        for (out, ch) in value.iter_mut().zip("Diva".encode_utf16()) {
             *out = ch;
+        }
+        unsafe {
+            name.write(value);
         }
         kResultOk
     }
 
     unsafe fn createInstance(&self, _: *mut TUID, _: *mut TUID, out: *mut *mut c_void) -> tresult {
-        if let Some(out) = unsafe { out.as_mut() } {
-            *out = ptr::null_mut();
+        if !out.is_null() {
+            unsafe {
+                out.write(ptr::null_mut());
+            }
         }
         kNoInterface
     }
@@ -362,9 +367,12 @@ impl Class {
                 (bus.channels, bus.arrangement),
                 (1, Some(SpeakerArr::kMono)) | (2, Some(SpeakerArr::kStereo))
             ) {
+                let mask = bus
+                    .arrangement
+                    .map_or_else(|| "unknown".into(), |value| format!("0x{value:X}"));
                 return Err(format!(
-                    "Unsupported VST3 bus {} with {} channels (layout {:?})",
-                    bus.name, bus.channels, bus.arrangement
+                    "Unsupported VST3 bus {} with {} channels (speaker mask {mask})",
+                    bus.name, bus.channels
                 ));
             }
         }

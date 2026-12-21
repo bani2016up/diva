@@ -122,6 +122,12 @@ fn diagnostics(root: &Path) {
         surround["Effect"]["reason"]
             .as_str()
             .unwrap()
+            .contains("speaker mask 0x3F")
+    );
+    assert!(
+        surround["Effect"]["reason"]
+            .as_str()
+            .unwrap()
             .contains("6 channels")
     );
 }
@@ -307,6 +313,25 @@ fn processing(scan: &Scan) {
             Err(Fault::Block)
         );
         assert!(live.output(0).is_none());
+    }
+    assert_eq!(active(), 0);
+    // Retiring a worker-owned instance must never synchronously wait for
+    // the main queue. Pump the macOS run loop to observe deferred teardown.
+    let mut retired = pulse.prepare(id, LIVE).unwrap();
+    let (send, receive) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        retired.process(TIME, 1, None, &[]).unwrap();
+        drop(retired);
+        send.send(()).unwrap();
+    });
+    receive.recv_timeout(Duration::from_secs(2)).unwrap();
+    worker.join().unwrap();
+    let started = std::time::Instant::now();
+    while active() != 0 && started.elapsed() < Duration::from_secs(2) {
+        use core_foundation_sys::runloop::{CFRunLoopRunInMode, kCFRunLoopDefaultMode};
+        unsafe {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 1);
+        }
     }
     assert_eq!(active(), 0);
     {

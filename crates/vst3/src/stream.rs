@@ -44,6 +44,9 @@ pub(super) fn restore(
         overflow: false.into(),
     });
     let code = set(stream.as_com_ref::<IBStream>().unwrap().as_ptr());
+    if stream.overflow.get() {
+        return Err(format!("VST3 {operation} exceeded 16 MiB"));
+    }
     check(code, operation)
 }
 
@@ -51,8 +54,10 @@ pub(super) fn restore(
 // Byte counts and the result of seek are optional in the SDK.
 impl IBStreamTrait for Stream {
     unsafe fn read(&self, out: *mut c_void, len: i32, count: *mut i32) -> tresult {
-        if let Some(count) = unsafe { count.as_mut() } {
-            *count = 0;
+        if !count.is_null() {
+            unsafe {
+                count.write(0);
+            }
         }
         if len == 0 {
             return kResultOk;
@@ -68,15 +73,19 @@ impl IBStreamTrait for Stream {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), out.cast(), read);
         }
         cursor.set_position((start + read) as u64);
-        if let Some(count) = unsafe { count.as_mut() } {
-            *count = read as i32;
+        if !count.is_null() {
+            unsafe {
+                count.write(read as i32);
+            }
         }
         kResultOk
     }
 
     unsafe fn write(&self, src: *mut c_void, len: i32, count: *mut i32) -> tresult {
-        if let Some(count) = unsafe { count.as_mut() } {
-            *count = 0;
+        if !count.is_null() {
+            unsafe {
+                count.write(0);
+            }
         }
         if len == 0 {
             return kResultOk;
@@ -93,8 +102,10 @@ impl IBStreamTrait for Stream {
         if cursor.write_all(bytes).is_err() {
             return kResultFalse;
         }
-        if let Some(count) = unsafe { count.as_mut() } {
-            *count = len;
+        if !count.is_null() {
+            unsafe {
+                count.write(len);
+            }
         }
         kResultOk
     }
@@ -107,24 +118,30 @@ impl IBStreamTrait for Stream {
             2 => cursor.get_ref().len() as i64,
             _ => return kInvalidArgument,
         };
-        let Some(next) = base
-            .checked_add(pos)
-            .filter(|n| (0..=LIMIT as i64).contains(n))
-        else {
+        let next = base.saturating_add(pos);
+        if next > LIMIT as i64 {
+            self.overflow.set(true);
+            return kOutOfMemory;
+        }
+        if next < 0 {
             return kInvalidArgument;
-        };
+        }
         cursor.set_position(next as u64);
-        if let Some(result) = unsafe { result.as_mut() } {
-            *result = next;
+        if !result.is_null() {
+            unsafe {
+                result.write(next);
+            }
         }
         kResultOk
     }
 
     unsafe fn tell(&self, result: *mut i64) -> tresult {
-        let Some(result) = (unsafe { result.as_mut() }) else {
+        if result.is_null() {
             return kInvalidArgument;
-        };
-        *result = self.cursor.borrow().position() as i64;
+        }
+        unsafe {
+            result.write(self.cursor.borrow().position() as i64);
+        }
         kResultOk
     }
 }
@@ -132,6 +149,26 @@ impl IBStreamTrait for Stream {
 mod tests {
     use super::*;
     use std::ptr::null_mut;
+
+    #[test]
+    fn never_save_partial_state_after_a_plugin_ignores_the_stream_limit() {
+        let captured = capture("getState", |stream| {
+            let stream = unsafe { vst3::ComRef::from_raw(stream) }.unwrap();
+            let mut header = [1u8];
+            unsafe {
+                assert_eq!(
+                    stream.write(header.as_mut_ptr().cast(), 1, null_mut()),
+                    kResultOk
+                );
+                assert_ne!(stream.seek(LIMIT as i64 + 1, 0, null_mut()), kResultOk);
+            }
+            kResultOk
+        });
+        assert!(
+            captured.is_err(),
+            "Refuse a truncated chunk even if the plugin reports success"
+        );
+    }
 
     #[test]
     fn bounded_state_stream_supports_seek_overwrite_and_short_reads() {
