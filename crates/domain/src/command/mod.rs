@@ -70,17 +70,23 @@ pub enum Command {
 
 impl Command {
     pub(crate) fn apply(self, project: &mut Project) -> Result<(), Error> {
-        self.edit(project)?;
+        // A compound can add the pattern after adding and trimming its first
+        // placement. Hold only unresolved source lengths until that command.
+        self.edit(project, &mut std::collections::BTreeMap::new())?;
         project.extend_song()?;
         project.prune_dependencies();
         Ok(())
     }
 
-    fn edit(self, p: &mut Project) -> Result<(), Error> {
+    fn edit(
+        self,
+        p: &mut Project,
+        pending: &mut std::collections::BTreeMap<Id, Time>,
+    ) -> Result<(), Error> {
         match self {
             Self::Compound(commands) => {
                 for command in commands {
-                    command.edit(p)?;
+                    command.edit(p, pending)?;
                 }
             }
             Self::RenameProject(name) => p.name = name,
@@ -124,7 +130,12 @@ impl Command {
                 p.groups.retain(|group| group.id != id);
             }
 
-            Self::AddPattern(pattern) => p.patterns.push(pattern),
+            Self::AddPattern(mut pattern) => {
+                if let Some(end) = pending.remove(&pattern.id) {
+                    pattern.length = pattern.length.max(end);
+                }
+                p.patterns.push(pattern);
+            }
             Self::RenamePattern(id, name) => p.pattern_mut(id)?.name = name,
             Self::AddNote(pattern, note) => p.pattern_mut(pattern)?.notes.push(note),
             Self::EditNote(pattern, note) => {
@@ -158,7 +169,7 @@ impl Command {
             }
             Self::MakeIndependent(id) => p.make_independent(id)?,
             Self::ReplacePattern(id, pattern) => p.replace_pattern(id, pattern)?,
-            Self::Trim(id, start, end) => p.trim(id, start, end)?,
+            Self::Trim(id, start, end) => p.trim(id, start, end, pending)?,
             Self::SetRate(id, rate) => p.set_rate(id, rate)?,
 
             Self::AddBand(id, band) => p.node_mut(id)?.bands.push(band),
