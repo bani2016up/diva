@@ -93,7 +93,11 @@ pub(super) struct Audition {
 
 /// Inspect playback edits without preparing samplers, DSP or display state.
 pub fn validate_schedule(project: &Project, rate: u32) -> Result<(), EngineError> {
-    RoutedMidi::prepare(project, rate, None)?;
+    // A window can extend the song beyond the representable output frame
+    // range even when the project has no MIDI events.
+    RoutedMidi::prepare(project, rate, None)?
+        .clock
+        .at(project.length)?;
     Ok(())
 }
 

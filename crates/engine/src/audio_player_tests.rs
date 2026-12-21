@@ -282,3 +282,20 @@ fn a_clip_starting_at_the_exclusive_export_end_never_leaks_into_a_rounded_window
     assert_eq!(render.read(&mut out).unwrap(), 1);
     assert_eq!(out, [[0.; 2]; 1]);
 }
+
+#[test]
+fn an_unrenderable_audio_window_fails_preflight_before_replacing_the_playing_score() {
+    let dir = tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    project.length = Time::bars(1_000_000_000_000_000);
+    project.audio_placements[2].duration = project.length - project.audio_placements[2].start;
+    project.validate().unwrap();
+    assert!(matches!(
+        Plan::new(&project, &paths, 48_000, None),
+        Err(crate::EngineError::Timing)
+    ));
+    assert!(matches!(
+        crate::validate_schedule(&project, 48_000),
+        Err(crate::EngineError::Timing)
+    ));
+}
