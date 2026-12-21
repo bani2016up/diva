@@ -244,3 +244,30 @@ Manual selections negotiate against the device capabilities. An unsupported requ
 A missing explicit ID never falls back to speakers. Disconnection and invalidation stop playback.
 Recovery checks the route each second and restores the cursor while paused. A system-default reroute follows the new endpoint.
 These route changes used deterministic device doubles. The separate public API test requests an absent ID on the real host.
+
+## Initial device measurements
+
+`cargo test --offline -p diva-engine --example device_probe` first reported unresolved statistics and attenuation functions. Both tests now pass.
+The probe removes Master automation and attenuates Master by 30 dB and its incoming sends by 36 dB on a memory-only copy.
+It disables the metronome and loop. No project, system device, physical volume or system buffer preference was edited.
+`cargo run --offline -p diva-engine --example device_probe` lists stereo outputs outside the restricted sandbox.
+This Mac14,9 reported MacBook Pro Speakers at 44,100 Hz and BlackHole 2ch at 48,000 Hz, both stereo F32.
+The speakers also advertised 48, 88.2 and 96 kHz. Their current rate remained unchanged.
+
+At `63dd75b` the short speaker trial used `target/debug/examples/device_probe 'target/Examples/Night Drive' 'MacBook Pro Speakers'`.
+During 707 ms, 61 callbacks each delivered 512 frames. Duration p50/p95/max was 1.165/1.595/1.954 ms against an 11.610 ms budget.
+It reported zero deadline misses, xruns and skipped analysis packets. The attenuated maximum was −103.9 dBFS.
+The first 12-mode Night Drive run on BlackHole at 48 kHz and 512 frames also reported no misses.
+The longest structural preparation took 342.795 ms. Reloading unchanged Instruments dominated this work.
+
+## Stereo export cross-check
+
+Both PCM24 stereo files under target/Examples used 48 kHz. All frames were decoded independently with Python wave and NumPy.
+Mono is the arithmetic mean of L and R. The level change compares its mean square with the average channel mean square.
+
+| File | Frames | Peak L/R dBFS | RMS L/R dBFS | Normalized L/R correlation | Mono change |
+| --- | ---: | --- | --- | ---: | ---: |
+| Night Drive | 3,068,903 | −1.000 / −1.014 | −17.390 / −17.491 | 0.9511 | −0.108 dB |
+| First Light | 3,912,000 | −3.571 / −1.000 | −21.290 / −20.310 | 0.7768 | −0.526 dB |
+
+Both files retain stereo difference energy. Neither showed a silent channel, full-scale clipping or negative overall correlation.
