@@ -57,6 +57,8 @@ flowchart LR
 
 [Discovery](../crates/vst3/src/scan.rs) uses the user and system `Library/Audio/Plug-Ins/VST3` directories and the app's `Contents/VST3`.
 An explicit scan can supply different roots. Walk nested directories once per canonical path. Stop at bundle boundaries.
+Absent standard directories are optional. A missing explicit root or an ordinary file supplied as a root produces a failure.
+The command exits unsuccessfully on any failure and still reports classes from healthy roots.
 Rescans rebuild a separate catalog. A failed probe never replaces an open project or its running instance.
 
 Call `diva_vst3::command()` at executable entry before UI, project or device startup.
@@ -78,6 +80,8 @@ Keep teardown outside the audio callback. The main run loop must still be servic
 
 [Steinberg's component interface](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstcomponent.h) describes buses independently by medium, direction and index.
 The adapter enumerates every audio class in the factory, including multiple classes in one bundle.
+For each class, [factory lookups](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module.cpp#L128-L132) try Unicode metadata first, then extended and basic metadata.
+An empty vendor falls back to the factory vendor.
 The filename only identifies a bundle candidate.
 A class can support both roles.
 
@@ -103,6 +107,8 @@ The scheduler supplies release-before-attack order for equal offsets.
 Supply the project frame, tempo, meter and playing state for each block.
 The adapter computes musical position and bar start from the constant song tempo.
 A reset stops processing and invalidates the previous output. The next valid block starts processing again.
+The [SDK's default audio effect](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/vstaudioeffect.cpp#L149-L152) returns `kNotImplemented` from `setProcessing`.
+The adapter accepts that response for start and stop notifications. A refusal such as `kResultFalse` still fails processing.
 The plugin owns voice and delay history. Verify its reset behavior before relying on it for loop transitions.
 
 Preparation reads technical latency and finite or infinite tail length in frames.
@@ -121,8 +127,18 @@ A factory without extended version metadata is recorded as `unknown`. Compatibil
 Each stream has a 16 MiB limit. Exceeding it fails the snapshot.
 `Installed::restore` validates the class, node, role and saved layout before loading.
 Restore the component first. Then give the controller a fresh copy of the component stream followed by its own optional stream.
+The [SDK preset reader](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/vstpresetfile.cpp#L452) [accepts `kNotImplemented`](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/vstpresetfile.cpp#L47-L50) when the controller receives the component stream through `setComponentState`.
+Diva still requires successful `setState` calls for the component and every saved controller stream. A rejected or oversized stream fails restoration.
+
+Diva queries the [controller class ID](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstcomponent.h#L149-L151) before component initialization.
 Separate controllers initialize and terminate independently. Combined controllers share the component's lifetime.
-These rules follow the [VST3 lifecycle and threading model](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/API+Documentation/Index.html).
+Both receive an [IComponentHandler](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivsteditcontroller.h#L476-L478) before the host connects any separate endpoints.
+Connections close and the handler detaches before termination.
+The handler returns `kNotImplemented` for edit gestures and restart requests until the editor and graph can apply them.
+
+When both endpoints expose [IConnectionPoint](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstmessage.h), the host connects them directly in both directions.
+[Host services](../crates/vst3/src/host.rs) create messages and [attribute lists](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstattributes.h) with integer, floating-point, UTF-16 and binary values.
+Message creation and mutation can allocate and lock. Keep these operations on the control side of the [VST3 threading model](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/API+Documentation/Index.html).
 
 The host preserves the plugin's opaque project bytes. Diva cannot inspect their internal format or guarantee a vendor omits private metadata.
 Diva never searches for or collects activation files, executables or external library content.
@@ -135,5 +151,5 @@ A successful load cannot prove the plugin found all of its own samples.
 | [#16](https://github.com/bani2016up/diva/issues/16) | Instrument node integration, audition and routing of individual output buses. |
 | [#17](https://github.com/bani2016up/diva/issues/17) | Effect node integration, bypass, latency compensation, runtime changes and export trimming. |
 
-The current host does not implement host message creation, parameter queues, editor windows or dynamic topology changes.
+The current host does not implement parameter queues, editor windows or dynamic topology changes.
 The Add node browser stays unchanged.

@@ -35,6 +35,8 @@ target/debug/diva --scan-vst3 "$root"
 
 The result contains classes, buses, role eligibility and failures in JSON.
 An unsuccessful probe produces a nonzero command exit status while retaining the other results.
+With the fixture above, `target/debug/diva --scan-vst3 README.md "$root" "$root/missing"` returned 1 with five classes and two path failures.
+The valid root alone returned 0.
 With no explicit root, `--scan-vst3` probes installed bundles in the [standard directories](../vst3.md#ownership-and-failures).
 Scanning executes third-party native code in child processes. Only scan trusted locations.
 
@@ -44,7 +46,9 @@ The December 21, 2026 run used Mac14,9, macOS 27.2 build 26B123, Rust 1.100.1 an
 The host and plugin both used `aarch64-apple-darwin`.
 `file` reported arm64 for the desktop executable and the test library.
 `otool -l` reported macOS 13.0 as their deployment floor and SDK 27.2.
-The version of every class below was 0.1.0, vendor Diva Tests.
+The fixture package version was 0.1.0. Pulse, Drums and Echo reported this version and vendor `Diva Tests` through the extended factory.
+Hybrid only exposed Unicode metadata, with vendor `Diva Tests 音` and version 0.1.0.
+Surround exposed basic metadata only. The host retained the factory vendor `Diva Tests` and reported version `unknown`.
 
 | Class | Buses | Verified behavior |
 | --- | --- | --- |
@@ -57,16 +61,23 @@ The version of every class below was 0.1.0, vendor Diva Tests.
 The scanner skipped the separate controller class and followed a directory cycle only once.
 Rescanning after installation found the new classes.
 A bad bundle, a probe exiting with code 42 and a probe sleeping for 30 seconds produced separate failures.
-The one-second timeout terminated the sleeping child. This matrix took 1.377 seconds on the recorded host run.
+The one-second timeout terminated the sleeping child. This matrix took 1.328 seconds on the recorded host run.
 A pre-existing live instance retained its state and sustained tone across the failed probes.
 
 The test rejected stale bus metadata and preparation from a worker thread.
-A native counter verified controller and processor teardown, including retirement through the main queue.
+Native counters verified processor, controller and handler teardown, including retirement through the main queue.
+Hybrid exposed a combined controller. The separate controllers required an early class query and a message with an integer attribute during connection.
+Both variants checked that the host attached a handler, declined edits and restart requests, and detached the handler before termination.
+[Message tests](../../crates/vst3/src/host/tests.rs) covered value ownership, wrong types, UTF-16 byte lengths, binary data and interface rejection.
+
+Drums rendered across reset with `kNotImplemented` processing notifications. A deliberate `kResultFalse` at 8 kHz still raised a processing fault.
 Out-of-range or unordered events, more than 4,096 transitions, mismatched buffers and nonfinite output failed without exposing a stale block.
 
 The storage test set different opaque gain and controller bytes for two Pulse instances.
 A normal Save As wrote only the manifest. Reopening its moved directory preserved all requirements.
 New offline instances reproduced amplitudes 0.5 and 0.25 for the same note.
+The quieter Pulse restored successfully with `kNotImplemented` from `controller.setComponentState`.
+An explicit refusal failed. Both mandatory stream reads also failed when their respective plugin implementations returned `kNotImplemented`.
 Mismatched nodes, products, versions, duplicate classes and malformed state streams were rejected.
 A separate Echo restored from an active instance had independent delay memory.
 
@@ -74,16 +85,29 @@ A separate Echo restored from an active instance had independent delay memory.
 
 The [timing loop](../../crates/vst3/tests/host.rs) ran a Pulse instance into an Echo instance on an ordinary worker thread.
 Each block had one attack and one release. Both processors used stereo 32-bit floating-point audio at 120 BPM in 4/4.
-These are elapsed times on the host test run at `c5fb1a9`, including scheduling delays.
+These are elapsed times on the host test run at `2c201f5`, including scheduling delays.
 Each row covers 512 consecutive blocks without pacing.
 
 | Mode | Sample rate | Frames | p50 | p99 | Maximum | Longer than one block |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Live | 48,000 Hz | 64 | 136 µs | 435 µs | 950 µs | 0 |
-| Live | 48,000 Hz | 128 | 270 µs | 770 µs | 1,367 µs | 0 |
-| Offline | 44,100 Hz | 256 | 518 µs | 703 µs | 907 µs | 0 |
+| Live | 48,000 Hz | 64 | 136 µs | 464 µs | 1,277 µs | 0 |
+| Live | 48,000 Hz | 128 | 265 µs | 436 µs | 2,050 µs | 0 |
+| Offline | 44,100 Hz | 256 | 525 µs | 605 µs | 757 µs | 0 |
 
-An earlier run at 44,100 Hz recorded one 8.732 ms offline block above its 5.805 ms audio duration.
+Timing varied between runs. An earlier run at 44,100 Hz recorded one 8.732 ms offline block above its 5.805 ms audio duration.
+During review, a run exceeded the audio duration in one of 512 live blocks at each size and ten of 512 offline blocks.
+The corresponding maxima were 1.660 ms, 2.898 ms and 34.473 ms.
+Another run recorded one 1.611 ms live block at 64 frames.
+
+The workspace test run at the same revision recorded larger delays.
+
+| Mode | Sample rate | Frames | p50 | p99 | Maximum | Longer than one block |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Live | 48,000 Hz | 64 | 138 µs | 8,196 µs | 24,895 µs | 26 |
+| Live | 48,000 Hz | 128 | 271 µs | 14,734 µs | 24,599 µs | 33 |
+| Offline | 44,100 Hz | 256 | 545 µs | 2,995 µs | 9,138 µs | 1 |
+
+The measurements do not separate scheduling delays from execution time.
 Offline rendering has no device deadline. No device dropout rate can be derived from this experiment.
 The test executable counted zero Rust host heap allocations and deallocations during the measured loops and resets.
 It does not observe an independently linked plugin's allocator.
