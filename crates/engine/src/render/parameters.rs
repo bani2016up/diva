@@ -167,12 +167,13 @@ impl Lane {
                 .jumps
                 .partition_point(|&i| self.points[i].0 < window.start);
             if let Some(&i) = self.jumps.get(first) {
-                let (frame, incoming) = self.points[i];
+                let frame = self.points[i].0;
                 let until = frame - window.start;
                 if until == 0 || (window.moving && until <= duration) {
-                    // The ramp approaches the incoming value. At the boundary
-                    // the scheduled evaluator takes over on the outgoing side.
-                    return (until, amplitude(incoming));
+                    // A distinct earlier point may round to this same frame.
+                    // Lane::at approaches its first level, then takes the last.
+                    let incoming = self.points[..i].partition_point(|p| p.0 < frame);
+                    return (until, amplitude(self.points[incoming].1));
                 }
             }
         }
