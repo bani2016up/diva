@@ -225,8 +225,9 @@ impl Workspace {
                     " (normalized)"
                 };
                 self.notice = Some(format!(
-                    "Exported {} · WAV {} LUFS · {} dBTP · {} dBFS{normalized}",
+                    "Exported {} · Master peak {} dBFS · WAV {} LUFS · {} dBTP · {} dBFS{normalized}",
                     count_label(report.frames, "frame", "frames"),
+                    value(Some(20. * report.peak.log10()), 2),
                     value(report.integrated_lufs, 1),
                     maximum(report.true_peak_db),
                     maximum(report.sample_peak_db)
@@ -257,5 +258,28 @@ impl Workspace {
             Err(error) => self.notice = Some(format!("Export failed. {error}")),
         }
         self.files.dialog = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn master_meter_export_keeps_the_original_peak_alongside_the_normalized_file() {
+        let mut s = Workspace::default();
+        s.finish_export(
+            s.session.snapshot(),
+            Ok(ExportReport {
+                frames: 48000,
+                peak: 0.25,
+                gain: 3.565,
+                sample_peak_db: [-1., -2.],
+                true_peak_db: [-0.8, -1.9],
+                integrated_lufs: Some(-14.),
+            }),
+        );
+        let message = s.notice.unwrap();
+        assert!(message.contains("Master peak -12.04 dBFS"), "{message}");
+        assert!(message.contains("-1.00 dBFS") && message.contains("normalized"));
     }
 }

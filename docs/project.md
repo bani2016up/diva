@@ -158,7 +158,7 @@ Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an is
 | Start | Start from reset processors. Evaluate controls at the boundary. Include onsets at start, omit earlier onsets and preroll. Render once regardless of loop state. |
 | End | Exclude onsets at end. Release held notes there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
 | Peak | Optional normalization uses the maximum absolute sample over both channels to reach −1 dBFS. Leave silence unchanged. This sets no true-peak ceiling. |
-| WAV measurement | Report gated integrated LUFS, maximum true peak in dBTP and maximum sample peak in dBFS for the encoded output, including any tail. |
+| WAV measurement | Show the Master peak before normalization and PCM saturation. Report gated integrated LUFS, maximum true peak in dBTP and maximum sample peak in dBFS for the encoded output, including any tail. |
 | Clipping | Warn on silence or unnormalized PCM peaks above 0 dBFS. Allow cancel or explicit continuation. Round PCM to nearest representable sample with saturation. Float preserves overs. No automatic limiter. |
 | Destination | Suggest Exports and the project name. Let the musician choose the path. Confirm replacement, show progress and allow cancel. |
 
