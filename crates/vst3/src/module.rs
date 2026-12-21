@@ -208,6 +208,7 @@ impl Module {
 pub(super) struct Component {
     pub audio: ComPtr<IAudioProcessor>,
     pub component: ComPtr<IComponent>,
+    controller_id: (tresult, TUID),
     editor: Option<Controller>,
     module: Rc<Module>,
 }
@@ -215,6 +216,10 @@ pub(super) struct Component {
 impl Component {
     pub fn open(module: Rc<Module>, product: &Product) -> Result<Self, String> {
         let component = module.create::<IComponent>(&product.cid)?;
+        // IComponent specifies this query before initialize. Combined
+        // components expose the actual controller directly after initialization.
+        let mut cid = [0; 16];
+        let result = unsafe { component.getControllerClassId(&mut cid) };
         check(
             unsafe { component.initialize(module.host.as_ptr()) },
             "initialize",
@@ -228,6 +233,7 @@ impl Component {
         Ok(Self {
             audio,
             component,
+            controller_id: (result, cid),
             editor: None,
             module,
         })
@@ -243,8 +249,7 @@ impl Component {
             });
             return Ok(());
         }
-        let mut cid = [0; 16];
-        let result = unsafe { self.component.getControllerClassId(&mut cid) };
+        let (result, cid) = self.controller_id;
         if matches!(result, k if k == kResultFalse || k == kNotImplemented || k == kNoInterface) {
             return Ok(());
         }

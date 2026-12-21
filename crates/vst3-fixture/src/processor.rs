@@ -10,6 +10,7 @@ const OUT: i32 = BusDirections_::kOutput as i32;
 
 pub(super) struct Processor {
     kind: usize,
+    initialized: Cell<bool>,
     gain: Cell<u8>,
     setup: Cell<Option<ProcessSetup>>,
     active: Cell<bool>,
@@ -38,6 +39,7 @@ impl Processor {
     pub(super) fn new(kind: usize) -> Self {
         Self {
             kind,
+            initialized: Cell::new(false),
             gain: Cell::new(50),
             setup: Cell::new(None),
             active: Cell::new(false),
@@ -72,6 +74,9 @@ impl IPluginBaseTrait for Processor {
         {
             return kInvalidArgument;
         }
+        if self.initialized.replace(true) {
+            return kResultFalse;
+        }
         INITIALIZED.fetch_add(1, Ordering::Relaxed);
         kResultOk
     }
@@ -87,6 +92,9 @@ impl IPluginBaseTrait for Processor {
 
 impl IComponentTrait for Processor {
     unsafe fn getControllerClassId(&self, result: *mut TUID) -> tresult {
+        if self.initialized.get() {
+            return kInvalidArgument;
+        }
         unsafe { *result = id(CONTROLLER) };
         kResultOk
     }
