@@ -123,7 +123,11 @@ impl Project {
         slice.start = start;
         slice.duration = end.checked_sub(start)?;
         // Other placements keep their own slices even when the shared source grows.
-        let source_end = slice.checked_source_end()?;
+        // A later command in the same gesture may replace an intermediate
+        // slice. Final placement validation always checks its source end.
+        let Ok(source_end) = slice.checked_source_end() else {
+            return Ok(());
+        };
         let pattern_id = slice.pattern;
         if let Some(pattern) = self.patterns.iter_mut().find(|p| p.id == pattern_id) {
             pattern.length = pattern.length.max(source_end);
