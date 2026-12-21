@@ -689,3 +689,29 @@ fn resuming_during_audition_does_not_delay_a_scheduled_jump() {
         );
     }
 }
+
+#[test]
+fn releasing_an_override_at_the_jump_already_under_the_stopped_audition_cursor_is_immediate() {
+    let (mut p, osc, _) = reference();
+    p.placements.clear();
+    let master = p
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Master)
+        .unwrap()
+        .id;
+    automation(
+        &mut p,
+        Target::Node(master, Param::Volume),
+        &[(Time::ZERO, 0.), (Time::ONE, 0.), (Time::ONE, -20.)],
+    );
+    p.curves[0].override_value = Some(0.);
+    let mut player = Player::new(plan(&p));
+    player.seek(Time::ONE);
+    player.audition(osc, 61, 100);
+    assert_eq!(frames(&mut player, 1)[0][0], 1.);
+    p.curves[0].override_value = None;
+    publish(&mut player, &p);
+    let output = frames(&mut player, 241);
+    assert!(output.iter().all(|v| (v[0] - 0.1).abs() < 1e-6));
+}

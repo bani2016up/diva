@@ -9,7 +9,7 @@ use crate::{
     ui::*,
 };
 use diva_domain::{Command, Curve, Effect, Id, NodeKind, Param, Point, Target, Time};
-use rune::{Cursor, Drag, El, Shape, TextStyle, Tx, canvas, el};
+use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 const PLOT: f32 = 48.;
 
@@ -311,7 +311,31 @@ impl Workspace {
                 return;
             }
             let delta = axis.snapped(d.dx);
-            let time = (original.time + delta).clamp(Time::ZERO, axis.length);
+            // Check the clamped end first. A fine imported time and the
+            // snap grid can have an unrepresentable common denominator.
+            let time = if delta < Time::ZERO && delta <= Time::ZERO - original.time {
+                Time::ZERO
+            } else if delta > Time::ZERO
+                && axis
+                    .length
+                    .checked_sub(delta)
+                    .is_ok_and(|at| original.time >= at)
+            {
+                axis.length
+            } else {
+                match original.time.checked_add(delta) {
+                    Ok(time) => time.clamp(Time::ZERO, axis.length),
+                    Err(error) => {
+                        if self.preview.take().is_some() {
+                            self.refresh_audio();
+                        }
+                        if d.phase == Phase::Up && !d.cancelled() {
+                            self.notice = Some(error.to_string());
+                        }
+                        return;
+                    }
+                }
+            };
             let value = if d.dy == 0. {
                 original.value
             } else {

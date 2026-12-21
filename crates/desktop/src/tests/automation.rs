@@ -591,3 +591,25 @@ fn vertical_jump_never_hides_an_existing_point_in_a_full_neighborhood() {
     assert!(!points.iter().any(|p| p.id == ordinary));
     assert!(points.iter().any(|p| p.id == incoming));
 }
+
+#[test]
+fn dragging_a_jump_at_a_fine_position_rejects_an_unrepresentable_time_atomically() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Saturator));
+    let target = Target::Node(id, Param::SaturatorMix);
+    let cid = add(&mut rt, id, Param::SaturatorMix);
+    let start = Time::new(i64::MAX - 1, i64::MAX);
+    rt.update(|s, _| {
+        assert!(s.apply(Command::InsertPoint(target, start, 85.)));
+        assert!(s.apply(Command::InsertPoint(target, start, 5.)));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let unit = rt.presented(&format!("curve-{cid}")).unwrap().0[2] / 32.;
+    for endpoint in &before.curves[0].points[1..] {
+        let name = format!("point-{}", endpoint.id);
+        drag(&mut rt, &name, unit / 4., 0., false);
+        assert_eq!(rt.state.project(), &before);
+        assert!(rt.state.preview.is_none() && rt.state.notice.is_some());
+        click(&mut rt, "dismiss-notice");
+    }
+}

@@ -162,14 +162,14 @@ impl Lane {
     }
 
     fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
-        if window.moving && !self.jumps.is_empty() {
+        if !self.jumps.is_empty() {
             let first = self
                 .jumps
                 .partition_point(|&i| self.points[i].0 < window.start);
             if let Some(&i) = self.jumps.get(first) {
                 let (frame, incoming) = self.points[i];
                 let until = frame - window.start;
-                if until <= duration {
+                if until == 0 || (window.moving && until <= duration) {
                     // The ramp approaches the incoming value. At the boundary
                     // the scheduled evaluator takes over on the outgoing side.
                     return (until, amplitude(incoming));
