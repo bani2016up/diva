@@ -663,3 +663,38 @@ fn autosave_does_not_replace_a_playable_version_if_a_new_take_vanishes_after_sta
     assert!(calls >= 4);
     assert!(result.is_err() && first.is_file(), "{result:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn autosave_does_not_assign_a_lower_order_or_prune_while_newer_files_are_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    let mut list = Vec::new();
+    for title in ["A", "B", "C"] {
+        p.name = title.into();
+        list.push(files.autosave(&p, 100, || false).unwrap().unwrap());
+    }
+    let perms = fs::metadata(&list[2].path).unwrap().permissions();
+    for item in &list[1..] {
+        fs::set_permissions(&item.path, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let (reopened, mut song) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    song.name = "D".into();
+    let failed = reopened.autosave(&song, 100, || false);
+    let retention = reopened.retry_retention(1);
+    for item in &list[1..] {
+        fs::set_permissions(&item.path, perms.clone()).unwrap();
+    }
+    assert!(
+        failed.is_err(),
+        "published with ambiguous order: {failed:?}"
+    );
+    assert!(matches!(retention, Err(StorageError::Retention(_))));
+    assert_eq!(reopened.autosaves(song.id).unwrap().len(), 3);
+    let newest = reopened.autosave(&song, 100, || false).unwrap().unwrap();
+    assert!(newest.sequence > list[2].sequence);
+    reopened.retry_retention(1).unwrap();
+    assert_eq!(reopened.autosaves(song.id).unwrap(), [newest]);
+}

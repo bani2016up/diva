@@ -439,11 +439,12 @@ impl ProjectFiles {
         // A blocked Autosave directory must never prevent an explicit manual Save.
         // A manual save starts a new range even when the previous automatic
         // copies are temporarily unavailable. The clock may have moved back.
-        let backups = self.autosaves(project.id);
+        let backups = self
+            .autosaves(project.id)
+            .and_then(|list| Ok(Autosave::latest(&list, project.id)?.map_or(0, |s| s.sequence)));
         let previous = backups
             .as_ref()
-            .ok()
-            .and_then(|list| Autosave::latest(list, project.id).map(|s| s.sequence))
+            .copied()
             .unwrap_or(0)
             .max(publication.last_order);
         let order = if previous == 0 && !publication.exists && backups.is_ok() {

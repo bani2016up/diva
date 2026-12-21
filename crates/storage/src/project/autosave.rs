@@ -21,20 +21,41 @@ pub struct Autosave {
 impl Autosave {
     // A filename alone is never evidence of a published revision. Recovery
     // still needs to see unreadable candidates so it can report a fallback.
-    fn validated(&self, id: Id) -> Option<(Project, &Path)> {
-        let root = self.path.parent()?.parent()?;
-        let order = read_order(&self.path).ok()?;
-        if order.save_sequence != self.sequence || order.saved_at_ms != self.timestamp_ms {
-            return None;
+    fn validated(&self, id: Id) -> std::io::Result<Option<(Project, &Path)>> {
+        // A readable malformed document is not a snapshot. A temporarily
+        // unreadable file might be newer than every other publication.
+        fn checked<T>(value: Result<T>) -> std::io::Result<Option<T>> {
+            match value {
+                Ok(v) => Ok(Some(v)),
+                Err(StorageError::Io(e)) => Err(e),
+                Err(StorageError::Json(e)) if e.is_io() => Err(e.into()),
+                Err(_) => Ok(None),
+            }
         }
-        let p = read_manifest(&self.path).ok()?;
-        (p.id == id && check_paths(&p, root).is_ok()).then_some((p, root))
+        let root = self
+            .path
+            .parent()
+            .and_then(Path::parent)
+            .expect("snapshot path");
+        let Some(order) = checked(read_order(&self.path))? else {
+            return Ok(None);
+        };
+        if order.save_sequence != self.sequence || order.saved_at_ms != self.timestamp_ms {
+            return Ok(None);
+        }
+        let Some(p) = checked(read_manifest(&self.path))? else {
+            return Ok(None);
+        };
+        Ok((p.id == id && checked(check_paths(&p, root))?.is_some()).then_some((p, root)))
     }
 
-    pub(super) fn latest(candidates: &[Self], id: Id) -> Option<&Self> {
-        candidates
-            .iter()
-            .find(|snapshot| snapshot.validated(id).is_some())
+    pub(super) fn latest(candidates: &[Self], id: Id) -> std::io::Result<Option<&Self>> {
+        for candidate in candidates {
+            if candidate.validated(id)?.is_some() {
+                return Ok(Some(candidate));
+            }
+        }
+        Ok(None)
     }
 
     fn parse(path: &Path, id: Id) -> Option<Self> {
@@ -327,7 +348,7 @@ fn rotate(
             return Err(interrupted());
         }
         let stamp = Stamp::read(&previous.path).map_err(StorageError::Retention)?;
-        let Some((project, root)) = previous.validated(id) else {
+        let Some((project, root)) = previous.validated(id).map_err(StorageError::Retention)? else {
             continue;
         };
         match verified.check(&project, root, &mut cancelled) {
@@ -444,7 +465,7 @@ impl ProjectFiles {
         let mut publication = loc.publication.lock().expect("file worker");
         let manual = check_destination(loc)?;
         let mut older = self.autosaves(project.id)?;
-        let recent = Autosave::latest(&older, project.id);
+        let recent = Autosave::latest(&older, project.id)?;
         let last_auto = recent.map_or(0, |s| s.sequence);
         let latest = if manual.is_some_and(|n| n >= last_auto) {
             Some(&loc.manifest)
