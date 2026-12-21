@@ -164,3 +164,4 @@ pub fn tint(index: Option<u8>) -> Color {
 pub const SIGNALS: &str = "M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-10v6";
 pub const MAGNET: &str = "M4 4h5v9a3 3 0 0 0 6 0V4h5v9a8 8 0 0 1-16 0ZM4 8h5m6 0h5";
 pub const TRASH: &str = "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7";
+pub const CURVE: &str = "M2 17h4v-4H2ZM18 11h4V7h-4ZM6 15C13 15 11 9 18 9";

@@ -81,10 +81,10 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
             .size(rect.w - 2., header)
             .fill(rgb(RAISED)),
     );
-    let title_width = if node.kind == NodeKind::Oscillator {
-        124.
-    } else {
-        rect.w - 2.
+    let title_width = match node.kind {
+        NodeKind::Oscillator => 124.,
+        NodeKind::Instrument => 114.,
+        _ => rect.w - 2.,
     };
     let title = el()
         .key(format!("header-{id}"))
@@ -95,11 +95,13 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
             label(&node.name)
                 .color(color)
                 .absolute(28., (header - 15.) / 2.)
-                .w(if node.kind == NodeKind::Oscillator {
-                    93.
-                } else {
-                    rect.w - 85.
-                }),
+                .w(
+                    if matches!(node.kind, NodeKind::Instrument | NodeKind::Oscillator) {
+                        title_width - 30.
+                    } else {
+                        rect.w - 57.
+                    },
+                ),
         )
         .child(icon(FIT, 14., rgb(MUTED)).absolute(rect.w - 25., (header - 14.) / 2.));
     let distant = ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused;
@@ -123,10 +125,8 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
                 }),
         );
     }
-    if node.kind == NodeKind::Oscillator {
-        let body = ws.piano_view(id);
-        frame = frame.child(if distant { body.inert() } else { body });
-    }
+    let body = ws.processor_view(node, rect.w - 2., rect.h - 2.);
+    frame = frame.child(if distant { body.inert() } else { body });
     if ws.canvas.pan_tool {
         return frame.inert();
     }

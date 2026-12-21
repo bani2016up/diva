@@ -1,0 +1,110 @@
+//! Node editors share registered controls. Only data from the engine is shown as measured audio.
+
+mod effects;
+mod midi;
+use crate::{Workspace, ui::*};
+use diva_domain::{Id, Node, NodeKind, Param, Target};
+use rune::{El, TextStyle, Tx, el};
+
+pub(super) fn small(value: impl Into<String>) -> El {
+    label(value).font(TextStyle::new(10.5, 500.))
+}
+
+impl Workspace {
+    pub fn processor_view(&self, node: &Node, w: f32, h: f32) -> El {
+        let id = node.id;
+        let body = el().absolute(0., 0.).size(w, h);
+        let mut body = match node.kind {
+            NodeKind::Oscillator => body.child(self.piano_view(id)).child(
+                self.compact_range(Target::Node(id, Param::VelocityScale), 136.)
+                    .absolute(8., 32.),
+            ),
+            NodeKind::Instrument => self.instrument(body, id),
+            NodeKind::Effect(effect) => {
+                body.child(self.fx_controls(id, effect, w, 112.).absolute(0., 30.))
+            }
+            NodeKind::Master => body.child(
+                self.compact_range(Target::Node(id, Param::Volume), w - 16.)
+                    .absolute(8., 149.),
+            ),
+            NodeKind::MidiCombiner | NodeKind::Arpeggiator => self.midi_editor(body, node),
+            NodeKind::Splitter | NodeKind::Blender => body,
+        };
+        if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {
+            body = body.child(self.bypass(id).absolute(2., 2.));
+        }
+        body
+    }
+
+    fn compact_range(&self, target: Target, w: f32) -> El {
+        el().size(w, 32.)
+            .child(self.parameter_label(target, w - 49.).absolute(0., 1.))
+            .child(
+                el().absolute(w - 53., 0.)
+                    .size(53., 14.)
+                    .center()
+                    .child(self.reading(target)),
+            )
+            .child(self.fader("node", target, w).absolute(0., 14.))
+    }
+
+    fn instrument(&self, mut body: El, id: Id) -> El {
+        let project = self.project();
+        let incoming = project.connections.iter().filter(|e| e.to == id).count();
+        let outgoing = project.connections.iter().filter(|e| e.from == id).count();
+        body = body
+            .child(self.flag("node", id, Param::Mute).absolute(115., 2.))
+            .child(self.flag("node", id, Param::Solo).absolute(141., 2.))
+            .child(
+                small(format!("{incoming} in"))
+                    .absolute(170., 1.)
+                    .color(rgb(MUTED)),
+            )
+            .child(
+                small(format!("{outgoing} out"))
+                    .absolute(170., 13.)
+                    .color(rgb(MUTED)),
+            );
+        for (i, key) in [Param::Attack, Param::Release, Param::Pan, Param::Volume]
+            .into_iter()
+            .enumerate()
+        {
+            let target = Target::Node(id, key);
+            let x = 8. + i as f32 * 62.;
+            body = body
+                .child(self.parameter_label(target, 60.).absolute(x, 126.))
+                .child(self.reading(target).absolute(x, 140.))
+                .child(self.fader("node", target, 56.).absolute(x, 154.));
+        }
+        body
+    }
+
+    fn bypass(&self, id: Id) -> El {
+        let target = Target::Node(id, Param::Bypass);
+        let off = self.value(target) > 0.;
+        let mut toggle = button(
+            format!("bypass-{id}"),
+            if off { "Enable" } else { "Bypass" },
+        )
+        .size(24., 24.)
+        .fill(rgb(RAISED))
+        .child(icon(
+            POWER,
+            16.,
+            if off {
+                rgb(MUTED)
+            } else {
+                self.target_tint(target)
+            },
+        ))
+        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+            tx.instant();
+            s.toggle(target);
+        })
+        .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx));
+        if off {
+            toggle = toggle.child(icon("M3 21 21 3", 17., rgb(MUTED)).absolute(3., 3.));
+        }
+        toggle
+    }
+}

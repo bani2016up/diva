@@ -6,6 +6,7 @@ mod editor;
 mod layout;
 mod menu;
 mod piano;
+mod processors;
 mod prompt;
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,7 @@ struct Workspace {
     preview: Option<diva_domain::Prepared>,
     prompt: Option<prompt::Prompt>,
     piano: piano::Piano,
+    scheduled: std::collections::BTreeMap<Id, Vec<diva_engine::MidiGate>>,
     selected: Vec<Id>,
     notice: Option<String>,
     transport: transport::Transport,
@@ -47,6 +49,7 @@ impl Workspace {
     fn for_project(project: Project) -> Self {
         let piano = piano::Piano::new(&project);
         Self {
+            scheduled: diva_engine::midi_preview(&project).unwrap_or_default(),
             session: Session::new(project).expect("new or validated project"),
             preview: None,
             prompt: None,

@@ -69,6 +69,7 @@ impl Workspace {
         self.notice = None;
         self.piano
             .reconcile(self.session.project(), self.transport.cursor);
+        self.scheduled = diva_engine::midi_preview(self.session.project()).unwrap_or_default();
         self.clean_members();
         self.clean_routes();
         self.selected

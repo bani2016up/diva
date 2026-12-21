@@ -33,3 +33,242 @@ impl Workspace {
             })
     }
 }
+
+use diva_domain::{NodeKind, Spec};
+use rune::{Cursor, Drag, Key, LineCap, Phase, Shape, TextStyle, canvas, el};
+
+pub fn parameter_value(param: Param, value: f64) -> String {
+    let spec = param.spec();
+    if let Some(choice) = spec.choices.get(value.round() as usize) {
+        return (*choice).to_owned();
+    }
+    if param == Param::Pan {
+        let side = if value < 0. { "L" } else { "R" };
+        return if value.abs() < 0.5 {
+            "Center".into()
+        } else {
+            format!("{:.0} {side}", value.abs())
+        };
+    }
+    let digits = usize::from(spec.precision);
+    let mut reading = format!("{value:.digits$}");
+    if digits > 0 && reading.ends_with(".0") {
+        reading.truncate(reading.len() - 2);
+    }
+    let gap = if matches!(spec.units, "%" | ":1" | "") {
+        ""
+    } else {
+        " "
+    };
+    format!("{reading}{gap}{}", spec.units)
+}
+
+pub fn normalized(spec: Spec, value: f64) -> f32 {
+    ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
+}
+
+pub fn scaled(spec: Spec, ratio: f32) -> f64 {
+    let raw = spec.min + f64::from(ratio.clamp(0., 1.)) * (spec.max - spec.min);
+    let scale = 10f64.powi(i32::from(spec.precision));
+    (raw * scale).round() / scale
+}
+
+pub fn control_id(scope: &str, target: Target) -> String {
+    format!("{scope}-{}-{:?}", target.owner(), target.param())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Motion {
+    Horizontal,
+    Vertical,
+}
+
+impl Workspace {
+    pub fn target_tint(&self, target: Target) -> rune::Color {
+        tint(match target {
+            Target::Node(id, _) => self.project().branch_color(id),
+            Target::Connection(id, _) => self.project().connection_color(id),
+        })
+    }
+
+    pub fn add_curve(&mut self, target: Target, tx: &mut Tx) {
+        tx.instant();
+        self.dock.folded = false;
+        self.apply(Command::AddCurve(target));
+        if let Some(curve) = self.project().curve(target) {
+            tx.scroll_into_view(format!("curve-row-{}", curve.id));
+        }
+    }
+
+    fn set_control(&mut self, target: Target, style: Motion, d: &mut Drag, tx: &mut Tx) {
+        let param = target.param();
+        let spec = param.spec();
+        tx.instant();
+        if d.phase == Phase::Down {
+            d.data = normalized(spec, self.value(target));
+        }
+        let fine = if d.press_mods().shift || tx.mods().shift {
+            0.12
+        } else {
+            1.
+        };
+        let reset = d.clicks == 2 && d.dy.hypot(d.dx) < 4.;
+        if style == Motion::Vertical && !reset && d.dy.abs() < 0.5 {
+            self.preview = None;
+            return;
+        }
+        let value = if reset {
+            let splitter = self
+                .project()
+                .node(target.owner())
+                .is_some_and(|n| n.kind == NodeKind::Splitter);
+            match (splitter, param) {
+                (true, Param::LowCut) => 90.,
+                (true, Param::HighShelf) => 0.,
+                _ => spec.default,
+            }
+        } else {
+            let ratio = match style {
+                Motion::Horizontal if fine < 1. => d.data + fine * (d.x - d.start_x) / d.w,
+                Motion::Horizontal => (d.x - 3.) / (d.w - 6.).max(1.),
+                Motion::Vertical => d.data - fine * d.dy / 148.,
+            };
+            scaled(spec, ratio)
+        };
+        self.gesture(Command::SetValue(target, value), d);
+    }
+
+    fn control(&self, scope: &str, target: Target, style: Motion) -> El {
+        let id = control_id(scope, target);
+        let spec = target.param().spec();
+        let title = format!(
+            "{} · {} · Right-click for automation",
+            spec.name,
+            parameter_value(target.param(), self.value(target))
+        );
+        let pointer = if style == Motion::Horizontal {
+            Cursor::ResizeEw
+        } else {
+            Cursor::ResizeNs
+        };
+        el().key(&id)
+            .role("slider")
+            .label(&title)
+            .help(title)
+            .cursor(pointer)
+            .radius(2.)
+            .focusable(true)
+            .focus_border(self.target_tint(target))
+            .hover(rgb(BAR))
+            .on_drag(move |s: &mut Workspace, d, tx| {
+                if d.phase == Phase::Down {
+                    tx.focus(id.clone(), false);
+                }
+                s.set_control(target, style, d, tx);
+            })
+            .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
+            .on_key(move |s: &mut Workspace, event, tx| {
+                let sign = match event.key {
+                    Key::Right | Key::Up => 1.,
+                    Key::Left | Key::Down => -1.,
+                    _ => return false,
+                };
+                let step = 10f64.powi(-i32::from(spec.precision));
+                let value = (s.value(target) + sign * step).clamp(spec.min, spec.max);
+                tx.instant();
+                s.apply(Command::SetValue(target, value));
+                true
+            })
+    }
+
+    pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {
+        let spec = target.param().spec();
+        let value = self.value(target);
+        let ratio = normalized(spec, value);
+        let anchor = match target.param() {
+            Param::VelocityScale => 100.,
+            _ => 0_f64.clamp(spec.min, spec.max),
+        };
+        let x = 3. + ratio * (width - 6.);
+        let mark = 3. + normalized(spec, anchor) * (width - 6.);
+        let tint = self.target_tint(target);
+        let mut fader = self
+            .control(scope, target, Motion::Horizontal)
+            .size(width, 17.)
+            .child(
+                el().absolute(3., 7.)
+                    .size(width - 6., 3.)
+                    .fill(rgb(0x51535c))
+                    .radius(1.),
+            )
+            .child(
+                el().absolute(mark.min(x), 7.)
+                    .size((x - mark).abs(), 3.)
+                    .fill(tint),
+            );
+        if anchor > spec.min && anchor < spec.max {
+            fader = fader.child(el().absolute(mark - 0.5, 4.).size(1., 9.).fill(rgb(MUTED)));
+        }
+        fader.child(
+            el().absolute(x - 2., 2.)
+                .size(4., 13.)
+                .radius(1.)
+                .fill(tint),
+        )
+    }
+
+    pub fn parameter_label(&self, target: Target, width: f32) -> El {
+        let linked = self.project().curve(target).is_some();
+        let offset = if linked { 12. } else { 0. };
+        let mut name = el().size(width, 14.).child(
+            label(target.param().spec().name)
+                .absolute(offset, 0.)
+                .w(width - offset)
+                .color(rgb(NEUTRAL))
+                .font(TextStyle::new(10.5, 500.)),
+        );
+        if linked {
+            name = name.child(icon(CURVE, 11., self.target_tint(target)).absolute(0., 1.));
+        }
+        name
+    }
+
+    pub fn reading(&self, target: Target) -> El {
+        mono(parameter_value(target.param(), self.value(target)))
+            .font(TextStyle::new(10.5, 500.).mono())
+            .color(self.target_tint(target))
+    }
+
+    pub fn dial(&self, target: Target, width: f32) -> El {
+        let ratio = normalized(target.param().spec(), self.value(target));
+        let color = self.target_tint(target);
+        let at = |t: f32, r: f32| {
+            let angle = (135. + 270. * t).to_radians();
+            [14. + r * angle.cos(), 14. + r * angle.sin()]
+        };
+        let arc = |p: f32| {
+            (0..=40)
+                .map(|i| at(p * i as f32 / 40., 12.))
+                .collect::<Vec<_>>()
+        };
+        let mut face = Shape::new().stroke(arc(1.), 2., rgb(0x4d5059));
+        if ratio > 0. {
+            face = face.stroke(arc(ratio), 2., color);
+        }
+        face = face.line(at(ratio, 2.), at(ratio, 8.5), 2., LineCap::Round, color);
+        self.control("node", target, Motion::Vertical)
+            .size(width, 62.)
+            .child(self.parameter_label(target, width - 4.).absolute(3., 1.))
+            .child(
+                canvas(face)
+                    .absolute((width - 28.) / 2., 17.)
+                    .size(28., 28.),
+            )
+            .child(
+                el().absolute(0., 46.)
+                    .size(width, 14.)
+                    .center()
+                    .child(self.reading(target)),
+            )
+    }
+}
