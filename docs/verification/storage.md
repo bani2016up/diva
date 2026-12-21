@@ -33,3 +33,17 @@ cargo clippy -p diva-storage --all-targets --no-deps -- -D warnings
 
 All 16 checks passed on macOS 27.2 arm64 with Rust 1.100.1 and sfizz 1.2.3.
 The move test uses a different local folder with the source bank removed. It does not claim verification on a second Mac.
+
+## Stereo WAV
+
+The export worker calls the same isolated `Offline` renderer used in device-independent engine tests.
+With normalization enabled, it spools the original floating-point output to a temporary file before applying one gain.
+This keeps random and round-robin sample choices unchanged between measuring and encoding. The worker streams 4,096 frames at a time.
+
+Run `cargo test -p diva-storage --test export`. The initial test run failed because the WAV options and export adapter were absent.
+The first seven tests then passed. Two review checks reproduced replacement of a staged resource and a case alias of the manifest.
+Both checks now pass after protecting staged resources and resolving output paths before publication.
+
+The nine tests compare interleaved samples with `Offline` and cover 44.1/48 kHz, 16/24-bit PCM and 32-bit float.
+The reference at 120 BPM yields 192,000 frames for two bars and 216,000 with a 0.5-second tail.
+Tests check pan, excluded onsets, preserved echoes, saturation, float overs, normalization, silence, consent, cancellation, unresolved resources and excess RIFF size.

@@ -95,6 +95,50 @@ impl ProjectFiles {
             .map(|location| location.root.as_path())
     }
 
+    pub(crate) fn export_path(&self, target: &Path, replace: bool) -> Result<PathBuf> {
+        let name = target
+            .file_name()
+            .ok_or(StorageError::Invalid("Choose a WAV filename"))?;
+        let parent = target
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .canonicalize()?;
+        let destination = parent.join(name);
+        let under_assets = |root: &Path| {
+            destination
+                .strip_prefix(root)
+                .ok()
+                .and_then(|path| path.iter().next())
+                .is_some_and(|part| part.eq_ignore_ascii_case("Assets"))
+        };
+        if name.eq_ignore_ascii_case(MANIFEST)
+            || self.location.as_ref().is_some_and(|location| {
+                destination
+                    .as_os_str()
+                    .eq_ignore_ascii_case(location.manifest.as_os_str())
+                    || under_assets(&location.root)
+            })
+            || self
+                .sources
+                .values()
+                .any(|source| under_assets(source.path()))
+        {
+            return Err(StorageError::Invalid(
+                "Choose a destination outside the project manifest and Assets",
+            ));
+        }
+        if destination.try_exists()? {
+            if !fs::symlink_metadata(&destination)?.is_file() {
+                return Err(StorageError::UnsafePath(destination));
+            }
+            if !replace {
+                return Err(StorageError::NeedsReplacement);
+            }
+        }
+        Ok(destination)
+    }
+
     pub fn open(path: &Path) -> Result<(Self, Project)> {
         let manifest = if path.is_dir() {
             path.join(MANIFEST)

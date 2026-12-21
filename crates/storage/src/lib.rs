@@ -1,9 +1,13 @@
 //! Portable projects and bounded offline WAV export, run by the desktop file worker.
 mod assets;
+mod export;
 mod project;
+mod wave;
 
 pub use assets::{DependencyIssue, DependencyReport};
+pub use export::{ExportConsent, ExportOptions, ExportReport};
 pub use project::{MANIFEST, ProjectFiles};
+pub use wave::WaveFormat;
 
 use std::path::PathBuf;
 use thiserror::Error;
@@ -28,6 +32,16 @@ pub enum StorageError {
     Invalid(&'static str),
     #[error("Cancelled")]
     Cancelled,
+    #[error("Confirm replacement of the existing WAV file")]
+    NeedsReplacement,
+    #[error("The Master mix is silent")]
+    Silent,
+    #[error("The Master exceeds 0 dBFS. Unnormalized PCM would clip")]
+    Clipping(f32),
+    #[error("The requested export exceeds the RIFF size limit")]
+    TooLarge,
+    #[error("Resolve missing or incompatible dependencies before exporting")]
+    Unresolved(Vec<DependencyIssue>),
 }
 
 type Result<T> = std::result::Result<T, StorageError>;

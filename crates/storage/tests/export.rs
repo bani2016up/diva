@@ -1,0 +1,507 @@
+use diva_domain::*;
+use diva_storage::*;
+use std::fs;
+use std::path::Path;
+use tempfile::tempdir;
+
+struct Phrase {
+    files: ProjectFiles,
+    project: Project,
+    instrument: Id,
+}
+
+fn phrase() -> Phrase {
+    let src = tempdir().unwrap();
+    let bank = src.path().join("Hit.sfz");
+    fs::write(&bank, "<region> key=60 sample=Hit.wav").unwrap();
+    let recording = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    fs::copy(recording, src.path().join("Hit.wav")).unwrap();
+    let mut files = ProjectFiles::scratch();
+    let (patch, assets) = files.collect(&bank, "Kit", "1").unwrap();
+    drop(src);
+    let mut p = Project::new("Delivery");
+    p.bpm = 120.;
+    p.length = Time::bars(3);
+    p.loop_range = LoopRange {
+        enabled: false,
+        start: Time::ZERO,
+        end: Time::bars(2),
+    };
+    let osc = Node::new(NodeKind::Oscillator, "Hits", 0., 0.);
+    let mut hit = Node::new(NodeKind::Instrument, "Sample", 0., 0.);
+    hit.patch = Some(patch);
+    hit.controls.insert(Param::Attack, 0.);
+    hit.controls.insert(Param::Pan, -100.);
+    p.assets = assets;
+    let mut pattern = Pattern::new("Hit", Time::ONE);
+    pattern
+        .notes
+        .push(Note::new(60, Time::ZERO, Time::new(1, 8), 127));
+    for bar in [0, 2] {
+        p.placements
+            .push(Placement::new(osc.id, &pattern, Time::bars(bar)));
+    }
+    p.patterns.push(pattern);
+    p.connections.extend([
+        Connection::new(&osc, Port::Out, &hit, 0),
+        Connection::new(&hit, Port::Out, p.master(), 0),
+    ]);
+    let instrument = hit.id;
+    p.nodes.extend([osc, hit]);
+    p.validate().unwrap();
+    Phrase {
+        files,
+        project: p,
+        instrument,
+    }
+}
+
+fn two_bars(project: &Project) -> ExportOptions {
+    ExportOptions {
+        start: Time::ZERO,
+        end: Time::bars(2),
+        ..ExportOptions::defaults(project, &[])
+    }
+}
+
+fn word(data: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes(data[offset..offset + 2].try_into().unwrap())
+}
+
+fn dword(data: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
+}
+
+fn payload(data: &[u8]) -> &[u8] {
+    assert_eq!(&data[0..4], b"RIFF");
+    assert_eq!(dword(data, 4) as usize, data.len() - 8);
+    assert_eq!(&data[8..16], b"WAVEfmt ");
+    assert_eq!(word(data, 22), 2);
+    let mut index = 12;
+    while &data[index..index + 4] != b"data" {
+        index += 8 + dword(data, index + 4) as usize;
+    }
+    assert_eq!(dword(data, index + 4) as usize, data.len() - index - 8);
+    &data[index + 8..]
+}
+
+fn pcm24(bytes: &[u8]) -> i32 {
+    i32::from_le_bytes([0, bytes[0], bytes[1], bytes[2]]) >> 8
+}
+
+#[test]
+fn defaults_use_selection_including_gaps_then_enabled_loop_then_song() {
+    let mut phrase = phrase();
+    let p = &mut phrase.project;
+    let full = ExportOptions::defaults(p, &[]);
+    assert_eq!((full.start, full.end), (Time::ZERO, p.length));
+    assert_eq!(
+        (full.rate, full.format, full.tail_seconds, full.normalize),
+        (48_000, WaveFormat::Pcm24, 0., false)
+    );
+    p.loop_range.enabled = true;
+    p.loop_range.start = Time::ONE;
+    let looped = ExportOptions::defaults(p, &[]);
+    assert_eq!((looped.start, looped.end), (Time::ONE, Time::bars(2)));
+    let selected = ExportOptions::defaults(p, &[p.placements[1].id, p.placements[0].id]);
+    assert_eq!((selected.start, selected.end), (Time::ZERO, p.length));
+}
+
+#[test]
+fn exported_pcm_and_float_samples_match_the_isolated_renderer_at_both_rates() {
+    let Phrase { files, project, .. } = phrase();
+    let dir = tempdir().unwrap();
+    let dependencies = files.check(&project);
+    for (rate, format, bits) in [
+        (48_000, WaveFormat::Pcm24, 24),
+        (44_100, WaveFormat::Pcm16, 16),
+        (48_000, WaveFormat::Float32, 32),
+    ] {
+        let target = dir.path().join(format!("{bits}.wav"));
+        let options = ExportOptions {
+            rate,
+            format,
+            ..two_bars(&project)
+        };
+        let mut last = 0.;
+        let report = files
+            .export(
+                &project,
+                &target,
+                &options,
+                ExportConsent::default(),
+                |progress| {
+                    assert!(progress >= last && progress <= 1.);
+                    last = progress;
+                    true
+                },
+            )
+            .unwrap();
+        assert_eq!(last, 1.);
+        assert_eq!(report.frames, 4 * u64::from(rate));
+        assert_eq!(report.gain, 1.);
+        let data = fs::read(&target).unwrap();
+        let samples = payload(&data);
+        assert_eq!(word(&data, 20), if bits == 32 { 3 } else { 1 });
+        assert_eq!(word(&data, 34), bits);
+        assert_eq!(dword(&data, 24), rate);
+        assert_eq!(dword(&data, 28), rate * u32::from(bits / 4));
+        assert_eq!(word(&data, 32), bits / 4);
+        assert_eq!(samples.len(), report.frames as usize * (bits as usize / 4));
+        let mut expected = diva_engine::Offline::new(
+            &project,
+            &dependencies.paths,
+            rate,
+            Time::ZERO,
+            Time::bars(2),
+            0.,
+        )
+        .unwrap();
+        let mut original = vec![[0f32; 2]; report.frames as usize];
+        assert_eq!(expected.read(&mut original).unwrap(), original.len());
+        assert_eq!(expected.peak(), report.peak);
+        assert!(original[..1000].iter().any(|frame| frame[0].abs() > 0.001));
+        assert!(original.iter().all(|frame| frame[1].abs() < 1e-5));
+        for (&value, bytes) in original
+            .iter()
+            .flatten()
+            .zip(samples.chunks_exact(bits as usize / 8))
+        {
+            match format {
+                WaveFormat::Pcm16 => assert_eq!(
+                    i16::from_le_bytes(bytes.try_into().unwrap()),
+                    (value * 32768.).round() as i16
+                ),
+                WaveFormat::Pcm24 => assert_eq!(pcm24(bytes), (value * 8_388_608.).round() as i32),
+                WaveFormat::Float32 => {
+                    assert_eq!(f32::from_le_bytes(bytes.try_into().unwrap()), value)
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn exclusive_export_boundary_omits_next_attack_but_keeps_delay_in_the_tail() {
+    let Phrase {
+        files,
+        mut project,
+        instrument,
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("Tail.wav");
+    let options = ExportOptions {
+        tail_seconds: 0.5,
+        ..two_bars(&project)
+    };
+    let report = files
+        .export(
+            &project,
+            &target,
+            &options,
+            ExportConsent::default(),
+            |_| true,
+        )
+        .unwrap();
+    assert_eq!(report.frames, 216_000);
+    let raw = fs::read(&target).unwrap();
+    assert!(payload(&raw)[192_000 * 6..].iter().all(|&b| b == 0));
+    let mut delay = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    delay.controls.insert(Param::Time, 180.);
+    delay.controls.insert(Param::Feedback, 0.);
+    project.connections.pop();
+    project.connections.push(Connection::new(
+        project.node(instrument).unwrap(),
+        Port::Out,
+        &delay,
+        0,
+    ));
+    project
+        .connections
+        .push(Connection::new(&delay, Port::Out, project.master(), 0));
+    project.nodes.push(delay);
+    project.patterns[0]
+        .notes
+        .push(Note::new(60, Time::new(63, 64), Time::new(1, 64), 127));
+    let mut middle = Placement::new(project.nodes[1].id, &project.patterns[0], Time::ONE);
+    middle.id = Id::new();
+    project.placements.push(middle);
+    let consent = ExportConsent {
+        replace: true,
+        ..Default::default()
+    };
+    files
+        .export(&project, &target, &options, consent, |_| true)
+        .unwrap();
+    let raw = fs::read(&target).unwrap();
+    let tail = &payload(&raw)[192_000 * 6..];
+    assert!(
+        tail[7100 * 6..7700 * 6]
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .any(|frame| pcm24(frame).abs() > 10_000)
+    );
+}
+
+#[test]
+fn clipping_warns_before_replacement_float_preserves_overs_and_normalization_uses_one_gain() {
+    let Phrase {
+        files, mut project, ..
+    } = phrase();
+    let root = tempdir().unwrap();
+    let target = root.path().join("Loud.wav");
+    fs::write(&target, b"keep").unwrap();
+    project.nodes[0].controls.insert(Param::Volume, 6.);
+    project.nodes[2].controls.insert(Param::Volume, 6.);
+    project.connections[1].controls.insert(Param::Send, 12.);
+    let mut options = two_bars(&project);
+    let mut consent = ExportConsent::default();
+    assert!(matches!(
+        files.export(&project, &target, &options, consent, |_| true),
+        Err(StorageError::NeedsReplacement)
+    ));
+    consent.replace = true;
+    let Err(StorageError::Clipping(peak)) =
+        files.export(&project, &target, &options, consent, |_| true)
+    else {
+        panic!("expected clipping confirmation");
+    };
+    assert!(peak > 1.);
+    assert_eq!(fs::read(&target).unwrap(), b"keep");
+    consent.clipping = true;
+    files
+        .export(&project, &target, &options, consent, |_| true)
+        .unwrap();
+    let bytes = fs::read(&target).unwrap();
+    assert!(
+        payload(&bytes)
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .any(|b| matches!(pcm24(b), -8_388_608 | 8_388_607))
+    );
+    options.format = WaveFormat::Float32;
+    consent.clipping = false;
+    let loud = files
+        .export(&project, &target, &options, consent, |_| true)
+        .unwrap();
+    let data = fs::read(&target).unwrap();
+    let before: Vec<_> = payload(&data)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&b| f32::from_le_bytes(b))
+        .collect();
+    assert_eq!(
+        loud.peak,
+        before.iter().copied().map(f32::abs).fold(0., f32::max)
+    );
+    assert!(loud.peak > 1.);
+    options.normalize = true;
+    let normalized = files
+        .export(&project, &target, &options, consent, |_| true)
+        .unwrap();
+    assert!((normalized.peak * normalized.gain - 10f32.powf(-0.05)).abs() < 1e-6);
+    let data = fs::read(&target).unwrap();
+    for (expected, &encoded) in before
+        .into_iter()
+        .zip(payload(&data).as_chunks::<4>().0.iter())
+    {
+        assert!((expected * normalized.gain - f32::from_le_bytes(encoded)).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn silence_requires_consent_and_cancellation_does_not_replace_the_destination() {
+    let Phrase { files, project, .. } = phrase();
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("Output.wav");
+    fs::write(&target, b"prior audio").unwrap();
+    let mut consent = ExportConsent {
+        replace: true,
+        ..Default::default()
+    };
+    let mut options = ExportOptions {
+        normalize: true,
+        ..two_bars(&project)
+    };
+    for stop in [0., 0.35, 0.97] {
+        assert!(matches!(
+            files.export(&project, &target, &options, consent, |v| v < stop),
+            Err(StorageError::Cancelled)
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"prior audio");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+    options.start = Time::ONE;
+    assert!(matches!(
+        files.export(&project, &target, &options, consent, |_| true),
+        Err(StorageError::Silent)
+    ));
+    assert_eq!(fs::read(&target).unwrap(), b"prior audio");
+    consent.silence = true;
+    let silent = files
+        .export(&project, &target, &options, consent, |_| true)
+        .unwrap();
+    assert_eq!((silent.gain, silent.peak), (1., 0.));
+    assert!(payload(&fs::read(&target).unwrap()).iter().all(|&b| b == 0));
+}
+
+#[test]
+fn invalid_bounds_rates_sizes_or_dependencies_are_rejected_before_render_or_publication() {
+    let Phrase {
+        files, mut project, ..
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("Invalid.wav");
+    let base = two_bars(&project);
+    for options in [
+        ExportOptions {
+            end: Time::ZERO,
+            ..base
+        },
+        ExportOptions {
+            start: Time::bars(-1),
+            ..base
+        },
+        ExportOptions {
+            end: Time::bars(4),
+            ..base
+        },
+        ExportOptions {
+            start: Time::bars(3),
+            ..base
+        },
+        ExportOptions {
+            rate: 96_000,
+            ..base
+        },
+        ExportOptions {
+            tail_seconds: f64::NAN,
+            ..base
+        },
+        ExportOptions {
+            tail_seconds: -1.,
+            ..base
+        },
+        ExportOptions {
+            tail_seconds: 30.001,
+            ..base
+        },
+    ] {
+        assert!(
+            files
+                .export(
+                    &project,
+                    &target,
+                    &options,
+                    ExportConsent::default(),
+                    |_| true
+                )
+                .is_err()
+        );
+    }
+    project.length = Time::bars(10_000_000);
+    let huge = ExportOptions::defaults(&project, &[]);
+    assert!(matches!(
+        files.export(
+            &project,
+            &target,
+            &huge,
+            ExportConsent::default(),
+            |_| panic!("rendered oversized RIFF")
+        ),
+        Err(StorageError::TooLarge)
+    ));
+    project.requirements.push(Requirement {
+        kind: "VST3".into(),
+        vendor: "Vendor".into(),
+        product_id: "123".into(),
+        name: "Missing".into(),
+        version: "1".into(),
+        nodes: vec![project.nodes[2].id],
+        state: None,
+    });
+    assert!(matches!(
+        files.export(&project, &target, &base, ExportConsent::default(), |_| true),
+        Err(StorageError::Unresolved(_))
+    ));
+    assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn export_never_replaces_the_project_manifest_or_collected_sample() {
+    let Phrase {
+        mut files, project, ..
+    } = phrase();
+    let parent = tempdir().unwrap();
+    files.save_as(&project, parent.path(), "Safe").unwrap();
+    let root = files.root().unwrap();
+    let options = two_bars(&project);
+    let consent = ExportConsent {
+        replace: true,
+        ..Default::default()
+    };
+    let asset = project
+        .assets
+        .iter()
+        .find(|a| a.kind == AssetKind::Sample)
+        .unwrap();
+    for path in [root.join("project.diva.json"), root.join(&asset.path)] {
+        let original = fs::read(&path).unwrap();
+        assert!(
+            files
+                .export(&project, &path, &options, consent, |_| true)
+                .is_err()
+        );
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
+}
+
+#[test]
+fn staged_files_are_protected_from_export() {
+    let Phrase {
+        files,
+        project,
+        instrument,
+    } = phrase();
+    let options = two_bars(&project);
+    let consent = ExportConsent {
+        replace: true,
+        ..Default::default()
+    };
+    let staged = files.check(&project).paths[&instrument].clone();
+    let staged_bytes = fs::read(&staged).unwrap();
+    assert!(
+        files
+            .export(&project, &staged, &options, consent, |_| true)
+            .is_err()
+    );
+    assert_eq!(fs::read(staged).unwrap(), staged_bytes);
+}
+
+#[test]
+fn case_aliases_of_the_project_are_protected_from_export() {
+    let Phrase {
+        mut files, project, ..
+    } = phrase();
+    let options = two_bars(&project);
+    let consent = ExportConsent {
+        replace: true,
+        ..Default::default()
+    };
+    let parent = tempdir().unwrap();
+    files.save_as(&project, parent.path(), "Current").unwrap();
+    let manifest = files.root().unwrap().join("PROJECT.DIVA.JSON");
+    if manifest.exists() {
+        let expected = fs::read(&manifest).unwrap();
+        assert!(
+            files
+                .export(&project, &manifest, &options, consent, |_| true)
+                .is_err()
+        );
+        assert_eq!(fs::read(manifest).unwrap(), expected);
+    }
+}
