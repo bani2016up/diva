@@ -1,6 +1,6 @@
 //! Node creation and menus use project identities and world positions.
 
-use super::{Geometry, Layout, Rect};
+use super::{Geometry, Layout, Rect, insert::Insertion};
 use crate::{Workspace, menu::Menu, ui::*};
 use diva_domain::{Command, Effect, Id, Node, NodeKind, Pattern, Placement, Project, Time};
 use rune::{El, TextStyle, Tx, el};
@@ -27,8 +27,7 @@ const TYPES: [(&str, &str, NodeKind); 11] = [
     ("blender", "Blender", NodeKind::Blender),
 ];
 
-pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
-    let count = project.nodes.iter().filter(|n| n.kind == kind).count();
+fn named_node(project: &Project, kind: NodeKind, base: &str) -> Node {
     let mut name = base.to_owned();
     for serial in 2.. {
         if project.nodes.iter().all(|n| n.name != name) {
@@ -36,7 +35,12 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
         }
         name = format!("{base} {serial}");
     }
-    let mut node = Node::new(kind, name, 0., 0.);
+    Node::new(kind, name, 0., 0.)
+}
+
+pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
+    let count = project.nodes.iter().filter(|n| n.kind == kind).count();
+    let mut node = named_node(project, kind, base);
     let geometry = Geometry::new(project);
     let mut rect = Rect::node(&node, 0);
     rect.x = match kind {
@@ -69,8 +73,15 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
 }
 
 impl Workspace {
-    fn add_node(&mut self, kind: NodeKind, title: &str) {
-        let node = new_node(self.project(), kind, title);
+    fn add_node(&mut self, kind: NodeKind, title: &str, at: Option<Insertion>) {
+        let node = match at {
+            Some(target) => target.place(
+                named_node(self.project(), kind, title),
+                self.project(),
+                &self.canvas,
+            ),
+            None => new_node(self.project(), kind, title),
+        };
         let edit = if kind == NodeKind::Oscillator {
             let pattern = Pattern::new(self.project().next_pattern_name(), Time::ONE);
             let placement = Placement::new(node.id, &pattern, Time::ZERO);
@@ -83,22 +94,30 @@ impl Workspace {
             Command::AddNode(node)
         };
         if self.apply(edit) {
-            self.canvas.fit();
+            if at.is_some() {
+                self.canvas.manual = Some(self.canvas.camera());
+            } else {
+                self.canvas.fit();
+            }
             self.canvas.pan_tool = false;
             self.selected.clear();
             self.canvas.members.clear();
-            if kind == NodeKind::Oscillator {
+            if kind == NodeKind::Oscillator && at.is_none() {
                 self.dock.folded = false;
             }
         }
     }
 
-    fn add_menu(&mut self, tx: &mut Tx) {
+    pub(super) fn add_menu(&mut self, point: Option<[f32; 2]>, tx: &mut Tx) {
         let mut menu = Menu::new("Add node");
+        let target = point.map(|point| Insertion::new(point, &self.canvas));
         for (key, title, kind) in TYPES {
             menu = menu.item(format!("add-{key}"), title, false, move |s, _| {
-                s.add_node(kind, title)
+                s.add_node(kind, title, target)
             });
+        }
+        if let Some(point) = point {
+            menu = menu.on_canvas(point);
         }
         menu.show(self, tx);
     }
@@ -127,14 +146,14 @@ impl Workspace {
 
     pub fn node_controls(&self, mut bar: El) -> El {
         bar = bar.child(
-            button("add", "Add node")
+            button("add", "Add node (Shift+A)")
                 .absolute(156., 6.)
                 .size(112., 28.)
                 .fill(rgb(RAISED))
                 .child(icon(PLUS, 16., rgb(TEXT)).absolute(7., 6.))
                 .child(label("Add node").absolute(30., 6.))
                 .child(icon(DOWN, 12., rgb(MUTED)).absolute(94., 8.))
-                .on_press(Self::add_menu),
+                .on_press(|s: &mut Workspace, tx: &mut Tx| s.add_menu(None, tx)),
         );
         if self.canvas.members.len() >= 2 {
             return bar.child(self.group_control());
@@ -158,7 +177,7 @@ impl Workspace {
                     .child(label("Add Instrument").color(rgb(ACCENT)))
                     .on_press(|s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
-                        s.add_node(NodeKind::Instrument, "Instrument");
+                        s.add_node(NodeKind::Instrument, "Instrument", None);
                     }),
             );
         }
@@ -191,7 +210,7 @@ impl Workspace {
                         .child(label("Add Oscillator").color(rgb(WELL)))
                         .on_press(|s: &mut Workspace, tx: &mut Tx| {
                             tx.instant();
-                            s.add_node(NodeKind::Oscillator, "Oscillator");
+                            s.add_node(NodeKind::Oscillator, "Oscillator", None);
                         }),
                 ),
         )

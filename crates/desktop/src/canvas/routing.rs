@@ -22,6 +22,12 @@ pub(super) struct Routing {
     inspected: Option<Id>,
 }
 
+impl Routing {
+    pub(super) fn connecting(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Contact {
     node: Id,
@@ -35,6 +41,12 @@ struct Contact {
 }
 
 impl Contact {
+    fn contains(self, point: Point, camera: Camera) -> bool {
+        let [x, y] = camera.screen(self.point);
+        let [w, h] = self.dimensions(camera);
+        (x - point[0]).abs() <= w / 2. && (y - point[1]).abs() <= h / 2.
+    }
+
     fn dimensions(self, camera: Camera) -> Point {
         let size = (camera.zoom * 17.).max(22.);
         // Keep the center of a distant editor clear of the expanded sockets.
@@ -188,6 +200,19 @@ pub(super) struct Routes {
 }
 
 impl Routes {
+    fn wire_at(&self, point: Point) -> Option<Id> {
+        self.wires
+            .iter()
+            .map(|(id, wire, _)| (*id, wire.distance(point)))
+            .filter(|(_, d)| *d < 7.)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+
+    pub(super) fn contains(&self, point: Point, camera: Camera) -> bool {
+        self.contacts.iter().any(|c| c.contains(point, camera)) || self.wire_at(point).is_some()
+    }
+
     pub fn new(project: &Project, geometry: &Geometry, camera: Camera) -> Self {
         let contacts = contacts(project, geometry);
         let wires = project
@@ -300,13 +325,7 @@ impl Workspace {
     pub(super) fn select_route(&mut self, point: Point) {
         let geometry = Geometry::new(self.project());
         let routes = Routes::new(self.project(), &geometry, self.canvas.camera());
-        let hit = routes
-            .wires
-            .iter()
-            .map(|(id, wire, _)| (*id, wire.distance(point)))
-            .filter(|(_, d)| *d < 7.)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        self.inspect(hit.map(|(id, _)| id));
+        self.inspect(routes.wire_at(point));
     }
 
     pub fn close_route(&mut self, key: &Key) -> bool {
@@ -393,13 +412,9 @@ impl Workspace {
             self.canvas.routing.pointer = None;
             let camera = self.canvas.camera();
             let geometry = Geometry::new(self.project());
-            let hit = contacts(self.project(), &geometry).into_iter().find(|c| {
-                let [x, y] = camera.screen(c.point);
-                let [w, h] = c.dimensions(camera);
-                matches!(c.side, Side::Input(_))
-                    && (x - point[0]).abs() <= w / 2.
-                    && (y - point[1]).abs() <= h / 2.
-            });
+            let hit = contacts(self.project(), &geometry)
+                .into_iter()
+                .find(|c| matches!(c.side, Side::Input(_)) && c.contains(point, camera));
             if let Some(dest) = hit {
                 self.press_contact(dest);
             }

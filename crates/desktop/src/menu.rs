@@ -1,7 +1,7 @@
 //! Transient, screen-sized popovers. Triggers capture IDs, never indices into mutable projects.
 
 use crate::Workspace;
-use crate::layout::Layout;
+use crate::layout::{Layout, TOOLBAR};
 use crate::ui::*;
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row, tok::type_};
 use std::rc::Rc;
@@ -15,11 +15,17 @@ struct Item {
     run: Action,
 }
 
+#[derive(Clone, Copy)]
+enum Anchor {
+    Window([f32; 2]),
+    Canvas([f32; 2]),
+}
+
 pub struct Menu {
     heading: String,
     items: Vec<Item>,
     filter: bool,
-    anchor: Option<[f32; 2]>,
+    anchor: Option<Anchor>,
 }
 
 impl Menu {
@@ -34,6 +40,11 @@ impl Menu {
 
     pub fn searchable(mut self) -> Self {
         self.filter = true;
+        self
+    }
+
+    pub fn on_canvas(mut self, point: [f32; 2]) -> Self {
+        self.anchor = Some(Anchor::Canvas(point));
         self
     }
 
@@ -54,7 +65,11 @@ impl Menu {
     }
 
     pub fn show(mut self, s: &mut Workspace, tx: &mut Tx) {
-        self.anchor = tx.press_point().map(|p| [p.window().x, p.window().y + 14.]);
+        if self.anchor.is_none() {
+            self.anchor = tx
+                .press_point()
+                .map(|p| Anchor::Window([p.window().x, p.window().y + 14.]));
+        }
         tx.instant();
         if self.filter {
             s.input = field("");
@@ -91,15 +106,19 @@ impl Menu {
         let entries: Vec<_> = self.filtered(&s.input.text).collect();
         let width = if self.filter { 300. } else { 260. };
         let chrome = if self.filter { 78. } else { 38. };
-        let height = (chrome + entries.len().max(1) as f32 * 28.).min(layout.height - 24.);
-        let [x, y] = self.anchor.unwrap_or([(layout.width - width) / 2., 64.]);
+        let ([x, y], top, bottom) = match self.anchor {
+            Some(Anchor::Canvas([x, y])) => ([x, TOOLBAR + y], TOOLBAR, layout.transport_y),
+            Some(Anchor::Window(point)) => (point, 0., layout.height),
+            None => ([(layout.width - width) / 2., 64.], 0., layout.height),
+        };
+        let height = (chrome + entries.len().max(1) as f32 * 28.).min(bottom - top - 24.);
         let mut panel = col()
             .key("menu")
             .role("menu")
             .label(&self.heading)
             .absolute(
                 x.clamp(8., layout.width - width - 8.),
-                y.clamp(8., layout.height - height - 8.),
+                y.clamp(top + 8., bottom - height - 8.),
             )
             .size(width, height)
             .padding(5.)
@@ -139,8 +158,11 @@ impl Menu {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .focus_group()
-            .focus_follows();
+            .focus_group();
+        // Moving through the canvas chooser must never create a node.
+        if !matches!(self.anchor, Some(Anchor::Canvas(_))) {
+            list = list.focus_follows();
+        }
         if entries.is_empty() {
             list = list.child(
                 label("No matches")

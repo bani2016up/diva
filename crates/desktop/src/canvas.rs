@@ -3,6 +3,7 @@
 mod geometry;
 mod graph;
 mod groups;
+mod insert;
 mod nodes;
 mod palette;
 mod routing;
@@ -65,6 +66,7 @@ pub struct Canvas {
     pub manual: Option<Camera>,
     previous: Option<Camera>,
     pan_start: Option<Camera>,
+    pointer: Option<[f32; 2]>,
     members: Vec<diva_domain::Id>,
     palette: Option<palette::Palette>,
     routing: routing::Routing,
@@ -203,6 +205,7 @@ impl Canvas {
             .canvas()
             .cursor(pointer)
             .child(grid(layout, self.camera()))
+            .child(insert::background(size))
             .on_wheel(|s: &mut Workspace, e, tx| {
                 tx.instant();
                 if e.mods.cmd {

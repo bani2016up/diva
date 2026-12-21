@@ -42,6 +42,7 @@ struct Workspace {
     dock: Dock,
     timeline: timeline::Timeline,
     canvas: canvas::Canvas,
+    pointer_held: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl Default for Workspace {
@@ -56,7 +57,9 @@ impl Workspace {
         let files = std::mem::take(&mut self.files);
         let audio = self.audio.take();
         let output = std::mem::take(&mut self.output);
+        let pointer_held = self.pointer_held.clone();
         *self = Self::for_project(project);
+        self.pointer_held = pointer_held;
         self.files = files;
         self.audio = audio;
         self.output = output;
@@ -106,6 +109,7 @@ impl Workspace {
             dock: Dock::default(),
             timeline: timeline::Timeline::default(),
             canvas: canvas::Canvas::default(),
+            pointer_held: Default::default(),
         }
     }
 }
@@ -159,7 +163,12 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(overlay) = s.file_overlay(layout) {
         surface = surface.child(overlay);
     }
-    surface
+    surface.on_hover_change(|s: &mut Workspace, inside, tx| {
+        if !inside {
+            s.pointer_held.set(false);
+        }
+        tx.live_only();
+    })
 }
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -199,7 +208,7 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
-    if s.close_route(&event.key) || s.group_key(event, tx) {
+    if s.close_route(&event.key) || s.group_key(event, tx) || s.add_node_key(event, tx) {
         return true;
     }
     if s.placement_key(event) {
@@ -216,11 +225,25 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     s.canvas.shortcut(&event.key)
 }
 
+#[cfg(test)]
 fn application() -> App<Workspace> {
+    application_for(Workspace::default())
+}
+
+fn application_for(workspace: Workspace) -> App<Workspace> {
+    // Key handlers do not receive Rune's pointer state. Observe the window
+    // without taking capture from any control. Losing hover also ends a cancel.
+    let held = workspace.pointer_held.clone();
     App::new(AppSpec {
         min_size: Some((960., 520.)),
         poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
+    })
+    .with_state(workspace)
+    .on_window_pointer(move |e| match e.kind() {
+        rune::WindowPointerKind::Down => held.set(true),
+        rune::WindowPointerKind::Up => held.set(false),
+        _ => {}
     })
     .chrome(rune::Chrome {
         full_size_content: false,
@@ -240,5 +263,5 @@ fn main() {
     if !rune::is_headless() {
         workspace.initialize_output();
     }
-    files::file_app(application().with_state(workspace)).run();
+    files::file_app(application_for(workspace)).run();
 }
