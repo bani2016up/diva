@@ -1,18 +1,23 @@
 #![forbid(unsafe_code)]
 
 mod canvas;
+mod editor;
 mod layout;
 mod menu;
 #[cfg(test)]
 mod tests;
+mod transport;
 mod ui;
 
-use diva_domain::Project;
+use diva_domain::{Id, Project, Session};
 use layout::{Dock, Layout};
 use rune::{App, AppSpec, Color, Cx, El, KeyEvent, Tx, el};
 
 struct Workspace {
-    project: Project,
+    session: Session,
+    selected: Vec<Id>,
+    notice: Option<String>,
+    transport: transport::Transport,
     menu: Option<menu::Menu>,
     input: rune::TextEdit,
     dock: Dock,
@@ -28,15 +33,15 @@ impl Default for Workspace {
 impl Workspace {
     fn for_project(project: Project) -> Self {
         Self {
-            project,
+            session: Session::new(project).expect("new or validated project"),
+            selected: vec![],
+            notice: None,
+            transport: transport::Transport::default(),
             menu: None,
             input: ui::field(""),
             dock: Dock::default(),
             canvas: canvas::Canvas::default(),
         }
-    }
-    fn project(&self) -> &Project {
-        &self.project
     }
 }
 
@@ -47,10 +52,33 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .h_full()
         .fill(Color::BLACK)
         .child(s.canvas.view(s, layout))
-        .child(s.canvas.toolbar(layout))
-        .child(layout.transport())
+        .child(s.history_controls(s.canvas.toolbar(layout)))
+        .child(s.transport_bar(layout))
         .child(layout.timeline(s.dock))
         .child(layout.resize_handle());
+    if let Some(message) = &s.notice {
+        let width = (layout.width - 32.).min(700.);
+        surface = surface.child(
+            el().key("notice")
+                .role("alert")
+                .absolute((layout.width - width) / 2., layout.transport_y - 56.)
+                .size(width, 38.)
+                .fill(ui::rgb(ui::BAR))
+                .border(1., ui::rgb(ui::ACCENT))
+                .radius(4.)
+                .child(
+                    ui::label(message)
+                        .absolute(12., 11.)
+                        .w(width - 58.)
+                        .help(message),
+                )
+                .child(
+                    ui::tool("dismiss-notice", "Dismiss", ui::CLOSE, false)
+                        .absolute(width - 38., 4.)
+                        .on_press(|s: &mut Workspace| s.notice = None),
+                ),
+        );
+    }
     if let Some(menu) = &s.menu {
         surface = surface.child(menu.view(s, layout));
     }
@@ -61,10 +89,17 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.menu.is_some() {
         return s.menu_key(event, tx);
     }
+    if s.transport_key(event, tx) {
+        return true;
+    }
     if tx.text_focused() {
         return false;
     }
     tx.instant();
+    if event.is_command('z') {
+        s.history(event.mods.shift);
+        return true;
+    }
     if event.is_command('f') {
         s.search(tx);
         return true;

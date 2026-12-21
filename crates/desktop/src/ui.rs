@@ -67,7 +67,7 @@ pub const DOWN: &str = "M6 9l6 6 6-6";
 
 pub fn icon(path: &'static str, size: f32, color: Color) -> El {
     let mut shape = Shape::new();
-    if path == POINTER {
+    if matches!(path, POINTER | START) {
         shape = shape.fill_svg(path, color);
     }
     shape = shape.stroke_svg(path, 1.8, LineCap::Round, color);
@@ -102,3 +102,25 @@ pub fn field(value: impl Into<String>) -> rune::TextEdit {
     field.set_single_line(true);
     field
 }
+
+pub const FOLLOW: &str = "M13 3v18M3 12h7m-3-3 3 3-3 3m10-6 4 3-4 3";
+pub const START: &str = "M5 5v14M19 5L8.5 12 19 19Z";
+pub const CLOSE: &str = "M6 6l12 12M6 18L18 6";
+
+pub const UNDO: &str = "M10 5 4 11l6 6M4 11h10q6 0 6 6v2";
+pub const REDO: &str = "M14 5l6 6-6 6m6-6H10q-6 0-6 6v2";
+pub const METRONOME: &str = "M4 20h16L15 4H9L4 20Zm8-4 8-12m-5 4 3 2M8 16h8";
+pub const SCALE: &str = "M9 17V6l11-3v11M9 10l11-3M9 17a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0M20 14a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0";
+pub const LOOP: &str =
+    "M16 2l3 3-3 3M19 5H7a4 4 0 0 0-4 4v3M8 22l-3-3 3-3M5 19h12a4 4 0 0 0 4-4v-3";
+pub fn dropdown(key: impl Into<String>, title: &str, value: impl Into<String>, width: f32) -> El {
+    button(key, title)
+        .size(width, 28.)
+        .fill(rgb(WELL))
+        .child(label(value).absolute(7., 6.).w(width - 21.))
+        .child(icon(DOWN, 12., rgb(MUTED)).absolute(width - 15., 8.))
+}
+
+pub const PITCHES: [&str; 12] = [
+    "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+];
