@@ -1,12 +1,79 @@
 # Diva
 
-Diva is a concept for a native digital audio workstation. Connect nodes on a free canvas to build a sound. Use the timeline to place patterns and change node parameters over the song. Follow a connection to see what happened to the signal.
+Diva is a native macOS digital audio workstation for writing music with MIDI patterns and local SFZ Instruments.
+Connect nodes on a free canvas, arrange patterns on a timeline and follow the signal to Master.
+Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback and stereo WAV export use the same Diva renderer.
 
-![Diva desktop mockup showing three color-coded instrument branches feeding Master above a 32-bar timeline](mockup/workspace.png)
+![Night Drive playing at bar 13 in the native Rune editor](docs/screenshots/night-drive.png)
+
+## Open Diva
+
+Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starter sounds](docs/playing-sounds.md).
+The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
+Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
+
+1. Press **Space** to hear Night Drive. Click the **Chords** header to enter the piano roll. Click a key to audition it.
+2. Select the **Bridge** placement at bar 28. Press **⌘L** to loop it. **Follow playback** advances the piano roll through the four source bars.
+3. Try **⌘Z** and **⇧⌘Z** after editing notes and moving placements. The same history covers the canvas, patterns, timeline and mix.
+4. Choose **Project → Save As…** to keep an example in a folder of your own. For a new composition, use **Project → New Project…**.
+5. To move a project, copy its whole folder. To share the music, choose **Project → Export WAV…**.
+
+For a fuller arrangement, choose **First Light** from the Project menu.
+Its [32 bars](docs/verification/library.md) layer piano, nylon guitar, hang, strings, bass and two percussion parts.
+The local delivery includes both editable song folders and their 48 kHz stereo WAVs in `dist/Examples`.
+
+| [Edit a chord](docs/screenshots/piano.png) | [Pick a local sound](docs/screenshots/sounds.png) | [Trace the shared effects](docs/screenshots/effects.png) |
+| --- | --- | --- |
+| ![Native piano roll](docs/screenshots/piano.png) | ![Instrument bank selector](docs/screenshots/sounds.png) | ![Air and Space in Rune](docs/screenshots/effects.png) |
+
+## Build from source
+
+Use the macOS Command Line Tools, CMake, Python 3 and a Rust toolchain supporting edition 2024.
+The [tested toolchain](docs/verification/engine.md#native-dependencies) uses Rust 1.100.1.
+The first build needs network access to fetch pinned sources. Run these commands from the repository root.
+
+```sh
+scripts/package-macos.sh
+open dist/Diva.app
+```
+
+For a development run, prepare sfizz once with `crates/engine/prepare-sfizz.sh` and use `cargo run -p diva-desktop`.
+The [native decision record](docs/native-decisions.md) explains the choices made when the reference behavior differed or left an implementation open.
+
+## Verify the build
+
+The [verification map](docs/verification/acceptance.md) follows the delivery gates from the first two-bar phrase to a portable arrangement.
+
+```sh
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+scripts/test-package-macos.sh
+```
+
+To generate both portable examples and their stereo WAVs, choose a fresh destination.
+
+```sh
+cargo run --locked -p diva-library --example render_songs -- target/Examples
+```
+
+Generated files under `target` are disposable build outputs. Save your changes outside that directory.
+
+| What the check covers | Evidence |
+| --- | --- |
+| Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
+| Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
+| Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
+| Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
+| Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
+| Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |
 
 ## Try the desktop mockup
 
-Download [the standalone HTML file](mockup/index.html) and open it locally in a desktop browser. It works offline without a build or server. Playback and WAV export use a browser demo synth. Meters and spectra are illustrative. Save before reloading. The native engine has yet to be built.
+Open [the standalone HTML study](mockup/index.html) in a desktop browser to compare the original interaction design.
+It uses a demo synth, illustrative meters and a separate file format. Save before reloading.
+
+![Desktop mockup with three instrument branches and a 32-bar timeline](mockup/workspace.png)
 
 - Use **Project** to create, open or save a song. Use **⌘Z** and **⇧⌘Z** across editors.
 - Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
@@ -54,9 +121,7 @@ flowchart LR
     M --> H["Headphones"]
 ```
 
-**Status** · Product definition and design exploration. The first native version will target macOS and use Rust with [Rune](https://github.com/anomalyco/rune) for the GUI. Diva will compile the graph into a render plan for its own audio engine.
-
-## Start here
+## Product contracts
 
 Read the [V1 decision index](docs/decisions.md#source-of-truth) first. It assigns one document to each contract. The mock illustrates the design and has [specific limits](docs/workspace.md#project-menu-and-mock-limits).
 
@@ -73,6 +138,7 @@ Read the [V1 decision index](docs/decisions.md#source-of-truth) first. It assign
 | Which decisions and experiments come first? | [Decisions and evidence](docs/decisions.md) |
 | How could work be split, verified and integrated? | [Delivery and acceptance](docs/delivery.md) |
 
-The [delivery gates](docs/delivery.md#candidate-work-packages) separate the first integrated phrase from a finished V1 song. Native platform trials, musician review and contract verification still require evidence.
+The [delivery gates](docs/delivery.md#candidate-work-packages) separate the first integrated phrase from a finished V1 song.
+See the [evidence boundaries](docs/native-decisions.md#evidence-boundaries) for the hardware and listening checks still open.
 
 English is the project language for code, documentation, tests, design copy, commits, issues and pull requests.
