@@ -32,7 +32,7 @@ unsafe impl GlobalAlloc for DetectHeap {
 #[global_allocator]
 static HEAP: DetectHeap = DetectHeap;
 
-fn no_heap(f: impl FnOnce()) {
+pub(crate) fn no_heap(f: impl FnOnce()) {
     OBSERVE.set(Some(0));
     f();
     assert_eq!(

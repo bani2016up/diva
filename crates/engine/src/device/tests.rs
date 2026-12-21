@@ -1,0 +1,263 @@
+use super::*;
+use crate::{fixtures::*, live_tests::no_heap};
+use diva_domain::{Project, Time};
+use tempfile::tempdir;
+
+struct Fake {
+    connected: Vec<Endpoint>,
+    default: Option<String>,
+    fail: bool,
+    opened: Vec<String>,
+}
+
+fn endpoint(id: &str, channels: u16, rate: u32, format: SampleFormat) -> Endpoint {
+    Endpoint {
+        id: id.into(),
+        name: format!("{id} output"),
+        rate,
+        formats: vec![Format {
+            channels,
+            rates: 44_100..=48_000,
+            buffers: Some(64..=512),
+            format,
+        }],
+    }
+}
+impl Fake {
+    fn new() -> Self {
+        Self {
+            connected: vec![
+                endpoint("Mac", 2, 44_100, SampleFormat::F32),
+                endpoint("USB", 4, 48_000, SampleFormat::I16),
+            ],
+            default: Some("Mac".into()),
+            fail: false,
+            opened: Vec::new(),
+        }
+    }
+}
+impl Backend for Fake {
+    type Stream = Output;
+    fn resolve(&mut self, choice: Option<&str>) -> Result<Endpoint, EngineError> {
+        let target = choice
+            .or(self.default.as_deref())
+            .unwrap_or("System Default");
+        self.connected
+            .iter()
+            .find(|e| e.id == target)
+            .cloned()
+            .ok_or_else(|| missing(choice))
+    }
+    fn open(
+        &mut self,
+        _settings: &DeviceSettings,
+        selected: &Selection,
+        output: Output,
+    ) -> Result<Self::Stream, EngineError> {
+        if self.fail {
+            return Err(EngineError::Device("Interface in use".into()));
+        }
+        self.opened.push(selected.info.id.clone());
+        Ok(output)
+    }
+}
+fn usb() -> DeviceSettings {
+    DeviceSettings {
+        id: Some("USB".into()),
+        first_channel: 2,
+        rate: 48_000,
+        buffer: 128,
+    }
+}
+fn tick(host: &mut Host<Fake>) {
+    let output = &mut host.active.as_mut().unwrap().stream;
+    let mut buffer = vec![0f32; output.channels * 128];
+    output.render(&mut buffer);
+    host.poll();
+}
+
+#[test]
+fn first_launch_uses_system_format_and_follows_changes_until_explicit_selection() {
+    let mut host = Host::new(Fake::new(), DeviceSettings::default());
+    tick(&mut host);
+    let device = host.poll().device.as_ref().unwrap();
+    assert_eq!(
+        (
+            device.id.as_str(),
+            device.rate,
+            device.buffer,
+            device.format.as_str()
+        ),
+        ("Mac", 44_100, 128, "f32")
+    );
+    assert_eq!(device.rates, vec![44_100, 48_000]);
+    host.backend.default = Some("USB".into());
+    host.active
+        .as_mut()
+        .unwrap()
+        .stream
+        .events
+        .notify(ErrorKind::DeviceChanged);
+    assert_eq!(host.poll().device.as_ref().unwrap().id, "USB");
+    host.select(usb()).unwrap();
+    host.backend.default = Some("Mac".into());
+    host.active
+        .as_mut()
+        .unwrap()
+        .stream
+        .events
+        .notify(ErrorKind::DeviceChanged);
+    assert_eq!(host.poll().device.as_ref().unwrap().id, "USB");
+    assert_eq!(host.poll().device.as_ref().unwrap().first_channel, 2);
+}
+
+#[test]
+fn hotplug_never_falls_back_to_speakers_and_reopens_paused_at_the_same_position() {
+    let mut host = Host::new(Fake::new(), usb());
+    let p = Project::new("Playback");
+    host.update(&p, &PatchPaths::new()).unwrap();
+    host.action(Action::Play);
+    tick(&mut host);
+    assert!(host.poll().playing);
+    let position = host.poll().position;
+    let device = host.backend.connected.pop().unwrap();
+    host.active
+        .as_ref()
+        .unwrap()
+        .stream
+        .events
+        .notify(ErrorKind::DeviceNotAvailable);
+    let status = host.poll();
+    assert!(!status.playing);
+    assert!(status.device.is_none());
+    assert!(status.error.as_ref().unwrap().contains("USB"));
+    host.update(&p, &PatchPaths::new()).unwrap();
+    host.action(Action::Play);
+    assert!(!host.poll().playing);
+    host.backend.connected.push(device);
+    host.next_probe = Instant::now();
+    host.poll();
+    tick(&mut host);
+    assert_eq!(host.backend.opened, ["USB", "USB"]);
+    assert!(!host.poll().playing);
+    assert_eq!(host.poll().position, position);
+    host.action(Action::Play);
+    tick(&mut host);
+    assert!(host.poll().playing);
+}
+
+#[test]
+fn failed_configuration_or_open_keeps_previous_audio_and_allows_unsupported_device_startup() {
+    let mut host = Host::new(Fake::new(), DeviceSettings::default());
+    host.update(&Project::new("Safe"), &PatchPaths::new())
+        .unwrap();
+    host.action(Action::Play);
+    tick(&mut host);
+    for invalid in [
+        DeviceSettings {
+            first_channel: u16::MAX,
+            ..usb()
+        },
+        DeviceSettings {
+            rate: 96_000,
+            ..usb()
+        },
+        DeviceSettings {
+            buffer: 1024,
+            ..usb()
+        },
+        DeviceSettings {
+            id: Some("gone".into()),
+            ..usb()
+        },
+    ] {
+        assert!(host.select(invalid).is_err());
+        tick(&mut host);
+        assert!(host.poll().playing);
+        assert_eq!(host.poll().device.as_ref().unwrap().id, "Mac");
+    }
+    host.backend.fail = true;
+    assert!(host.select(usb()).is_err());
+    tick(&mut host);
+    assert!(host.poll().playing);
+    assert_eq!(host.backend.opened, ["Mac"]);
+    let mut absent = Host::new(
+        Fake::new(),
+        DeviceSettings {
+            id: Some("Missing".into()),
+            ..usb()
+        },
+    );
+    absent
+        .update(&Project::new("Editable"), &PatchPaths::new())
+        .unwrap();
+    absent.action(Action::Seek(Time::new(1, 2)));
+    assert_eq!(absent.poll().position, 0.5);
+    assert!(absent.poll().error.as_ref().unwrap().contains("Missing"));
+    assert!(absent.backend.opened.is_empty());
+    absent.clear();
+    assert_eq!(absent.poll().position, 0.);
+}
+
+#[test]
+fn actual_odd_sized_interleaved_buffers_map_only_the_selected_pair_and_report_timing() {
+    let mut host = Host::new(Fake::new(), usb());
+    let temp = tempdir().unwrap();
+    let (mut p, _, inst) = reference();
+    let path = collected(&mut p, inst, temp.path());
+    host.update(&p, &PatchPaths::from([(inst, path)])).unwrap();
+    host.action(Action::Play);
+    let output = &mut host.active.as_mut().unwrap().stream;
+    for size in [64, 127, 128, 256, 1025] {
+        let mut interleaved = vec![i16::MIN; size * 4];
+        no_heap(|| output.render(&mut interleaved));
+        assert!(
+            interleaved
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|c| c[0] == 0 && c[1] == 0)
+        );
+        assert!(
+            interleaved
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|c| c[2].abs() > 500 && (i32::from(c[2]) - 2 * i32::from(c[3])).abs() < 30)
+        );
+    }
+    output.events.notify(ErrorKind::Xrun);
+    let status = host.poll();
+    assert_eq!(status.device.as_ref().unwrap().buffer, 1025);
+    assert_eq!(status.position, 1600. / 96_000.);
+    assert_eq!(status.xruns, 1);
+    let times = host.timings();
+    assert_eq!(
+        times.iter().map(|t| t.frames).collect::<Vec<_>>(),
+        [64, 127, 128, 256, 1025]
+    );
+    assert!(times.iter().all(|t| t.nanos > 0));
+    assert!(host.timings().is_empty());
+}
+
+#[test]
+fn lost_stream_reopens_at_the_new_format_and_waits_for_play() {
+    let mut host = Host::new(Fake::new(), DeviceSettings::default());
+    host.update(&Project::new("Playback"), &PatchPaths::new())
+        .unwrap();
+    host.action(Action::Play);
+    tick(&mut host);
+    host.backend.connected[0].rate = 48_000;
+    host.active
+        .as_ref()
+        .unwrap()
+        .stream
+        .events
+        .notify(ErrorKind::StreamInvalidated);
+    assert!(!host.poll().playing);
+    host.next_probe = Instant::now();
+    host.poll();
+    tick(&mut host);
+    assert_eq!(host.poll().device.as_ref().unwrap().rate, 48_000);
+    assert!(!host.poll().playing);
+}

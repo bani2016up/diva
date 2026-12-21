@@ -4,6 +4,8 @@ pub use analysis::{Analysis, MeterReading};
 mod live;
 pub use live::{AudioStatus, DeviceInfo, DeviceSettings};
 mod clock;
+mod device;
+pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{SplitPreview, splitter_preview};
 mod render;

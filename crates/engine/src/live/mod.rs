@@ -53,6 +53,7 @@ pub struct AudioStatus {
     pub voices: BTreeMap<Id, u32>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,
+    pub xruns: u64,
 }
 
 #[derive(Copy, Clone)]

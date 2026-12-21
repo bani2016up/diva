@@ -230,3 +230,17 @@ Forced queue saturation with 500 Play requests silenced the block and left playb
 A thread-local System allocator probe counted zero Rust allocations and deallocations during the tested render calls.
 The probe covered real sfizz playback, replacing a graph and score, audition, seek, retirement and overflow.
 It cannot measure heap activity inside C++ or system frameworks.
+
+## Core Audio adapter
+
+The device tests initially reported missing Endpoint and Backend. The integration probe then failed on the missing AudioEngine API.
+All five deterministic adapter tests and the public API test now pass. The full engine run passed 60 tests.
+`cargo clippy --offline -p diva-engine --all-targets -- -D warnings` passed.
+
+The macOS adapter uses CPAL 0.18.2 with F32 or I16 output, selected zero-based stereo pair and silence on unused channels.
+A four-channel fixture tested 64, 127, 128, 256 and 1,025-frame interleaved buffers. It preserved the exact 1,600-frame cursor.
+Default local settings follow System Default. Zero rate and buffer use the host's current rate and buffer.
+Manual selections negotiate against the device capabilities. An unsupported request keeps the working output.
+A missing explicit ID never falls back to speakers. Disconnection and invalidation stop playback.
+Recovery checks the route each second and restores the cursor while paused. A system-default reroute follows the new endpoint.
+These route changes used deterministic device doubles. The separate public API test requests an absent ID on the real host.
