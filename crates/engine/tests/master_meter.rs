@@ -139,3 +139,29 @@ fn master_meter_scope_keeps_both_polarities_when_the_period_divides_the_display_
         assert_eq!(m, measure(rate, &signal, 512));
     }
 }
+
+#[test]
+fn master_meter_scope_does_not_hide_the_side_signal_beside_louder_mid_peaks() {
+    let cycle = [
+        [1., 1.],
+        [0.9, -0.9],
+        [0.9, -0.9],
+        [0.9, -0.9],
+        [-1., -1.],
+        [-0.9, 0.9],
+        [-0.9, 0.9],
+        [-0.9, 0.9],
+    ];
+    let data = cycle.repeat(300);
+    for rate in [44100, 48000] {
+        let reading = measure(rate, &data, 63);
+        close(reading.correlation.unwrap(), -0.41691, 1e-4);
+        for stereo_pair in cycle {
+            assert!(
+                reading.scope.contains(&stereo_pair),
+                "{rate} Hz lost {stereo_pair:?}"
+            );
+        }
+        assert_eq!(reading.scope, measure(rate, &data, 1024).scope);
+    }
+}

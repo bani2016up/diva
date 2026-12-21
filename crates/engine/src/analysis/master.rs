@@ -96,7 +96,7 @@ impl MasterMeter {
             current: Slice::default(),
             completed: 0,
             boundary: (u64::from(rate) + 5) / 10,
-            sample_period: u64::from((rate / 5500).max(1)),
+            sample_period: u64::from((rate / 5500).max(1)) * 4,
             next_dot: 0,
             status: MasterReading::default(),
         }
@@ -132,20 +132,30 @@ impl MasterMeter {
             self.current.left += l * l;
             self.current.right += r * r;
             self.current.product += l * r;
-            // Retain a real stereo pair from each short window. A fixed
-            // sampling phase can repeatedly hit a periodic signal's zeros.
-            // Alternate first and last on ties to keep both polarities.
-            let dot = &mut self.status.scope[self.next_dot];
-            let peak = |[l, r]: Frame| l.abs().max(r.abs());
-            if self.status.frames.is_multiple_of(self.sample_period)
-                || peak(frame) > peak(*dot)
-                || (self.next_dot % 2 == 1 && peak(frame) == peak(*dot))
-            {
-                *dot = frame;
+            // Keep the actual pairs at both extremes of each display axis.
+            // A louder mono peak must never erase the side signal in a window.
+            let dots = &mut self.status.scope[self.next_dot..self.next_dot + 4];
+            if self.status.frames.is_multiple_of(self.sample_period) {
+                dots.fill(frame);
+            } else {
+                let mid = |[l, r]: Frame| l + r;
+                let side = |[l, r]: Frame| l - r;
+                if mid(frame) < mid(dots[0]) {
+                    dots[0] = frame;
+                }
+                if mid(frame) > mid(dots[1]) {
+                    dots[1] = frame;
+                }
+                if side(frame) < side(dots[2]) {
+                    dots[2] = frame;
+                }
+                if side(frame) > side(dots[3]) {
+                    dots[3] = frame;
+                }
             }
             self.status.frames += 1;
             if self.status.frames.is_multiple_of(self.sample_period) {
-                self.next_dot = (self.next_dot + 1) % DOTS;
+                self.next_dot = (self.next_dot + 4) % DOTS;
             }
             if self.status.frames == self.boundary {
                 self.complete_slice();
