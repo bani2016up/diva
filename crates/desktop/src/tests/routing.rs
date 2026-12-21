@@ -354,22 +354,21 @@ fn pause_and_seek_preserve_clips_while_stop_clears_all_latches_without_waiting_f
 }
 
 #[test]
-fn the_default_stacked_splitter_and_blender_have_two_accessible_return_wires() {
-    let mut rt = run_workspace();
-    for kind in ["osc", "inst", "osc", "combiner", "splitter", "blender"] {
-        click(&mut rt, "add");
-        click(&mut rt, &format!("add-{kind}"));
-    }
-    let id = |kind| {
-        rt.state
-            .project()
-            .nodes
-            .iter()
-            .find(|n| n.kind == kind)
-            .unwrap()
-            .id
-    };
-    let (split, blend) = (id(NodeKind::Splitter), id(NodeKind::Blender));
+fn a_stacked_splitter_and_blender_have_two_accessible_return_wires() {
+    use NodeKind as K;
+    let mut p = Project::new("Stacked returns");
+    let splitter = Node::new(K::Splitter, "Splitter", 1284., 84.);
+    let blender = Node::new(K::Blender, "Blender", 1284., 336.);
+    let (split, blend) = (splitter.id, blender.id);
+    p.nodes.extend([
+        Node::new(K::Oscillator, "Chords", 0., 36.),
+        Node::new(K::Instrument, "Keys", 900., 96.),
+        Node::new(K::Oscillator, "Fill", 0., 384.),
+        Node::new(K::MidiCombiner, "Join", 600., 108.),
+        splitter,
+        blender,
+    ]);
+    let mut rt = project_window(p);
     for port in [Port::A, Port::B] {
         connect(&mut rt, split, port, blend, 0);
     }

@@ -20,6 +20,17 @@ pub fn click(rt: &mut Runtime<Workspace>, key: &str) {
     rt.frame(0.);
 }
 
+pub fn add_at(rt: &mut Runtime<Workspace>, kind: &str, x: f32, y: f32) -> Id {
+    let before = rt.state.project().nodes.len();
+    rt.pointer_move(x, y);
+    key(rt, rune::Key::Text("A".into()), rune::Mods::SHIFT);
+    assert!(rt.find("add-master").is_none());
+    click(rt, &format!("add-{kind}"));
+    let nodes = &rt.state.project().nodes;
+    assert_eq!(nodes.len(), before + 1);
+    nodes[before].id
+}
+
 #[test]
 fn native_window_exposes_workspace_canvas_and_transport() {
     let rt = run_workspace();
@@ -296,7 +307,7 @@ fn secondary(rt: &mut Runtime<Workspace>, id: &str) {
     rt.frame(0.);
 }
 
-fn drag(rt: &mut Runtime<Workspace>, id: &str, dx: f32, dy: f32, cancel: bool) {
+pub fn drag(rt: &mut Runtime<Workspace>, id: &str, dx: f32, dy: f32, cancel: bool) {
     let (x, y) = rt.find(id).unwrap_or_else(|| panic!("missing {id}"));
     rt.pointer_down(x, y);
     rt.pointer_move(x + dx, y + dy);

@@ -333,7 +333,7 @@ fn a_header_drag_stays_captured_across_controls_and_commits_one_reversible_move(
 #[test]
 fn frame_clicks_support_shift_selection_without_zoom_or_history() {
     let mut rt = run_workspace();
-    click(&mut rt, "first");
+    add_at(&mut rt, "osc", 350., 320.);
     let id = rt.state.project().nodes[1].id;
     let master = rt.state.project().master().id;
     let camera = rt.state.canvas.camera();

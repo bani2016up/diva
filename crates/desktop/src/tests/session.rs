@@ -27,13 +27,19 @@ fn command(rt: &mut Runtime<Workspace>, letter: char, shift: bool) {
     );
 }
 
-fn add_node(rt: &mut Runtime<Workspace>, kind: &str) -> Id {
-    let before = rt.state.project().nodes.len();
-    click(rt, "add");
-    click(rt, &format!("add-{kind}"));
-    let nodes = &rt.state.project().nodes;
-    assert_eq!(nodes.len(), before + 1);
-    nodes[before].id
+// Pan the desired world point to the center before opening the library.
+fn add_node(rt: &mut Runtime<Workspace>, kind: &str, center: [f32; 2]) -> Id {
+    click(rt, "fit-canvas");
+    let [x, y] = rt.state.canvas.camera().screen(center);
+    let [_, top, w, h] = rt.presented("canvas").unwrap().0;
+    let mut pan = rune::WheelEvent::new(w / 2. - x, h / 2. - y);
+    pan.x = 20.;
+    pan.y = top + 20.;
+    rt.wheel_event(pan);
+    rt.frame(0.);
+    let id = add_at(rt, kind, w / 2., top + h / 2.);
+    click(rt, "fit-canvas");
+    id
 }
 
 fn connect(rt: &mut Runtime<Workspace>, from: Id, port: Port, to: Id, input: u8) -> Id {
@@ -73,8 +79,7 @@ fn draw_note(rt: &mut Runtime<Workspace>, row: Id, semitone: u8, cell: u8, steps
 }
 
 fn arrange_keyboard(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
-    click(rt, "first");
-    let chords = rt.state.project().nodes[1].id;
+    let chords = add_node(rt, "osc", [252., 192.]);
     let intro = rt.state.project().placements[0].id;
     click(rt, &format!("fit-node-{chords}"));
     for semitone in [0, 4, 7] {
@@ -85,9 +90,7 @@ fn arrange_keyboard(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
     click(rt, &format!("clip-{intro}"));
     command(rt, 'd', false);
     assert_eq!(rt.state.project().uses(original.id), 2);
-    click(rt, "fit-canvas");
-    click(rt, "next-instrument");
-    let keys = rt.state.project().nodes.last().unwrap().id;
+    let keys = add_node(rt, "inst", [1032., 192.]);
     let midi = connect(rt, chords, Port::Out, keys, 0);
     let audio = connect(rt, keys, Port::Out, master, 0);
     choose_sound(rt, keys, "Keys", "fm-piano");
@@ -100,7 +103,7 @@ fn arrange_keyboard(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
         assert!(rt.state.project().connection(cable).is_none());
     }
 
-    let fill = add_node(rt, "osc");
+    let fill = add_node(rt, "osc", [252., 540.]);
     let placement = rt.state.project().placements.last().unwrap().id;
     click(rt, &format!("clip-{placement}"));
     click(rt, "selected-pattern");
@@ -118,7 +121,7 @@ fn arrange_keyboard(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
         rt.state.project().placement(placement).unwrap().start,
         Time::bars(2)
     );
-    let join = add_node(rt, "combiner");
+    let join = add_node(rt, "combiner", [720., 192.]);
     connect(rt, chords, Port::Out, join, 0);
     connect(rt, fill, Port::Out, join, 1);
     connect(rt, join, Port::Out, keys, 0);
@@ -126,8 +129,8 @@ fn arrange_keyboard(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
 }
 
 fn split_and_mix(rt: &mut Runtime<Workspace>, keys: Id, master: Id) {
-    let split = add_node(rt, "splitter");
-    let mix = add_node(rt, "blender");
+    let split = add_node(rt, "splitter", [1452., 192.]);
+    let mix = add_node(rt, "blender", [1392., 444.]);
     let input = connect(rt, keys, Port::Out, split, 0);
     let a = connect(rt, split, Port::A, mix, 0);
     let b = connect(rt, split, Port::B, mix, 0);
@@ -155,8 +158,8 @@ fn split_and_mix(rt: &mut Runtime<Workspace>, keys: Id, master: Id) {
 }
 
 fn add_bass(rt: &mut Runtime<Workspace>, master: Id, bar: f32) -> Id {
-    let bass = add_node(rt, "osc");
-    let instrument = add_node(rt, "inst");
+    let bass = add_node(rt, "osc", [252., 876.]);
+    let instrument = add_node(rt, "inst", [1032., 540.]);
     connect(rt, bass, Port::Out, instrument, 0);
     connect(rt, instrument, Port::Out, master, 0);
     choose_sound(rt, instrument, "Bass", "finger-bass");

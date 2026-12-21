@@ -11,7 +11,7 @@ fn replacing_a_draft_with_night_drive_resets_history_and_binds_real_rows_to_the_
     let scheduled = diva_engine::midi_preview(&p).unwrap();
     let cursor = Time::new(17, 2);
     let mut rt = run_workspace();
-    click(&mut rt, "first");
+    add_at(&mut rt, "osc", 350., 320.);
     click(&mut rt, "zoom-in");
     click(&mut rt, "toggle-timeline");
     rt.update(|s, tx| {
