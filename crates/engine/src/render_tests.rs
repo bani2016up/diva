@@ -1,0 +1,343 @@
+use crate::{
+    EngineError, Instrument, Layout, Offline, PatchPaths,
+    clock::Clock,
+    dsp::amplitude,
+    fixtures::*,
+    render::{Observer, Parameters, Plan, Score, Window},
+};
+use diva_domain::*;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct TestVoice {
+    held: [u64; 2],
+    last_pitch: u8,
+}
+impl Instrument for TestVoice {
+    fn layout(&self) -> Layout {
+        Layout::Stereo
+    }
+    fn note_on(&mut self, pitch: u8, _velocity: u8, _attack: f32, _release: f32) {
+        self.held[(pitch / 64) as usize] |= 1 << (pitch % 64);
+        self.last_pitch = pitch;
+    }
+    fn note_off(&mut self, pitch: u8) {
+        self.held[(pitch / 64) as usize] &= !(1 << (pitch % 64))
+    }
+    fn active_voices(&self) -> u32 {
+        self.held.iter().map(|n| n.count_ones()).sum()
+    }
+    fn reset(&mut self) {
+        self.held = [0; 2];
+    }
+    fn render(&mut self, out: &mut [[f32; 2]]) {
+        let v = self.active_voices() as f32;
+        out.fill([v, -0.5 * v]);
+    }
+}
+pub(super) fn plan(p: &Project) -> Plan {
+    Plan::with_factory(p, 48_000, None, |_| Ok(Some(Box::<TestVoice>::default()))).unwrap()
+}
+fn sample(p: &Project) -> [f32; 2] {
+    let mut buffer = [[0.; 2]; 1];
+    plan(p)
+        .process(Window::running(0, 0), &mut buffer, &mut ())
+        .unwrap();
+    buffer[0]
+}
+
+#[derive(Default)]
+struct Probe {
+    sends: BTreeMap<Id, Vec<[f32; 2]>>,
+    voices: BTreeMap<Id, u32>,
+}
+impl Observer for Probe {
+    fn cable(&mut self, id: Id, frames: &[[f32; 2]]) {
+        self.sends.entry(id).or_default().extend(frames)
+    }
+    fn voices(&mut self, id: Id, n: u32) {
+        self.voices.insert(id, n);
+    }
+}
+
+#[test]
+fn shared_effect_processes_one_sum_per_frame_and_disconnected_branches_are_pruned() {
+    let (mut p, osc, first) = reference();
+    let second = Node::new(NodeKind::Instrument, "Other", 0., 0.);
+    let disconnected = Node::new(NodeKind::Instrument, "No output", 0., 0.);
+    let mut fx = Node::new(NodeKind::Effect(Effect::Saturator), "Shared", 0., 0.);
+    fx.controls.insert(Param::Drive, 0.);
+    fx.controls.insert(Param::SaturatorMix, 100.);
+    p.connections.pop();
+    p.connections.extend([
+        Connection::new(p.node(osc).unwrap(), Port::Out, &second, 0),
+        Connection::new(p.node(first).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&second, Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, p.master(), 0),
+    ]);
+    let second_id = second.id;
+    p.nodes.extend([second, fx, disconnected]);
+    let mut loaded = Vec::new();
+    let mut graph = Plan::with_factory(&p, 48_000, None, |node| {
+        loaded.push(node.id);
+        Ok(Some(Box::<TestVoice>::default()))
+    })
+    .unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert!(loaded.contains(&first) && loaded.contains(&second_id));
+    let mut out = [[0.; 2]; 128];
+    let mut probe = Probe::default();
+    graph
+        .process(Window::running(0, 0), &mut out, &mut probe)
+        .unwrap();
+    assert_eq!(probe.voices[&first], 1);
+    assert_eq!(probe.sends.len(), 3);
+    for [l, r] in out {
+        assert!((l - 2f32.tanh()).abs() < 1e-6);
+        assert!((r + 1f32.tanh()).abs() < 1e-6);
+    }
+    p.connections.remove(3);
+    assert_eq!(sample(&p), [1f32.tanh(), (-0.5f32).tanh()]);
+    let mut after = p.clone();
+    after.nodes[1].x += 210.;
+    assert_eq!(sample(&after), sample(&p));
+}
+
+#[test]
+fn pre_post_sends_share_pan_respect_solo_and_sum_exactly_once_in_blender() {
+    let (mut p, _, instrument) = reference();
+    let blend = Node::new(NodeKind::Blender, "Mix", 0., 0.);
+    let post = p.connections[1].id;
+    let mut pre = Connection::new(p.node(instrument).unwrap(), Port::Out, &blend, 0);
+    pre.controls.insert(Param::Tap, 1.);
+    pre.controls.insert(Param::Send, -12.);
+    let pre_id = pre.id;
+    p.connections
+        .extend([pre, Connection::new(&blend, Port::Out, p.master(), 0)]);
+    p.nodes.push(blend);
+    node_mut(&mut p, instrument)
+        .controls
+        .insert(Param::Volume, -6.);
+    node_mut(&mut p, instrument)
+        .controls
+        .insert(Param::Pan, 100.);
+    let mut graph = plan(&p);
+    let mut out = [[0.; 2]; 128];
+    let mut probe = Probe::default();
+    graph
+        .process(Window::running(0, 0), &mut out, &mut probe)
+        .unwrap();
+    let expected = -0.5 * (amplitude(-12.) + amplitude(-6.));
+    assert!(out[0][0].abs() < 1e-6 && (out[0][1] - expected).abs() < 1e-6);
+    assert!((probe.sends[&post][0][1] + 0.5 * amplitude(-6.)).abs() < 1e-6);
+    assert!((probe.sends[&pre_id][0][1] + 0.5 * amplitude(-12.)).abs() < 1e-6);
+    let mut other = Node::new(NodeKind::Instrument, "Solo without output", 0., 0.);
+    other.controls.insert(Param::Solo, 1.);
+    p.nodes.push(other);
+    assert_eq!(sample(&p), [0.; 2]);
+    node_mut(&mut p, instrument)
+        .controls
+        .insert(Param::Solo, 1.);
+    assert_eq!(sample(&p), out[0]);
+    node_mut(&mut p, instrument)
+        .controls
+        .insert(Param::Mute, 1.);
+    assert_eq!(sample(&p), [0.; 2]);
+}
+
+#[test]
+fn unattenuated_fan_out_and_recombined_splitter_recover_both_channels() {
+    let (mut p, _, inst) = reference();
+    let mut split = Node::new(NodeKind::Splitter, "Split", 0., 0.);
+    split.controls.insert(Param::Effect, 2.);
+    split.controls.insert(Param::Time, 40.);
+    let mix = Node::new(NodeKind::Blender, "Blend", 0., 0.);
+    p.connections.extend([
+        Connection::new(p.node(inst).unwrap(), Port::Out, &split, 0),
+        Connection::new(&split, Port::A, &mix, 0),
+        Connection::new(&split, Port::B, &mix, 0),
+        Connection::new(&mix, Port::Out, p.master(), 0),
+    ]);
+    p.nodes.extend([split, mix]);
+    let mut graph = plan(&p);
+    for frame in (0..4096).step_by(128) {
+        let mut out = [[0.; 2]; 128];
+        graph
+            .process(Window::running(frame, 0), &mut out, &mut ())
+            .unwrap();
+        assert!(
+            out.iter()
+                .all(|[l, r]| (l - 2.).abs() < 1e-6 && (r + 1.).abs() < 1e-6)
+        );
+    }
+}
+
+#[test]
+fn parameters_keep_full_precision_step_at_exact_frames_and_ramp_only_manual_gain_changes() {
+    let (mut p, _, id) = reference();
+    let volume = Target::Node(id, Param::Volume);
+    let mute = Target::Node(id, Param::Mute);
+    p.length = Time::bars(16);
+    automation(
+        &mut p,
+        volume,
+        &[(Time::bars(8), -16.), (Time::bars(12), 0.)],
+    );
+    automation(&mut p, mute, &[(Time::ZERO, 0.), (Time::new(1, 3), 1.)]);
+    let clock = Clock::new(&p, 48_000).unwrap();
+    let params = Parameters::node(&p, p.node(id).unwrap(), clock).unwrap();
+    assert_eq!(params.at(Param::Volume, 960_000), -8.);
+    assert_eq!(params.at(Param::Volume, 774_000), -15.75);
+    assert_eq!(params.at(Param::Mute, 31_999), 0.);
+    assert_eq!(params.at(Param::Mute, 32_000), 1.);
+    let mut override_project = p.clone();
+    override_project.curves[0].override_value = Some(0.);
+    let mut manual = Parameters::node(&override_project, p.node(id).unwrap(), clock).unwrap();
+    manual.transition(&params, 960_000, 960_000, 48_000);
+    let old = amplitude(-8.);
+    assert!((manual.gain(Param::Volume, 960_120) - (old + 1.) * 0.5).abs() < 1e-6);
+    assert_eq!(manual.gain(Param::Volume, 960_240), 1.);
+    let mut resumed = Parameters::node(&p, p.node(id).unwrap(), clock).unwrap();
+    resumed.transition(&manual, 965_000, 965_000, 48_000);
+    assert_eq!(resumed.gain(Param::Volume, 965_000), 1.);
+    assert_eq!(
+        resumed.gain(Param::Volume, 965_240),
+        params.gain(Param::Volume, 965_240)
+    );
+}
+
+#[test]
+fn stepped_tap_and_mute_and_continuous_volume_apply_inside_the_same_block() {
+    let (mut p, _, inst) = reference();
+    let edge = p.connections[1].id;
+    automation(
+        &mut p,
+        Target::Node(inst, Param::Volume),
+        &[(Time::ZERO, -12.), (Time::new(96, 96_000), 0.)],
+    );
+    automation(
+        &mut p,
+        Target::Connection(edge, Param::Tap),
+        &[(Time::ZERO, 0.), (Time::new(60, 96_000), 1.)],
+    );
+    automation(
+        &mut p,
+        Target::Node(inst, Param::Mute),
+        &[(Time::ZERO, 0.), (Time::new(95, 96_000), 1.)],
+    );
+    let mut graph = plan(&p);
+    let mut out = [[0.; 2]; 128];
+    graph
+        .process(Window::running(0, 0), &mut out, &mut ())
+        .unwrap();
+    assert_eq!(out[0][0], amplitude(-12.));
+    assert_eq!(out[48][0], amplitude(-6.));
+    assert!(out[59][0] < 1.);
+    assert_eq!(out[60][0], 1.);
+    assert_eq!(out[94][0], 1.);
+    assert_eq!(out[95], [0.; 2]);
+}
+
+#[test]
+fn held_notes_survive_matching_revisions_and_removed_or_retuned_notes_end_immediately() {
+    let (mut p, _, _) = reference();
+    let mut graph = plan(&p);
+    let mut out = [[0.; 2]; 128];
+    graph
+        .process(Window::running(0, 0), &mut out, &mut ())
+        .unwrap();
+    p.patterns[0].notes[0].duration = Time::new(200, 96_000);
+    let mut score = Score::new(&p, 48_000, None).unwrap();
+    graph.refresh(&mut score, 128, 128).unwrap();
+    graph
+        .process(Window::running(128, 0), &mut out, &mut ())
+        .unwrap();
+    assert_eq!(out[71], [1., -0.5]);
+    assert_eq!(out[72], [0.; 2]);
+    p.patterns[0].notes[0].duration = Time::new(1, 4);
+    graph
+        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 256, 256)
+        .unwrap();
+    graph
+        .process(Window::running(256, 0), &mut out, &mut ())
+        .unwrap();
+    assert!(out.iter().all(|f| *f == [0.; 2]));
+    graph
+        .process(Window::running(48_000, 0), &mut out, &mut ())
+        .unwrap();
+    assert_eq!(out[0], [1., -0.5]);
+    p.patterns[0].notes[1].pitch = 66;
+    graph
+        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 48_128, 48_128)
+        .unwrap();
+    graph
+        .process(Window::running(48_128, 0), &mut out, &mut ())
+        .unwrap();
+    assert_eq!(out[0], [0.; 2]);
+}
+
+#[test]
+fn offline_renderer_uses_sfizz_and_the_same_graph_for_master_bounds_tail_and_peak() {
+    let (mut p, _, inst) = reference();
+    let dir = tempfile::tempdir().unwrap();
+    let path = collected(&mut p, inst, dir.path());
+    let paths = PatchPaths::from([(inst, path)]);
+    let mut render = Offline::new(&p, &paths, 48_000, Time::ZERO, p.length, 0.5).unwrap();
+    assert_eq!(render.frames(), 216_000);
+    let mut audio = vec![[f32::NAN; 2]; 216_000];
+    for block in audio.chunks_mut(511) {
+        assert_eq!(render.read(block).unwrap(), block.len());
+    }
+    assert_eq!(render.read(&mut [[0.; 2]; 5]).unwrap(), 0);
+    assert!(audio.iter().flatten().all(|v| v.is_finite()));
+    let peak = audio.iter().flatten().map(|v| v.abs()).fold(0., f32::max);
+    assert_eq!(render.peak(), peak);
+    assert!(peak > 0.02);
+    assert!(audio[0][0].abs() > 0.01);
+    assert!(audio[96_000][0].abs() > 0.01);
+    assert!(audio[192_000..194_000].iter().any(|a| a[0].abs() > 0.001));
+    p.loop_range.enabled = true;
+    let mut span = Offline::new(&p, &paths, 48_000, Time::new(3, 4), Time::ONE, 0.).unwrap();
+    let mut silence = vec![[0.5; 2]; 24_000];
+    assert_eq!(span.read(&mut silence).unwrap(), 24_000);
+    assert!(silence.iter().flatten().all(|v| *v == 0.));
+    let mut onset = Offline::new(&p, &paths, 48_000, Time::ONE, p.length, 0.).unwrap();
+    onset.read(&mut silence).unwrap();
+    assert!(silence[0][0].abs() > 0.01);
+}
+
+#[test]
+fn export_excludes_unresolved_resources_and_handles_unassigned_instruments_as_silence() {
+    let (mut p, _, inst) = reference();
+    let mut render =
+        Offline::new(&p, &PatchPaths::new(), 44_100, Time::ZERO, p.length, 0.).unwrap();
+    let mut frames = [[1.; 2]; 8];
+    render.read(&mut frames).unwrap();
+    assert_eq!(frames, [[0.; 2]; 8]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = collected(&mut p, inst, dir.path());
+    assert!(matches!(
+        Offline::new(&p, &PatchPaths::new(), 48_000, Time::ZERO, p.length, 0.),
+        Err(EngineError::Dependency(_))
+    ));
+    p.requirements.push(Requirement {
+        kind: "VST3".into(),
+        name: "Missing".into(),
+        product_id: "unknown".into(),
+        vendor: "Vendor".into(),
+        version: "1".into(),
+        nodes: vec![inst],
+        state: None,
+    });
+    assert!(matches!(
+        Offline::new(
+            &p,
+            &PatchPaths::from([(inst, path)]),
+            48_000,
+            Time::ZERO,
+            p.length,
+            0.
+        ),
+        Err(EngineError::Dependency(_))
+    ));
+}

@@ -2,9 +2,11 @@
 mod clock;
 mod dsp;
 pub use dsp::{SplitPreview, splitter_preview};
+mod render;
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
+pub use render::{Fault, Offline, PatchPaths};
 pub use sampler::{Instrument, Layout, PatchInfo, Sampler, inspect_patch};
 pub use schedule::{MidiGate, midi_preview};
 
@@ -13,6 +15,10 @@ pub const BLOCK: usize = 128;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
+    #[error("Missing or unsupported dependency: {0}")]
+    Dependency(String),
+    #[error(transparent)]
+    Render(#[from] Fault),
     #[error("Invalid project: {0}")]
     Project(#[from] diva_domain::Error),
     #[error(transparent)]
@@ -38,6 +44,8 @@ pub enum EngineError {
 mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod render_tests;
 #[cfg(test)]
 mod sampler_tests;
 #[cfg(test)]

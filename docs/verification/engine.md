@@ -141,3 +141,16 @@ A follow-up review found that an intact data chunk still passed with invalid PCM
 `rejects_broken_wav_format_rate_width_and_alignment` returned a one-region patch before the correction.
 The loader now checks sample format, rate, byte rate, sample width and frame alignment.
 All three sampler integrity tests, all three corresponding storage checks and the 27-bank input probe passed.
+
+## Shared render plan
+
+`cargo test --offline -p diva-engine --lib render_tests` first reported unresolved renderer, Offline and PatchPaths.
+Eight tests pass. A second Instrument implementation renders deterministic stereo frames through the same graph.
+The tests distinguish processing a shared sum once from saturating each source, prune disconnected branches and preserve headroom above unity.
+Separate Pre/Post cables include pan, mute and solo. Splitter → Blender recombination and gain automation are checked per sample.
+A direct gain change and return from an override ramp in amplitude for 240 frames at 48 kHz.
+A scheduled point bypasses that ramp. Trimming a held gate changes its release without creating a late attack.
+The native SFZ test rendered 216,000 frames over two bars plus 0.5 s using 511-frame host buffers.
+Its first one-shot fixture ended before note-off because E4 transposed a one-second C4 sample upward.
+The revised fixture loops the sample so the test observes the release beyond the export boundary.
+Starting a range during an earlier held note produces silence until the next onset. A start-boundary attack plays.

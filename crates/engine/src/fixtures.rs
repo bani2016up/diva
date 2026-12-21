@@ -69,3 +69,31 @@ pub fn automation(p: &mut Project, target: Target, values: &[(Time, f64)]) {
         .collect();
     p.curves.push(curve);
 }
+
+pub fn collected(p: &mut Project, inst: Id, root: &Path) -> PathBuf {
+    let patch = Patch {
+        id: Id::new(),
+        bank: "Local tone".into(),
+        version: "1".into(),
+        definition: Id::new(),
+    };
+    let name = format!("Assets/{}/patch.sfz", patch.id);
+    let path = root.join(&name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    wave(&path.with_file_name("tone.wav"), 2, 440., 0.6);
+    let text = "<region> pitch_keycenter=60 loop_mode=loop_continuous loop_start=0 loop_end=47999 sample=tone.wav";
+    fs::write(&path, text).unwrap();
+    p.assets.push(Asset {
+        id: patch.definition,
+        kind: AssetKind::Definition,
+        path: name,
+        bytes: text.len() as u64,
+        checksum: "0".repeat(64),
+        patches: vec![patch.id],
+    });
+    let node = node_mut(p, inst);
+    node.patch = Some(patch);
+    node.controls.insert(Param::Attack, 0.);
+    path
+}
+use std::path::PathBuf;
