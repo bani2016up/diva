@@ -243,19 +243,19 @@ impl ProjectFiles {
         let selected = manifest.clone();
         let order = read_order(&manifest)?;
         let selected_order = order.save_sequence;
-        let (root, manifest, exists) = autosave::open_location(manifest, project.id, order)?;
-        let protected = !exists && manifest.try_exists()?;
+        let autosave::OpenLocation {
+            root,
+            manifest,
+            manual_order,
+            protected,
+        } = autosave::open_location(manifest, project.id, order)?;
         check_paths(&project, &root)?;
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
-            exists,
+            exists: manual_order.is_some(),
             opened_content: Some(Arc::new(project.clone())),
             opened: (selected != manifest).then_some(selected),
-            last_order: if exists {
-                selected_order.max(read_order(&manifest)?.save_sequence)
-            } else {
-                selected_order
-            },
+            last_order: selected_order.max(manual_order.unwrap_or(0)),
         };
         let files = Self {
             location: Some(Location {
@@ -414,7 +414,7 @@ impl ProjectFiles {
             .ok_or(StorageError::Invalid("Choose a project folder first"))?;
         if location.protected {
             return Err(StorageError::Invalid(
-                "The manual file is damaged. Use Save As to preserve it.",
+                "Cannot safely replace the manual file. Use Save As to preserve it.",
             ));
         }
         project.validate()?;

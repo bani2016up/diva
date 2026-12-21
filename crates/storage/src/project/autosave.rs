@@ -60,21 +60,35 @@ impl Autosave {
     }
 }
 
+pub(super) struct OpenLocation {
+    pub root: PathBuf,
+    pub manifest: PathBuf,
+    pub manual_order: Option<u64>,
+    pub protected: bool,
+}
+
 // Opening an autosave resolves Assets/ from the parent project. Explicit Save targets
 // project.diva.json only if it belongs to the same song. Never overwrite a backup.
-pub(super) fn open_location(
-    path: PathBuf,
-    id: Id,
-    order: SaveOrder,
-) -> Result<(PathBuf, PathBuf, bool)> {
+pub(super) fn open_location(path: PathBuf, id: Id, order: SaveOrder) -> Result<OpenLocation> {
     let parent = path.parent().expect("manifest has a parent");
-    if parent.file_name() != Some(DIRECTORY.as_ref())
-        || !path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|s| s.starts_with("Diva-") && s.ends_with(SUFFIX))
+    // A case-insensitive volume returns the original spelling on canonicalization.
+    // A snapshot must never become its own manual Save destination.
+    if !parent
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case(DIRECTORY))
+        || !path.file_name().is_some_and(|n| {
+            reserved_manifest(n)
+                && n.as_encoded_bytes()
+                    .get(..5)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"Diva-"))
+        })
     {
-        return Ok((parent.to_owned(), path, true));
+        return Ok(OpenLocation {
+            root: parent.to_owned(),
+            manifest: path,
+            manual_order: Some(order.save_sequence),
+            protected: false,
+        });
     }
     let snapshot = Autosave::parse(&path, id).ok_or(StorageError::Invalid(
         "This autosave belongs to another project",
@@ -90,12 +104,13 @@ pub(super) fn open_location(
     let manifest = root.join(MANIFEST);
     // A broken sibling manifest must not prevent opening a healthy copy.
     // The caller protects that file and offers Save As instead of replacing it.
-    let exists = match matching_order(&manifest, id) {
-        Ok(order) => order.is_some(),
-        Err(error) if broken_document(&error, &manifest) => false,
-        Err(error) => return Err(error),
-    };
-    Ok((root.to_owned(), manifest, exists))
+    let manual = matching_order(&manifest, id);
+    Ok(OpenLocation {
+        root: root.to_owned(),
+        manifest,
+        protected: manual.is_err(),
+        manual_order: manual.unwrap_or(None),
+    })
 }
 
 fn broken_document(error: &StorageError, manifest: &Path) -> bool {

@@ -415,3 +415,70 @@ fn autosave_can_cancel_slow_rotation_after_publication_and_retry_without_rewriti
     files.retry_retention(1).unwrap();
     assert_eq!(files.autosaves(p.id).unwrap(), [snapshots[0].clone()]);
 }
+
+#[test]
+fn autosave_restore_handles_the_directory_spelling_returned_by_the_volume() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    let root = files.root().unwrap();
+    fs::create_dir(root.join("autosave")).unwrap();
+    p.bpm = 117.;
+    let copy = files.autosave(&p, 2, || false).unwrap().unwrap();
+    let bytes = fs::read(&copy.path).unwrap();
+    let (restored, mut loaded) = ProjectFiles::open(&copy.path).unwrap();
+    assert!(restored.opened_snapshot());
+    assert_eq!(restored.root(), Some(root));
+    loaded.bpm = 154.;
+    restored.save(&loaded).unwrap();
+    assert_eq!(fs::read(&copy.path).unwrap(), bytes);
+    assert_eq!(ProjectFiles::open(root).unwrap().1, loaded);
+}
+
+#[test]
+fn autosave_restore_can_rescue_a_snapshot_beside_another_song() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.bpm = 117.;
+    let copy = files.autosave(&p, 2, || false).unwrap().unwrap();
+    let manual = files.root().unwrap().join(MANIFEST);
+    let replacement = serde_json::to_vec(&Project::new("Other song")).unwrap();
+    fs::write(&manual, &replacement).unwrap();
+    let (mut restored, mut loaded) = ProjectFiles::open(&copy.path).unwrap();
+    assert!(restored.needs_save_as());
+    assert_eq!(loaded, p);
+    loaded.name = "New edits".into();
+    assert!(restored.save(&loaded).is_err());
+    assert!(restored.autosave(&loaded, 2, || false).is_err());
+    restored.save_as(&loaded, dir.path(), "Recovered").unwrap();
+    assert_eq!(fs::read(&manual).unwrap(), replacement);
+    assert_eq!(
+        ProjectFiles::open(restored.root().unwrap()).unwrap().1,
+        loaded
+    );
+}
+
+#[test]
+fn autosave_restore_can_rescue_a_snapshot_beside_an_unreadable_manual_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    let manual = files.root().unwrap().join(MANIFEST);
+    let original = fs::read(&manual).unwrap();
+    p.bpm = 117.;
+    let copy = files.autosave(&p, 2, || false).unwrap().unwrap();
+    let permissions = fs::metadata(&manual).unwrap().permissions();
+    fs::set_permissions(&manual, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&manual).is_err() {
+        let (mut restored, loaded) = ProjectFiles::open(&copy.path).unwrap();
+        assert_eq!(loaded, p);
+        assert!(restored.needs_save_as());
+        assert!(restored.save(&loaded).is_err());
+        restored.save_as(&loaded, dir.path(), "Recovered").unwrap();
+        assert_eq!(ProjectFiles::open(restored.root().unwrap()).unwrap().1, p);
+    }
+    fs::set_permissions(&manual, permissions).unwrap();
+    assert_eq!(fs::read(&manual).unwrap(), original);
+}
