@@ -51,3 +51,9 @@ Tests check pan, excluded onsets, preserved echoes, saturation, float overs, nor
 A parallel storage run exposed an allocator abort during cold sfizz initialization.
 The engine now serializes native setup and teardown outside playback.
 Twenty fresh runs of all four storage test executables passed with eight test threads each, for 500 successful checks.
+
+Save As now accepts the same cancellation signal as Save.
+An integration test first failed on the missing adapter method, then cancelled after the first two collected files.
+A temporary directory under the destination contains all new banks until publication.
+The chosen folder remained empty after cancellation, and retrying the same name created a complete portable project.
+All 26 storage checks and strict adapter Clippy passed after the change.

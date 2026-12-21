@@ -307,3 +307,26 @@ fn a_replaced_project_root_cannot_redirect_reads_or_saves_to_another_folder() {
     assert!(!files.check(&changed).is_ready());
     assert_eq!(ProjectFiles::open(&moved).unwrap().1, *s.project());
 }
+
+#[test]
+fn cancel_during_save_as_removes_staged_banks_and_allows_the_same_folder_on_retry() {
+    let (parent, mut files, s, _) = fixture();
+    let original = files.root().unwrap().to_path_buf();
+    let copy = parent.path().join("Portable");
+    fs::create_dir(&copy).unwrap();
+    let mut processed = 0;
+    let result = files.save_as_cancellable(s.project(), parent.path(), "Portable", || {
+        processed += 1;
+        processed >= 3
+    });
+    assert!(matches!(result, Err(StorageError::Cancelled)));
+    assert_eq!(files.root().unwrap(), original);
+    assert_eq!(fs::read_dir(&copy).unwrap().count(), 0);
+    assert_eq!(ProjectFiles::open(&original).unwrap().1, *s.project());
+    files
+        .save_as(s.project(), parent.path(), "Portable")
+        .unwrap();
+    let (reopened, portable) = ProjectFiles::open(&copy).unwrap();
+    assert!(reopened.check(&portable).is_ready());
+    assert_eq!(portable, *s.project());
+}

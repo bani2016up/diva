@@ -190,9 +190,22 @@ impl ProjectFiles {
     }
 
     pub fn save_as(&mut self, project: &Project, parent: &Path, name: &str) -> Result<()> {
+        self.save_as_cancellable(project, parent, name, || false)
+    }
+
+    pub fn save_as_cancellable(
+        &mut self,
+        project: &Project,
+        parent: &Path,
+        name: &str,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<()> {
         project.validate()?;
+        let location = destination(parent, name)?;
+        // A cancelled first save must leave the chosen folder empty so it can be used again.
+        let staging = tempfile::tempdir_in(&location.root)?;
         let mut next = Self {
-            location: Some(destination(parent, name)?),
+            location: Some(location),
             sources: self.sources.clone(),
         };
         if let Some(previous) = &self.location {
@@ -202,7 +215,7 @@ impl ProjectFiles {
                     .insert(id, Source::Previous(previous.root.clone()));
             }
         }
-        next.save(project)?;
+        next.publish(project, Some(staging.path()), cancelled)?;
         *self = next;
         Ok(())
     }
@@ -216,6 +229,15 @@ impl ProjectFiles {
     pub fn save_cancellable(
         &self,
         project: &Project,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<()> {
+        self.publish(project, None, cancelled)
+    }
+
+    fn publish(
+        &self,
+        project: &Project,
+        staging: Option<&Path>,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<()> {
         let location = self
@@ -224,6 +246,7 @@ impl ProjectFiles {
             .ok_or(StorageError::Invalid("Choose a project folder first"))?;
         project.validate()?;
         check_paths(project, &location.root)?;
+        let asset_root = staging.unwrap_or(&location.root);
         let mut publication = location.publication.lock().expect("file worker");
         let mut new_patches = HashSet::new();
         for asset in &project.assets {
@@ -237,7 +260,7 @@ impl ProjectFiles {
                 "Asset was not collected by this project",
             ))?;
             let from = safe_path(source.path(), &asset.path)?;
-            let to = safe_path(&location.root, &asset.path)?;
+            let to = safe_path(asset_root, &asset.path)?;
             if matches!(source, Source::Previous(_))
                 && (!from.try_exists()?
                     || matches!(verify(asset, &from), Err(StorageError::Asset(_, _))))
@@ -254,7 +277,7 @@ impl ProjectFiles {
             if let Some(patch) = &node.patch
                 && new_patches.remove(&patch.id)
             {
-                verify_bank(project, patch, &location.root)?;
+                verify_bank(project, patch, asset_root)?;
             }
         }
         let mut temporary = NamedTempFile::new_in(&location.root)?;
@@ -271,6 +294,18 @@ impl ProjectFiles {
         }
         if cancelled() {
             return Err(StorageError::Cancelled);
+        }
+        if let Some(directory) = staging {
+            let assets = directory.join("Assets");
+            let target = location.root.join("Assets");
+            if assets.try_exists()? {
+                if target.try_exists()? {
+                    return Err(StorageError::Invalid(
+                        "The project folder is no longer empty",
+                    ));
+                }
+                fs::rename(assets, target)?;
+            }
         }
         if publication.exists {
             temporary.persist(&location.manifest)?;
