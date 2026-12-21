@@ -392,3 +392,63 @@ fn an_unrepresentable_drag_is_rejected_as_one_edit() {
     let n = move_extreme_duration((1. / 16., -1. / 12.));
     assert_eq!((n.pitch, n.start), (60, Time::ZERO));
 }
+
+fn large_extended_roll() -> (Runtime<Workspace>, Id) {
+    let mut p = Project::new("Long source");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let id = osc.id;
+    let pattern = Pattern::new("Verse", Time::bars(1 << 59));
+    let mut clip = Placement::new(id, &pattern, Time::ZERO);
+    let slice = clip.id;
+    clip.duration = Time::ONE;
+    clip.offset = Time::bars((1 << 59) - 1);
+    p.placements.push(clip);
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    rt.update(|s, _| {
+        assert!(s.apply(diva_domain::Command::Trim(slice, Time::ZERO, Time::bars(2))))
+    });
+    rt.frame(0.);
+    click(&mut rt, &format!("next-page-{id}"));
+    assert_eq!(rt.state.roll(id).page, 1 << 59);
+    (rt, id)
+}
+
+#[test]
+fn unrepresentable_extension_cells_never_change_the_song_by_pointer() {
+    let (mut rt, id) = large_extended_roll();
+    let before = rt.state.project().clone();
+    gesture(&mut rt, id, (0.07, C4), (0., 0.), false);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn unrepresentable_extension_cells_still_allow_keyboard_navigation() {
+    let (mut rt, id) = large_extended_roll();
+    let before = rt.state.project().clone();
+    rt.update(|_, tx| tx.focus(format!("roll-{id}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(rt.state.project(), &before);
+    key(&mut rt, Key::Left, Mods::NONE);
+    click(&mut rt, &format!("previous-page-{id}"));
+    assert_eq!(rt.state.roll(id).page, (1 << 59) - 1);
+}
+
+#[test]
+fn the_placement_extension_handles_a_whole_note_on_a_very_late_page() {
+    let (mut rt, id) = large_extended_roll();
+    let pattern = rt.state.project().patterns[0].id;
+    let onset = Time::bars(1 << 59);
+    let note = Note::new(60, onset, Time::ONE, 100);
+    rt.update(|s, _| assert!(s.apply(diva_domain::Command::AddNote(pattern, note))));
+    rt.frame(0.);
+    gesture(&mut rt, id, (0.2, C4), (0., -1. / 12.), false);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!((note.start, note.pitch), (onset, 61));
+}

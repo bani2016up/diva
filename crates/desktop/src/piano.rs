@@ -122,6 +122,10 @@ impl Roll {
         Time::bars(self.page + 1)
     }
 
+    fn fraction(self, at: Time) -> f64 {
+        (at.clamp(self.page_start(), self.page_end()) - self.page_start()).as_f64()
+    }
+
     fn visible(self, n: &diva_domain::Note) -> bool {
         (self.base()..self.base() + 12).contains(&n.pitch)
             && n.start < self.page_end()

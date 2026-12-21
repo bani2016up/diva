@@ -36,19 +36,23 @@ fn grid_gate(start: Time, wanted: Time, end: Time) -> Option<Time> {
 impl NoteEdit {
     fn start(oscillator: Id, roll: Roll, pattern: &Pattern, steps: i64, d: &Drag) -> Option<Self> {
         let pitch = roll.pitch_at(d)?;
-        let time = roll.page as f64 + f64::from(d.start_x / d.w);
-        let existing = pattern
-            .notes
-            .iter()
-            .find(|n| n.pitch == pitch && n.start.as_f64() <= time && time < n.end().as_f64());
+        // Compare page-local fractions so even extremely late pages retain
+        // sub-bar hit precision.
+        let time = f64::from(d.start_x / d.w);
+        let existing = pattern.notes.iter().find(|n| {
+            n.pitch == pitch
+                && roll.visible(n)
+                && roll.fraction(n.start) <= time
+                && time < roll.fraction(n.end())
+        });
         let (mode, note) = if let Some(n) = existing {
-            let end_gap = (n.end().as_f64() - time) * f64::from(d.w);
+            let end_gap = (roll.fraction(n.end()) - time) * f64::from(d.w);
             let edge = end_gap <= 6_f64.min(n.duration.as_f64() * f64::from(d.w) * 0.35)
                 && n.end() <= roll.page_end();
             (if edge { Mode::Resize } else { Mode::Move }, n.clone())
         } else {
             let step = roll.step_at(d, steps);
-            let start = roll.page_start() + Time::new(step, steps);
+            let start = roll.grid_start(step, steps)?;
             let duration = grid_gate(start, Time::new(1, steps), pattern.length)?;
             (Mode::Draw, Note::new(pitch, start, duration, 100))
         };
@@ -82,10 +86,14 @@ impl NoteEdit {
                 }
             }
             Mode::Move => {
-                let cell = (n.start.as_f64() * self.steps as f64).round() as i64;
+                let bar = Time::bars(n.start.floor());
+                let cell = ((n.start - bar).as_f64() * self.steps as f64).round() as i64;
                 // An extension can make the very last legal onset too large
                 // to represent even though this note still fits at its target.
-                if let Ok(snapped) = Time::new(cell, self.steps).checked_add(delta) {
+                if let Ok(snapped) = Time::new(cell, self.steps)
+                    .checked_add(delta)
+                    .and_then(|offset| bar.checked_add(offset))
+                {
                     let start = snapped.max(Time::ZERO);
                     // Apply the original clamp if possible. The command validates
                     // the actual note end and rejects unrepresentable edits atomically.
@@ -110,6 +118,10 @@ impl Roll {
         let row = (d.start_y / d.h * 12.).floor().clamp(0., 11.) as u8;
         let pitch = self.base() + 11 - row;
         (pitch <= 127).then_some(pitch)
+    }
+
+    fn grid_start(self, step: i64, steps: i64) -> Option<Time> {
+        self.page_start().checked_add(Time::new(step, steps)).ok()
     }
 
     fn step_at(self, d: &Drag, steps: i64) -> i64 {
@@ -171,15 +183,18 @@ impl Workspace {
         let steps = roll.steps(self.project().meter);
         let (pitch, step) = roll.cursor.unwrap_or(((roll.base() + 11).min(127), 0));
         let step = step.min(steps - 1);
-        let start = roll.page_start() + Time::new(step, steps);
+        let start = roll.grid_start(step, steps);
         let duration = Time::new(1, steps);
         let onset = pattern
             .notes
             .iter()
-            .find(|n| n.pitch == pitch && n.start == start);
+            .find(|n| n.pitch == pitch && Some(n.start) == start);
         tx.instant();
         match event.key {
             Key::Enter => {
+                let Some(start) = start else {
+                    return true;
+                };
                 let edit = match onset {
                     Some(n) => Command::DeleteNote(pattern.id, n.id),
                     None => {

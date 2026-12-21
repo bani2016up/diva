@@ -27,6 +27,9 @@ fn fit_gap(
     left: Time,
     right: Time,
 ) -> Result<(Time, Time), diva_domain::TimeError> {
+    if right.checked_sub(left).is_ok_and(|space| space <= length) {
+        return Ok((left, right));
+    }
     let start = origin.max(left);
     if let Ok(end) = start.checked_add(length)
         && end <= right

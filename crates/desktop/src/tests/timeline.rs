@@ -486,7 +486,7 @@ fn extending_under_a_running_cursor_with_a_fractional_source_keeps_the_roll_visi
 #[test]
 fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_edges() {
     use diva_domain::{Node, NodeKind, Pattern, Placement};
-    for full_gap in [true, false] {
+    for bar in [4, 8, 12] {
         let mut p = Project::new("Shared");
         p.length = Time::bars(32);
         let a = Node::new(NodeKind::Oscillator, "Lead", 0., 30.);
@@ -501,9 +501,14 @@ fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_e
         p.placements.push(source);
         p.placements
             .push(Placement::new(b.id, &pattern, Time::ZERO));
-        if !full_gap {
+        let neighbors: &[i64] = match bar {
+            4 => &[],
+            8 => &[12],
+            _ => &[10, 13],
+        };
+        for &start in neighbors {
             p.placements
-                .push(Placement::new(b.id, &pattern, Time::bars(12)));
+                .push(Placement::new(b.id, &pattern, Time::bars(start)));
         }
         let oscillator = b.id;
         p.patterns.push(pattern);
@@ -513,7 +518,6 @@ fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_e
         at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), false);
         let before = rt.state.project().clone();
         assert_eq!(before.patterns[0].length, Time::bars(3) + offset);
-        let bar = if full_gap { 4 } else { 8 };
         at(
             &mut rt,
             &lane,
@@ -521,7 +525,16 @@ fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_e
             (0., 0.),
             false,
         );
-        if full_gap {
+        if bar == 12 {
+            let placed = rt
+                .state
+                .project()
+                .active_placement(oscillator, Time::bars(12))
+                .unwrap();
+            assert_eq!(placed.start, Time::bars(12));
+            assert_eq!(placed.duration, Time::ONE);
+            click(&mut rt, "undo");
+        } else if bar == 4 {
             let placed = rt
                 .state
                 .project()
