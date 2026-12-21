@@ -214,3 +214,44 @@ fn synthetic_comparison_uses_the_two_direct_send_gains_exactly_once() {
         assert!((edited.sum[i] - edited.a[i] - amplitude(-12.) * edited.b[i]).abs() < 1e-6);
     }
 }
+
+fn boosted_splitter(bands: usize) -> (Project, Id, Id) {
+    let mut project = Project::new("Preview");
+    let mut split = Node::new(NodeKind::Splitter, "Split", 0., 0.);
+    let blend = Node::new(NodeKind::Blender, "Blend", 0., 0.);
+    let (s, b) = (split.id, blend.id);
+    project.connections.extend([
+        Connection::new(&split, Port::A, &blend, 0),
+        Connection::new(&split, Port::B, &blend, 0),
+    ]);
+    for _ in 0..bands {
+        let mut band = EqBand::default();
+        band.controls.insert(Param::Frequency, 20.);
+        band.controls.insert(Param::Gain, 9.);
+        split.bands.push(band);
+    }
+    project.nodes.extend([split, blend]);
+    (project, s, b)
+}
+
+#[test]
+fn comparison_rejects_non_finite_samples_before_reporting_a_match() {
+    let (project, split, blend) = boosted_splitter(100);
+    for pair in [None, Some(blend)] {
+        let error = splitter_preview(&project, split, pair, Time::ZERO).unwrap_err();
+        assert!(matches!(error, crate::EngineError::NonFinitePreview));
+    }
+}
+
+#[test]
+fn comparison_rejects_overflow_when_converting_the_weighted_sum_to_f32() {
+    let (mut project, split, blend) = boosted_splitter(86);
+    let branch = splitter_preview(&project, split, None, Time::ZERO).unwrap();
+    assert!(branch.a.iter().chain(&branch.b).all(|x| x.is_finite()));
+    project.connections[0].controls.insert(Param::Send, 12.);
+    project.connections[1].controls.insert(Param::Send, -48.);
+    assert!(matches!(
+        splitter_preview(&project, split, Some(blend), Time::ZERO),
+        Err(crate::EngineError::NonFinitePreview)
+    ));
+}

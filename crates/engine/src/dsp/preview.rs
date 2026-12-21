@@ -39,7 +39,7 @@ pub fn splitter_preview(
     blender: Option<Id>,
     time: Time,
 ) -> Result<SplitPreview, EngineError> {
-    Ok(SplitPreviewSettings::capture(project, splitter, blender, time)?.render())
+    SplitPreviewSettings::capture(project, splitter, blender, time)?.render()
 }
 
 impl SplitPreviewSettings {
@@ -117,7 +117,8 @@ impl SplitPreviewSettings {
         })
     }
 
-    pub fn render(&self) -> SplitPreview {
+    /// Only complete, finite traces can participate in the comparison.
+    pub fn render(&self) -> Result<SplitPreview, EngineError> {
         const RATE: u32 = 8000;
         const N: usize = 12000;
         let mut fx = Splitter::new(RATE, self.bands.len());
@@ -141,13 +142,19 @@ impl SplitPreviewSettings {
             // Use the documented double-precision preview law independently of device quantization.
             let remainder = f64::from(input) - f64::from(a[0]);
             let sum = f64::from(a[0]) * self.gains[0] + remainder * self.gains[1];
+            // The weighted sum may be finite in f64 but overflow the f32 trace.
+            // Reject invalid samples before max() can silently discard a NaN.
+            let sample = sum as f32;
+            if !a.into_iter().chain(b).all(f32::is_finite) || !sample.is_finite() {
+                return Err(EngineError::NonFinitePreview);
+            }
             plot.input.push(input);
             plot.a.push(a[0]);
             plot.b.push(b[0]);
-            plot.sum.push(sum as f32);
+            plot.sum.push(sample);
             plot.difference = plot.difference.max((sum - f64::from(input)).abs());
         }
         plot.matches_input = plot.difference < 1e-10;
-        plot
+        Ok(plot)
     }
 }

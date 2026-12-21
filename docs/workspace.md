@@ -347,6 +347,9 @@ Choose EQ, Reverb, Delay, Compressor or Saturator in the effect selector. The na
 
 Blender compares its sum with the Splitter input sample by sample when both outputs feed it directly. **Matches input** means the largest absolute difference is below 10⁻¹⁰ in the preview. **Modified sum** means it exceeds or meets that threshold.
 
+If a trace exceeds the display range, the native editor hides that comparison and shows **Preview unavailable**.
+Reduce the gain or bypass the effect to restore the preview.
+
 The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz at this rate. See the [signal model](signal-model.md#splitter) for the calculation.
 
 ## Desktop mockup

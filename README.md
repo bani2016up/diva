@@ -88,7 +88,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Keyboard focus, menu behavior and visual comparison | [Independent editor review](docs/verification/review-desktop.md) |
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
-| Fixed controls, EQ band automation and Splitter reconstruction | [Effect parameter checks](docs/verification/engine.md#effect-parameters) |
+| Fixed controls, EQ band automation, Splitter reconstruction and preview | [Effect parameter checks](docs/verification/engine.md#effect-parameters) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
 | Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |

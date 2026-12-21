@@ -4,8 +4,18 @@ use diva_domain::{
 };
 
 fn direct_pair() -> (Runtime<Workspace>, Id, Id, Id, Id) {
+    direct_pair_with_bands(0)
+}
+
+fn direct_pair_with_bands(count: usize) -> (Runtime<Workspace>, Id, Id, Id, Id) {
     let mut p = Project::new("Parallel");
-    let split = Node::new(NodeKind::Splitter, "Split", 500., 0.);
+    let mut split = Node::new(NodeKind::Splitter, "Split", 500., 0.);
+    for _ in 0..count {
+        let mut band = diva_domain::EqBand::default();
+        band.controls.insert(Param::Frequency, 20.);
+        band.controls.insert(Param::Gain, 9.);
+        split.bands.push(band);
+    }
     // Five grid cells leave enough cable for the spectrum before the bend.
     let blend = Node::new(NodeKind::Blender, "Mix", 960., 0.);
     let a = Connection::new(&split, Port::A, &blend, 0);
@@ -46,6 +56,26 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
     click(&mut rt, &format!("bypass-{split}"));
     assert!(rt.find(&format!("silent-B-{split}")).is_some());
     assert!(rt.find(&format!("matches-{blend}")).is_some());
+}
+
+#[test]
+fn invalid_comparison_hides_all_three_plots_and_recovers_on_bypass() {
+    let (mut rt, split, blend, _, _) = direct_pair_with_bands(100);
+    for (step, unavailable) in [true, false, true].into_iter().enumerate() {
+        if step > 0 {
+            click(&mut rt, &format!("bypass-{split}"));
+        }
+        let view = rt.a11y_json();
+        for channel in ["A", "B", "Sum"] {
+            assert_eq!(
+                view.contains(&format!("{channel} comparison · ")),
+                !unavailable
+            );
+        }
+        assert_eq!(view.contains("Preview unavailable"), unavailable);
+        assert_eq!(rt.find(&format!("matches-{blend}")).is_some(), !unavailable);
+        assert!(rt.find(&format!("modified-{blend}")).is_none());
+    }
 }
 
 #[test]

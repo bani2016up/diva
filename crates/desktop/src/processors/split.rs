@@ -45,7 +45,7 @@ fn comparison_plot(
 
 struct Entry {
     values: SplitPreviewSettings,
-    preview: Rc<SplitPreview>,
+    preview: Option<Rc<SplitPreview>>,
 }
 
 type CacheKey = (Id, Option<Id>);
@@ -68,9 +68,9 @@ impl Workspace {
         let key = (id, blend);
         let mut cache = self.comparisons.0.borrow_mut();
         if let Some(hit) = cache.get(&key).filter(|e| e.values == values) {
-            return Some(hit.preview.clone());
+            return hit.preview.clone();
         }
-        let preview = Rc::new(values.render());
+        let preview = values.render().ok().map(Rc::new);
         cache.insert(
             key,
             Entry {
@@ -78,7 +78,7 @@ impl Workspace {
                 preview: preview.clone(),
             },
         );
-        Some(preview)
+        preview
     }
 
     pub(super) fn split_editor(&self, mut body: El, id: Id) -> El {
@@ -88,7 +88,6 @@ impl Workspace {
         let choices = Param::Effect.spec().choices;
         let tint = self.target_tint(target);
         body = body
-            .child(mono("A + B = Input").absolute(192., 8.).color(rgb(MUTED)))
             .child(self.bypass(id).absolute(5., 33.))
             .child(
                 dropdown(
@@ -119,8 +118,13 @@ impl Workspace {
             .child(el().absolute(159., 28.).size(1., 166.).fill(rgb(LINE)))
             .child(el().absolute(160., 111.).size(162., 1.).fill(rgb(LINE)));
         let Some(plot) = self.comparison(id, None) else {
-            return body;
+            return body.child(
+                small("Preview unavailable")
+                    .absolute(182., 95.)
+                    .color(rgb(MUTED)),
+            );
         };
+        body = body.child(mono("A + B = Input").absolute(192., 8.).color(rgb(MUTED)));
         let scale = plot
             .a
             .iter()
@@ -202,9 +206,14 @@ impl Workspace {
             .child(el().absolute(0., y - 2.).size(w, 1.).fill(rgb(LINE)))
             .child(label("Sum").absolute(8., y + 4.).color(rgb(NEUTRAL)));
         let color = tint(self.project().branch_color(id));
-        if let Some(split) = direct_splitter(self.project(), id)
-            && let Some(plot) = self.comparison(split, Some(id))
-        {
+        if let Some(split) = direct_splitter(self.project(), id) {
+            let Some(plot) = self.comparison(split, Some(id)) else {
+                return body.child(
+                    small("Preview unavailable")
+                        .absolute(67., y + 5.)
+                        .color(rgb(MUTED)),
+                );
+            };
             let (key, title) = if plot.matches_input {
                 ("matches", "Matches input")
             } else {

@@ -81,6 +81,8 @@ No parameter discovery, band allocation or disposal occurs inside the callback.
 
 The synthetic Splitter comparison uses the selected effect, bypass, its fixed controls, ordered band IDs and values, and both direct send gains.
 A change to any of these inputs invalidates the cached plot. Editing an inactive effect keeps the plot.
+The engine checks both branches and the weighted sum at display precision before measuring the double-precision difference.
+A nonfinite sample returns `EngineError::NonFinitePreview`. The editor caches that result until the settings change.
 
 ## From connections to a render plan
 

@@ -27,6 +27,8 @@ pub enum EngineError {
     Dependency(String),
     #[error(transparent)]
     Render(#[from] Fault),
+    #[error("The Splitter preview contains nonfinite samples")]
+    NonFinitePreview,
     #[error("Invalid project: {0}")]
     Project(#[from] diva_domain::Error),
     #[error(transparent)]

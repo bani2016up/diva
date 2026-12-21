@@ -137,6 +137,8 @@ The following checks run with `cargo test --locked --workspace`.
 | [Native controls](../../crates/desktop/src/tests/processors.rs) | Both EQ editors expose the third fixed control. Right-click, **+ Parameter**, override, resume, effect switching and Undo use the same targets. |
 | [Renderer](../../crates/engine/src/render_tests.rs) | An older High shelf curve reproduces eight recorded reference samples within 10⁻⁶. Identical stereo input gives identical output with 1, 7, 31, 64, 127 and 128 frames. |
 | [Shelf tuning](../../crates/engine/src/dsp/eq.rs) | A settled stereo level survives jumps between 20 Hz and 10 kHz at both gain limits. |
+| [Splitter comparison](../../crates/engine/src/dsp_tests.rs) | Reject overflowing branches with 100 boosted bands. At 86 bands, both branches remain finite while +12 and −48 dB sends push the sum beyond float32 range. |
+| [Preview recovery](../../crates/desktop/src/tests/splitter.rs) | Hide invalid traces and the match indicator. Bypass restores all three plots and the comparison. |
 | [Live callback](../../crates/engine/src/live_tests.rs) | Compare live and offline output at matching 31, 128 and 511 frame requests. Check bypass, A + B, live edits and zero Rust heap events during rendering. |
 | [WAV export](../../crates/storage/tests/export.rs) | Reopen a schema 1 project, add two bands, reorder and save. Float WAV samples match 128 and 512 frame offline reads at 44.1 and 48 kHz. |
 
