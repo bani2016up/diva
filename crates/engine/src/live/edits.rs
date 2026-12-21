@@ -1,0 +1,77 @@
+//! Classify revisions using musical state. Neither camera nor group state can
+//! invalidate the active voices or require another pass through the scheduler.
+use crate::{PatchPaths, render::Topology};
+use diva_domain::{Controls, Param, Project};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Edit {
+    Visual,
+    Gain,
+    Score,
+    Plan,
+}
+
+impl Edit {
+    pub fn classify(old: &Project, new: &Project, before: &PatchPaths, after: &PatchPaths) -> Self {
+        if before != after
+            || old.assets != new.assets
+            || old.requirements != new.requirements
+            || Topology::new(old) != Topology::new(new)
+            || old
+                .nodes
+                .iter()
+                .zip(&new.nodes)
+                .any(|(a, b)| a.patch != b.patch)
+        {
+            return Self::Plan;
+        }
+        if old.length != new.length
+            || old.bpm != new.bpm
+            || old.meter != new.meter
+            || old.loop_range != new.loop_range
+            || old.metronome != new.metronome
+            || old.placements != new.placements
+            || old.patterns.len() != new.patterns.len()
+            || old
+                .patterns
+                .iter()
+                .zip(&new.patterns)
+                .any(|(a, b)| a.id != b.id || a.length != b.length || a.notes != b.notes)
+            || old.curves.len() != new.curves.len()
+        {
+            return Self::Score;
+        }
+        let mut edit = Self::Visual;
+        for (a, b) in old.curves.iter().zip(&new.curves) {
+            if a.target != b.target || a.points != b.points || a.base != b.base {
+                return Self::Score;
+            }
+            if a.override_value != b.override_value {
+                edit.control_changed(a.target.param());
+            }
+        }
+        for (a, b) in old.nodes.iter().zip(&new.nodes) {
+            edit.controls(&a.controls, &b.controls);
+        }
+        for (a, b) in old.connections.iter().zip(&new.connections) {
+            edit.controls(&a.controls, &b.controls);
+        }
+        edit
+    }
+
+    fn controls(&mut self, old: &Controls, new: &Controls) {
+        for (&key, value) in new {
+            if old.get(&key) != Some(value) {
+                self.control_changed(key)
+            }
+        }
+    }
+
+    fn control_changed(&mut self, key: Param) {
+        if !matches!(key, Param::Volume | Param::Send) {
+            *self = Self::Score;
+        } else if *self == Self::Visual {
+            *self = Self::Gain;
+        }
+    }
+}

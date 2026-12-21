@@ -218,3 +218,15 @@ The renderer writes atomic flags next to immutable gate data. A seek drops previ
 The instrument preflight previously admitted 6,000 simultaneous transitions when each fan-out track held only 3,000.
 The compiler now also checks the aggregate in every 128-frame window, including live MIDI display events.
 All ten transport tests and the seven schedule tests passed. The full library suite passed 47 tests, including the subprocess lifecycle check.
+
+## Live control bridge
+
+`cargo test --offline -p diva-engine --lib live_tests` failed to import Controller, AudioStatus and DeviceSettings, then passed all four tests.
+Prepared plans and scores travel on a fixed single-producer queue. The renderer returns old resources on a separate queue for destruction.
+Consecutive pending gain changes coalesce before activation. Node position, connection display and pattern names bypass activation.
+A rejected patch or graph left the current plan sounding. A structural replacement paused at frame 1,533.
+Forced queue saturation with 500 Play requests silenced the block and left playback paused until an explicit Play.
+
+A thread-local System allocator probe counted zero Rust allocations and deallocations during the tested render calls.
+The probe covered real sfizz playback, replacing a graph and score, audition, seek, retirement and overflow.
+It cannot measure heap activity inside C++ or system frameworks.

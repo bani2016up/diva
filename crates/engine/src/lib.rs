@@ -1,6 +1,8 @@
 //! Diva's device-independent audio renderer and macOS output adapter.
 mod analysis;
 pub use analysis::{Analysis, MeterReading};
+mod live;
+pub use live::{AudioStatus, DeviceInfo, DeviceSettings};
 mod clock;
 mod dsp;
 pub use dsp::{SplitPreview, splitter_preview};
@@ -17,6 +19,8 @@ pub const BLOCK: usize = 128;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
+    #[error("Audio output unavailable. {0}")]
+    Device(String),
     #[error("Missing or unsupported dependency: {0}")]
     Dependency(String),
     #[error(transparent)]
@@ -48,6 +52,8 @@ mod analysis_tests;
 mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod live_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]

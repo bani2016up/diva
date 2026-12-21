@@ -26,6 +26,10 @@ impl Player {
         self.plan.score.midi()
     }
 
+    pub fn active(&self) -> bool {
+        self.playing || self.remaining != 0
+    }
+
     pub fn position(&self) -> f64 {
         self.plan.score.clock.bars(self.cursor)
     }

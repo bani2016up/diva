@@ -11,7 +11,7 @@ mod voices;
 pub use offline::Offline;
 pub(crate) use parameters::Parameters;
 pub(crate) use player::Player;
-pub(crate) use score::Score;
+pub(crate) use score::{Score, Topology};
 
 use crate::dsp::{DelayLine, EffectUnit, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Instrument, Sampler};
