@@ -276,6 +276,7 @@ Select a placement and click **Edit** to center the Oscillator. Its piano roll s
 | Drag either timeline edge | The left edge moves the source start. Dragging back to source zero restores the full available section, even across a partial snap interval. The right edge changes the window. |
 | Shift-click, drag, Option-drag, **⌘D**, Delete or Esc | Use the same selection, move, copy, repeat, deletion and cancellation gestures as for patterns. A mixed selection moves or copies as one edit. |
 
+Confirming **Offset** or **Window** without changing the displayed text preserves the exact value and leaves Undo history untouched.
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
 Every clip displays its portion of the waveform. The empty remainder of a short file stays silent.
 Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).

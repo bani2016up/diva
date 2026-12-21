@@ -458,3 +458,73 @@ fn audio_player_restores_a_moved_clip_to_the_exact_end_of_its_neighbor() {
         Some(&neighbor)
     );
 }
+
+fn confirm_unchanged(rt: &mut Runtime<Workspace>, key_name: &str) {
+    let before = rt.state.session.snapshot();
+    let revision = rt.state.session.revision();
+    rt.state.session.mark_saved(revision);
+    click(rt, key_name);
+    assert!(rt.find("prompt").is_some());
+    key(rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.session.revision(),
+        revision,
+        "{key_name} created a history entry"
+    );
+    assert_eq!(rt.state.session.snapshot(), before);
+    assert!(!rt.state.session.is_dirty());
+    assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+}
+
+#[test]
+fn audio_player_confirming_a_rounded_window_keeps_exact_time_and_history() {
+    let (mut rt, player) = draft();
+    let (a, _) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, a, 1., 1.);
+    let offset = format!("source-offset-{player}");
+    click(&mut rt, &offset);
+    enter(&mut rt, "0.123456789");
+    confirm_unchanged(&mut rt, &offset);
+    at(
+        &mut rt,
+        &format!("clip-{id}"),
+        (0.02, 0.5),
+        (-0.25, 0.),
+        false,
+    );
+    let p = rt.state.project().audio_placement(id).unwrap();
+    assert_eq!(
+        (p.duration, p.offset_nanos),
+        (Time::new(2_123_456_789, 2_000_000_000), 0)
+    );
+    confirm_unchanged(&mut rt, &format!("window-duration-{player}"));
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().audio_placement(id).unwrap().offset_nanos,
+        123_456_789
+    );
+}
+
+#[test]
+fn audio_player_confirming_an_offset_trimmed_past_file_end_is_a_no_op() {
+    let (mut rt, player) = draft();
+    let (_, b) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, b, 1., 4.);
+    at(
+        &mut rt,
+        &format!("clip-{id}"),
+        (0.02, 0.5),
+        (0.5, 0.),
+        false,
+    );
+    let info = rt.state.files.dependencies.waveforms[&b].info;
+    assert!(
+        rt.state
+            .project()
+            .audio_placement(id)
+            .unwrap()
+            .offset_seconds()
+            > info.frames as f64 / f64::from(info.sample_rate)
+    );
+    confirm_unchanged(&mut rt, &format!("source-offset-{player}"));
+}

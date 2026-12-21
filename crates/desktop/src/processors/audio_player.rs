@@ -102,6 +102,22 @@ impl Workspace {
         )
     }
 
+    fn edit_placement_field(
+        &mut self,
+        title: &str,
+        initial: String,
+        tx: &mut Tx,
+        submit: impl FnOnce(&mut Workspace, &str) + 'static,
+    ) {
+        self.ask(title, initial.clone(), tx, move |s, text, _| {
+            // A rounded window or a trim beyond file end can be valid in the
+            // model even when the displayed text cannot reproduce it.
+            if text != initial {
+                submit(s, &text);
+            }
+        });
+    }
+
     fn source_fields(&self, p: &AudioPlacement, w: f32, seconds: f64) -> El {
         let id = p.id;
         let start = p.start;
@@ -122,11 +138,11 @@ impl Workspace {
                 .fill(rgb(RAISED))
                 .child(label(format!("Offset {initial} s")).w(134.))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                    s.ask(
+                    s.edit_placement_field(
                         "Source offset in seconds",
                         initial.clone(),
                         tx,
-                        move |s, input, _| {
+                        move |s, input| {
                             let parsed = input
                                 .parse::<f64>()
                                 .ok()
@@ -155,13 +171,13 @@ impl Workspace {
                     label(format!("Window {} bars · {duration:.3} s", decimal(length))).w(w - 166.),
                 )
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                    s.ask(
+                    s.edit_placement_field(
                         "Playback window in bars",
                         decimal(length),
                         tx,
-                        move |s, input, _| {
+                        move |s, input| {
                             if let Some(end) =
-                                positive_bars(&input).and_then(|bars| start.checked_add(bars).ok())
+                                positive_bars(input).and_then(|bars| start.checked_add(bars).ok())
                             {
                                 s.apply(Command::Trim(id, start, end));
                             } else {
