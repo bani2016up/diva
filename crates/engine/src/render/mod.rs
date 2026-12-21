@@ -8,6 +8,7 @@ mod offline;
 mod parameters;
 mod player;
 mod score;
+mod short_loop;
 mod voices;
 pub use offline::Offline;
 pub(crate) use parameters::Parameters;

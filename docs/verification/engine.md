@@ -485,6 +485,42 @@ Seven Instruments with a one-frame cycle use 2,048 transitions. All 12 calls exc
 All other rows met the deadline. The probe found no Rust heap work and Stop produced silence.
 The transition budget limits schedule density. Device capacity still depends on processing cost, especially with sub-millisecond loops.
 
+### Preflight for repeated sampler resets
+
+The overload above justified a separate check for enabled loops shorter than 128 frames.
+It applies only to assigned Instruments routed to Master. Empty Instruments and disconnected branches consume no sampler budget.
+Ordinary loops and bounded WAV export skip this estimate.
+
+A second release harness tested 164 cases at 48 kHz on the same Mac.
+The sources were the local test tone, Glass Keys, Upright Piano and Synth Lead.
+Each scenario used one shared source, 1, 3, 4 or 7 native Instruments and parallel Delay and Reverb sends from the first Instrument.
+The matrix varied 0–8 simultaneous pitches and periods of 1, 2, 4 and 16 frames within the existing event limit.
+Each case used two warm-up calls and 31 timed calls of 128 frames. The harness recorded both elapsed and thread CPU times.
+
+| Cost per sampler | Largest measured median at one frame | Rounded estimate |
+| --- | ---: | ---: |
+| Render and reset | 471 µs ÷ 128 resets, Upright Piano | 3,700 ns |
+| Each extra attack and release | (2,155 − 1,181) µs ÷ (3 Instruments × 128 resets), Glass Keys | 2,600 ns |
+
+Both figures round up to the nearest 100 ns.
+The second row subtracts the matching silent run, then divides by the number of pitches, Instruments and cycles.
+A one-frame loop with three single-pitch samplers costs an estimated 2,419,200 ns, below the 2,666,667 ns nominal window at 48 kHz.
+Four such samplers exceed it. Seven samplers at 16 frames cost 352,800 ns.
+
+Preparation checks the most expensive 128-frame interval across all loop phases. A merged pitch counts as one attack per consumer.
+The check never runs in the audio callback. The proposed limit excluded 52 recorded cases, including all repeated deadline misses.
+The other 112 cases had one elapsed overrun across 3,472 calls. The highest thread CPU p95 among these cases was 2,503 µs.
+This estimate can conservatively reject a cheaper patch. It cannot guarantee deadlines on a different Mac or for every imported patch.
+
+Four tests initially accepted overloaded plans. They now pass, including the staggered-onset case across a three-frame cycle.
+An active seven-layer plan survived a rejected edit. Longer loops, disabling Loop, full-song WAV and custom WAV remained usable.
+
+Two post-fix runs rejected exactly the same 52 cases before activation. In the first run, 69 of 3,472 unpaced calls exceeded the elapsed deadline.
+The isolated repeat observed 14 of 3,472, all for one-frame cycles. Its highest median thread CPU was 2,165 µs and highest p95 was 2,775 µs.
+All 2,232 calls at 2, 4 and 16 frames met the deadline in that repeat.
+These are elapsed overruns of a release test function. They do not measure physical device dropouts.
+Independent review also verified the original seven-layer rejection, nine complete or partial exports, six device rates and 28 brute-force MIDI schedule comparisons.
+
 ## Callback signal timing
 
 The D7 editor trial needed the first non-silent output block separately from later meter updates.

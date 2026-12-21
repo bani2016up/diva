@@ -249,3 +249,131 @@ fn reuse_a_preflight_for_visual_and_gain_edits_only() {
     crate::fixtures::collected(&mut next, instrument, dir.path());
     assert!(!crate::same_schedule(&p, &next));
 }
+
+fn sampled_layers(root: &std::path::Path, count: usize, pitches: u8) -> (Project, PatchPaths) {
+    let mut p = repeated_chord(pitches, 1);
+    let source = p.placements[0].oscillator;
+    let first = p.connections[0].to;
+    let mut paths = PatchPaths::new();
+    for index in 0..count {
+        let id = if index == 0 {
+            first
+        } else {
+            let ins = Node::new(NodeKind::Instrument, format!("Layer {index}"), 0., 0.);
+            let id = ins.id;
+            p.connections
+                .push(Connection::new(p.node(source).unwrap(), Port::Out, &ins, 0));
+            p.connections
+                .push(Connection::new(&ins, Port::Out, p.master(), 0));
+            p.nodes.push(ins);
+            id
+        };
+        paths.insert(id, crate::fixtures::collected(&mut p, id, root));
+    }
+    (p, paths)
+}
+
+#[test]
+fn short_sampled_loop_rejects_repeated_resets_before_activation_and_recovers() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut p, paths) = sampled_layers(root.path(), 7, 1);
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    let short = p.loop_range;
+    p.loop_range.end = Time::new(16, 96_000);
+    let mut out = [[0.; 2]; 129];
+    let mut status = AudioStatus::default();
+    crate::validate_schedule(&p, 48_000).unwrap();
+    control.update(&p, &paths).unwrap();
+    control.action(Action::Play);
+    no_heap(|| callback.render(&mut out));
+    control.poll(&mut status);
+    assert!(status.playing && status.position > 0. && status.position < 0.001);
+
+    p.loop_range = short;
+    let error = control.update(&p, &paths).unwrap_err();
+    assert!(error.to_string().contains("Lengthen the loop"), "{error}");
+    assert_eq!(
+        error.to_string(),
+        crate::validate_schedule(&p, 48_000)
+            .unwrap_err()
+            .to_string()
+    );
+    let last = status.position;
+    no_heap(|| callback.render(&mut out));
+    control.poll(&mut status);
+    assert!(status.playing && status.position > last);
+    for (a, b) in [(Time::ZERO, p.length), (Time::ZERO, Time::new(1, 8))] {
+        let mut wav = Offline::new(&p, &paths, 48_000, a, b, 0.).unwrap();
+        assert_eq!(wav.read(&mut out).unwrap(), out.len());
+        assert!(out.iter().flatten().any(|v| v.abs() > 0.01));
+    }
+    p.loop_range.enabled = false;
+    control.update(&p, &paths).unwrap();
+    no_heap(|| callback.render(&mut out));
+    control.poll(&mut status);
+    assert!(status.playing && status.position > 0.001);
+    control.action(Action::Stop);
+    no_heap(|| callback.render(&mut out));
+    assert_eq!(out, [[0.; 2]; 129]);
+}
+
+#[test]
+fn short_sampled_loop_charges_only_live_native_paths_and_current_attacks() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut p, _) = sampled_layers(root.path(), 7, 1);
+    let master = p.master().id;
+    let first = p.connections[0].to;
+    let all = p.connections.clone();
+    p.connections.retain(|c| c.to != master || c.from == first);
+    crate::validate_schedule(&p, 48_000).unwrap();
+    p.connections.retain(|c| c.to == first || c.to == master);
+    crate::validate_schedule(&p, 48_000).unwrap();
+    p.connections = all;
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
+    p.loop_range.end = Time::new(128, 96_000);
+    crate::validate_schedule(&p, 48_000).unwrap();
+
+    let (mut p, _) = sampled_layers(root.path(), 1, 8);
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
+    p.patterns[0].notes.truncate(6);
+    crate::validate_schedule(&p, 48_000).unwrap();
+    // A seventh note on the exclusive boundary cannot start this cycle.
+    p.patterns[0]
+        .notes
+        .push(Note::new(100, p.loop_range.end, Time::new(1, 4), 80));
+    crate::validate_schedule(&p, 48_000).unwrap();
+    p.patterns[0].notes.last_mut().unwrap().start = Time::ZERO;
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
+}
+
+#[test]
+fn short_sampled_loop_scales_by_device_deadline_and_maximum_wrap_count() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut p, _) = sampled_layers(root.path(), 3, 1);
+    crate::validate_schedule(&p, 48_000).unwrap();
+    p.loop_range.end = Time::new(1, 192_000);
+    assert!(crate::validate_schedule(&p, 96_000).is_err());
+    p.loop_range.end = Time::new(2, 192_000);
+    crate::validate_schedule(&p, 96_000).unwrap();
+    let (mut p, _) = sampled_layers(root.path(), 4, 1);
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
+    p.loop_range.end = Time::new(2, 96_000);
+    crate::validate_schedule(&p, 48_000).unwrap();
+    let (mut p, _) = sampled_layers(root.path(), 7, 0);
+    // Even an empty cycle renders and resets each connected sampler.
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
+    p.loop_range.end = Time::new(16, 96_000);
+    crate::validate_schedule(&p, 48_000).unwrap();
+}
+
+#[test]
+fn short_sampled_loop_checks_all_starting_phases_of_a_partial_cycle() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut p, _) = sampled_layers(root.path(), 7, 2);
+    p.loop_range.end = Time::new(3, 96_000);
+    // 42 full cycles plus the reset frame and both onsets at the wrap.
+    assert!(crate::validate_schedule(&p, 48_000).is_err());
+    // Staggering the second onset keeps the worst two-frame remainder in budget.
+    p.patterns[0].notes[1].start = Time::new(1, 96_000);
+    crate::validate_schedule(&p, 48_000).unwrap();
+}

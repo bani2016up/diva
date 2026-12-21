@@ -92,15 +92,15 @@ pub(super) struct Audition {
 
 /// Inspect playback edits without preparing samplers, DSP or display state.
 pub fn validate_schedule(project: &Project, rate: u32) -> Result<(), EngineError> {
-    let clock = Clock::new(project, rate)?;
-    let bounds = clock.loop_frames(project.loop_range)?;
-    RoutedMidi::prepare(project, clock, None, bounds)?;
+    RoutedMidi::prepare(project, rate, None)?;
     Ok(())
 }
 
 /// One timed track per source. Each connected Instrument and each visible
 /// MIDI stream consumes those events independently, so charge every copy.
 struct RoutedMidi {
+    clock: Clock,
+    loop_range: Option<(u64, u64)>,
     order: Vec<Id>,
     sequence: Sequence,
     tracks: BTreeMap<Id, Track>,
@@ -109,10 +109,15 @@ struct RoutedMidi {
 impl RoutedMidi {
     fn prepare(
         project: &Project,
-        clock: Clock,
+        rate: u32,
         range: Option<(Time, Time)>,
-        loop_range: Option<(u64, u64)>,
     ) -> Result<Self, EngineError> {
+        let clock = Clock::new(project, rate)?;
+        let loop_range = if range.is_none() {
+            clock.loop_frames(project.loop_range)?
+        } else {
+            None
+        };
         let mut sequence = Sequence::compile(project)?;
         if let Some((start, end)) = range {
             for notes in sequence.gates.values_mut() {
@@ -162,8 +167,11 @@ impl RoutedMidi {
         check_density(&frames, |&at| at)?;
         if let Some(bounds) = loop_range {
             check_loop_density(&frames, bounds, releases)?;
+            super::short_loop::check(project, &order, &sequence, clock, rate, bounds)?;
         }
         Ok(Self {
+            clock,
+            loop_range,
             order,
             sequence,
             tracks,
@@ -196,13 +204,8 @@ impl Score {
         if let Some(req) = project.requirements.first() {
             return Err(EngineError::Dependency(req.name.clone()));
         }
-        let clock = Clock::new(project, rate)?;
-        let loop_range = if range.is_none() {
-            clock.loop_frames(project.loop_range)?
-        } else {
-            None
-        };
-        let midi = RoutedMidi::prepare(project, clock, range, loop_range)?;
+        let midi = RoutedMidi::prepare(project, rate, range)?;
+        let clock = midi.clock;
         let end = clock.at(project.length)?;
         let mut switches: Vec<Time> = project
             .curves
@@ -292,7 +295,7 @@ impl Score {
             clock,
             rate,
             end,
-            loop_range,
+            loop_range: midi.loop_range,
             ops,
             audition,
             click: (range.is_none() && project.metronome.enabled)

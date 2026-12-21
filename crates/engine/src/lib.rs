@@ -35,6 +35,8 @@ pub enum EngineError {
     Timing,
     #[error("Loop must span distinct sample frames at the current tempo and output rate")]
     ShortLoop,
+    #[error("Loop overload at this output rate. Lengthen the loop or turn Loop off.")]
+    LoopOverload,
     #[error("Select a positive song range, 44.1 or 48 kHz and a tail of 0–30 seconds")]
     InvalidRange,
     #[error("The schedule exceeds {limit} MIDI transitions in a processing block")]
