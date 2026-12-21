@@ -229,3 +229,98 @@ fn linked_tap_and_blender_gain_have_individual_curve_markers() {
     click(&mut rt, "close-inspector");
     assert!(rt.find(&format!("linked-{id}-Send")).is_some());
 }
+
+#[test]
+fn the_parameter_menu_can_link_every_registered_node_and_audio_connection_target() {
+    let mut p = Project::new("Complete registry");
+    let kinds = [
+        NodeKind::Oscillator,
+        NodeKind::MidiCombiner,
+        NodeKind::Arpeggiator,
+        NodeKind::Instrument,
+        NodeKind::Splitter,
+        NodeKind::Blender,
+    ];
+    for (i, kind) in kinds
+        .into_iter()
+        .chain(Effect::ALL.map(NodeKind::Effect))
+        .enumerate()
+    {
+        p.nodes.push(Node::new(
+            kind,
+            format!("{kind:?}"),
+            420. * (i as f64 % 4.),
+            350. * (i / 4) as f64,
+        ));
+    }
+    let from = |kind| p.nodes.iter().find(|n| n.kind == kind).unwrap();
+    let blend = from(NodeKind::Blender);
+    p.connections.extend([
+        Connection::new(from(NodeKind::Instrument), Port::Out, blend, 0),
+        Connection::new(blend, Port::Out, p.master(), 0),
+    ]);
+    let targets: Vec<_> = p
+        .nodes
+        .iter()
+        .flat_map(|node| {
+            node.controls
+                .keys()
+                .map(move |key| Target::Node(node.id, *key))
+        })
+        .chain(p.connections.iter().flat_map(|edge| {
+            edge.controls
+                .keys()
+                .map(move |key| Target::Connection(edge.id, *key))
+        }))
+        .collect();
+    let mut rt = project_window(p);
+    for target in &targets {
+        let base = rt.state.value(*target);
+        let id = add(&mut rt, target.owner(), target.param());
+        let curve = rt.state.project().curve(*target).unwrap();
+        assert_eq!(curve.id, id);
+        assert_eq!(curve.base, base);
+        assert_eq!(curve.points[0].value, base);
+        assert!(curve.visible);
+    }
+    assert_eq!(rt.state.project().curves.len(), targets.len());
+}
+
+#[test]
+fn night_drive_exact_readings_and_live_volume_override_preserve_the_score_and_cables() {
+    let mut rt = application()
+        .with_state(Workspace::demo("Night Drive"))
+        .headless_runtime(
+            (1512., 982.),
+            Env {
+                system_dark: true,
+                scale: 2.,
+            },
+        );
+    rt.frame(0.);
+    let p = rt.state.project().clone();
+    let id = p.nodes.iter().find(|n| n.name == "Glass Keys").unwrap().id;
+    let target = Target::Node(id, Param::Volume);
+    let curve = p.curve(target).unwrap();
+    for (position, expected) in [("11", -8.), ("9.1.2", -15.75)] {
+        super::transport::set_field(&mut rt, "position", position, rune::Key::Enter);
+        assert_eq!(rt.state.value(target), expected);
+    }
+    click(&mut rt, &format!("header-{id}"));
+    click(&mut rt, "play");
+    let fader = format!("node-{id}-Volume");
+    at(&mut rt, &fader, (0.5, 0.5), (0.5, 0.), false);
+    assert_eq!(rt.state.value(target), 6.);
+    assert!(rt.state.status.playing);
+    assert!(rt.find(&format!("inactive-{}", curve.id)).is_some());
+    click(&mut rt, &format!("curve-menu-{}", curve.id));
+    click(&mut rt, "hide-curve");
+    click(&mut rt, "resume-all");
+    assert_eq!(rt.state.value(target), -15.75);
+    assert!(rt.state.status.playing);
+    let now = rt.state.project();
+    assert_eq!(now.curve(target).unwrap().points, curve.points);
+    assert_eq!(now.patterns, p.patterns);
+    assert_eq!(now.placements, p.placements);
+    assert_eq!(now.connections, p.connections);
+}
