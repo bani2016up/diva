@@ -101,7 +101,13 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   The synthetic Splitter comparison uses double precision for its specified 10⁻¹⁰ error threshold.
 - **Work per block.** Preparation rejects more than 4,096 elementary transitions in a 128-frame window.
   Checks cover each MIDI feed and the [combined event load](verification/engine.md#held-midi-observation-and-total-event-density).
+  Playback counts [every loop wrap](verification/engine.md#density-at-the-loop-boundary), including releases at the boundary.
   Dense musical material elsewhere in a song does not consume that window's budget.
+- **Very short loops.** Seven samplers restarting every frame consistently missed a 48 kHz playback deadline in a release test.
+  For live loops shorter than 128 frames, preparation estimates 3.7 µs per sampler render and reset plus 2.6 µs per attack and release.
+  A musician can extend the loop or turn it off. This estimate leaves offline export unchanged.
+  The [calibration](verification/engine.md#preflight-for-repeated-sampler-resets) covers 164 workloads on this Mac. A cheaper patch may have headroom beyond that estimate.
+  In a separate unpaced run, 14 of 3,472 accepted calls still exceeded the elapsed budget. Every such call used a one-frame loop.
 - **Visual detail.** The analyzer uses a 4,096-frame Hann window, 64 bands and at most 30 updates per second per signal.
   The audio thread skips analysis packets under pressure. Independent clip latches stay active.
   Quiet scopes show their magnification. Short bends keep the cable clickable and leave detailed readings in its inspector.

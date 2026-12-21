@@ -64,6 +64,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Create a song from scratch, move its folder and export a selection | [Blank project session](docs/verification/session.md) |
 | Command history, musical time and graph validation | [Domain](docs/verification/domain.md) |
 | Workspace controls, gestures and layout | [Desktop](docs/verification/desktop.md) |
+| Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |

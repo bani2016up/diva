@@ -30,7 +30,7 @@ The temporary project and its WAV belong to the test. See commit `11ae84c`.
 | D4 · Finite scheduling | The [ordered reference events](engine.md#d4-and-d12-timing) include Off before On at frame 96,000 and one release at 192,000. | `ec58110`, `1761af6` |
 | D5 · Play a patch | [Native sfizz](engine.md#local-instruments) and [rewiring](engine.md#stable-processor-transfer-and-rewiring) cover failed preparation, voice clearing and processor transfer. | `095505e`, `3fe8a4d` |
 | D6 · Edit a phrase | [Rune interaction tests](desktop.md#red-and-green-evidence) cover notes, velocity, octave limits, snap, gestures and cancel. | `fe11e51`, `266c823` |
-| D7 · Play while editing | [Transport](engine.md#transport-and-audition) covers the two-bar phrase, loop, seek, Stop and preview priority. [Editing under load](desktop.md) adds real songs. | `d7c5b98`, `9fdfcc2` |
+| D7 · Play while editing | [Transport](engine.md#transport-and-audition) covers loop, seek, Stop and preview priority. [The live two-bar phrase](desktop-performance.md#d7-two-bar-phrase) measures note entry. | `d7c5b98`, `dc32610` |
 
 ## Complete song
 
@@ -45,7 +45,7 @@ The temporary project and its WAV belong to the test. See commit `11ae84c`.
 | D14 · Save and move | [Collection, repair and cancellation](storage.md) work through [native project actions](files.md#checks). Hidden banks remain available after Save As and Undo. | `0dabbd5`, `d2c39d4` |
 | D15 · Mix | [The render plan](engine.md#shared-render-plan) covers pan, Pre/Post sends, Mute and Solo. [Monitoring](engine.md#analysis) distinguishes Master and connection clipping. | `07a10fe`, `bc10cfa` |
 | D16 · Export | [Storage](storage.md#stereo-wav) and [Rune](files.md) cover ranges, formats, frame count, tails, consent, silence, replacement and cancellation. | `e8a282a`, `5c30dfa` |
-| D17 · Deliver an arrangement | [Two complete projects](library.md) moved between folders on one Mac. Each reopened and produced a matching stereo WAV. | `e91d8c2`, `106fff8` |
+| D17 · Deliver an arrangement | [Two projects](library.md) moved between folders, reopened and produced matching WAVs. [First Light](desktop-performance.md#first-light-full-song) played for 32 bars. | `e91d8c2`, `dbf0639` |
 
 ## Limits
 
