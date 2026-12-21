@@ -304,3 +304,5 @@ fn modifiers(rt: &mut Runtime<Workspace>, mods: rune::Mods) {
 }
 
 mod routing;
+
+mod piano;

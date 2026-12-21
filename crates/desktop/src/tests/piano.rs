@@ -1,0 +1,271 @@
+use super::*;
+use diva_domain::{Node, NodeKind, Note, Pattern, Placement, Time};
+use rune::{Key, Mods};
+
+pub(super) fn keyboard(notes: Vec<Note>, length: i64) -> (Runtime<Workspace>, Id, Id) {
+    let mut p = Project::new("Étude");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let id = osc.id;
+    let mut pattern = Pattern::new("Verse", Time::bars(length));
+    pattern.notes = notes;
+    let shared = pattern.id;
+    p.placements.push(Placement::new(id, &pattern, Time::ZERO));
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("header-{id}"));
+    (rt, id, shared)
+}
+
+fn c4(start: i64, duration: i64) -> Note {
+    Note::new(60, Time::new(start, 16), Time::new(duration, 16), 100)
+}
+
+fn grid(rt: &Runtime<Workspace>, id: Id) -> [f32; 4] {
+    rt.presented(&format!("roll-{id}"))
+        .expect("mounted piano roll")
+        .0
+}
+
+fn gesture(rt: &mut Runtime<Workspace>, id: Id, from: (f32, f32), delta: (f32, f32), cancel: bool) {
+    let [x, y, w, h] = grid(rt, id);
+    let left = x + from.0 * w;
+    let top = y + from.1 * h;
+    rt.pointer_down(left, top);
+    rt.pointer_move(left + w * delta.0, top + h * delta.1);
+    rt.frame(0.);
+    if cancel {
+        key_event_escape(rt);
+    }
+    rt.pointer_up(left + w * delta.0, top + h * delta.1);
+    rt.frame(0.);
+}
+
+const C4: f32 = 11.5 / 12.;
+
+#[test]
+fn click_and_drag_draw_notes_and_preserve_the_gesture_as_a_single_edit() {
+    let (mut rt, id, pattern) = keyboard(vec![], 1);
+    gesture(&mut rt, id, (0.01, C4), (0., 0.), false);
+    let p = rt.state.project().pattern(pattern).unwrap();
+    assert_eq!(p.notes.len(), 1);
+    let n = &p.notes[0];
+    assert_eq!(
+        (n.pitch, n.velocity, n.start, n.duration),
+        (60, 100, Time::ZERO, Time::new(1, 16))
+    );
+    gesture(&mut rt, id, (0.01, C4), (0., 0.), false);
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .notes
+            .is_empty()
+    );
+    gesture(&mut rt, id, (0.26, C4), (3. / 16., 0.), true);
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .notes
+            .is_empty()
+    );
+    gesture(&mut rt, id, (0.26, C4), (3. / 16., 0.), false);
+    let n = &rt.state.project().pattern(pattern).unwrap().notes[0];
+    assert_eq!((n.start, n.duration), (Time::new(1, 4), Time::new(1, 4)));
+    click(&mut rt, "undo");
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .notes
+            .is_empty()
+    );
+}
+
+#[test]
+fn body_and_edge_edits_move_and_resize_but_a_collision_is_atomic() {
+    let (mut rt, id, pid) = keyboard(vec![c4(0, 2), c4(5, 2)], 1);
+    let original = rt.state.project().pattern(pid).unwrap().clone();
+    gesture(&mut rt, id, (0.03, C4), (4. / 16., 0.), false);
+    assert_eq!(rt.state.project().pattern(pid).unwrap(), &original);
+    assert!(rt.state.notice.is_some());
+    click(&mut rt, "dismiss-notice");
+    gesture(&mut rt, id, (0.03, C4), (4. / 16., -3. / 12.), false);
+    let n = &rt.state.project().pattern(pid).unwrap().notes[0];
+    assert_eq!(
+        (n.pitch, n.start, n.duration),
+        (63, Time::new(1, 4), Time::new(1, 8))
+    );
+    gesture(
+        &mut rt,
+        id,
+        (6. / 16. - 0.004, C4 - 3. / 12.),
+        (2. / 16., 0.),
+        false,
+    );
+    assert_eq!(
+        rt.state.project().pattern(pid).unwrap().notes[0].duration,
+        Time::new(1, 4)
+    );
+    click(&mut rt, "undo");
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().pattern(pid).unwrap(), &original);
+}
+
+#[test]
+fn keyboard_cursor_toggles_onsets_and_shift_resizes_by_one_step() {
+    let (mut rt, id, pid) = keyboard(vec![], 1);
+    gesture(&mut rt, id, (0.01, C4), (0., 0.), false);
+    for arrow in [Key::Right, Key::Up, Key::Enter] {
+        key(&mut rt, arrow, Mods::NONE);
+    }
+    let notes = &rt.state.project().pattern(pid).unwrap().notes;
+    assert_eq!(notes.len(), 2);
+    assert_eq!((notes[1].pitch, notes[1].start), (61, Time::new(1, 16)));
+    key(
+        &mut rt,
+        Key::Right,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    assert_eq!(
+        rt.state.project().pattern(pid).unwrap().notes[1].duration,
+        Time::new(1, 8)
+    );
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().pattern(pid).unwrap().notes.len(), 1);
+}
+
+#[test]
+fn each_octave_and_grid_keep_absolute_pitch_and_existing_notes() {
+    let (mut rt, id, pid) = keyboard(vec![c4(1, 1)], 2);
+    let original = rt.state.project().pattern(pid).unwrap().notes[0].clone();
+    click(&mut rt, &format!("next-page-{id}"));
+    click(&mut rt, &format!("octave-{id}"));
+    click(&mut rt, "octave-9");
+    click(&mut rt, &format!("division-{id}"));
+    click(&mut rt, "division-32");
+    gesture(&mut rt, id, (0.01, 0.02), (0., 0.), false);
+    assert_eq!(rt.state.project().pattern(pid).unwrap().notes.len(), 1);
+    gesture(&mut rt, id, (0.01, 4.5 / 12.), (0., 0.), false);
+    let notes = &rt.state.project().pattern(pid).unwrap().notes;
+    assert_eq!(notes[0], original);
+    assert_eq!(
+        (notes[1].pitch, notes[1].start, notes[1].duration),
+        (127, Time::ONE, Time::new(1, 32))
+    );
+    click(&mut rt, &format!("previous-page-{id}"));
+    click(&mut rt, &format!("octave-{id}"));
+    click(&mut rt, "octave--1");
+    gesture(&mut rt, id, (0.01, C4), (0., 0.), false);
+    assert_eq!(rt.state.project().pattern(pid).unwrap().notes[2].pitch, 0);
+}
+
+#[test]
+fn meter_changes_note_grid_spacing_without_retiming_existing_music() {
+    let (mut rt, id, pid) = keyboard(vec![c4(0, 1)], 1);
+    click(&mut rt, "meter");
+    click(&mut rt, "meter-7-8");
+    gesture(&mut rt, id, (0.51, C4), (0., 0.), false);
+    click(&mut rt, &format!("division-{id}"));
+    click(&mut rt, "division-8");
+    gesture(&mut rt, id, (0.78, C4), (0., 0.), false);
+    let notes = &rt.state.project().pattern(pid).unwrap().notes;
+    assert_eq!(notes[0].duration, Time::new(1, 16));
+    assert_eq!(
+        (notes[1].start, notes[1].duration),
+        (Time::new(1, 2), Time::new(1, 14))
+    );
+    assert_eq!(
+        (notes[2].start, notes[2].duration),
+        (Time::new(5, 7), Time::new(1, 7))
+    );
+}
+
+#[test]
+fn a_distant_click_centers_the_node_and_leaves_the_grid_untouched() {
+    let (mut rt, id, pid) = keyboard(vec![], 1);
+    key_event_escape(&mut rt);
+    let initial = rt.state.canvas.camera();
+    gesture(&mut rt, id, (0.01, C4), (0., 0.), false);
+    assert!(rt.state.canvas.camera().zoom > initial.zoom);
+    assert!(rt.state.project().pattern(pid).unwrap().notes.is_empty());
+}
+
+#[test]
+fn loaded_low_notes_open_on_a_useful_octave_and_a_key_does_not_insert() {
+    let (mut rt, id, pid) = keyboard(vec![Note::new(36, Time::ZERO, Time::ONE, 100)], 1);
+    click(&mut rt, &format!("key-{id}-36"));
+    assert_eq!(rt.state.project().pattern(pid).unwrap().notes.len(), 1);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn chord_stems_never_overlap_and_keyboard_adjustments_target_the_focused_stem() {
+    let first = c4(0, 2);
+    let next = Note::new(67, Time::ZERO, Time::new(1, 8), 85);
+    let (a, b) = (first.id, next.id);
+    let (mut rt, id, pid) = keyboard(vec![first, next], 1);
+    let first = format!("stem-{id}-{a}");
+    let second = format!("stem-{id}-{b}");
+    let [x, _, w, _] = rt.presented(&first).expect("first velocity stem").0;
+    let [u, _, _, h] = rt.presented(&second).expect("second velocity stem").0;
+    assert!(x + w <= u + 0.01);
+    drag(&mut rt, &first, 0., h, true);
+    assert_eq!(
+        rt.state.project().pattern(pid).unwrap().notes[0].velocity,
+        100
+    );
+    drag(&mut rt, &first, 0., h, false);
+    assert_eq!(
+        rt.state.project().pattern(pid).unwrap().notes[0].velocity,
+        1
+    );
+    key(&mut rt, Key::Up, Mods::NONE);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Down, Mods::NONE);
+    let notes = &rt.state.project().pattern(pid).unwrap().notes;
+    assert_eq!((notes[0].velocity, notes[1].velocity), (2, 84));
+    drag(&mut rt, &second, 0., -h, false);
+    assert_eq!(
+        rt.state.project().pattern(pid).unwrap().notes[1].velocity,
+        127
+    );
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().pattern(pid).unwrap().notes[1].velocity,
+        84
+    );
+}
+
+#[test]
+fn collapsing_velocity_keeps_notes_and_expands_the_playable_area() {
+    let (mut rt, id, _) = keyboard(vec![c4(0, 2)], 1);
+    let h = grid(&rt, id)[3];
+    let toggle = format!("velocity-{id}");
+    let lane = format!("velocity-lane-{id}");
+    assert!(rt.find(&lane).is_some());
+    click(&mut rt, &toggle);
+    assert!(rt.find(&lane).is_none());
+    assert!(grid(&rt, id)[3] > h);
+    click(&mut rt, &toggle);
+    assert_eq!(grid(&rt, id)[3], h);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn audition_mode_stays_local_to_the_oscillator() {
+    let (mut rt, id, _) = keyboard(vec![], 1);
+    let speaker = format!("audition-{id}");
+    assert!(rt.find(&speaker).is_some());
+    click(&mut rt, &speaker);
+    click(&mut rt, &format!("key-{id}-62"));
+    assert!(rt.state.project().patterns[0].notes.is_empty());
+    assert!(!rt.state.session.can_undo());
+}

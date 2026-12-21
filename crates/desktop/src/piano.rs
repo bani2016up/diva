@@ -1,0 +1,136 @@
+//! Each Oscillator keeps its own view onto a shared, immutable project pattern.
+
+mod edit;
+mod velocity;
+mod view;
+
+use crate::Workspace;
+use diva_domain::{Id, Meter, Pattern, Project, Time};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Piano {
+    views: BTreeMap<Id, Roll>,
+    note_edit: Option<edit::NoteEdit>,
+    held: Option<(Id, u8)>,
+    stem: Option<(Id, Id)>,
+    velocity_edit: Option<(Id, Roll)>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Roll {
+    pub pattern: Option<Id>,
+    pub placement: Option<Id>,
+    pub page: i64,
+    pub octave: i8,
+    division: u8,
+    lane: bool,
+    pub audition: bool,
+    cursor: Option<(u8, i64)>,
+}
+
+impl Default for Roll {
+    fn default() -> Self {
+        Self {
+            pattern: None,
+            placement: None,
+            page: 0,
+            octave: 4,
+            division: 16,
+            lane: true,
+            audition: true,
+            cursor: None,
+        }
+    }
+}
+
+impl Roll {
+    fn normalize(&mut self, project: &Project, id: Id, position: Time) {
+        let current = self.placement.and_then(|key| project.placement(key));
+        let active = project.active_placement(id, position);
+        let first = project
+            .placements
+            .iter()
+            .filter(|p| p.oscillator == id)
+            .min_by_key(|p| p.start);
+        let placement = current.or(active).or(first);
+        let next = placement.map(|p| p.pattern).or(self.pattern);
+        let pattern = next.and_then(|key| project.pattern(key));
+        if self.pattern != next || self.placement != placement.map(|p| p.id) {
+            self.page = placement
+                .map(|p| {
+                    if p.start <= position && position < p.end() {
+                        p.source_time(position)
+                    } else {
+                        p.offset
+                    }
+                })
+                .unwrap_or(Time::ZERO)
+                .floor();
+            self.octave = pattern.and_then(starting_octave).unwrap_or(4);
+            self.cursor = None;
+        }
+        self.placement = placement.map(|p| p.id);
+        self.pattern = pattern.map(|p| p.id);
+        self.page = self
+            .page
+            .clamp(0, pattern.map(|p| p.length.ceil() - 1).unwrap_or(0));
+    }
+
+    fn base(self) -> u8 {
+        ((self.octave + 1) * 12) as u8
+    }
+
+    fn steps(self, meter: Meter) -> i64 {
+        i64::from(meter.beats) * i64::from(self.division) / i64::from(meter.denominator)
+    }
+
+    fn page_start(self) -> Time {
+        Time::bars(self.page)
+    }
+
+    fn page_end(self) -> Time {
+        Time::bars(self.page + 1)
+    }
+
+    fn visible(self, n: &diva_domain::Note) -> bool {
+        (self.base()..self.base() + 12).contains(&n.pitch)
+            && n.start < self.page_end()
+            && n.end() > self.page_start()
+    }
+}
+
+fn starting_octave(pattern: &Pattern) -> Option<i8> {
+    let mut counts = [0usize; 11];
+    for note in &pattern.notes {
+        counts[(note.pitch / 12) as usize] += 1;
+    }
+    counts
+        .iter()
+        .enumerate()
+        .filter(|(_, count)| **count > 0)
+        .max_by_key(|(i, count)| (**count, usize::MAX - i.abs_diff(5)))
+        .map(|(i, _)| i as i8 - 1)
+}
+
+impl Workspace {
+    pub fn roll(&self, id: Id) -> Roll {
+        if let Some((osc, roll)) = self.piano.velocity_edit
+            && id == osc
+        {
+            return roll;
+        }
+        if let Some(edit) = self.piano.note_edit.as_ref().filter(|e| e.oscillator == id) {
+            return edit.roll;
+        }
+        let mut view = self.piano.views.get(&id).copied().unwrap_or_default();
+        view.normalize(self.project(), id, self.transport.cursor);
+        view
+    }
+
+    fn change_roll(&mut self, id: Id, edit: impl FnOnce(&mut Roll)) {
+        let mut view = self.roll(id);
+        edit(&mut view);
+        self.piano.views.insert(id, view);
+    }
+}

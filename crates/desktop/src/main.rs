@@ -4,6 +4,7 @@ mod canvas;
 mod editor;
 mod layout;
 mod menu;
+mod piano;
 mod prompt;
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ struct Workspace {
     session: Session,
     preview: Option<diva_domain::Prepared>,
     prompt: Option<prompt::Prompt>,
+    piano: piano::Piano,
     selected: Vec<Id>,
     notice: Option<String>,
     transport: transport::Transport,
@@ -39,6 +41,7 @@ impl Workspace {
             session: Session::new(project).expect("new or validated project"),
             preview: None,
             prompt: None,
+            piano: piano::Piano::default(),
             selected: vec![],
             notice: None,
             transport: transport::Transport::default(),

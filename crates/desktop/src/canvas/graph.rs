@@ -88,9 +88,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
                 .w(rect.w - 85.),
         )
         .child(icon(FIT, 14., rgb(MUTED)).absolute(rect.w - 25., (header - 14.) / 2.));
-    if ws.canvas.pan_tool {
-        return frame.child(title);
-    }
+    let distant = ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused;
     let focus = move |s: &mut Workspace, tx: &mut Tx| {
         tx.instant();
         s.focus_node(id);
@@ -111,7 +109,14 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
                 }),
         );
     }
-    if ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused {
+    if node.kind == NodeKind::Oscillator {
+        let body = ws.piano_view(id);
+        frame = frame.child(if distant { body.inert() } else { body });
+    }
+    if ws.canvas.pan_tool {
+        return frame.inert();
+    }
+    if distant {
         frame.cursor(Cursor::Pointer).on_press(focus)
     } else {
         frame

@@ -1,0 +1,304 @@
+use super::Roll;
+use crate::{Workspace, menu::Menu, ui::*};
+use diva_domain::{Id, Pattern, Time};
+use rune::{Color, Cursor, El, Phase, Shape, TextStyle, Tx, canvas, el};
+
+pub(super) const W: f32 = 494.;
+pub(super) const KEYS: f32 = 52.;
+pub(super) const GRID: f32 = W - KEYS;
+
+pub fn pitch_name(pitch: u8) -> String {
+    format!(
+        "{}{}",
+        PITCHES[(pitch % 12) as usize],
+        i16::from(pitch / 12) - 1
+    )
+}
+
+pub(super) fn tiny(value: impl Into<String>) -> El {
+    label(value).font(TextStyle::new(10., 500.))
+}
+
+impl Workspace {
+    pub fn piano_view(&self, id: Id) -> El {
+        let roll = self.roll(id);
+        let panel = el().absolute(0., 0.).size(W, 308.);
+        let Some(pattern) = roll.pattern.and_then(|key| self.project().pattern(key)) else {
+            return panel.child(label("No pattern").absolute(18., 52.));
+        };
+        let h = if roll.lane { 170. } else { 224. };
+        let panel = if roll.lane {
+            panel.child(self.velocity_lane(id, roll, pattern))
+        } else {
+            panel
+        };
+        panel
+            .child(self.roll_tools(id, roll, pattern))
+            .child(self.keyboard(id, roll, h))
+            .child(self.roll_grid(id, roll, pattern, h))
+    }
+
+    fn roll_tools(&self, id: Id, roll: Roll, pattern: &Pattern) -> El {
+        let pages = pattern.length.ceil();
+        let meter = self.project().meter;
+        let mut tools = el()
+            .absolute(0., 32.)
+            .size(W, 52.)
+            .child(
+                tool(
+                    &format!("audition-{id}"),
+                    "Audition on note entry",
+                    MASTER,
+                    roll.audition,
+                )
+                .absolute(150., 3.)
+                .size(28., 24.)
+                .on_press(move |s: &mut Workspace| s.change_roll(id, |v| v.audition = !v.audition)),
+            )
+            .child(
+                tool(
+                    &format!("velocity-{id}"),
+                    "Velocity lane",
+                    SIGNALS,
+                    roll.lane,
+                )
+                .absolute(286., 3.)
+                .size(28., 24.)
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    tx.instant();
+                    s.change_roll(id, |v| v.lane = !v.lane);
+                }),
+            )
+            .child(
+                dropdown(
+                    format!("octave-{id}"),
+                    "Octave",
+                    format!("C{}", roll.octave),
+                    46.,
+                )
+                .absolute(182., 3.)
+                .size(46., 24.)
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    let mut menu = Menu::new("Octave");
+                    for octave in -1..=9 {
+                        menu = menu.item(
+                            format!("octave-{octave}"),
+                            format!("C{octave}"),
+                            roll.octave == octave,
+                            move |s, _| {
+                                s.change_roll(id, |v| {
+                                    v.octave = octave;
+                                    v.cursor = None;
+                                })
+                            },
+                        );
+                    }
+                    menu.show(s, tx);
+                }),
+            )
+            .child(
+                dropdown(
+                    format!("division-{id}"),
+                    "Note grid",
+                    format!("1/{}", roll.division),
+                    50.,
+                )
+                .absolute(232., 3.)
+                .size(50., 24.)
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    let mut menu = Menu::new("Note grid");
+                    for division in [8, 16, 32] {
+                        menu = menu.item(
+                            format!("division-{division}"),
+                            format!("1/{division}"),
+                            roll.division == division,
+                            move |s, _| {
+                                s.change_roll(id, |v| {
+                                    v.division = division;
+                                    v.cursor = None;
+                                })
+                            },
+                        );
+                    }
+                    menu.show(s, tx);
+                }),
+            )
+            .child(
+                tiny(format!("{} notes", pattern.notes.len()))
+                    .color(rgb(MUTED))
+                    .absolute(321., 10.),
+            )
+            .child(
+                el().absolute(402., 3.)
+                    .size(65., 24.)
+                    .center()
+                    .child(mono(format!("{}/{pages}", roll.page + 1))),
+            )
+            .child(
+                mono(format!("{}/{}", meter.beats, meter.denominator))
+                    .color(rgb(MUTED))
+                    .absolute(12., 34.),
+            );
+        for (prefix, delta, x, glyph, enabled) in [
+            ("previous", -1, 382., "M15 5l-7 7 7 7", roll.page > 0),
+            ("next", 1, 466., NEXT, roll.page + 1 < pages),
+        ] {
+            tools = tools.child(
+                button(format!("{prefix}-page-{id}"), format!("{prefix} bar"))
+                    .absolute(x, 3.)
+                    .size(20., 24.)
+                    .disabled(!enabled)
+                    .opacity(if enabled { 1. } else { 0.4 })
+                    .child(icon(glyph, 14., rgb(TEXT)))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.change_roll(id, |r| {
+                            r.page += delta;
+                            r.cursor = None;
+                        });
+                    }),
+            );
+        }
+        let beat_width = GRID / f32::from(meter.beats);
+        for beat in 0..meter.beats {
+            let x = KEYS + beat_width * f32::from(beat);
+            tools = tools
+                .child(el().absolute(x, 32.).size(1., 20.).fill(rgb(LINE)))
+                .child(
+                    mono(format!("{}.{}", roll.page + 1, beat + 1))
+                        .absolute(x + 4., 34.)
+                        .w((beat_width - 4.).max(1.)),
+                );
+        }
+        tools
+    }
+
+    fn keyboard(&self, id: Id, roll: Roll, h: f32) -> El {
+        let color = tint(self.project().branch_color(id));
+        let scale = self.project().scale;
+        let row_height = h / 12.;
+        let mut keys = el().absolute(0., 84.).size(KEYS, h);
+        for row in 0..12u8 {
+            let pitch = roll.base() + 11 - row;
+            let name = pitch_name(pitch);
+            let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
+            let root = scale.enabled && pitch % 12 == scale.root;
+            let white = rgb(0xb8bac1);
+            let key = button(format!("key-{id}-{pitch}"), format!("Audition {name}"))
+                .absolute(0., f32::from(row) * row_height)
+                .size(KEYS, row_height - 0.6)
+                .radius(0.)
+                .disabled(pitch > 127)
+                .fill(if root {
+                    color
+                } else if pitch <= 127 {
+                    white
+                } else {
+                    rgb(LINE)
+                })
+                .hover(rgb(TEXT))
+                .press(rgb(ACCENT))
+                .on_drag(move |s: &mut Workspace, d, tx| {
+                    tx.instant();
+                    s.piano.held = (d.phase != Phase::Up).then_some((id, pitch));
+                });
+            let mut key = if pitch <= 127 && black && !root {
+                key.child(
+                    el().absolute(0., 0.)
+                        .size(32., row_height - 0.6)
+                        .fill(rgb(RAISED)),
+                )
+            } else {
+                key
+            };
+            if pitch <= 127 {
+                key = key.child(
+                    tiny(name)
+                        .absolute(if black { 4. } else { 31. }, (row_height - 12.) / 2.)
+                        .color(if black && !root { rgb(TEXT) } else { rgb(WELL) }),
+                );
+            }
+            keys = keys.child(key);
+        }
+        keys
+    }
+
+    fn roll_grid(&self, id: Id, roll: Roll, pattern: &Pattern, h: f32) -> El {
+        let steps = roll.steps(self.project().meter);
+        let row_height = h / 12.;
+        let branch = self.project().branch_color(id);
+        let color = rgb(assigned(branch));
+        let scale = self.project().scale;
+        let mut grid = Shape::new();
+        for row in 0..12u8 {
+            let pitch = roll.base() + 11 - row;
+            let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
+            let degree = (pitch % 12 + 12 - scale.root) % 12;
+            let shade = if pitch > 127 {
+                rgb(WELL)
+            } else if scale.enabled && scale.mode.intervals().contains(&degree) {
+                rgb(SURFACE).mix(tint(branch), if degree == 0 { 0.24 } else { 0.12 })
+            } else {
+                rgb(if black { 0x191a1d } else { 0x212226 })
+            };
+            grid = grid.rect(
+                [0., f32::from(row) * row_height, GRID, row_height - 0.8],
+                shade,
+            );
+        }
+        let width = GRID / steps as f32;
+        for i in 0..steps {
+            let beat = i * i64::from(self.project().meter.beats) % steps == 0;
+            grid = grid.rect(
+                [i as f32 * width, 0., 0.9, h],
+                rgb(if beat { 0x494a50 } else { 0x323339 }),
+            );
+        }
+        let mut cells=el().key(format!("roll-{id}")).absolute(KEYS,84.).size(GRID,h).clip_soft(0.)
+            .label("Piano roll. Use arrows to move, Enter to toggle and Shift with Left or Right to resize.")
+            .focusable(true).cursor(Cursor::Crosshair).fill(rgb(WELL))
+            .child(canvas(grid).absolute(0.,0.).size(GRID,h))
+            .on_drag(move |s:&mut Workspace,d,tx|s.note_drag(id,d,tx))
+            .on_key(move |s:&mut Workspace,event,tx|s.grid_key(id,event,tx))
+            .on_focus_change(move |s:&mut Workspace,focused,_|{
+                if !focused{s.change_roll(id,|v|v.cursor=None);}
+            });
+        for n in pattern.notes.iter().filter(|n| roll.visible(n)) {
+            let begin = (n.start - roll.page_start()).max(Time::ZERO).as_f64() as f32 * GRID;
+            let end = (n.end() - roll.page_start()).min(Time::ONE).as_f64() as f32 * GRID;
+            let top = f32::from(roll.base() + 11 - n.pitch) * row_height;
+            let w = (end - begin).max(1.);
+            let paired = self.piano.stem == Some((id, n.id));
+            let mut block = el()
+                .key(format!("note-{id}-{}", n.id))
+                .absolute(begin, top)
+                .size(w, row_height)
+                .fill(color)
+                .border(
+                    if paired { 1.4 } else { 0.7 },
+                    rgb(if paired { TEXT } else { WELL }),
+                )
+                .radius(2.)
+                .center();
+            if w >= 18. {
+                block = block.child(tiny(pitch_name(n.pitch)).color(rgb(WELL)));
+            }
+            cells = cells.child(block.inert());
+        }
+        if let Some((pitch, step)) = roll.cursor
+            && (roll.base()..roll.base() + 12).contains(&pitch)
+        {
+            cells = cells.child(
+                el().absolute(
+                    step as f32 * width,
+                    f32::from(roll.base() + 11 - pitch) * row_height,
+                )
+                .size(width, row_height)
+                .border(1.5, rgb(ACCENT))
+                .fill(Color::TRANSPARENT)
+                .inert(),
+            );
+        }
+        cells
+    }
+}

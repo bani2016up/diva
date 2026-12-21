@@ -161,3 +161,4 @@ pub fn assigned(index: Option<u8>) -> u32 {
 pub fn tint(index: Option<u8>) -> Color {
     rgb(foreground(assigned(index)))
 }
+pub const SIGNALS: &str = "M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-10v6";
