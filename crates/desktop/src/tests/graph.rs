@@ -1,6 +1,8 @@
 use super::*;
 use diva_domain::{Effect, Node, NodeKind, Time};
 
+mod movement;
+
 #[test]
 fn first_oscillator_is_ready_for_notes_and_undo_removes_the_entire_edit() {
     let mut rt = run_workspace();

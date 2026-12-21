@@ -3,28 +3,45 @@ use crate::{Workspace, ui::*};
 use diva_domain::{Command, Id, Node, NodeKind};
 use rune::{Cursor, Drag, El, Phase, Tx, el};
 
+enum NodeTarget {
+    Frame,
+    DistantEditor,
+}
+
 impl Workspace {
-    fn node_drag(&mut self, id: Id, d: &mut Drag, tx: &mut Tx) {
+    fn node_drag(&mut self, id: Id, target: NodeTarget, d: &mut Drag, tx: &mut Tx) {
         tx.instant();
+        tx.set_cursor((d.phase != Phase::Up).then_some(Cursor::Grabbing));
         if d.phase == Phase::Down {
-            d.data = self.canvas.camera().zoom;
+            d.set_data_xy([self.canvas.camera().zoom, 0.]);
             return;
         }
-        if d.dx.hypot(d.dy) < 3. {
+        if d.cancelled() {
             self.preview = None;
-            if d.phase == Phase::Up && !d.cancelled() {
-                if !d.press_mods().shift {
+            return;
+        }
+        // Rune reports window points. Returning to the press still ends a drag, never a click.
+        let [zoom, travel] = d.data_xy();
+        let travel = travel.max(d.dx.hypot(d.dy));
+        d.set_data_xy([zoom, travel]);
+        if travel < 3. {
+            if d.phase == Phase::Up {
+                if d.press_mods().shift {
+                    self.select_member(id);
+                } else if matches!(target, NodeTarget::DistantEditor) {
+                    self.focus_node(id);
+                } else {
                     self.canvas.members.clear();
+                    self.canvas.members.push(id);
                 }
-                self.select_member(id);
             }
             return;
         }
         let Some(node) = self.session.project().node(id) else {
             return;
         };
-        let x = node.x + f64::from(d.dx / d.data);
-        let y = node.y + f64::from(d.dy / d.data);
+        let x = node.x + f64::from(d.dx / zoom);
+        let y = node.y + f64::from(d.dy / zoom);
         if self.gesture(Command::MoveNode(id, x, y), d) {
             self.canvas.manual = Some(self.canvas.camera());
         }
@@ -39,6 +56,31 @@ impl Workspace {
             self.canvas.focused = true;
         }
     }
+}
+
+fn grip(element: El, id: Id) -> El {
+    element
+        .cursor(Cursor::Grab)
+        .on_drag(move |s: &mut Workspace, d, tx| s.node_drag(id, NodeTarget::Frame, d, tx))
+        .on_secondary_press(move |s: &mut Workspace, _, tx| s.node_menu(id, tx))
+}
+
+fn frame_edges(mut frame: El, id: Id, rect: Rect, zoom: f32) -> El {
+    // Keep most of the hit area outside the editor. Ports render above these strips.
+    let outer = 4. / zoom;
+    let inner = (2. / zoom).min(6.);
+    let width = rect.w + 2. * outer;
+    let band = outer + inner;
+    for (edge, x, y, w, h) in [
+        ("top", -outer, -outer, width, outer),
+        ("bottom", -outer, rect.h - inner, width, band),
+        ("left", -outer, 0., band, rect.h),
+        ("right", rect.w - inner, 0., band, rect.h),
+    ] {
+        let strip = el().key(edge).absolute(x, y).size(w, h);
+        frame = frame.child(grip(strip, id));
+    }
+    frame
 }
 
 pub fn render(mut graph: El, ws: &Workspace, geometry: &Geometry, camera: Camera) -> El {
@@ -103,11 +145,6 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
             },
         )
         .hover_border(rgb(MUTED));
-    frame = frame.child(
-        el().absolute(0., 0.)
-            .size(rect.w - 2., header)
-            .fill(rgb(RAISED)),
-    );
     let title_width = match node.kind {
         NodeKind::Oscillator => 124.,
         NodeKind::Instrument => 114.,
@@ -116,7 +153,6 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
     let title = el()
         .key(format!("header-{id}"))
         .size(title_width, header)
-        .fill(rgb(RAISED))
         .child(icon(glyph(node.kind), 15., color).absolute(8., (header - 15.) / 2.))
         .child(
             label(&node.name)
@@ -130,16 +166,18 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
                     },
                 ),
         );
-    let distant = ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused;
+    let zoom = ws.canvas.camera().zoom;
+    let distant = zoom < 0.98 && !ws.canvas.focused;
     let focus = move |s: &mut Workspace, tx: &mut Tx| {
         tx.instant();
         s.focus_node(id);
     };
-    let title = title
-        .cursor(Cursor::Grab)
-        .on_drag(move |s: &mut Workspace, d, tx| s.node_drag(id, d, tx))
-        .on_secondary_press(move |s: &mut Workspace, _, tx| s.node_menu(id, tx));
-    frame = frame.child(title).focusable(true);
+    let bar = el()
+        .absolute(0., 0.)
+        .size(rect.w - 2., header)
+        .fill(rgb(RAISED))
+        .child(title);
+    frame = frame.child(grip(bar, id)).focusable(true);
     if node.kind == NodeKind::Instrument {
         frame = frame.child(
             button(format!("swatch-{id}"), "Instrument color")
@@ -163,8 +201,19 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
     if ws.canvas.pan_tool {
         return frame.inert();
     }
+    let frame = frame_edges(frame, id, rect, zoom);
     if distant {
-        frame.cursor(Cursor::Pointer).on_press(focus)
+        frame
+            .cursor(Cursor::Pointer)
+            .on_drag(move |s: &mut Workspace, d, tx| {
+                s.node_drag(id, NodeTarget::DistantEditor, d, tx)
+            })
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                // Keyboard and accessibility activation have no pointer gesture.
+                if tx.press_point().is_none() {
+                    focus(s, tx);
+                }
+            })
     } else {
         frame
     }
