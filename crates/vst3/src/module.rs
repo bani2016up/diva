@@ -177,24 +177,79 @@ impl Module {
 pub(super) struct Component {
     pub audio: ComPtr<IAudioProcessor>,
     pub component: ComPtr<IComponent>,
-    _module: Rc<Module>,
+    editor: Option<Controller>,
+    module: Rc<Module>,
 }
 
 impl Component {
     pub fn open(module: Rc<Module>, product: &Product) -> Result<Self, String> {
         let component = module.create::<IComponent>(&product.cid)?;
-        let audio = component
-            .cast::<IAudioProcessor>()
-            .ok_or("Missing VST3 IAudioProcessor")?;
         check(
             unsafe { component.initialize(module.host.as_ptr()) },
             "initialize",
         )?;
+        let Some(audio) = component.cast::<IAudioProcessor>() else {
+            unsafe {
+                component.terminate();
+            }
+            return Err("Missing VST3 IAudioProcessor".into());
+        };
         Ok(Self {
             audio,
             component,
-            _module: module,
+            editor: None,
+            module,
         })
+    }
+
+    pub fn attach_controller(&mut self) -> Result<(), String> {
+        if let Some(editor) = self.component.cast::<IEditController>() {
+            // A combined component has already been initialized.
+            self.editor = Some(Controller {
+                editor,
+                separate: false,
+                links: None,
+            });
+            return Ok(());
+        }
+        let mut cid = [0; 16];
+        let result = unsafe { self.component.getControllerClassId(&mut cid) };
+        if matches!(result, k if k == kResultFalse || k == kNotImplemented || k == kNoInterface) {
+            return Ok(());
+        }
+        check(result, "getControllerClassId")?;
+        if cid == [0; 16] {
+            return Ok(());
+        }
+        let editor = self.module.create::<IEditController>(&cid)?;
+        check(
+            unsafe { editor.initialize(self.module.host.as_ptr()) },
+            "controller.initialize",
+        )?;
+        let mut controller = Controller {
+            editor,
+            separate: true,
+            links: None,
+        };
+        if let (Some(a), Some(b)) = (
+            self.component.cast::<IConnectionPoint>(),
+            controller.editor.cast::<IConnectionPoint>(),
+        ) {
+            check(unsafe { a.connect(b.as_ptr()) }, "component.connect")?;
+            if let Err(error) = check(unsafe { b.connect(a.as_ptr()) }, "controller.connect") {
+                unsafe {
+                    a.disconnect(b.as_ptr());
+                }
+                return Err(error);
+            }
+            controller.links = Some((a, b));
+        }
+        self.editor = Some(controller);
+        Ok(())
+    }
+
+    pub fn controller(&self) -> Option<&ComPtr<IEditController>> {
+        self.editor.as_ref().map(|controller| &controller.editor)
     }
 
     pub fn inspect(&self, product: &Product) -> Result<Class, String> {
@@ -268,8 +323,29 @@ impl Component {
     }
 }
 
+struct Controller {
+    editor: ComPtr<IEditController>,
+    separate: bool,
+    links: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        unsafe {
+            if let Some((a, b)) = self.links.take() {
+                a.disconnect(b.as_ptr());
+                b.disconnect(a.as_ptr());
+            }
+            if self.separate {
+                self.editor.terminate();
+            }
+        }
+    }
+}
+
 impl Drop for Component {
     fn drop(&mut self) {
+        drop(self.editor.take());
         unsafe {
             self.component.terminate();
         }

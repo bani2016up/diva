@@ -7,7 +7,7 @@ use objc2::MainThreadMarker;
 use std::ptr;
 use vst3::{ComWrapper, Steinberg::Vst::*, Steinberg::*};
 
-use diva_domain::Id;
+use diva_domain::{Id, Requirement};
 
 type Frame = [f32; 2];
 
@@ -129,13 +129,33 @@ impl Installed {
     /// Load only a trusted, explicitly selected class. This runs native code
     /// in process on the main thread. A successful scan is not a sandbox.
     pub fn prepare(&self, node: Id, setup: Setup) -> Result<Instance, String> {
+        self.prepare_with(node, setup, None)
+    }
+
+    /// Reject mismatched project state before loading the local module.
+    pub fn restore(
+        &self,
+        node: Id,
+        setup: Setup,
+        requirement: &Requirement,
+    ) -> Result<Instance, String> {
+        let state = self.class.decode(node, setup.role, requirement)?;
+        self.prepare_with(node, setup, Some(state))
+    }
+
+    fn prepare_with(
+        &self,
+        node: Id,
+        setup: Setup,
+        state: Option<crate::state::Decoded>,
+    ) -> Result<Instance, String> {
         let main = MainThreadMarker::new().ok_or("Prepare VST3 on the macOS main thread")?;
         if !(8000..=384_000).contains(&setup.sample_rate)
             || !(1..=16_384).contains(&setup.max_frames)
         {
             return Err("Invalid VST3 sample rate or maximum block size".into());
         }
-        let active = Active::prepare(self, setup, main)?;
+        let active = Active::prepare(self, setup, state, main)?;
         let outputs = Buffers::new(self, Direction::Output, setup.max_frames);
         Ok(Instance {
             node,
@@ -153,6 +173,15 @@ impl Installed {
 }
 
 impl Instance {
+    /// Capture while the main thread has exclusive ownership of the instance.
+    pub fn requirement(&mut self) -> Result<Requirement, String> {
+        let main = MainThreadMarker::new().ok_or("Capture VST3 state on the macOS main thread")?;
+        let active = self.control.active(main);
+        active
+            .plugin
+            .snapshot(&active.class, self.node, self.setup.role)
+    }
+
     pub fn node(&self) -> Id {
         self.node
     }

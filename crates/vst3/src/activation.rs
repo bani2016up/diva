@@ -1,6 +1,7 @@
 use crate::{
-    Bus, Direction, Fault, Installed, Media, Setup, Tail,
+    Bus, Class, Direction, Fault, Installed, Media, Setup, Tail,
     module::{Component, Module, check},
+    state::Decoded,
 };
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::MainThreadMarker;
@@ -29,6 +30,10 @@ impl Control {
 
     pub fn audio(&self) -> &ComPtr<IAudioProcessor> {
         &self.refs.as_ref().unwrap().0
+    }
+
+    pub fn active(&self, main: MainThreadMarker) -> &Active {
+        self.refs.as_ref().unwrap().1.get(main)
     }
 
     pub fn processing(&mut self, running: bool) -> Result<(), Fault> {
@@ -67,6 +72,7 @@ impl Drop for Control {
 
 pub(super) struct Active {
     pub plugin: Component,
+    pub class: Class,
     pub latency: u32,
     pub tail: Tail,
     buses: Vec<Bus>,
@@ -77,6 +83,7 @@ impl Active {
     pub fn prepare(
         installed: &Installed,
         setup: Setup,
+        state: Option<Decoded>,
         main: MainThreadMarker,
     ) -> Result<Self, String> {
         let class = &installed.class;
@@ -87,7 +94,8 @@ impl Active {
             .into_iter()
             .find(|p| p.id() == class.id)
             .ok_or("VST3 class is no longer installed")?;
-        let plugin = Component::open(module, &product)?;
+        let mut plugin = Component::open(module, &product)?;
+        plugin.attach_controller()?;
         let verify = || -> Result<(), String> {
             if plugin.inspect(&product)? != *class {
                 return Err("VST3 class or bus layout changed. Rescan before preparing it.".into());
@@ -95,6 +103,10 @@ impl Active {
             Ok(())
         };
         verify()?;
+        if let Some(state) = state {
+            plugin.restore(state)?;
+            verify()?;
+        }
         let layouts = |direction| {
             class
                 .buses
@@ -135,6 +147,7 @@ impl Active {
             Tail::Frames(samples)
         };
         let mut result = Self {
+            class: class.clone(),
             plugin,
             latency,
             tail,

@@ -148,6 +148,7 @@ fn main() -> std::process::ExitCode {
     eprintln!("Verified five classes and all four bus directions");
     isolation();
     processing(&found);
+    states(&found);
     std::process::ExitCode::SUCCESS
 }
 
@@ -350,5 +351,97 @@ fn processing(scan: &Scan) {
     assert_eq!(active(), 0);
     eprintln!(
         "Verified lifecycle, independent live/offline processors, context, multi-output events, latency and tails"
+    );
+}
+
+fn states(scan: &Scan) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use diva_domain::{Node, NodeKind, Project};
+    use diva_storage::{MANIFEST, ProjectFiles};
+    let plugin = &scan.classes[0];
+    let mut project = Project::new("States");
+    let a = Node::new(NodeKind::Instrument, "First", 12., 24.);
+    let b = Node::new(NodeKind::Instrument, "Second", 12., 72.);
+    let (a_id, b_id) = (a.id, b.id);
+    project.nodes.extend([a, b]);
+    let mut first = plugin.prepare(a_id, LIVE).unwrap();
+    let mut second = plugin.prepare(b_id, LIVE).unwrap();
+    let original = first
+        .requirement()
+        .expect("capture component and controller");
+    assert_eq!(original.kind, "VST3");
+    assert_eq!(original.product_id, plugin.class.id);
+    assert_eq!(original.nodes, [a_id]);
+    let mut edited = second.requirement().unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_str(edited.state.as_ref().unwrap()).unwrap();
+    assert_eq!(payload["component"], STANDARD.encode([0xff, 0, 50]));
+    assert_eq!(payload["controller"], STANDARD.encode([0xfe, 0, 77]));
+    payload["component"] = STANDARD.encode([0xff, 0, 25]).into();
+    payload["controller"] = STANDARD.encode([0xfe, 0, 128]).into();
+    edited.state = Some(payload.to_string());
+    let mut modified = plugin.restore(b_id, LIVE, &edited).unwrap();
+    let saved = modified.requirement().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(saved.state.as_ref().unwrap()).unwrap(),
+        payload
+    );
+    project
+        .requirements
+        .extend([original.clone(), saved.clone()]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = ProjectFiles::scratch();
+    files.save_as(&project, dir.path(), "Music").unwrap();
+    let moved = dir.path().join("Moved");
+    fs::rename(files.root().unwrap(), &moved).unwrap();
+    let manifest = fs::read_to_string(moved.join(MANIFEST)).unwrap();
+    assert!(!manifest.contains("Anything.vst3"));
+    assert!(!manifest.contains(&plugin.module.display().to_string()));
+    assert_eq!(fs::read_dir(&moved).unwrap().count(), 1);
+    let (_, reopened) = ProjectFiles::open(&moved).unwrap();
+    assert_eq!(reopened.requirements, project.requirements);
+    assert!(reopened.assets.is_empty());
+    let offline = Setup {
+        mode: Mode::Offline,
+        ..LIVE
+    };
+    for (item, expected) in reopened.requirements.iter().zip([0.5, 0.25]) {
+        let local = scan.resolve(item).unwrap();
+        let mut instance = local.restore(item.nodes[0], offline, item).unwrap();
+        instance
+            .process(TIME, 2, None, &[note(1, 60, 127)])
+            .unwrap();
+        assert_eq!(instance.output(0).unwrap(), &[[0.; 2], [expected; 2]]);
+        assert_eq!(instance.requirement().unwrap(), *item);
+    }
+    assert!(plugin.restore(a_id, LIVE, &saved).is_err());
+    let mut retargeted = saved.clone();
+    retargeted.nodes = vec![a_id];
+    assert!(plugin.restore(a_id, LIVE, &retargeted).is_err());
+    assert!(scan.classes[1].restore(b_id, LIVE, &saved).is_err());
+    let mut newer = saved.clone();
+    newer.version = "999".into();
+    assert!(scan.resolve(&newer).is_err());
+    assert!(plugin.restore(b_id, LIVE, &newer).is_err());
+    let mut broken = saved.clone();
+    for field in ["component", "controller"] {
+        let mut damaged = payload.clone();
+        damaged[field] = STANDARD.encode([0, 0, 0]).into();
+        broken.state = Some(damaged.to_string());
+        assert!(
+            plugin.restore(b_id, LIVE, &broken).is_err(),
+            "reject malformed {field} state"
+        );
+    }
+    let missing = Scan::default();
+    assert!(missing.resolve(&original).is_err());
+    let duplicate = Scan {
+        classes: vec![plugin.clone(), plugin.clone()],
+        failures: vec![],
+    };
+    assert!(duplicate.resolve(&original).is_err());
+    assert_eq!(first.requirement().unwrap(), original);
+    eprintln!(
+        "Verified component/controller snapshots, portable Save As, relocation, resolution and restoration"
     );
 }

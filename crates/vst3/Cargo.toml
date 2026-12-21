@@ -5,6 +5,7 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22.1"
 diva-domain.workspace = true
 thiserror.workspace = true
 dispatch2 = "0.3.1"
@@ -15,6 +16,7 @@ objc2 = "0.6.5"
 vst3 = "=0.3.0"
 
 [dev-dependencies]
+diva-storage = { path = "../storage" }
 libloading = "0.9"
 tempfile = "3"
 

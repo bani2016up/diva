@@ -11,6 +11,8 @@ pub use render::{Fault, Instance, Mode, Note, Setup, Tail, Transport};
 mod bundle;
 mod module;
 mod scan;
+mod state;
+mod stream;
 pub use scan::{command, installed_roots, scan};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
