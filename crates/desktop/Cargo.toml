@@ -30,3 +30,6 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "4c689150585389105ce1f
     "text-selection",
     "tooling",
 ] }
+
+[dev-dependencies]
+tempfile = "3"

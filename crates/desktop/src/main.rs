@@ -3,6 +3,7 @@
 mod canvas;
 mod controls;
 mod editor;
+mod files;
 mod layout;
 mod menu;
 mod piano;
@@ -20,6 +21,7 @@ use rune::{App, AppSpec, Color, Cx, El, KeyEvent, Tx, el};
 
 struct Workspace {
     session: Session,
+    files: files::Files,
     preview: Option<diva_domain::Prepared>,
     prompt: Option<prompt::Prompt>,
     piano: piano::Piano,
@@ -42,7 +44,9 @@ impl Default for Workspace {
 
 impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
+        let files = std::mem::take(&mut self.files);
         *self = Self::for_project(project);
+        self.files = files;
         self.seek(position);
     }
 
@@ -50,6 +54,7 @@ impl Workspace {
         let piano = piano::Piano::new(&project);
         Self {
             scheduled: diva_engine::midi_preview(&project).unwrap_or_default(),
+            files: Default::default(),
             session: Session::new(project).expect("new or validated project"),
             preview: None,
             prompt: None,
@@ -153,17 +158,12 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
 fn application() -> App<Workspace> {
     App::new(AppSpec {
         min_size: Some((960., 520.)),
+        poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx)),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
     })
     .on_key_capture(shortcut)
 }
 
 fn main() {
-    let mut state = Workspace::default();
-    let mut scratch = diva_storage::ProjectFiles::scratch();
-    match diva_library::Library::bundled().and_then(|lib| lib.night_drive(&mut scratch)) {
-        Ok(project) => state.replace_project(project, diva_domain::Time::new(17, 2)),
-        Err(error) => state.notice = Some(error.to_string()),
-    }
-    application().with_state(state).run();
+    files::file_app(application().with_state(Workspace::startup())).run();
 }
