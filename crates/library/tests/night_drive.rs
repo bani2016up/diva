@@ -25,8 +25,15 @@ fn night_drive_matches_the_overview_the_bridge_and_the_volume_rise() {
     let drum = node("Studio Kit");
     let split = node("Splitter");
     let blend = node("Blender");
-    assert_eq!((chords.x, chords.y), (0., 39.));
-    assert_eq!((keys.x, keys.y), (616., 104.));
+    assert_eq!((chords.x, chords.y), (0., 38.));
+    assert_eq!((keys.x, keys.y), (616., 98.));
+    for (source, instrument, effect) in [
+        (chords, keys, node("EQ")),
+        (node("Drums"), drum, node("EQ 2")),
+    ] {
+        assert_eq!(source.y + 156., instrument.y + 96.);
+        assert_eq!(instrument.y + 96., effect.y + 84.);
+    }
     assert_eq!((keys.color, bass.color, drum.color), (0, 1, 2));
     assert_eq!(p.branch_color(chords.id), Some(0));
     assert_eq!(p.branch_color(node("Reverb").id), None);

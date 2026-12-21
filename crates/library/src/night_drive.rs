@@ -137,7 +137,7 @@ impl Library {
                 .push(Command::Connect(Connection::new(&split, port, &blend, 0)));
         }
         song.route(&blend, &master);
-        let eq = song.node(NodeKind::Effect(Effect::Eq), "EQ 2", 1262., 801.);
+        let eq = song.node(NodeKind::Effect(Effect::Eq), "EQ 2", 1262., kit.y + 12.);
         song.set(&eq, Param::LowCut, 44.);
         song.set(&eq, Param::HighShelf, 5.);
         song.route(&kit, &eq);
@@ -147,7 +147,7 @@ impl Library {
 }
 
 fn shared_effects(song: &mut Song<'_>, keys: &Node, bass: &Node, master: &Node) {
-    let eq = song.node(NodeKind::Effect(Effect::Eq), "EQ", 1022., 121.);
+    let eq = song.node(NodeKind::Effect(Effect::Eq), "EQ", 1022., keys.y + 12.);
     let delay = song.node(NodeKind::Effect(Effect::Delay), "Delay", 1262., 24.);
     let reverb = song.node(NodeKind::Effect(Effect::Reverb), "Reverb", 1262., 216.);
     let comp = song.node(
