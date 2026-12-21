@@ -101,35 +101,74 @@ impl Insertion {
         let x = nearest(self.center[0] - w / 2.).clamp(left, right);
         let y = nearest(self.center[1] - h / 2.).clamp(top, bottom);
         let geometry = Geometry::new(project);
-        let obstacles = geometry.nodes.values().chain(geometry.groups.values());
-        let overlaps =
-            |x: f32, y: f32, r: &Rect| x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y;
-        // Nudge only to an adjacent free edge. A crowded view must not send
-        // the new node out of sight or trigger a global Fit.
+        // A node's top-left corner cannot lie inside these open intervals.
+        // Round outwards so the interval endpoints are legal grid positions.
         let gap = 12.;
-        let [left, top] = obstacles
-            .clone()
-            .filter(|r| overlaps(x, y, r))
-            .flat_map(|r| {
-                [
-                    [floor(r.x - w - gap), y],
-                    [ceil(r.x + r.w + gap), y],
-                    [x, floor(r.y - h - gap)],
-                    [x, ceil(r.y + r.h + gap)],
-                ]
+        let mut blocked: Vec<_> = geometry
+            .nodes
+            .values()
+            .chain(geometry.groups.values())
+            .map(|r| Blocked {
+                left: floor(r.x - w - gap),
+                right: ceil(r.x + r.w + gap),
+                top: floor(r.y - h - gap),
+                bottom: ceil(r.y + r.h + gap),
             })
-            .filter(|&[u, v]| {
-                (left..=right).contains(&u)
-                    && (top..=bottom).contains(&v)
-                    && !obstacles.clone().any(|r| overlaps(u, v, r))
-            })
-            .min_by(|a, b| {
-                let distance = |p: &[f32; 2]| (p[0] - x).hypot(p[1] - y);
-                distance(a).total_cmp(&distance(b))
-            })
-            .unwrap_or([x, y]);
+            .filter(|r| r.left < right && r.right > left && r.top < bottom && r.bottom > top)
+            .collect();
+        let mut position = [x, y];
+        if blocked
+            .iter()
+            .any(|r| r.crosses(x) && r.top < y && y < r.bottom)
+        {
+            // The nearest free column is either the requested column or a
+            // boundary. Different obstacles can determine the two coordinates.
+            let mut columns = vec![x];
+            for r in &blocked {
+                columns.extend([r.left, r.right]);
+            }
+            columns.sort_unstable_by(f32::total_cmp);
+            columns.dedup();
+            blocked.sort_unstable_by(|a, b| a.top.total_cmp(&b.top));
+            let mut best = f32::INFINITY;
+            for u in columns.into_iter().filter(|u| (left..=right).contains(u)) {
+                let mut consider = |v| {
+                    let distance = (u + w / 2. - self.center[0]).hypot(v + h / 2. - self.center[1]);
+                    if distance < best {
+                        position = [u, v];
+                        best = distance;
+                    }
+                };
+                // Scan the free vertical spans once per column. If none fit
+                // anywhere, keep the clamped target and the current camera.
+                let mut start = top;
+                for r in blocked.iter().filter(|r| r.crosses(u)) {
+                    if start <= r.top {
+                        consider(y.clamp(start, r.top));
+                    }
+                    start = start.max(r.bottom);
+                }
+                if start <= bottom {
+                    consider(y.max(start));
+                }
+            }
+        }
+        let [left, top] = position;
         node.x = f64::from(left);
         node.y = f64::from(top);
         node
+    }
+}
+
+struct Blocked {
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl Blocked {
+    fn crosses(&self, x: f32) -> bool {
+        self.left < x && x < self.right
     }
 }

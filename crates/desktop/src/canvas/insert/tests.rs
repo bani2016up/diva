@@ -510,3 +510,37 @@ fn shift_selection_and_project_replacement_preserve_pointer_ownership() {
         key(&mut rt, Key::Escape, Mods::NONE);
     }
 }
+
+#[test]
+fn compact_insertion_uses_the_nearest_space_below_one_node_and_left_of_another() {
+    let mut rt = application().headless_runtime((960., 1077.), Env::new(true, 2.));
+    rt.frame(0.);
+    click(&mut rt, "zoom-out");
+    click(&mut rt, "zoom-out");
+    let camera = rt.state.canvas.camera();
+    secondary_at(&mut rt, 95., 77.);
+    click(&mut rt, "add-osc");
+    let before = rt.state.project().clone();
+    let bounds = |rt: &Runtime<Workspace>, index: usize| {
+        let id = rt.state.project().nodes[index].id;
+        rt.presented(&format!("node-{id}")).unwrap().0
+    };
+    let [master_x, ..] = bounds(&rt, 0);
+    let [_, first_y, _, first_h] = bounds(&rt, 1);
+    rt.pointer_move(370., 399.);
+    shift_a(&mut rt);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let [x, y, w, h] = bounds(&rt, 2);
+    let gap = crate::canvas::geometry::CELL * camera.zoom;
+    assert!((master_x - (x + w) - gap).abs() < 0.1, "x={x}");
+    assert!((y - (first_y + first_h) - gap).abs() < 0.1, "y={y}");
+    let [_, top, _, height] = rt.presented("canvas").unwrap().0;
+    assert!(x >= 8. && y + h <= top + height - 8.);
+    let after = rt.state.project().clone();
+    assert_eq!(after.placements.len(), 2);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.project(), &after);
+    assert_eq!(rt.state.canvas.camera(), camera);
+}
