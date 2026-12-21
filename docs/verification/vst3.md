@@ -44,6 +44,7 @@ The tests supplied aliases and canonical paths in both orders.
 The scanner returned only the twelve outer classes when another VST3 bundle appeared under `Contents/Resources`.
 The scanner also excluded private outgoing links, a broken symlink and a link back to the parent directory.
 A `.vst3` link to the current directory and a link to a normal folder each produced one diagnostic while preserving the valid classes.
+The result still included twelve classes when a link was the only path to a separate vendor directory.
 A public link to a private plugin yielded zero classes, including when it was the only root.
 The application-local `Contents/VST3` directory still yielded twelve classes.
 With no explicit root, `--scan-vst3` probes installed bundles in the [standard directories](../vst3.md#ownership-and-failures).
@@ -82,6 +83,13 @@ A saved audio layout without the new control voltage field still restored.
 With the `analyzers` fixture feature, Echo advertised `Analyzer` and Hybrid advertised `Fx|Analyzer`.
 Echo was ineligible for the Effect role in live and offline modes.
 Hybrid processed the test input in both modes.
+
+With `instrument-only`, Hybrid advertised `Instrument|Synth` while keeping the same audio and event buses.
+It rendered notes in both modes and failed Effect preparation even when a stale catalog advertised both roles.
+The role matrix also covered legacy metadata, specialized categories and both orders of the `Fx` and `Instrument` tags.
+
+With `invalid-class-ids`, the basic, extended and Unicode factories returned all-zero IDs at indices 4, 0 and 3.
+The scanner kept nine valid classes and reported three indexed failures. Drums still saved and restored its state.
 
 The harness also built the test plugin with the `malformed-factory` feature.
 The scanner kept five classes and reported seven failures by factory index.

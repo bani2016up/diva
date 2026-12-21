@@ -57,7 +57,7 @@ The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. 
 
 Use an empty requirements list when all resources are local. Record only dependencies used by the project.
 The [post-V1 VST3 adapter](vst3.md#state-and-editor-boundary) uses one requirement per instance in schema version 1.
-Set `kind` to `VST3`, `productId` to the stable class ID and `nodes` to the single owning node ID.
+Set `kind` to `VST3`, `productId` to the stable nonzero class ID and `nodes` to the single owning node ID.
 Record the product name, vendor and version. The `state` string contains a versioned JSON object.
 It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.
 A missing `control_voltage` field defaults to false for an older bus record. The host rechecks the installed layout before activation.

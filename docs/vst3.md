@@ -58,7 +58,7 @@ flowchart LR
 [Discovery](../crates/vst3/src/scan.rs) uses the user and system `Library/Audio/Plug-Ins/VST3` directories and the app's `Contents/VST3`.
 An explicit scan can supply different roots. Walk nested directories once per canonical path. Stop at bundle boundaries.
 A `.vst3` extension on a path or symlink requests a probe. Each canonical target receives one probe, regardless of root order.
-An invalid alias reports a failure without hiding valid classes inside the ordinary directory it targets.
+A `.vst3` link to an ordinary directory produces one failed probe. The scanner still walks the directory, even when the link is its only entry point.
 Resolve package boundaries before probing. The scanner checks canonical ancestors, including when a link points directly into private resources.
 A canonical VST3 directory or [macOS executable package](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html) containing `Contents/Info.plist` and `Contents/MacOS` forms a boundary.
 The application's [embedded plugin library](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module_mac.mm) at `Contents/VST3` remains a valid scan root.
@@ -89,6 +89,7 @@ The adapter enumerates every audio class in the factory, including multiple clas
 For each class, [factory lookups](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module.cpp#L128-L132) try Unicode metadata first, then extended and basic metadata.
 Trim surrounding whitespace from the name, vendor and version. A blank class vendor falls back to the trimmed factory vendor.
 Skip a class with no name or vendor, or a blank version in extended or Unicode metadata.
+Reject an [all-zero class ID](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/base/funknown.cpp#L174-L179) before creating an instance or saving a requirement.
 A failed metadata lookup or incomplete identity produces a diagnostic with the zero-based factory index.
 Other classes in that bundle remain available for scanning, preparation and saving.
 The filename only identifies a bundle candidate.
@@ -106,8 +107,15 @@ A class can support both roles.
 The scanner retains [factory subcategories](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/base/ipluginbase.h#L226-L227) from Unicode and extended metadata.
 `Class::supports(role)` checks live eligibility. `Class::supports_mode(role, mode)` checks a specific mode.
 The CLI reports these results in `roles` for live and `offline_roles` for offline processing.
-A [standalone `Analyzer`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L76) cannot act as an insert Effect in either mode.
-An [`Fx|Analyzer`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L44) remains eligible when its audio buses and processing mode are compatible.
+
+Diva checks explicit roles in the [SDK subcategories](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L43-L86) before checking buses.
+An [`Instrument`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L68-L74) with an audio input needs an additional `Fx` tag to act as an insert Effect.
+A MIDI-capable `Fx` needs the `Instrument` tag for the Instrument role.
+[`Fx|Instrument`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L55-L56) allows both roles when the buses and processing mode are compatible.
+
+Diva has no dedicated slots for standalone `Analyzer`, `Spatial`, `Up-Downmix` or `Ambisonics` classes.
+An [`Fx|Analyzer`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L44) or [`Spatial|Fx`](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L81-L82) can still qualify as an Effect.
+When no recognized role or specialized category is present, including legacy metadata, Diva uses the advertised buses and mode restrictions.
 
 | [Processing restriction](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstaudioprocessor.h#L77-L80) | Live | Offline |
 | --- | --- | --- |

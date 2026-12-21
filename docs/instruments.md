@@ -26,7 +26,7 @@ Solid arrows carry signals. Dashed arrows show a parameter binding and alternati
 For example, two nodes can use the same piano recordings with different release times. Each has its own voices and parameters. A change to one leaves the other untouched.
 
 The [VST3 host](vst3.md) can prepare an Instrument or Effect from the same class.
-Eligibility depends on its buses and the requested processing mode. The host rejects classes with control voltage buses.
+Eligibility depends on the declared roles, buses and requested processing mode. The host rejects classes with control voltage buses.
 An Instrument receives one MIDI feed. A hosted Effect receives the mixed audio input.
 The host exposes individual output buses for later routing. Graph integration and native editor windows remain separate work.
 
