@@ -87,11 +87,12 @@ At each interval Diva considers the last committed revision. It skips clean or u
 A separate worker installs new immutable assets under the project root and verifies the referenced copies.
 It writes a temporary manifest under `Autosave/`, flushes and reads it back, then publishes under a unique final name.
 Each copy shares the project’s `Assets/` folder. Retention removes older complete manifests for this project only after successful publication.
+A copy with a missing or damaged local asset never displaces a complete one. Retention verifies shared files once per cleanup pass.
 It preserves assets used by earlier snapshots, Undo and manual saves. A failure shows a notice. Diva retries on the next interval.
 A manual Save or Save As takes precedence over pending automatic work. Successful Save As starts a new snapshot history in the new folder.
 
 `saveSequence` orders manual and automatic publications together. `savedAtMs` is the Unix time in milliseconds.
-The first publication normally uses 1. A subsequent manual save advances the high 32 bits and resets the low 32 bits.
+New projects start at 1. Later manual saves and the first save of a legacy document advance the high 32 bits and reset the low 32 bits.
 Automatic snapshots increment the low bits. A manual save stays newer even when the snapshot folder is offline or the clock changes.
 These optional file fields default to zero for legacy documents. They stay outside the editable model and Undo history.
 The snapshot filename includes the project ID and both numbers, padded to 20 decimal digits.

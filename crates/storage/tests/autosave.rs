@@ -319,3 +319,31 @@ fn autosave_does_not_skip_repeated_content_after_save_during_a_directory_failure
         .expect("B is a new revision after Manual");
     assert!(n.sequence > b.sequence);
 }
+
+#[test]
+fn autosave_keeps_the_order_after_an_absent_directory_on_a_first_manual_save() {
+    for legacy in [true, false] {
+        let dir = tempdir().unwrap();
+        let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        let root = files.root().unwrap();
+        if legacy {
+            fs::write(root.join(MANIFEST), serde_json::to_vec(&p).unwrap()).unwrap();
+        }
+        p.name = "First".into();
+        files.autosave(&p, 5, || false).unwrap();
+        p.name = "Second".into();
+        let b = files.autosave(&p, 5, || false).unwrap().unwrap();
+        let (again, mut manual) = ProjectFiles::open(if legacy { root } else { &b.path }).unwrap();
+        fs::rename(root.join("Autosave"), root.join("Away")).unwrap();
+        manual.name = "Manual".into();
+        again.save(&manual).unwrap();
+        fs::rename(root.join("Away"), root.join("Autosave")).unwrap();
+        let (reopened, document) = ProjectFiles::open(root).unwrap();
+        assert_eq!(document, manual);
+        let c = reopened.autosave(&p, 5, || false).unwrap();
+        assert!(
+            c.is_some_and(|s| s.sequence > b.sequence),
+            "legacy={legacy}"
+        );
+    }
+}

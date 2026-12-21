@@ -42,7 +42,8 @@ fn legacy_sfz_only_project_roundtrips_with_only_the_two_publication_fields() {
     files.save(&project).unwrap();
     let mut saved: Value = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
     let fields = saved.as_object_mut().unwrap();
-    assert_eq!(fields.remove("saveSequence"), Some(json!(1)));
+    // A legacy manual file may have backups on an unavailable volume.
+    assert_eq!(fields.remove("saveSequence"), Some(json!(1_u64 << 32)));
     assert!(
         fields
             .remove("savedAtMs")

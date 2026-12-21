@@ -214,6 +214,7 @@ impl ProjectFiles {
         }
         let manifest = manifest.canonicalize()?;
         let project = read_manifest(&manifest)?;
+        let selected_order = read_order(&manifest)?.save_sequence;
         let (root, manifest, exists) = autosave::open_location(manifest, project.id)?;
         let protected = !exists && manifest.try_exists()?;
         check_paths(&project, &root)?;
@@ -221,9 +222,9 @@ impl ProjectFiles {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
             exists,
             last_order: if exists {
-                read_order(&manifest)?.save_sequence
+                selected_order.max(read_order(&manifest)?.save_sequence)
             } else {
-                0
+                selected_order
             },
         };
         let files = Self {
@@ -401,7 +402,7 @@ impl ProjectFiles {
             .and_then(|list| Autosave::latest(list, project.id).map(|s| s.sequence))
             .unwrap_or(0)
             .max(publication.last_order);
-        let order = if previous == 0 && backups.is_ok() {
+        let order = if previous == 0 && !publication.exists && backups.is_ok() {
             SaveOrder::next(0)?
         } else {
             SaveOrder::next(previous | SaveOrder::AUTOMATIC_MASK)?

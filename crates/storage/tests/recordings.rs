@@ -614,3 +614,45 @@ fn autosave_protects_the_manual_manifest_with_an_invalid_recording_path() {
     );
     assert_eq!(fs::read_to_string(manual).unwrap(), broken);
 }
+
+#[test]
+fn autosave_does_not_count_an_incomplete_recording_as_a_replacement_for_a_healthy_take() {
+    for missing in [true, false] {
+        let dir = tempdir().unwrap();
+        let (mut files, p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        let mut session = Session::new(p).unwrap();
+        let instrument = Node::new(NodeKind::Instrument, "Takes", 0., 0.);
+        let id = instrument.id;
+        session.execute(AddNode(instrument)).unwrap();
+        let original = take(&mut files, false);
+        session
+            .execute(SetRecordings(id, vec![original.id], vec![original]))
+            .unwrap();
+        let a = files
+            .autosave(session.project(), 2, || false)
+            .unwrap()
+            .unwrap();
+        let replacement = take(&mut files, true);
+        let path = files.root().unwrap().join(&replacement.path);
+        session
+            .execute(SetRecordings(id, vec![replacement.id], vec![replacement]))
+            .unwrap();
+        let b = files
+            .autosave(session.project(), 2, || false)
+            .unwrap()
+            .unwrap();
+        if missing {
+            fs::rename(&path, path.with_extension("away")).unwrap();
+        } else {
+            let mut damaged = fs::read(&path).unwrap();
+            *damaged.last_mut().unwrap() ^= 1;
+            fs::write(&path, damaged).unwrap();
+        }
+        files.retry_retention(1).unwrap();
+        assert!(a.path.exists() && b.path.exists(), "missing={missing}");
+        assert!(files.autosave(session.project(), 1, || false).is_err());
+        assert!(a.path.exists() && b.path.exists());
+        let (restored, complete) = ProjectFiles::open(&a.path).unwrap();
+        assert!(restored.check(&complete).is_ready());
+    }
+}

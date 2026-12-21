@@ -15,17 +15,20 @@ pub struct Autosave {
 impl Autosave {
     // A filename alone is never evidence of a published revision. Recovery
     // still needs to see unreadable candidates so it can report a fallback.
-    fn valid(&self, id: Id) -> bool {
-        let Some(root) = self.path.parent().and_then(Path::parent) else {
-            return false;
-        };
-        read_order(&self.path).is_ok_and(|order| {
-            order.save_sequence == self.sequence && order.saved_at_ms == self.timestamp_ms
-        }) && read_manifest(&self.path).is_ok_and(|p| p.id == id && check_paths(&p, root).is_ok())
+    fn validated(&self, id: Id) -> Option<(Project, &Path)> {
+        let root = self.path.parent()?.parent()?;
+        let order = read_order(&self.path).ok()?;
+        if order.save_sequence != self.sequence || order.saved_at_ms != self.timestamp_ms {
+            return None;
+        }
+        let p = read_manifest(&self.path).ok()?;
+        (p.id == id && check_paths(&p, root).is_ok()).then_some((p, root))
     }
 
     pub(super) fn latest(candidates: &[Self], id: Id) -> Option<&Self> {
-        candidates.iter().find(|snapshot| snapshot.valid(id))
+        candidates
+            .iter()
+            .find(|snapshot| snapshot.validated(id).is_some())
     }
 
     fn parse(path: &Path, id: Id) -> Option<Self> {
@@ -141,14 +144,34 @@ fn rotate(
     if older.len() <= keep {
         return Ok(());
     }
+    // Check each immutable recording only once across all retained
+    // versions in this pass. A missing take cannot displace a usable one.
+    let mut verified = HashMap::<String, Asset>::new();
     let mut retained = 0;
     for previous in older {
-        if previous.valid(id) {
-            if retained >= keep {
-                remove(&previous.path).map_err(StorageError::Retention)?;
+        let Some((project, root)) = previous.validated(id) else {
+            continue;
+        };
+        let complete = project.assets.iter().all(|asset| {
+            if verified.get(&asset.path) == Some(asset) {
+                return true;
             }
-            retained += 1;
+            if safe_path(root, &asset.path)
+                .and_then(|path| verify(asset, &path))
+                .is_err()
+            {
+                return false;
+            }
+            verified.insert(asset.path.clone(), asset.clone());
+            true
+        });
+        if !complete {
+            continue;
         }
+        if retained >= keep {
+            remove(&previous.path).map_err(StorageError::Retention)?;
+        }
+        retained += 1;
     }
     Ok(())
 }
@@ -242,6 +265,12 @@ impl ProjectFiles {
         if let Some(path) = latest
             && read_manifest(path).is_ok_and(|copy| copy == *project)
         {
+            for asset in &project.assets {
+                if cancelled() {
+                    return Err(StorageError::Cancelled);
+                }
+                verify(asset, &safe_path(&loc.root, &asset.path)?)?;
+            }
             rotate(older, project.id, keep, |path| fs::remove_file(path))?;
             return Ok(None);
         }
