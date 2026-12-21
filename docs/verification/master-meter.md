@@ -15,7 +15,8 @@ All channels below are stereo. These comparisons cover the listed signals only. 
 4. Only the relative threshold bin is approximate. Programme material concentrated exactly at that boundary can give a different gated result.
 5. The peak detector checks raw samples and the four interpolated phases. It drains its finite impulse response at completion, pause or preview hold without extending the loudness measurement.
    Resume starts with an empty interpolation history and preserves the previous maximum.
-6. Stereo statistics cover the latest four 100 ms slices plus the current partial slice. Balance uses the RMS difference divided by the RMS sum. Correlation uses the normalized L/R dot product.
+6. Stereo statistics cover the latest four 100 ms slices plus the current partial slice. Balance uses the RMS difference divided by the RMS sum. Correlation uses the normalized L/R dot product. It stays empty if one channel is within eight double-precision epsilons of zero relative to the louder channel.
+   This ignores hard-pan roundoff without changing audio or hiding genuinely quiet stereo.
 7. The vectorscope shows 96 recent stereo pairs with display-only gain. Vertical measures sum, horizontal measures difference.
    Each of 24 short windows retains four actual sample pairs at the minimum and maximum of each axis.
    A repeating eight-frame signal checks that louder mono peaks leave the side component visible.

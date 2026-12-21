@@ -175,3 +175,20 @@ fn master_meter_never_loses_the_final_intersample_peak_on_resume() {
         );
     }
 }
+
+#[test]
+fn master_meter_pan_extremes_have_one_audible_channel_and_no_phase_warning() {
+    for layout in [crate::Layout::Mono, crate::Layout::Stereo] {
+        for pan in [100., -100.] {
+            let frame = crate::dsp::balance([0.1, 0.1], layout, pan);
+            let mut meter = crate::MasterMeter::new(48000);
+            meter.push(&vec![frame; 19200]);
+            let m = meter.reading();
+            assert_eq!(m.balance, Some(pan.signum() as f32));
+            assert_eq!(m.correlation, None);
+        }
+    }
+    let mut meter = crate::MasterMeter::new(44100);
+    meter.push(&[[1e-25, -1e-25]; 128]);
+    assert_eq!(meter.reading().correlation, Some(-1.));
+}

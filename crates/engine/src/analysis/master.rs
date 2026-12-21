@@ -198,7 +198,9 @@ impl MasterMeter {
         if l + r > 0. {
             out.balance = Some(((r - l) / (l + r)) as f32);
         }
-        if l * r > 0. {
+        // A hard pan can leave roundoff from cos(π/2) in the silent channel.
+        // Compare relative RMS so genuine quiet stereo remains measurable.
+        if l.min(r) > l.max(r) * (8. * f64::EPSILON) {
             out.correlation = Some((stereo.product / (l * r)).clamp(-1., 1.) as f32);
         }
         out
