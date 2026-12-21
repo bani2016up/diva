@@ -341,3 +341,105 @@ fn export_excludes_unresolved_resources_and_handles_unassigned_instruments_as_si
         Err(EngineError::Dependency(_))
     ));
 }
+
+fn merged_events(second_start: Time) -> (Project, Id, Id) {
+    let (mut p, first, inst) = reference();
+    p.placements.truncate(1);
+    p.patterns[0].notes.truncate(1);
+    p.patterns[0].notes[0].duration = Time::new(192, 96_000);
+    let b = Node::new(NodeKind::Oscillator, "Second", 0., 0.);
+    let join = Node::new(NodeKind::MidiCombiner, "Overlap", 0., 0.);
+    let mut pattern = Pattern::new("Second", Time::ONE);
+    pattern
+        .notes
+        .push(Note::new(60, second_start, Time::new(256, 96_000), 77));
+    p.placements
+        .push(Placement::new(b.id, &pattern, Time::ZERO));
+    p.patterns.push(pattern);
+    p.connections[0].to = join.id;
+    p.connections.extend([
+        Connection::new(&b, Port::Out, &join, 1),
+        Connection::new(&join, Port::Out, p.node(inst).unwrap(), 0),
+    ]);
+    let id = b.id;
+    p.nodes.extend([b, join]);
+    (p, first, id)
+}
+
+#[test]
+fn live_mute_ends_only_its_contribution_and_unmute_never_recreates_an_attack() {
+    let (mut p, first, second) = merged_events(Time::new(64, 96_000));
+    let mut graph = plan(&p);
+    let mut out = [[0.; 2]; 128];
+    graph
+        .process(Window::running(0, 0), &mut out, &mut ())
+        .unwrap();
+    assert!(out.iter().all(|v| v[0] == 1.));
+    node_mut(&mut p, first).controls.insert(Param::Mute, 1.);
+    graph
+        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 128, 128)
+        .unwrap();
+    graph
+        .process(Window::running(128, 0), &mut out, &mut ())
+        .unwrap();
+    assert!(out.iter().all(|v| v[0] == 1.));
+    node_mut(&mut p, second).controls.insert(Param::Mute, 1.);
+    graph
+        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 256, 256)
+        .unwrap();
+    graph
+        .process(Window::running(256, 0), &mut out[..8], &mut ())
+        .unwrap();
+    assert_eq!(out[0][0], 0.);
+    node_mut(&mut p, second).controls.insert(Param::Mute, 0.);
+    graph
+        .refresh(&mut Score::new(&p, 48_000, None).unwrap(), 264, 264)
+        .unwrap();
+    graph
+        .process(Window::running(264, 0), &mut out, &mut ())
+        .unwrap();
+    assert!(out.iter().all(|frame| frame[0] == 0.));
+}
+
+#[test]
+fn fractional_intersection_must_not_retrigger_after_rounding_the_overlap_to_one_boundary() {
+    #[derive(Default)]
+    struct Count(usize, bool);
+    impl Instrument for Count {
+        fn layout(&self) -> Layout {
+            Layout::Stereo
+        }
+        fn note_on(&mut self, _: u8, _: u8, _: f32, _: f32) {
+            self.0 += 1;
+            self.1 = true;
+        }
+        fn note_off(&mut self, _: u8) {
+            self.1 = false;
+        }
+        fn active_voices(&self) -> u32 {
+            u32::from(self.1)
+        }
+        fn reset(&mut self) {
+            self.1 = false;
+        }
+        fn render(&mut self, frames: &mut [[f32; 2]]) {
+            frames.fill([if self.1 { self.0 as f32 } else { 0. }; 2]);
+        }
+    }
+    for (onset, attacks) in [
+        (Time::new(1919, 960_000), 1.),
+        (Time::new(1920, 960_000), 2.),
+    ] {
+        let (p, _, _) = merged_events(onset);
+        let mut graph =
+            Plan::with_factory(&p, 48_000, None, |_| Ok(Some(Box::<Count>::default()))).unwrap();
+        let mut out = [[0.; 2]; 128];
+        graph
+            .process(Window::running(0, 0), &mut out, &mut ())
+            .unwrap();
+        graph
+            .process(Window::running(128, 0), &mut out, &mut ())
+            .unwrap();
+        assert_eq!(out[64][0], attacks, "{onset:?}");
+    }
+}

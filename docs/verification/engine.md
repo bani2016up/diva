@@ -154,3 +154,8 @@ The native SFZ test rendered 216,000 frames over two bars plus 0.5 s using 511-f
 Its first one-shot fixture ended before note-off because E4 transposed a one-second C4 sample upward.
 The revised fixture loops the sample so the test observes the release beyond the export boundary.
 Starting a range during an earlier held note produces silence until the next onset. A start-boundary attack plays.
+
+Two more live MIDI probes distinguish a muted contribution from the whole merged pitch.
+A fractional overlap of 0.1 frames initially retriggered the note when both endpoints rounded to frame 192.
+The renderer now retains the sounding voice across that boundary. A genuine touch still emits Off before On.
+All ten render tests passed after the change.

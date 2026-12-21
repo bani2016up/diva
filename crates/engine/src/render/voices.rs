@@ -86,21 +86,37 @@ impl Part {
             let start = window.start;
             // A stale attack never starts late. Catch up missed releases first.
             self.held.expire(start, synth);
-            for &event in self.track.range(start, start + out.len() as u64) {
-                let next = (event.frame - start) as usize;
+            let events = self.track.range(start, start + out.len() as u64);
+            for boundary in events.chunk_by(|a, b| a.frame == b.frame) {
+                let next = (boundary[0].frame - start) as usize;
                 if next > offset {
                     synth.render(&mut out[offset..next]);
                     offset = next;
                 }
-                if event.velocity == 0 {
-                    self.held.remove(event, synth);
-                } else if event.first >= window.since && self.held.insert(event)? {
-                    synth.note_on(
-                        event.pitch,
-                        event.velocity,
-                        params.at(Param::Attack, event.frame) as f32,
-                        params.at(Param::Release, event.frame) as f32,
-                    );
+                // A rational intersection can round to a touching frame. Keep the
+                // voice in this case, even as the last previous contribution ends.
+                let mut continuous = 0u128;
+                for event in boundary {
+                    if event.velocity > 0
+                        && event.first < event.frame
+                        && event.first >= window.since
+                        && self.held.counts[event.pitch as usize] != 0
+                    {
+                        continuous |= 1 << event.pitch;
+                    }
+                }
+                for &event in boundary {
+                    let tied = continuous & (1 << event.pitch) != 0;
+                    if event.velocity == 0 {
+                        self.held.remove(event, synth, tied);
+                    } else if event.first >= window.since && self.held.insert(event)? && !tied {
+                        synth.note_on(
+                            event.pitch,
+                            event.velocity,
+                            params.at(Param::Attack, event.frame) as f32,
+                            params.at(Param::Release, event.frame) as f32,
+                        );
+                    }
                 }
             }
         }
@@ -119,27 +135,27 @@ impl Held {
         *count += 1;
         Ok(*count == 1)
     }
-    fn remove(&mut self, event: Event, synth: &mut dyn Instrument) {
+    fn remove(&mut self, event: Event, synth: &mut dyn Instrument, tied: bool) {
         if let Some(index) = self
             .notes
             .iter()
             .position(|active| active.key == event.key && active.end == event.end)
         {
-            self.remove_at(index, synth);
+            self.remove_at(index, synth, tied);
         }
     }
-    fn remove_at(&mut self, index: usize, synth: &mut dyn Instrument) {
+    fn remove_at(&mut self, index: usize, synth: &mut dyn Instrument, tied: bool) {
         let pitch = self.notes.swap_remove(index).pitch;
         let count = &mut self.counts[pitch as usize];
         *count -= 1;
-        if *count == 0 {
+        if *count == 0 && !tied {
             synth.note_off(pitch)
         }
     }
     fn expire(&mut self, start: u64, synth: &mut dyn Instrument) {
         for i in (0..self.notes.len()).rev() {
             if self.notes[i].end < start {
-                self.remove_at(i, synth)
+                self.remove_at(i, synth, false)
             }
         }
     }
