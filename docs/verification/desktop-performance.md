@@ -25,10 +25,11 @@ cargo test --release -p diva-desktop audio::trial::capture_workspace -- --ignore
 The test assigns Glass Keys and enters a note through the real piano roll.
 It waits for a measured Master peak, undoes the entry and stops before the next iteration.
 The interval to audio ends on completion of the first callback containing a nonzero output sample.
-The meter interval runs through a subsequent frame observing a peak above −80 dBFS.
+The meter interval estimates the first observed frame with a peak above −80 dBFS.
+The probe subtracts a nominal five-millisecond sleep. Scheduler overshoot remains in that estimate.
 Both exclude physical speaker and monitor latency.
 
-| Entry | Pointer dispatch, ms | First output, ms | Meter observed, ms | Longest offscreen frame, ms |
+| Entry | Pointer dispatch, ms | First output, ms | Approximate meter, ms | Longest offscreen frame, ms |
 | --- | ---: | ---: | ---: | ---: |
 | 1 | 0.03 | 6.73 | 41.76 | 7.01 |
 | 2 | 0.08 | 8.39 | 52.05 | 9.32 |
@@ -49,7 +50,8 @@ An end-of-song seek, loop wrap, new first attack and Stop all passed.
 
 ## First Light full song
 
-The full 32 bars ran for 79.992 s after setup. Thirteen cables were analyzed.
+The full 32 bars ran for 79.992 s after setup, averaging 26.27 measured steps per second.
+Analysis was enabled on all thirteen audio cables. The count verifies signal entries independently of spectrum contents.
 All 7,501 observed callbacks finished before the device deadline. Xruns and skipped analyses were both zero.
 Peak holds reached −8.21 dBFS left and −7.91 dBFS right.
 
@@ -74,7 +76,7 @@ Playback leaves the graph untouched. Notes edits a focused piano roll.
 Pan moves the visible canvas. Rewire performs a structural disconnect and Undo, resuming explicitly after a structural pause.
 The selected mode analyzes a single cable.
 Durations report p50/p95/maximum in milliseconds. Dispatch covers the input call.
-Frame includes dispatch, layout, paint and offscreen submission. GPU is a distinct sample from Rune.
+Frame includes dispatch, pending layout, paint and synchronous offscreen rendering. GPU is a distinct sample from Rune.
 The checks exclude display scanout. CPU is process time divided by wall time.
 Memory is the larger of the samples at the start and end of each case.
 
@@ -119,6 +121,65 @@ The surrounding process RSS samples also fell sharply. That observation does not
 The app retains the canvas dots and timeline note miniatures by geometry and content.
 A [rebuild counter](../../crates/desktop/src/tests/retained.rs) confirms that transport ticks and panning reuse them.
 The [keyboard measurement](../../crates/desktop/src/tests/sounds.rs) counts one instrument traversal per populated octave instead of twelve.
+
+## Native Metal presentation trace
+
+A release build replayed Night Drive on a real macOS window at 1512 × 982 points, scale 2, 120 Hz.
+The profile was isolated from the user's settings. Its only output was the verified CoreAudio ID `coreaudio:BlackHole2ch_UID`.
+Play was pressed at 2.5 seconds and released 80 ms later.
+The replay targeted Pause at 2.75 and 4.5 seconds to check playback.
+
+Rune recorded a CPU submission time for each frame and Metal's `presentedTime` for each displayed drawable.
+The table starts at the first Play event at 2591.837 ms. It covers 679 presented frames in about 5.78 seconds.
+The shorter trace produced 188 playback frames, ending before the later Pause check.
+
+| Native measurement | Median, ms | p95, ms | Maximum, ms |
+| --- | ---: | ---: | ---: |
+| CPU work on 162 scene commits | 5.761 | 6.332 | 6.778 |
+| CPU submission interval | 8.285 | 13.099 | 21.389 |
+| Submission to Metal presentation | 31.003 | 31.302 | 39.425 |
+| Consecutive Metal presentations | 8.333 | 8.334 | 25.000 |
+| Presentations with changed geometry | 33.334 | 41.667 | 50.000 |
+
+The frame limit forces continuous redraws, including unchanged scenes.
+The 162 scene commits produced about 28 visible updates per second.
+The largest changed-scene interval was 41.667 ms on the shorter run.
+Neither playback sample reproduced the isolated 100–211 ms offscreen stalls.
+These brief traces cannot exclude rare stalls or establish hardware input latency.
+
+Startup is separate. Before Play, maximum submission intervals reached 76.885 ms on the longer trace and 280.670 ms on the shorter trace.
+Seven and five startup frames respectively lacked presentation timestamps.
+Offscreen tests settle pending work and render synchronously. These separate measurements cannot establish a common cause for outliers.
+
+The following reproduction uses a fresh temporary profile. Confirm the local BlackHole device ID before replaying.
+The measurement harness imposed an additional 16-second process timeout.
+
+```sh
+set -eu
+cargo build --release -p diva-desktop
+profile="$(mktemp -d "${TMPDIR:-/tmp}/diva-trace.XXXXXX")"
+mkdir -p "$profile/Library/Application Support/Diva"
+cat > "$profile/Library/Application Support/Diva/settings.json" <<'JSON'
+{"device":{"id":"coreaudio:BlackHole2ch_UID","firstChannel":0,"rate":0,"buffer":0},"display":"spectrumPeak"}
+JSON
+cat > "$profile/replay.json" <<'JSON'
+[
+  {"t":2.5,"type":"tap","key":"play"},
+  {"t":2.75,"type":"move","key":"pause"},
+  {"t":2.82,"type":"move","x":18,"y":54},
+  {"t":3,"type":"mark","name":"Playing"},
+  {"t":4.5,"type":"move","key":"pause"},
+  {"t":4.56,"type":"move","x":18,"y":54},
+  {"t":4.65,"type":"mark","name":"PlayingVerified"}
+]
+JSON
+HOME="$profile" CFFIXED_USER_HOME="$profile" target/release/diva \
+  --native --trace "$profile/native.jsonl" --frames 960 --window-script "$profile/replay.json"
+```
+
+For the shorter trace, use 440 frames. Filter from the Play event in `ev` and take differences between successive `t` or `present_ms` values.
+For changes only, filter rows containing `e` before taking presentation differences.
+CPU work uses `quality.cpu_ms` on rows containing `commit`. The table uses the nearest-rank p95.
 
 ## Capture index
 
