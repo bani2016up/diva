@@ -137,3 +137,74 @@ fn worker_publishes_only_requested_connections_and_ignores_old_epochs() {
         }
     }
 }
+
+#[test]
+fn master_meter_reports_final_intersample_peak_on_pause_without_an_extra_audio_frame() {
+    let (p, _, _) = reference();
+    let (mut feed, _reader) = Feed::channel(1);
+    let mut levels = Levels::new(&p, 48000);
+    let view = levels.published();
+    levels.observe(&mut feed).programme(&[[0.8, 0.], [0.8, 0.]]);
+    levels.publish_meter(true, false);
+    let during = view.programme().unwrap().0;
+    levels.publish_meter(false, false);
+    let paused = view.programme().unwrap().0;
+    assert_eq!(paused.frames, during.frames);
+    assert!(paused.true_peak_db[0] > during.true_peak_db[0] + 1.);
+}
+
+#[test]
+fn master_meter_never_loses_the_final_intersample_peak_on_resume() {
+    for held in [false, true] {
+        let (p, _, _) = reference();
+        let (mut feed, _reader) = Feed::channel(1);
+        let mut levels = Levels::new(&p, 48000);
+        let view = levels.published();
+        levels.observe(&mut feed).programme(&[[0.8, 0.], [0.8, 0.]]);
+        levels.publish_meter(held, held);
+        let peak = view.programme().unwrap().0.true_peak_db[0];
+        levels.observe(&mut feed).programme(&[[0.8, 0.]]);
+        levels.publish_meter(true, false);
+        levels.publish_meter(false, false);
+        let after = view.programme().unwrap().0;
+        assert_eq!(after.frames, 3);
+        assert!(
+            after.true_peak_db[0] >= peak,
+            "{peak} fell to {}",
+            after.true_peak_db[0]
+        );
+    }
+}
+
+#[test]
+fn master_meter_pan_extremes_have_one_audible_channel_and_no_phase_warning() {
+    for layout in [crate::Layout::Mono, crate::Layout::Stereo] {
+        for pan in [100., -100.] {
+            let frame = crate::dsp::balance([0.1, 0.1], layout, pan);
+            let mut meter = crate::MasterMeter::new(48000);
+            meter.push(&vec![frame; 19200]);
+            let m = meter.reading();
+            assert_eq!(m.balance, Some(pan.signum() as f32));
+            assert_eq!(m.correlation, None);
+        }
+    }
+    let mut meter = crate::MasterMeter::new(44100);
+    meter.push(&[[1e-25, -1e-25]; 128]);
+    assert_eq!(meter.reading().correlation, Some(-1.));
+}
+
+#[test]
+fn master_meter_pan_extremes_on_unbalanced_channels_do_not_report_false_phase() {
+    for rate in [44100, 48000] {
+        for pan in [100., -100.] {
+            for source in [[0.5, 0.01], [0.01, -0.5], [0.5, -0.0001]] {
+                let frame = crate::dsp::balance(source, crate::Layout::Stereo, pan);
+                let mut meter = crate::MasterMeter::new(rate);
+                meter.push(&vec![frame; rate as usize * 2 / 5]);
+                let m = meter.reading();
+                assert_eq!(m.balance, Some(pan.signum() as f32));
+                assert_eq!(m.correlation, None, "{rate}/{pan} {source:?} -> {frame:?}");
+            }
+        }
+    }
+}

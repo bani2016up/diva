@@ -25,6 +25,9 @@ Connect its stereo output to Master or an effect. Use **Import…** in the node 
 Drag on its timeline row and choose a recording. Select the placement to set its source offset on the waveform or resize its window.
 The project keeps [verified copies](docs/project.md#standalone-recordings), so the originals can stay behind when you move it.
 
+Open **Signals → Master meters** to see [loudness, true peak and phase](docs/workspace.md#master-meters) during playback.
+The completion notice measures the actual WAV, including normalization and its tail.
+
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 

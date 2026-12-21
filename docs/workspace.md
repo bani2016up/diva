@@ -138,7 +138,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Effect | Response or waveform, parameter dials and bypass |
 | Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
-| Master | Stereo levels, volume, spectrum and incoming connections |
+| Master | Stereo levels, volume, spectrum, [Master meters](#master-meters) and incoming connections |
 
 Each Oscillator or Audio Player header and its timeline row share **M** (Mute) and **S** (Solo).
 Both switches work at overview zoom. Right-click either copy to automate the same parameter.
@@ -528,6 +528,33 @@ Use a visual vocabulary that survives color changes. Direction arrows indicate s
 A spectrum can show which frequencies dominate while a peak readout shows the overall level. Keep the two scales explicit. A tall spectral peak alone cannot identify clipping. For native meters, sample after send gain on a cable and after Master Volume at the output. Show the greater absolute channel peak in dBFS on cables and separate L/R at Master. Silence reads −∞. Hold peaks for one second. Flag samples above 0 dBFS. Reset the clip latch on click or Stop. Display frequency in Hz on a logarithmic axis and magnitude in dBFS. Refresh up to 30 Hz. Distinguish unavailable analysis from silence.
 
 Set a default for all audio connections. Allow an individual connection to inherit the default or override it. Where the wire is too short for a legible plot, keep its inspector reachable. Switching the display changes observation only. Compare an effect's input and output to locate a change.
+
+## Master meters
+
+Choose **Signals → Master meters** or click the spectrum on Master.
+Opening the panel keeps your node selection and the last WAV result visible. On a short canvas the result moves beside the meters.
+The panel stays above the canvas while you work. Click the close button or press Escape to hide it.
+Creating a connection temporarily hides the panel. The connection inspector takes precedence on a short canvas.
+
+| Readout | What to listen for |
+| --- | --- |
+| Momentary, short-term, integrated | Loudness in LUFS over 400 ms, three seconds and the gated measurement so far. A dash means there is no complete window or no qualifying block. |
+| True peak | Highest reconstructed level in each channel, in dBTP. It can exceed the largest stored sample. |
+| Sample peak | Highest actual sample in each channel, in dBFS. The small meters on Master still use a one-second hold. |
+| Balance | Relative left and right RMS levels. A centered signal reads Center. |
+| Correlation | +1 means the channels move together. Negative readings flag possible cancellation in mono. One silent channel gives no reading. |
+| Stereo image | A vertical trace indicates mono. A horizontal trace indicates opposite polarity. Display gain follows the signal. |
+
+**Reset** clears only this measurement. Switching displays leaves playback, levels, project state and history intact.
+The panel measures playback after Master gain. The click is excluded. Stopped keyboard previews never enter the measurement.
+Audition during playback can feed the same reverb or delay. **Preview** holds the reading through that tail until a clean transport boundary.
+Restart or seek to measure again. A loop restart also clears preview state.
+
+- Start from the marker or seek to start a new measurement. Pause and resume preserve the accumulated reading.
+- If playback fails and the audio device receives a silent block, the incomplete run clears.
+- Stop holds the result for inspection. The next play starts fresh. Reset also starts fresh during playback.
+- Repeated loop passes count each time you hear them. For a selection, loop that time span or measure a single exported pass.
+- The [WAV result](project.md#stereo-wav) covers the encoded file. Its range, tail and gain can differ from Live Master.
 
 ## Color and density
 

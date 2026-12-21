@@ -144,27 +144,45 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .child(s.timeline_view(layout))
         .child(layout.resize_handle());
     if let Some(message) = &s.notice {
-        let width = (layout.width - 32.).min(700.);
-        surface = surface.child(
-            el().key("notice")
-                .role("alert")
-                .absolute((layout.width - width) / 2., layout.transport_y - 56.)
-                .size(width, 38.)
-                .fill(ui::rgb(ui::BAR))
-                .border(1., ui::rgb(ui::ACCENT))
-                .radius(4.)
-                .child(
-                    ui::label(message)
-                        .absolute(12., 11.)
-                        .w(width - 58.)
-                        .help(message),
-                )
-                .child(
-                    ui::tool("dismiss-notice", "Dismiss", ui::CLOSE, false)
-                        .absolute(width - 38., 4.)
-                        .on_press(|s: &mut Workspace| s.notice = None),
-                ),
-        );
+        use signals::master::{HEIGHT, MARGIN, WIDTH};
+        let beside =
+            s.canvas.shows_master(layout) && layout.canvas_height() < HEIGHT + 2. * MARGIN + 56.;
+        // Leave room for both the Master peak and the normalized WAV results.
+        const NOTICE_WIDTH: f32 = 776.;
+        let (x, width) = if beside {
+            (
+                MARGIN,
+                (layout.width - WIDTH - 3. * MARGIN).min(NOTICE_WIDTH),
+            )
+        } else {
+            let width = (layout.width - 32.).min(NOTICE_WIDTH);
+            ((layout.width - width) / 2., width)
+        };
+        let rows = if width < NOTICE_WIDTH { 5 } else { 1 };
+        let lines = || message.splitn(rows, " · ");
+        let height = 38. + 19. * (lines().count() - 1) as f32;
+        let mut notice = el()
+            .key("notice")
+            .role("alert")
+            .absolute(x, layout.transport_y - height - 18.)
+            .size(width, height)
+            .fill(ui::rgb(ui::BAR))
+            .border(1., ui::rgb(ui::ACCENT))
+            .radius(4.)
+            .child(
+                ui::tool("dismiss-notice", "Dismiss", ui::CLOSE, false)
+                    .absolute(width - 38., 4.)
+                    .on_press(|s: &mut Workspace| s.notice = None),
+            );
+        for (i, line) in lines().enumerate() {
+            notice = notice.child(
+                ui::label(line)
+                    .absolute(12., 11. + 19. * i as f32)
+                    .w(width - 58.)
+                    .help(message),
+            );
+        }
+        surface = surface.child(notice);
     }
     if let Some(palette) = s.palette_view(layout) {
         surface = surface.child(palette);

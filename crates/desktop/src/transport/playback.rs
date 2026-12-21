@@ -16,7 +16,12 @@ impl Workspace {
 
     fn stop(&mut self) {
         self.status.playing = false;
-        self.seek(Time::ZERO);
+        // Stop rewinds the engine itself. A separate seek would erase
+        // the completed Master reading before the musician can inspect it.
+        self.display_position(TransportPosition {
+            cursor: Time::ZERO,
+            start_marker: Time::ZERO,
+        });
         self.clear_clip_display();
         self.send_audio(Request::Stop);
     }
