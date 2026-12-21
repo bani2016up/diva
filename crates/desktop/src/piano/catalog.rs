@@ -10,6 +10,18 @@ use crate::{
 use diva_domain::{Command, Id, NodeKind, Pattern, Placement, Project, Time};
 use rune::{El, Tx};
 
+fn usage_count(uses: usize) -> String {
+    format!("{uses} {}", if uses == 1 { "use" } else { "uses" })
+}
+
+fn bar_count(length: Time) -> String {
+    format!(
+        "{} {}",
+        decimal(length),
+        if length == Time::ONE { "bar" } else { "bars" }
+    )
+}
+
 impl Piano {
     pub fn new(project: &Project) -> Self {
         let mut piano = Self::default();
@@ -79,7 +91,7 @@ impl Workspace {
         let pattern = current.and_then(|id| self.project().pattern(id));
         let name = pattern.map(|p| p.name.as_str()).unwrap_or("Choose pattern");
         let usage = pattern
-            .map(|p| format!("{} uses", self.project().uses(p.id)))
+            .map(|p| usage_count(self.project().uses(p.id)))
             .unwrap_or_default();
         let tint = tint(self.project().branch_color(oscillator));
         let mut trigger = button(key, format!("Project patterns · {name}"))
@@ -115,25 +127,17 @@ impl Workspace {
         let uses = pattern.map(|p| project.uses(p.id)).unwrap_or(0);
         let heading = if let Some((start, end)) = range {
             format!(
-                "Place at {} · {} bars",
+                "Place at {} · {}",
                 position(start, project.meter),
-                decimal(end - start)
+                bar_count(end - start)
             )
         } else {
-            format!(
-                "Project patterns · {target_name} · {uses} {}",
-                if uses == 1 { "use" } else { "uses" }
-            )
+            format!("Project patterns · {target_name} · {}", usage_count(uses))
         };
         let mut menu = Menu::new(heading);
         for p in &project.patterns {
             let key = p.id;
-            let name = format!(
-                "{}    ·    {} {}",
-                p.name,
-                decimal(p.length),
-                if p.length == Time::ONE { "bar" } else { "bars" }
-            );
+            let name = format!("{}    ·    {}", p.name, bar_count(p.length));
             menu = menu.item(
                 format!("choose-{key}"),
                 name,

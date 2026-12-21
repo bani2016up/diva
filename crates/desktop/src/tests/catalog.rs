@@ -109,3 +109,79 @@ fn in_progress_note_edits_stay_with_their_original_pattern_when_the_cursor_moves
     assert_eq!(rt.state.roll(id).pattern, Some(b));
     assert_eq!(rt.state.roll(id).page, 3);
 }
+
+fn displayed_text(rt: &Runtime<Workspace>, key: &str) -> Vec<String> {
+    let path = format!("/{key}/");
+    rt.elements()
+        .into_iter()
+        .filter(|item| item.path.contains(&path) && !item.exiting)
+        .filter_map(|item| item.text)
+        .collect()
+}
+
+#[test]
+fn the_pattern_button_and_menu_agree_on_zero_one_and_multiple_uses() {
+    let (rt, id, _, source, _) = arrangement();
+    let mut project = rt.state.project().clone();
+    project.placements.retain(|p| p.pattern == source);
+    let mut rt = project_window(project);
+    click(&mut rt, &format!("header-{id}"));
+    let trigger = format!("pattern-{id}");
+    for expected in ["2 uses", "1 use", "0 uses"] {
+        let labels = displayed_text(&rt, &trigger);
+        assert!(
+            labels.iter().any(|text| text == expected),
+            "{expected} missing from {labels:?}"
+        );
+        click(&mut rt, &trigger);
+        let menu = displayed_text(&rt, "menu");
+        assert!(
+            menu.iter()
+                .any(|label| label.starts_with("Project patterns · ") && label.ends_with(expected)),
+            "{menu:?}"
+        );
+        key_event_escape(&mut rt);
+        if let Some(placement) = rt.state.project().placements.last().map(|p| p.id) {
+            click(&mut rt, &format!("clip-{placement}"));
+            key(&mut rt, rune::Key::Delete, rune::Mods::NONE);
+        }
+    }
+}
+
+#[test]
+fn the_placement_range_and_pattern_list_agree_on_bar_units() {
+    let mut project = Project::new("Length labels");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let lane = format!("lane-{}", osc.id);
+    project.nodes.push(osc);
+    let lengths = [
+        (Time::new(1, 2), "0.5 bars"),
+        (Time::new(5, 4), "1.25 bars"),
+        (Time::bars(2), "2 bars"),
+        (Time::ONE, "1 bar"),
+    ];
+    for (length, _) in lengths {
+        project
+            .patterns
+            .push(Pattern::new(format!("Phrase {}", length.as_f64()), length));
+    }
+    let mut rt = project_window(project);
+    for (length, expected) in lengths {
+        at(
+            &mut rt,
+            &lane,
+            (10. / 32., 0.5),
+            (length.as_f64() as f32 / 32., 0.),
+            false,
+        );
+        let text = displayed_text(&rt, "menu");
+        for prefix in ["Place at ", &format!("Phrase {} ", length.as_f64())] {
+            assert!(
+                text.iter()
+                    .any(|label| label.starts_with(prefix) && label.ends_with(expected)),
+                "{prefix} … {expected} missing from {text:?}"
+            );
+        }
+        key_event_escape(&mut rt);
+    }
+}
