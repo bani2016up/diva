@@ -20,7 +20,7 @@ Locate verifies replacements before publication. A failing dependency check with
 Run `crates/engine/prepare-sfizz.sh` first on a new development Mac. Then run the following checks.
 
 ```sh
-cargo test -p diva-storage --test projects --test assets
+cargo test -p diva-storage --test projects --test assets --test sfz_review
 cargo clippy -p diva-storage --all-targets --no-deps -- -D warnings
 ```
 
@@ -29,6 +29,7 @@ cargo clippy -p diva-storage --all-targets --no-deps -- -D warnings
 | `projects` | Missing `ProjectFiles` and `StorageError` | 5 passed. Folder collisions, UTF-8 manifest, invalid schema, save cancellation, clean revision and Save As. |
 | `assets` | Missing import, verification and repair APIs | 6 passed. Real sfizz sample, two nested includes, two equal filenames, moved project, removed source, missing and corrupt assets, unsupported host, repair, undo and path validation. |
 | Storage review | A replaced root redirected a save. A same-size corrupt sample blocked Save As. | Both failures reproduced. The adapter now checks the original root and preserves unresolved asset records without copying corrupt bytes. |
+| SFZ integration review | A truncated WAV and invalid format, rate and width fields reached the sampler. | 3 checks passed after sampler preflight fixes. A macro-defined sample directory in an included file also survived moving the project. |
 
-All 13 checks passed on macOS 27.2 arm64 with Rust 1.100.1 and sfizz 1.2.3.
+All 16 checks passed on macOS 27.2 arm64 with Rust 1.100.1 and sfizz 1.2.3.
 The move test uses a different local folder with the source bank removed. It does not claim verification on a second Mac.
