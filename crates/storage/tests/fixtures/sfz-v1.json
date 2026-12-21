@@ -1,0 +1,101 @@
+{
+  "format": "Diva",
+  "schemaVersion": 1,
+  "id": "00000000-0000-4000-8000-000000000000",
+  "name": "Legacy",
+  "length": {
+    "num": 32,
+    "den": 1
+  },
+  "bpm": 124.0,
+  "meter": {
+    "beats": 4,
+    "denominator": 4
+  },
+  "loopRange": {
+    "enabled": false,
+    "start": {
+      "num": 0,
+      "den": 1
+    },
+    "end": {
+      "num": 32,
+      "den": 1
+    }
+  },
+  "scale": {
+    "enabled": false,
+    "root": 9,
+    "mode": "minor"
+  },
+  "metronome": {
+    "enabled": false,
+    "rhythm": "auto"
+  },
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Master",
+      "kind": "master",
+      "patch": null,
+      "controls": {
+        "volume": 0.0
+      },
+      "x": 1200.0,
+      "y": 396.0,
+      "color": 0
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Hat",
+      "kind": "instrument",
+      "patch": {
+        "implementation": "sfizz",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "bank": "Local",
+        "version": "1",
+        "definition": "00000000-0000-4000-8000-000000000004"
+      },
+      "controls": {
+        "mute": 0.0,
+        "solo": 0.0,
+        "volume": 0.0,
+        "pan": 0.0,
+        "attack": 40.0,
+        "release": 640.0
+      },
+      "x": 0.0,
+      "y": 0.0,
+      "color": 0
+    }
+  ],
+  "connections": [],
+  "groups": [],
+  "patterns": [],
+  "placements": [],
+  "curves": [],
+  "assets": [
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "kind": "definition",
+      "path": "Assets/00000000-0000-4000-8000-000000000003/patch.sfz",
+      "bytes": 31,
+      "checksum": "c12b6da30d3377c7cca712051d4855b5610ecad7bae13f4c5519eb3b7cfd11c1",
+      "patches": [
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "kind": "sample",
+      "path": "Assets/00000000-0000-4000-8000-000000000003/hat.wav",
+      "bytes": 26162,
+      "checksum": "4159b05c0d04a5da8c20eeeb5d465da44c9dc23de1807ea34404a8e2c7a162a4",
+      "patches": [
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    }
+  ],
+  "requirements": [],
+  "instrumentOrdinal": 1
+}

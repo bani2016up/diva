@@ -13,7 +13,10 @@ mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
 pub use render::{Fault, Offline, PatchPaths, validate_schedule};
-pub use sampler::{Instrument, Layout, PatchInfo, Sampler, inspect_patch};
+pub use sampler::{
+    Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording, inspect_patch,
+    inspect_recording,
+};
 pub use schedule::{MidiGate, midi_preview};
 
 /// Maximum working block. Hosts may request any number of frames.

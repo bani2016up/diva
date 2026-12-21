@@ -181,6 +181,13 @@ A follow-up review found that an intact data chunk still passed with invalid PCM
 The loader now checks sample format, rate, byte rate, sample width and frame alignment.
 All three sampler integrity tests, all three corresponding storage checks and the 27-bank input probe passed.
 
+[Compatibility tests](../../crates/engine/tests/sampler_integrity.rs) exercise a FLAC sample starting at frame one and a WAV sample with four trailing RIFF bytes.
+Applying the standalone checks to SFZ samples rejected both patches.
+Both now pass `inspect_patch` and render nonzero samples through sfizz. Standalone inspection still rejects these two files.
+The same FLAC audio starting at frame zero passes both paths.
+A local check collected both patches, removed the source folder and used Save As.
+Reopening preserved the sample bytes and both patches produced audio.
+
 ## Shared render plan
 
 `cargo test --offline -p diva-engine --lib render_tests` first reported unresolved renderer, Offline and PatchPaths.

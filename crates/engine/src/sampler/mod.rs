@@ -128,6 +128,7 @@ fn inspect_files(bank: &Bank) -> Result<PatchInfo, EngineError> {
 
 mod audio_file;
 use audio_file::channels;
+pub use audio_file::{RecordingInfo, decode_recording, inspect_recording};
 
 impl Instrument for Sampler {
     fn layout(&self) -> Layout {

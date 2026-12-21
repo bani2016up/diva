@@ -26,6 +26,8 @@ pub enum Command {
     MoveNode(Id, f64, f64),
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
+    /// Replace the node's recording list, supplying asset records only for new imports.
+    SetRecordings(Id, Vec<Id>, Vec<Asset>),
     Connect(Connection),
     Disconnect(Id),
     SetDisplay(Id, Option<SignalDisplay>),
@@ -102,6 +104,9 @@ impl Command {
                 node.color = color;
             }
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
+            Self::SetRecordings(id, recordings, assets) => {
+                p.set_recordings(id, recordings, assets)?
+            }
             Self::Connect(cable) => p.connections.push(cable),
             Self::Disconnect(id) => p.disconnect(id)?,
             Self::SetDisplay(id, display) => p.connection_mut(id)?.display = display,

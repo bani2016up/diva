@@ -44,6 +44,8 @@ pub enum AssetKind {
     Definition,
     Include,
     Sample,
+    /// Standalone audio referenced directly by consuming nodes.
+    Recording,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

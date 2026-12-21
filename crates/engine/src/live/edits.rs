@@ -31,7 +31,7 @@ impl Edit {
                 .nodes
                 .iter()
                 .zip(&new.nodes)
-                .any(|(a, b)| a.patch != b.patch)
+                .any(|(a, b)| a.patch != b.patch || a.recordings != b.recordings)
         {
             return Self::Plan;
         }

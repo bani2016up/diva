@@ -364,3 +364,63 @@ fn replacing_a_saved_unresolved_draft_clears_the_previous_warning_panel() {
     assert!(rt.state.files.ready());
     assert!(rt.find("file-dependencies").is_none());
 }
+
+#[test]
+fn recording_references_refresh_after_history_and_locate_rechecks_every_consumer() {
+    let (mut rt, first) = draft();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let asset = rt.state.files.project.collect_recording(&source).unwrap();
+    let id = asset.id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::SetRecordings(first, vec![id], vec![asset])));
+        assert!(
+            !s.files.ready(),
+            "new recording skipped worker verification"
+        );
+    });
+    drain(&mut rt);
+    let path = rt.state.files.dependencies.recordings[&id].clone();
+    assert_ne!(path, source);
+    assert!(path.is_file());
+    rt.update(|s, _| s.history(false));
+    drain(&mut rt);
+    assert!(rt.state.files.dependencies.recordings.is_empty());
+    assert!(rt.state.files.ready());
+    rt.update(|s, _| s.history(true));
+    drain(&mut rt);
+    assert_eq!(rt.state.files.dependencies.recordings[&id], path);
+
+    let second = Node::new(NodeKind::Instrument, "Layer", 120., 0.);
+    let other = second.id;
+    fs::remove_file(&path).unwrap();
+    rt.update(|s, _| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::AddNode(second),
+            Command::SetRecordings(other, vec![id], vec![]),
+        ])));
+    });
+    drain(&mut rt);
+    assert!(!rt.state.files.ready());
+    assert!(rt.find("file-dependencies").is_some());
+    assert_eq!(rt.state.files.dependencies.issues[0].nodes, [first, other]);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref().is_some_and(|s| s.contains("Lead, Layer")))
+    );
+    click(&mut rt, &format!("locate-{id}"));
+    rt.resolve_file_dialog(Some(source)).unwrap();
+    drain(&mut rt);
+    assert!(rt.state.files.ready());
+    assert_eq!(rt.state.files.dependencies.recordings[&id], path);
+    assert!(path.is_file());
+
+    fs::remove_file(&path).unwrap();
+    rt.update(|s, _| {
+        s.check_dependencies(true);
+        s.history(false);
+    });
+    drain(&mut rt);
+    assert_eq!(rt.state.files.dependencies.issues[0].nodes, [first]);
+}
