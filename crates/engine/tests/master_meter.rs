@@ -118,3 +118,24 @@ fn master_meter_finds_intersample_peak_and_finishes_the_filter_without_adding_si
         assert!(edge.true_peak_db[0] > edge.sample_peak_db[0] + 1.);
     }
 }
+
+#[test]
+fn master_meter_scope_keeps_both_polarities_when_the_period_divides_the_display_stride() {
+    for rate in [44_100, 48_000] {
+        let signal: Vec<_> = (0..rate)
+            .map(|i| {
+                let x = [0., 0.5, 0., -0.5][(i % 4) as usize];
+                [x, -x]
+            })
+            .collect();
+        let m = measure(rate, &signal, 127);
+        close(m.correlation.unwrap(), -1., 1e-6);
+        for sign in [-1., 1.] {
+            assert!(
+                m.scope.iter().any(|&[l, r]| l * sign > 0.4 && l == -r),
+                "rate={rate}, sign={sign}"
+            );
+        }
+        assert_eq!(m, measure(rate, &signal, 512));
+    }
+}

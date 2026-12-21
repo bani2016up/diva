@@ -79,6 +79,12 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    pub(crate) fn shows_master(&self, layout: Layout) -> bool {
+        self.meter_open
+            && !self.routing.connecting()
+            && (!self.routing.inspecting() || layout.canvas_height() >= 350.)
+    }
+
     pub fn camera(&self) -> Camera {
         self.manual.unwrap_or_else(|| self.fitted.get())
     }
@@ -255,10 +261,7 @@ impl Canvas {
             _ => stage,
         };
         let stage = ws.blank_hint(stage, layout);
-        if self.meter_open
-            && !self.routing.connecting()
-            && (!self.routing.inspecting() || layout.canvas_height() >= 350.)
-        {
+        if self.shows_master(layout) {
             ws.master_monitor(stage, layout.width)
         } else {
             stage

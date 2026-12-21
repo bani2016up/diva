@@ -461,7 +461,7 @@ Set a default for all audio connections. Allow an individual connection to inher
 ## Master meters
 
 Choose **Signals → Master meters** or click the spectrum on Master.
-Opening the panel keeps your node selection and the last WAV result visible.
+Opening the panel keeps your node selection and the last WAV result visible. On a short canvas the result moves beside the meters.
 The panel stays above the canvas while you work. Click the close button or press Escape to hide it.
 Creating a connection temporarily hides the panel. The connection inspector takes precedence on a short canvas.
 

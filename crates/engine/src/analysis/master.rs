@@ -132,11 +132,21 @@ impl MasterMeter {
             self.current.left += l * l;
             self.current.right += r * r;
             self.current.product += l * r;
-            if self.status.frames.is_multiple_of(self.sample_period) {
-                self.status.scope[self.next_dot] = frame;
-                self.next_dot = (self.next_dot + 1) % DOTS;
+            // Retain a real stereo pair from each short window. A fixed
+            // sampling phase can repeatedly hit a periodic signal's zeros.
+            // Alternate first and last on ties to keep both polarities.
+            let dot = &mut self.status.scope[self.next_dot];
+            let peak = |[l, r]: Frame| l.abs().max(r.abs());
+            if self.status.frames.is_multiple_of(self.sample_period)
+                || peak(frame) > peak(*dot)
+                || (self.next_dot % 2 == 1 && peak(frame) == peak(*dot))
+            {
+                *dot = frame;
             }
             self.status.frames += 1;
+            if self.status.frames.is_multiple_of(self.sample_period) {
+                self.next_dot = (self.next_dot + 1) % DOTS;
+            }
             if self.status.frames == self.boundary {
                 self.complete_slice();
             }

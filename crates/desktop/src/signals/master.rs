@@ -3,6 +3,10 @@ use crate::{Workspace, ui::*};
 use diva_engine::MasterReading;
 use rune::{El, Shape, TextStyle, Tx, canvas, el};
 
+pub(crate) const WIDTH: f32 = 600.;
+pub(crate) const HEIGHT: f32 = 156.;
+pub(crate) const MARGIN: f32 = 11.;
+
 pub(crate) fn value(db: Option<f32>, precision: usize) -> String {
     match db {
         Some(f32::NEG_INFINITY) => "−∞".into(),
@@ -63,7 +67,7 @@ impl Workspace {
     }
 
     pub fn master_monitor(&self, stage: El, width: f32) -> El {
-        const W: f32 = 600.;
+        const W: f32 = WIDTH;
         let m = &self.status.programme;
         let active = m.frames > 0;
         let detail = match &self.status.device {
@@ -84,7 +88,7 @@ impl Workspace {
             }
         };
         let mut panel=el().key("master-meter").role("group").label("Live Master")
-            .absolute(width-W-11.,11.).size(W,156.).fill(rgb(BAR)).radius(4.)
+            .absolute(width-W-MARGIN,MARGIN).size(W,HEIGHT).fill(rgb(BAR)).radius(4.)
             .border(1.,rgb(0x505158)).shadow(6.,16.,rune::Color::BLACK.alpha(0.55))
             .on_drag(|_:&mut Workspace,_,_:&mut Tx|{})
             .child(icon(SIGNALS,16.,rgb(ACCENT)).absolute(12.,10.))

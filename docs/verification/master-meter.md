@@ -16,7 +16,9 @@ All channels below are stereo. These comparisons cover the listed signals only. 
 5. The peak detector checks raw samples and the four interpolated phases. It drains its finite impulse response at completion, pause or preview hold without extending the loudness measurement.
    Resume starts with an empty interpolation history and preserves the previous maximum.
 6. Stereo statistics cover the latest four 100 ms slices plus the current partial slice. Balance uses the RMS difference divided by the RMS sum. Correlation uses the normalized L/R dot product.
-7. The vectorscope shows 96 recent decimated samples with display-only gain. Vertical measures sum, horizontal measures difference. Use correlation alongside the plot for periodic material.
+7. The vectorscope shows 96 recent stereo pairs with display-only gain. Vertical measures sum, horizontal measures difference.
+   Each short window retains the pair with the largest absolute channel peak. Ties alternate between first and last.
+   A quarter-rate antiphase test at 44.1 and 48 kHz checks both polarities and identical results across block sizes.
 
 ## Independent comparison
 
