@@ -7,7 +7,7 @@ mod marker;
 mod mix;
 
 #[test]
-fn full_and_folded_rulers_scrub_sixteenths_and_cancel_to_the_original_position() {
+fn full_and_folded_rulers_scrub_the_grid_and_cancel_to_the_original_position() {
     let (mut rt, id, _, _, b) = arrangement();
     at(&mut rt, "ruler", (7. / 32., 0.65), (0., 0.), false);
     assert_eq!(rt.state.transport.cursor, Time::bars(7));
@@ -18,7 +18,7 @@ fn full_and_folded_rulers_scrub_sixteenths_and_cancel_to_the_original_position()
     click(&mut rt, "toggle-timeline");
     assert!(rt.find("ruler").is_none());
     at(&mut rt, "mini", (0., 0.5), (2.065 / 32., 0.), false);
-    assert_eq!(rt.state.transport.cursor, Time::new(33, 16));
+    assert_eq!(rt.state.transport.cursor, Time::bars(2));
     assert!(!rt.state.session.can_undo());
 }
 
@@ -341,7 +341,7 @@ fn focus_timeline_control(rt: &mut Runtime<Workspace>, key: &'static str) {
 fn advance_ruler(rt: &mut Runtime<Workspace>) {
     let before = rt.state.transport.cursor;
     key(rt, Key::Right, Mods::NONE);
-    assert_eq!(rt.state.transport.cursor, before + Time::new(1, 16));
+    assert_eq!(rt.state.transport.cursor, before + Time::new(1, 4));
     rt.update(|_, tx| assert_eq!(tx.focused(), Some("ruler")));
 }
 

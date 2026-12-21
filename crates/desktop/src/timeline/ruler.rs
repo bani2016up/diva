@@ -1,11 +1,6 @@
 use super::{Axis, RULER, TOOLS};
-use crate::{
-    Workspace,
-    menu::Menu,
-    transport::{position, pulses},
-    ui::*,
-};
-use diva_domain::{Command, NodeKind, Param, Rhythm, Time};
+use crate::{Workspace, menu::Menu, transport::position, ui::*};
+use diva_domain::{Command, NodeKind, Param, Time};
 use rune::{Cursor, Drag, El, Key, Phase, Shape, TextStyle, Tx, canvas, el};
 
 #[derive(Clone, Copy)]
@@ -48,16 +43,13 @@ impl Workspace {
             )
     }
 
-    fn scrubber(&self, axis: Axis, id: &str) -> El {
-        let meter = self.project().meter;
-        let ticks = pulses(meter, Rhythm::Sixteenths) as i64;
-        // A whole-bar length can exceed the range of an i64 sixteenth count.
-        // Fall back to the last whole bar and keep the entire ruler seekable.
-        let (end, pointer_ticks) = match axis.length.checked_sub(Time::new(1, ticks)) {
-            Ok(end) => (end, ticks),
-            Err(_) => (axis.length - Time::ONE, 1),
-        };
-        let start = position(self.playback_start(), meter);
+    fn scrubber(&self, mut axis: Axis, id: &str) -> El {
+        // Keep the entire ruler seekable if its last grid index exceeds i64.
+        let end = axis.length.checked_sub(axis.step()).unwrap_or_else(|_| {
+            axis.snap = 1;
+            axis.length - Time::ONE
+        });
+        let start = position(self.playback_start(), self.project().meter);
         el().key(id)
             .role("slider")
             .label("Playback start")
@@ -77,24 +69,30 @@ impl Workspace {
                     }
                     return;
                 }
-                s.seek(axis.quantize(d.x, pointer_ticks).clamp(Time::ZERO, end));
+                s.seek(axis.snapped(d.x).clamp(Time::ZERO, end));
                 if d.phase == Phase::Up {
                     s.timeline.seek_origin = None;
                 }
             })
             .on_key(move |s: &mut Workspace, event, tx| {
-                let delta = match event.key {
-                    Key::Left => -1,
-                    Key::Right => 1,
+                // A typed position can lie between lines. Step to the first
+                // grid point strictly in the requested direction.
+                let start = s.playback_start();
+                let ticks = i128::from(start.num()) * i128::from(axis.snap);
+                let denominator = i128::from(start.den());
+                let index = match event.key {
+                    Key::Left => (ticks - 1).div_euclid(denominator),
+                    Key::Right => ticks / denominator + 1,
                     _ => return false,
                 };
-                tx.instant();
-                let start = s.playback_start();
-                let next = start
-                    .checked_add(Time::new(delta, ticks))
-                    .or_else(|_| start.checked_add(Time::bars(delta)))
-                    .unwrap_or(start);
-                s.seek(next.clamp(Time::ZERO, end));
+                let Ok(index) = i64::try_from(index) else {
+                    return true;
+                };
+                let next = Time::new(index, axis.snap);
+                if (Time::ZERO..=end).contains(&next) {
+                    tx.instant();
+                    s.seek(next);
+                }
                 true
             })
     }
