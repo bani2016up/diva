@@ -241,6 +241,18 @@ impl VerifiedAssets {
 
 // Retry a previous incomplete rotation even when this interval has no
 // new content. Never count unrelated, unreadable or partial snapshots.
+fn remove_snapshot(loc: &Location, path: &Path) -> std::io::Result<()> {
+    // Cleanup can outlive a folder swap while the worker checks large assets.
+    check_destination(loc).map_err(std::io::Error::other)?;
+    let dir = directory(&loc.root, false).map_err(std::io::Error::other)?;
+    if dir.as_deref() != path.parent() {
+        return Err(std::io::Error::other(
+            "The snapshot folder changed during cleanup",
+        ));
+    }
+    fs::remove_file(path)
+}
+
 fn rotate(
     older: Vec<Autosave>,
     id: Id,
@@ -328,7 +340,7 @@ impl ProjectFiles {
             loc.project_id,
             keep,
             cancelled,
-            |path| fs::remove_file(path),
+            |path| remove_snapshot(loc, path),
         )
     }
 
@@ -379,7 +391,7 @@ impl ProjectFiles {
         {
             VerifiedAssets::default().check(project, &loc.root, &mut cancelled)?;
             rotate(older, project.id, keep, cancelled, |path| {
-                fs::remove_file(path)
+                remove_snapshot(loc, path)
             })?;
             return Ok(None);
         }
@@ -406,6 +418,12 @@ impl ProjectFiles {
             "Diva-{}-{sequence:020}-{timestamp_ms:020}{SUFFIX}",
             project.id
         ));
+        if manual != check_destination(loc)? || directory(&loc.root, false)?.as_ref() != Some(&dir)
+        {
+            return Err(StorageError::Invalid(
+                "The project changed during autosave. Retry or use Save As.",
+            ));
+        }
         temp.persist_noclobber(&path)?;
         publication.opened_content = None;
         publication.last_order = sequence;
@@ -415,7 +433,7 @@ impl ProjectFiles {
         // Rotate only complete snapshots of this project. Assets stay available for
         // earlier revisions, references held in Undo, and the manual manifest.
         rotate(older, project.id, keep - 1, cancelled, |path| {
-            fs::remove_file(path)
+            remove_snapshot(loc, path)
         })?;
         Ok(Some(Autosave {
             path,

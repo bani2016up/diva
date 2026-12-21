@@ -94,6 +94,7 @@ A copy with a missing or damaged local asset never displaces a complete one. Ret
 It preserves assets used by earlier snapshots, Undo and manual saves. A failure shows a notice. Diva retries on the next interval.
 A manual Save or Save As takes precedence over pending automatic work.
 Cleanup checks for cancellation between versions, individual assets and banks, and before each removal.
+Diva rechecks the project and snapshot folder before publishing an autosave or deleting any old version.
 After cancellation, the next interval can finish cleanup without publishing another snapshot.
 Successful Save As starts a new snapshot history in the new folder.
 

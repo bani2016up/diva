@@ -551,3 +551,41 @@ fn autosave_restore_distinguishes_an_unsupported_or_invalid_sibling_from_a_damag
         assert_eq!(files.autosaves(p.id).unwrap().len(), 2);
     }
 }
+
+#[test]
+fn autosave_rechecks_project_identity_after_staging_and_before_every_removal() {
+    for rotation in [false, true] {
+        let dir = tempdir().unwrap();
+        let (files, mut song) = ProjectFiles::create(dir.path(), "Song").unwrap();
+        files.save(&song).unwrap();
+        song.bpm = 177.;
+        files.autosave(&song, 3, || false).unwrap();
+        if rotation {
+            song.bpm = 166.;
+            files.autosave(&song, 3, || false).unwrap();
+        }
+        let older = files.autosaves(song.id).unwrap();
+        let manual = files.root().unwrap().join(MANIFEST);
+        let replacement = serde_json::to_vec(&Project::new("Other song")).unwrap();
+        song.bpm = 188.;
+        let mut calls = 0;
+        let mut replace_during_check = || {
+            calls += 1;
+            if calls == 2 {
+                fs::write(&manual, &replacement).unwrap();
+            }
+            false
+        };
+        let result = if rotation {
+            files.retry_retention_cancellable(1, &mut replace_during_check)
+        } else {
+            files
+                .autosave(&song, 1, &mut replace_during_check)
+                .map(|_| ())
+        };
+        assert!(calls >= 2);
+        assert!(result.is_err(), "rotation {rotation}");
+        assert_eq!(files.autosaves(song.id).unwrap(), older);
+        assert_eq!(fs::read(manual).unwrap(), replacement);
+    }
+}
