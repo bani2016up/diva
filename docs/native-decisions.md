@@ -11,6 +11,7 @@ The [release report](verification/release.md) records the final app, example che
 | Question | Native choice | Reason and evidence |
 | --- | --- | --- |
 | What opens first? | Night Drive starts at 9.3.1 with the reference mix. A new song has only Master. Saved songs reopen stopped at bar 1. | The [workspace](workspace.md#desktop-mockup) shows the demo. The [project contract](project.md#manual-projects) defines New and Open. |
+| How do I rehearse a passage? | Click the ruler to set the [start marker](workspace.md#start-marker). Play or Space returns there. Shift+Space resumes from the pause point. | The native editor keeps a stable start between takes. The HTML study resumes at the playhead. |
 | Which file should I move? | Move the folder containing `project.diva.json` and any `Assets` directory. The HTML study has its own file format. | The native manifest keeps sample dependencies, stable identifiers and rational times. See [storage checks](verification/storage.md). |
 | How long can a song be? | New songs start at 32 bars. Placements can extend the song to a whole bar. Deletion keeps its length. | The fixed browser length is a [mock limit](workspace.md#project-menu-and-mock-limits). |
 | How short can a loop be? | Its rounded end must fall after its rounded start at the selected device rate. Use 48 kHz when offline. | [Absolute positions](verification/engine.md#loop-preflight) can round to the same frame even when rounding the duration would yield one frame. |
@@ -20,7 +21,7 @@ The [release report](verification/release.md) records the final app, example che
 | How can I hear a complete arrangement? | First Light uses seven Instruments, 30 patterns and a 32-bar form at 96 BPM. Night Drive preserves the reference placements and fits the [canvas grid](workspace.md#canvas-grid-and-node-alignment). | The [song checks](verification/library.md) exercise composition, transfer and export with actual samples. |
 | Is the metronome audible? | Enabling it sends an accented click to the live monitor alongside the visual pulse. It stays out of Master exports. | The mock has a visual pulse. Native [Stop](audio-engine.md#transport-boundaries) cuts the metronome and [WAV](project.md#stereo-wav) excludes it. |
 | How do I mix Delay? | Delay returns the wet signal. Keep a direct route and adjust the delayed cable's Send to mix dry and wet. | The mock synth uses a fixed 40% blend. The [signed impulse example](signal-model.md#splitter) needs the echo alone at output A. |
-| What happens when I rewire? | Playback continues during preparation. A successful structural change clears voices and pauses at the cursor. Press Play to resume. | The browser can restart a preview. The [native plan contract](audio-engine.md#replacing-a-plan) protects playback if preparation fails. |
+| What happens when I rewire? | Playback continues during preparation. A successful structural change clears voices and pauses at the cursor. Use Shift+Space to continue there. | The browser can restart a preview. The [native plan contract](audio-engine.md#replacing-a-plan) protects playback if preparation fails. |
 | What does Release 0 mean? | On ordinary note-off, values from 0 to 6 ms use sfizz's shortest controlled decay. Stop and seek reset the voices immediately. | A literal zero triggered a longer native anti-click fade. [Release measurements](verification/engine.md) include a short kick and a sustained tone. |
 
 ## From an edit to sound
@@ -64,7 +65,7 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Return cables turn around their nodes so the wire opens the expected inspector. See [the fresh project test](verification/session.md#regression-and-limits).
 - **Loop resolution.** Disabled bounds keep their exact fractions. A tempo or meter change that collapses an active loop is rejected before commit.
   Incompatible bounds after a device change remain editable. Full-song and custom exports ignore the active loop.
-- **Overload recovery.** If the 64-command desktop queue fills, the editor requests a pause and retains the latest document and cursor.
+- **Overload recovery.** If the 64-command desktop queue fills, the editor requests a pause and retains the latest document, playhead and start marker.
   The next explicit Play or audition sends that state to the engine before making sound. Playback never resumes automatically.
 - **Project commands.** The toolbar Project menu and native File menu share the same actions. Both example songs open in temporary storage.
   Save As uses a new or empty child folder and keeps the project name. Rename Project changes the name separately.

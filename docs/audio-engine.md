@@ -52,14 +52,20 @@ Changing the block size must preserve each scheduled event's absolute frame. Dur
 
 | Transition | Native rule |
 | --- | --- |
-| Play or resume | Begin at the cursor. At song end restart at zero. With Loop enabled, start at loop start if outside its range. |
-| Pause | Cut voices and effect history. Keep position. |
-| Stop | Cut immediately, including releases, echoes, audition and metronome. Rewind to bar 1 and retain loop settings. |
-| Seek | Jump immediately. Flush pending events, voices and tails. Evaluate controls at destination. Trigger onsets there and later. No beat quantization or recreation of earlier held notes. |
+| Play or Space | Start at the [start marker](workspace.md#start-marker) on every launch, including after the song ends. Apply the start position and start playback together at the audio boundary. |
+| Shift+Space while paused | Resume from the paused audio position. Leave the start marker in place. |
+| Pause | Cut voices and effect history. Keep both the playhead position and the start marker. |
+| Stop | Cut immediately, including releases, echoes, audition and metronome. Reset both positions to bar 1 and retain loop settings. |
+| Explicit seek | Set the start marker and jump immediately. Flush pending events, voices and tails. Evaluate controls at the destination. Trigger onsets there and later. No beat quantization or recreation of earlier held notes. |
 | Loop [start, end) | Split blocks at the boundary. Release all held contributions, clear old voices and tails, reset event cursors, then play loop start exactly once. Never schedule an onset at the excluded end. |
 | Placement end | Release remaining notes from the slice. Keep downstream processing active through gaps. |
 | Song end | Stop at the exclusive end and silence remaining output. Tail extension belongs to [WAV export](project.md#stereo-wav). |
 | Tempo or meter edit | Apply at the next block boundary, retaining fractional bar position. Recompute future boundaries and pending releases. One global tempo and meter per song. |
+
+The editor holds the start marker in musical time. The ruler rounds to the nearest sixteenth before sending a seek.
+The engine applies the requested position without waiting for a beat. Audio position reports advance only the playhead.
+With Loop enabled, a start outside the range uses the loop start. Loop wraps leave the chosen marker intact.
+New and reopened projects start at bar 1. The Night Drive demo opens at `9.3.1`.
 
 Sample active continuous curves at full precision in parameter units. Preserve the same interpolation across block sizes. Apply a 5 ms linear amplitude ramp for direct gain changes and returning from an override. Do not smooth scheduled points a second time. Discrete controls switch at their exact event frame. Prepare selectable Splitter processors outside the callback. Reset newly selected state on switch and retain its stored controls.
 
@@ -112,7 +118,7 @@ At unity gain, A + B recovers the aligned input within floating-point precision.
 
 The [audio callback has a deadline](https://files.portaudio.com/docs/v19-doxydocs/writing_a_callback.html) on every block. Allocate buffers, load data and prepare processors ahead of time. Keep locks, file access, logging, allocation and deallocation outside the callback.
 
-Use bounded, nonblocking communication in both directions. The editor can replace a pending gain value with the latest one. The renderer can skip a spectrum update if the worker's queue is full. Dropping a Note Off could leave a voice playing. Size bounded event queues from preflight density. Reject a plan that exceeds capacity. Coalesce obsolete manual control changes. Apply late releases at the first available frame. Drop stale attacks. On unexpected overflow, silence the affected block, flush notes and pending events, pause and report a recoverable error. Restart from the cursor only on Play.
+Use bounded, nonblocking communication in both directions. The editor can replace a pending gain value with the latest one. The renderer can skip a spectrum update if the worker's queue is full. Dropping a Note Off could leave a voice playing. Size bounded event queues from preflight density. Reject a plan that exceeds capacity. Coalesce obsolete manual control changes. Apply late releases at the first available frame. Drop stale attacks. On unexpected overflow, silence the affected block, flush notes and pending events, pause and report a recoverable error. Wait for an explicit playback request before restarting.
 
 ### Replacing a plan
 
@@ -129,7 +135,7 @@ Editor                                            └── retire v1 off the au
 3. Switch plans at a block boundary. If the replacement is incomplete or invalid, continue with the current plan.
 4. Return unused resources for cleanup outside the callback. Keep any state still referenced by the new plan.
 
-In V1 keep the current plan playing during preparation. On success, pause and clear held notes and effect state before a structural edit, including disconnect and patch replacement. Preserve song position. Resume only on Play. Failed validation or preparation leaves the original plan running. Continuous live rewiring requires separate evidence on clicks, tails and hung notes.
+In V1 keep the current plan playing during preparation. On success, pause and clear held notes and effect state before a structural edit, including disconnect and patch replacement. Preserve the playhead and start marker. Wait for Play or Shift+Space. Failed validation or preparation leaves the original plan running. Continuous live rewiring requires separate evidence on clicks, tails and hung notes.
 
 ## Checks without a device
 

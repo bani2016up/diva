@@ -18,6 +18,9 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 4. Choose **Project → Save As…** to keep an example in a folder of your own. For a new composition, use **Project → New Project…**.
 5. To move a project, copy its whole folder. To share the music, choose **Project → Export WAV…**.
 
+To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
+**Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
+
 To add a node, right-click an empty spot on the canvas or press **Shift+A**. Choose a type with the arrow keys and **Return**.
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.

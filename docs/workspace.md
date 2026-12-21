@@ -136,8 +136,8 @@ Playback and musical settings sit on the top edge of the timeline. Folding the t
 | Time signature | Changes bar duration, the position counter, piano roll beat labels and the automatic metronome rhythm. |
 | Metronome | Shows the pulse during playback. The first pulse of each bar lights orange. Choose Auto, eighths or sixteenths from the adjacent menu. |
 | Root and scale | Choose a root and mode to highlight matching rows in all piano rolls. The music note button toggles the guide. All pitches remain editable. |
-| Playback | **Space** plays or pauses. Stop cuts sound immediately and rewinds. **Home** seeks to the beginning. |
-| Position | Enter a bar or `bar.beat.sixteenth`. In 4/4, `9.3.1` lands halfway through bar 9. **Esc** cancels an edit. |
+| Playback | **Play** or **Space** starts at the start marker. Press again to pause. **Shift+Space** resumes at the paused playhead. |
+| Position | Enter a bar or `bar.beat.sixteenth` to move the start marker and playhead. In 4/4, `9.3.1` lands halfway through bar 9. **Esc** cancels an edit. |
 | Follow | On by default. Each Oscillator follows its own active placement during playback. Turn it off to keep editing a page as playback advances. |
 | Loop | **L** toggles the range. Set Start and Length in bars. Drag the orange strip to move the range or either end to resize it. |
 | Selection or Full song | **⌘L** spans the earliest selected start to the latest selected end, including gaps. With no selection it spans the song. Use the button if the browser reserves the shortcut. |
@@ -147,6 +147,33 @@ Try **Bridge** at bar 28. Select its placement and click **Selection**. Start re
 Start is inclusive. End is Start + Length and exclusive. Enabling a loop from outside moves to Start. A seek is immediate. See [transport boundaries](audio-engine.md#transport-boundaries). At 120 BPM a 4/4 bar lasts two seconds and a 3/4 bar lasts 1.5 seconds. Changing meter preserves musical positions as bar fractions. The scale guide is project-wide and leaves shared MIDI data unchanged.
 
 The reference is the Live 12 manual on [Tap Tempo](https://www.ableton.com/en/manual/audio-clips-tempo-and-warping/), [metronome rhythm](https://www.ableton.com/en/manual/recording-new-clips/), [scale awareness](https://www.ableton.com/en/manual/live-concepts/) and [arrangement loops](https://www.ableton.com/en/manual/arrangement-view/). Diva keeps parameter assignment in **+ Parameter**. Recording, external sync and computer MIDI keyboard controls are outside this study.
+
+### Start marker
+
+Click the numbered ruler above the tracks to set the start marker to the nearest sixteenth.
+Click the tick at the start of a bar for its downbeat, or enter an exact position in the counter.
+When the timeline is folded, click the song overview instead. Drag to adjust the start marker.
+With the ruler focused, use Left and Right for fine adjustments. Press Esc during a drag to restore both positions.
+Seeking during playback takes effect immediately. Clicking an empty track still places a pattern.
+
+The white flag marks the start. The orange playhead shows the current position.
+For example, set the marker at `9.3.1` and pause at `12.2.1`.
+
+![Night Drive paused at 12.2.1 with the start marker still at 9.3.1](screenshots/start-marker-paused.png)
+
+| Next action | Where playback starts | Start marker |
+| --- | --- | --- |
+| Click Play or press Space | `9.3.1` | `9.3.1` |
+| Press Shift+Space | `12.2.1` | `9.3.1` |
+| Click the tick at bar 13, then press Space | Bar 13 | Bar 13 |
+
+**Stop** cuts the sound and resets both positions to bar 1. **Home** seeks to bar 1.
+An active loop uses its first beat when the chosen start lies outside the loop.
+Turning Loop off brings back the chosen start. The marker belongs to the current session and stays out of project history.
+Pausing clears held notes and effect tails. Playback triggers [note starts at or after the chosen position](audio-engine.md#transport-boundaries).
+
+The start and resume gestures follow [Live 12 transport and playback](https://www.ableton.com/en/live-manual/12/arrangement-view/#transport-and-playback).
+Diva places the marker on its existing ruler to keep pattern editing on the tracks.
 
 ### Playback focus
 
