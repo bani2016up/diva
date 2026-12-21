@@ -3,6 +3,18 @@
 The [project lifecycle](../project.md) defines the manifest, dependency and export contracts.
 `diva-storage` runs on file workers. An editing session hands it a committed project snapshot.
 
+## Automatic snapshots
+
+Run `cargo test --locked -p diva-storage -p diva-desktop autosave` and `cargo test --locked -p diva-storage --test recording_manifest`.
+The [legacy SFZ round trip](../../crates/storage/tests/recording_manifest.rs) checks that only the two publication fields appear after the first Save.
+The [storage suite](../../crates/storage/tests/autosave.rs) checks the 101st distinct save, restart, manual save ordering, cancellation, project identity and an unsafe directory.
+It replaces an SFZ patch, removes the original bank and opens the earlier snapshot after moving the folder.
+The [recording tests](../../crates/storage/tests/recordings.rs) transfer two snapshots with shared audio before a manual save. They also reject a change to an installed recording ID.
+The [retention checks](../../crates/storage/tests/autosave.rs) cover retry without duplicate content and recovery from a damaged adjacent manual file.
+The [staging test](../../crates/storage/src/project/autosave.rs) injects a storage-full error after a partial write in a temporary directory.
+The [Rune suite](../../crates/desktop/src/files/tests/autosave.rs) advances the clock, interleaves Save As with edits and checks failure recovery while playback is active.
+[Settings](../../crates/desktop/src/audio/tests/output.rs) cover persistence and defaults when an older preferences file lacks these fields.
+
 ## Portable projects
 
 New projects reserve a new or empty child folder. The first manual save creates `project.diva.json`.

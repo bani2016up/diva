@@ -386,3 +386,71 @@ fn device_diagnostics_count_underruns_and_skipped_analyses_independently() {
         ]
     );
 }
+
+#[test]
+fn autosave_settings_persist_without_reconfiguring_the_audio_device() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let target = sandbox.path().join("Diva/settings.json");
+    let mut rt = run_workspace();
+    rt.state.output.path = Some(target.clone());
+    rt.state.audio = Some(Bridge::default());
+    rt.state.status.playing = true;
+    click(&mut rt, "output-status");
+    assert!(matches!(
+        pending(&rt.state).as_slice(),
+        [Request::ListDevices]
+    ));
+    for key in [
+        "output-autosave",
+        "autosave-interval",
+        "minutes-1",
+        "autosave-keep",
+        "keep-10",
+        "autosave-apply",
+    ] {
+        click(&mut rt, key);
+    }
+    let pending = pending(&rt.state);
+    let [Request::Persist(path, prefs)] = pending.as_slice() else {
+        panic!("expected only a preference write")
+    };
+    prefs.store(path).unwrap();
+    let mut next = Workspace::default();
+    assert!(next.restore_preferences(target.clone()));
+    assert_eq!(next.files.autosave.settings.minutes, 1);
+    assert_eq!(next.files.autosave.settings.keep, 10);
+    assert_eq!(next.output.selected, rt.state.output.selected);
+    assert!(rt.state.status.playing && !rt.state.session.is_dirty());
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&target).unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("autosave");
+    std::fs::write(&target, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert!(next.restore_preferences(target));
+    assert_eq!(next.files.autosave.settings.minutes, 5);
+    assert_eq!(next.files.autosave.settings.keep, 100);
+}
+
+#[test]
+fn autosave_settings_explain_a_suspended_preferences_file_and_keep_it_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, b"broken").unwrap();
+    let mut rt = run_workspace();
+    assert!(!rt.state.restore_preferences(path.clone()));
+    click(&mut rt, "output-status");
+    click(&mut rt, "output-autosave");
+    click(&mut rt, "autosave-interval");
+    click(&mut rt, "minutes-1");
+    click(&mut rt, "autosave-apply");
+    assert!(rt.find("autosave-settings").is_some());
+    assert_eq!(rt.state.files.autosave.settings.minutes, 5);
+    assert!(rt.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|s| s.contains("Choose an output in Audio Settings"))
+            && !e.text_cut
+    }));
+    click(&mut rt, "autosave-back");
+    assert!(rt.find("audio-settings").is_some());
+    assert_eq!(std::fs::read(path).unwrap(), b"broken");
+}

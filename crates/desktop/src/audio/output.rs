@@ -1,7 +1,8 @@
 //! Settings are local to this Mac. A rejected route never replaces the working device.
+mod autosave;
 mod view;
 use super::Request;
-use crate::Workspace;
+use crate::{Workspace, files::AutosaveSettings};
 use diva_domain::SignalDisplay;
 use diva_engine::{DeviceInfo, DeviceSettings};
 use rune::{Key, KeyEvent, Tx};
@@ -17,6 +18,8 @@ pub(crate) struct Preferences {
     snap_to_nodes: bool,
     #[serde(default)]
     library: crate::library::History,
+    #[serde(default)]
+    autosave: AutosaveSettings,
 }
 
 fn snap_enabled() -> bool {
@@ -39,6 +42,7 @@ pub(crate) struct Output {
     pub(super) selected: DeviceSettings,
     devices: Vec<DeviceInfo>,
     draft: Option<DeviceSettings>,
+    autosave: Option<AutosaveSettings>,
     error: Option<String>,
     applying: bool,
     pub(super) path: Option<PathBuf>,
@@ -98,6 +102,7 @@ impl Workspace {
                 self.default_display = prefs.display;
                 self.snap_to_nodes = prefs.snap_to_nodes;
                 self.library_history = prefs.library;
+                self.files.autosave.configure(prefs.autosave);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
             Err(error) => {
@@ -120,6 +125,7 @@ impl Workspace {
                 display: self.default_display,
                 snap_to_nodes: self.snap_to_nodes,
                 library: self.library_history.clone(),
+                autosave: self.files.autosave.settings,
             };
             self.send_audio(Request::Persist(path, prefs));
         }
@@ -135,6 +141,7 @@ impl Workspace {
             return;
         }
         self.menu = None;
+        self.output.autosave = None;
         self.output.draft = Some(self.output.selected.clone());
         self.output.error = self.status.error.clone();
         self.reload_devices();
@@ -197,6 +204,7 @@ impl Workspace {
     fn cancel_output(&mut self, tx: &mut Tx) {
         if !self.output.applying {
             self.output.draft = None;
+            self.output.autosave = None;
             self.output.error = None;
         }
         tx.instant()
