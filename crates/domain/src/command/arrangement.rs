@@ -110,7 +110,13 @@ impl Project {
         Ok(())
     }
 
-    pub(super) fn trim(&mut self, id: Id, start: Time, end: Time) -> Result<(), Error> {
+    pub(super) fn trim(
+        &mut self,
+        id: Id,
+        start: Time,
+        end: Time,
+        pending: &mut std::collections::BTreeMap<Id, Time>,
+    ) -> Result<(), Error> {
         let slice = self.placement_mut(id)?;
         let source_delta = start.checked_sub(slice.start)?.checked_mul(slice.rate)?;
         slice.offset = slice.offset.checked_add(source_delta)?;
@@ -119,8 +125,14 @@ impl Project {
         // Other placements keep their own slices even when the shared source grows.
         let source_end = slice.checked_source_end()?;
         let pattern_id = slice.pattern;
-        let pattern = self.pattern_mut(pattern_id)?;
-        pattern.length = pattern.length.max(source_end);
+        if let Some(pattern) = self.patterns.iter_mut().find(|p| p.id == pattern_id) {
+            pattern.length = pattern.length.max(source_end);
+        } else {
+            pending
+                .entry(pattern_id)
+                .and_modify(|end| *end = (*end).max(source_end))
+                .or_insert(source_end);
+        }
         Ok(())
     }
 

@@ -94,6 +94,8 @@ Use `Project.node(id)`, `.connection(id)`, `.placement(id)`, `.pattern(id)`, `.c
 - A curve stores its original base and one initial point at bar 1. A manual override is present only while automation is inactive.
   Moving a point onto another replaces the destination and retains the dragged point ID.
 - A single dispatcher validates compound commands against the final candidate. Its reversible command records retain changed spans and previous settings.
+  A placement may precede its pattern within a compound edit. A pending trim extends the source when that pattern arrives.
+  The [history tests](../../crates/domain/tests/history.rs) cover both a shortened slice and a longer shared source in nested edits.
   Undo exchanges those spans with the current values to construct Redo. A later edit cannot reuse an ID retired by a previous command.
 - A gesture or asynchronous patch operation can commit only against its original immutable revision. Closing the preview cancels it.
 

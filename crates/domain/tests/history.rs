@@ -220,3 +220,28 @@ fn settings_are_one_history_per_open_project_and_do_not_retime_the_music() {
     }
     assert_eq!(s.snapshot(), after);
 }
+
+#[test]
+fn trim_before_adding_the_pattern_keeps_final_state_validation_in_nested_edits() {
+    for length in [Time::new(1, 2), Time::bars(2)] {
+        let mut s = session();
+        let initial = s.snapshot();
+        let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+        let pattern = Pattern::new("New", Time::ONE);
+        let placement = Placement::new(osc.id, &pattern, Time::ZERO);
+        let id = placement.id;
+        let edits = Compound(vec![
+            AddNode(osc),
+            AddPlacement(placement),
+            Compound(vec![Trim(id, Time::ZERO, length)]),
+        ]);
+        assert!(s.execute(edits.clone()).is_err());
+        assert_eq!(s.snapshot(), initial);
+        s.execute(Compound(vec![edits, AddPattern(pattern)]))
+            .unwrap();
+        assert_eq!(s.project().placements[0].duration, length);
+        assert_eq!(s.project().patterns[0].length, Time::ONE.max(length));
+        assert!(s.undo());
+        assert_eq!(s.snapshot(), initial);
+    }
+}
