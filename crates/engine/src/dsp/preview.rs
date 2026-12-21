@@ -1,5 +1,5 @@
 use super::{EffectValues, RenderRate, Splitter};
-use crate::EngineError;
+use crate::{EngineError, clock::Clock};
 use diva_domain::{Controls, Effect, EqBand, Id, NodeKind, Param, Port, Project, Target, Time};
 
 /// Only this plot uses a synthetic input. Meters in the workspace inspect the render plan.
@@ -72,7 +72,17 @@ impl SplitPreviewSettings {
             .ok_or_else(invalid)?;
         let mut controls = Controls::new();
         for &key in kind.params() {
-            controls.insert(key, value(key)?);
+            let mut v = value(key)?;
+            if key == Param::Time {
+                if let Some(division) = project.division(Target::Node(splitter, key), time) {
+                    v = Clock::new(project, RenderRate::Preview.hz())?.delay_ms(division)?;
+                }
+                // The echo offset determines the size of the preview buffers.
+                if !key.spec().accepts(v) {
+                    return Err(invalid());
+                }
+            }
+            controls.insert(key, v);
         }
         let mut bands = Vec::new();
         if kind == Effect::Eq {
@@ -124,20 +134,26 @@ impl SplitPreviewSettings {
     /// Only complete, finite traces can participate in the comparison.
     pub fn render(&self) -> Result<SplitPreview, EngineError> {
         let rate = RenderRate::Preview.hz();
-        const N: usize = 12000;
+        // Retain at least half a second after the first echo at slow tempos.
+        let frames = if self.kind == Effect::Delay {
+            let tap = (self.controls[&Param::Time] * f64::from(rate) / 1000.).round() as usize;
+            12_000.max(tap + rate as usize / 2)
+        } else {
+            12_000
+        };
         let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len());
         let [gain_a, gain_b] = self.gains.map(|gain| gain as f32);
         let mut plot = SplitPreview {
-            input: Vec::with_capacity(N),
-            a: Vec::with_capacity(N),
-            b: Vec::with_capacity(N),
-            sum: Vec::with_capacity(N),
+            input: Vec::with_capacity(frames),
+            a: Vec::with_capacity(frames),
+            b: Vec::with_capacity(frames),
+            sum: Vec::with_capacity(frames),
             difference: 0.,
             sample_difference: 0.,
             matches_input: false,
             precision_loss: false,
         };
-        for frame in 0..N {
+        for frame in 0..frames {
             let seconds = frame as f32 / rate as f32;
             let phase = std::f32::consts::TAU * 65.41 * seconds;
             let wave = phase.sin()

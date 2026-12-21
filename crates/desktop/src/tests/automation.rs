@@ -85,6 +85,10 @@ fn adding_moving_and_removing_curve_points_preserves_interpolation_and_undo() {
 fn row_fader_overrides_without_writing_points_and_global_resume_includes_hidden_rows() {
     let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
     let target = Target::Node(id, Param::Decay);
+    assert!(
+        rt.state
+            .apply(Command::SetValue(target, Param::Decay.spec().default))
+    );
     let cid = add(&mut rt, id, Param::Decay);
     let name = format!("curve-row-{cid}");
     let menu = format!("curve-menu-{cid}");
@@ -282,7 +286,7 @@ fn the_parameter_menu_can_link_every_registered_node_and_audio_connection_target
         .collect();
     let mut rt = project_window(p);
     for target in &targets {
-        let base = rt.state.value(*target);
+        let base = rt.state.project().base(*target).unwrap();
         let id = add(&mut rt, target.owner(), target.param());
         let curve = rt.state.project().curve(*target).unwrap();
         assert_eq!(curve.id, id);

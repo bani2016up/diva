@@ -5,7 +5,7 @@ use crate::{
     clock::Clock,
     dsp::{EffectValues, amplitude},
 };
-use diva_domain::{Connection, Controls, Id, Node, Param, Project, Target, Time};
+use diva_domain::{Connection, Controls, Division, Id, Node, Param, Project, Target, Time};
 
 /// Use the same keys for pending edit coalescing and audible gain ramps.
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
@@ -56,27 +56,56 @@ impl Lane {
         base: f64,
         clock: Clock,
     ) -> Result<Self, EngineError> {
+        // Resolve whole-note fractions once on the control thread. A BPM edit
+        // publishes a new score without rebuilding or clearing the processors.
+        let key = target.param();
+        let physical = |raw, synced| {
+            if synced && key == Param::Time {
+                return clock.delay_ms(Division::from_fraction(raw).ok_or(EngineError::Timing)?);
+            }
+            key.physical(raw, synced, project.bpm)
+                .ok_or(EngineError::Timing)
+        };
         let mut points = Vec::new();
+        let mut stepped = key.stepped();
         let (source, base, base_curve) = match project.curve(target) {
-            None => (Source::Manual, base, false),
+            None => {
+                let value = if key.timing().is_some()
+                    && let Some(division) = project.base_division(target)
+                {
+                    physical(division.fraction(), true)?
+                } else {
+                    base
+                };
+                (Source::Manual, value, false)
+            }
             Some(curve) => {
                 if let Some(value) = curve.override_value {
-                    (Source::Override, value, false)
+                    (
+                        Source::Override,
+                        physical(value, curve.override_synced)?,
+                        false,
+                    )
                 } else {
                     // Recognize AddCurve's initial point before rounding musical
                     // time to frames. A moved point can still land on frame zero.
+                    stepped = curve.stepped();
                     let base_curve = matches!(curve.points.as_slice(), [point]
-                        if point.time == Time::ZERO && point.value == base);
+                        if point.time == Time::ZERO && point.value == curve.base);
                     for point in &curve.points {
-                        points.push((clock.at(point.time)?, point.value));
+                        points.push((clock.at(point.time)?, physical(point.value, curve.synced)?));
                     }
-                    (Source::Automated, base, base_curve)
+                    (
+                        Source::Automated,
+                        physical(curve.base, curve.synced)?,
+                        base_curve,
+                    )
                 }
             }
         };
         Ok(Self {
-            key: target.param(),
-            stepped: target.param().stepped(),
+            key,
+            stepped,
             source,
             base_curve,
             base,

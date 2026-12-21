@@ -74,4 +74,6 @@ mod sampler_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
+mod tempo_sync_tests;
+#[cfg(test)]
 mod transport_tests;

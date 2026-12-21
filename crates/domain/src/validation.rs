@@ -1,5 +1,6 @@
 use crate::{
-    AssetKind, Controls, Effect, EqBand, Id, NodeKind, PALETTE, Project, Signal, Time, TimeError,
+    AssetKind, Controls, Division, Effect, EqBand, Id, NodeKind, PALETTE, Project, Signal, Time,
+    TimeError,
 };
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
@@ -149,6 +150,12 @@ impl Project {
             )?;
             controls(&node.controls, node.kind.controls())?;
             require(
+                node.sync
+                    .keys()
+                    .all(|key| node.controls.contains_key(key) && key.timing().is_some()),
+                "Unexpected tempo-synced parameter",
+            )?;
+            require(
                 node.bands.is_empty()
                     || matches!(node.kind, NodeKind::Effect(Effect::Eq) | NodeKind::Splitter),
                 "Only EQ and Splitter can own EQ bands",
@@ -258,12 +265,24 @@ impl Project {
                 "The parameter already has a curve",
             )?;
             require(
-                self.base(curve.target) == Some(curve.base),
+                self.base(curve.target) == Some(curve.base)
+                    && curve.synced == self.base_division(curve.target).is_some(),
                 "The parameter binding or curve base is invalid",
             )?;
-            let spec = curve.target.param().spec();
+            let key = curve.target.param();
+            let accepts = |value, synced| {
+                if synced {
+                    key.timing().is_some() && Division::from_fraction(value).is_some()
+                } else {
+                    key.spec().accepts(value)
+                }
+            };
             require(
-                curve.override_value.is_none_or(|value| spec.accepts(value)),
+                curve
+                    .override_value
+                    .map_or(!curve.override_synced, |value| {
+                        accepts(value, curve.override_synced)
+                    }),
                 "The override is outside the parameter range",
             )?;
             require(
@@ -279,7 +298,7 @@ impl Project {
                     "Curve points must have unique, increasing times inside the song",
                 )?;
                 require(
-                    spec.accepts(point.value),
+                    accepts(point.value, curve.synced),
                     "The point is outside the parameter range",
                 )?;
                 last = Some(point.time);
