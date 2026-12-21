@@ -113,115 +113,114 @@ fn inspect(path: &Path) -> Result<Scan, String> {
     Ok(scan)
 }
 
-#[derive(Default)]
-struct Directory {
-    children: Vec<PathBuf>,
-    failures: Vec<Failure>,
+fn vst3_extension(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"))
 }
 
-impl Directory {
-    fn add(&mut self, path: PathBuf, explicit: bool, bundles: &mut BTreeSet<PathBuf>) {
+#[derive(Default)]
+struct Packages(BTreeMap<PathBuf, bool>);
+
+impl Packages {
+    // Only the canonical directory can define a package boundary. A .vst3
+    // alias requests a probe, but cannot turn its parent into a package.
+    fn opaque(&mut self, path: &Path) -> bool {
+        if let Some(&known) = self.0.get(path) {
+            return known;
+        }
+        let opaque = vst3_extension(path)
+            || (path.join("Contents/Info.plist").is_file() && path.join("Contents/MacOS").is_dir());
+        self.0.insert(path.into(), opaque);
+        opaque
+    }
+
+    fn private(&mut self, path: &Path) -> bool {
+        // Check every canonical ancestor, even when the only requested root
+        // is a public symlink that bypasses an enclosing package.
+        path.ancestors().skip(1).any(|ancestor| {
+            if !self.opaque(ancestor) {
+                return false;
+            }
+            // Applications can ship a public VST3 library at this location.
+            !(ancestor
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+                && path.starts_with(ancestor.join("Contents/VST3")))
+        })
+    }
+}
+
+fn candidates(roots: &[PathBuf], failures: &mut Vec<Failure>) -> BTreeMap<PathBuf, PathBuf> {
+    let mut packages = Packages::default();
+    let mut visited = BTreeSet::new();
+    let mut probes = BTreeMap::new();
+    let mut pending = roots
+        .iter()
+        .cloned()
+        .map(|path| (path, true))
+        .collect::<Vec<_>>();
+    while let Some((path, explicit)) = pending.pop() {
         let target = match path.canonicalize() {
             Ok(target) => target,
             Err(error) => {
-                self.failures.push(Failure {
+                failures.push(Failure {
                     path,
                     reason: error.to_string(),
                 });
-                return;
+                continue;
             }
         };
-        // Either the link or the canonical target may carry the extension.
-        let bundle = [&target, &path].iter().any(|candidate| {
-            candidate
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("vst3"))
-        });
-        if bundle {
-            bundles.insert(target.clone());
-        } else if !target.is_dir() {
+        let probe = vst3_extension(&path) || vst3_extension(&target);
+        if !probe && !target.is_dir() {
             if explicit {
-                self.failures.push(Failure {
+                failures.push(Failure {
                     path,
                     reason: "Expected a VST3 bundle or a directory".into(),
                 });
             }
-            return;
+            continue;
         }
-        self.children.push(target);
-    }
-
-    fn read(path: &Path, bundles: &mut BTreeSet<PathBuf>) -> Self {
-        let mut dir = Self::default();
-        // An extensionless macOS executable package can be recognized before
-        // its public .vst3 link. Never interpret links in its private resources
-        // as package names for unrelated directories.
-        if path.join("Contents/Info.plist").is_file() && path.join("Contents/MacOS").is_dir() {
-            return dir;
+        if packages.private(&target) {
+            continue;
         }
-        let failure = |error: io::Error| Failure {
-            path: path.into(),
-            reason: error.to_string(),
-        };
-        match path.read_dir() {
+        if probe {
+            // Probe once per target, reporting the same visible alias on error
+            // regardless of the order in which the caller supplied the roots.
+            let name = probes.entry(target).or_insert_with(|| path.clone());
+            if path < *name {
+                *name = path;
+            }
+            continue;
+        }
+        if packages.opaque(&target) || !visited.insert(target.clone()) {
+            continue;
+        }
+        match target.read_dir() {
             Ok(entries) => {
                 for entry in entries {
                     match entry {
-                        Ok(entry) => dir.add(entry.path(), false, bundles),
-                        Err(error) => dir.failures.push(failure(error)),
+                        Ok(entry) => pending.push((entry.path(), false)),
+                        Err(error) => failures.push(Failure {
+                            path: target.clone(),
+                            reason: error.to_string(),
+                        }),
                     }
                 }
             }
-            Err(error) => dir.failures.push(failure(error)),
-        }
-        dir
-    }
-}
-
-fn candidates(roots: &[PathBuf], failures: &mut Vec<Failure>) -> BTreeSet<PathBuf> {
-    let mut bundles = BTreeSet::new();
-    let mut root = Directory::default();
-    for path in roots {
-        root.add(path.clone(), true, &mut bundles);
-    }
-
-    // Resolve each directory once before executing any native code. A later
-    // .vst3 alias may identify an earlier extensionless directory as a package.
-    let mut directories = BTreeMap::new();
-    let mut pending = root.children.clone();
-    while let Some(path) = pending.pop() {
-        if directories.contains_key(&path) || path.ancestors().any(|p| bundles.contains(p)) {
-            continue;
-        }
-        let dir = Directory::read(&path, &mut bundles);
-        pending.extend(dir.children.iter().cloned());
-        directories.insert(path, dir);
-    }
-
-    // Replay only reachable entries with all package boundaries known. This
-    // also excludes links out of private resources and their traversal errors.
-    failures.extend(root.failures);
-    let mut selected = BTreeSet::new();
-    let mut pending = root.children;
-    while let Some(path) = pending.pop() {
-        if path.ancestors().skip(1).any(|p| bundles.contains(p)) {
-            continue;
-        }
-        if bundles.contains(&path) {
-            selected.insert(path);
-        } else if let Some(dir) = directories.remove(&path) {
-            failures.extend(dir.failures);
-            pending.extend(dir.children);
+            Err(error) => failures.push(Failure {
+                path,
+                reason: error.to_string(),
+            }),
         }
     }
-    selected
+    probes
 }
 
 /// Run on a control worker. Each rescan is a fresh, independent catalog.
 /// Resolve package aliases before probing, without following directory cycles.
 pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
     let mut scan = Scan::default();
-    for path in candidates(roots, &mut scan.failures) {
+    for (path, visible) in candidates(roots, &mut scan.failures) {
         match probe(&path, timeout) {
             Ok(found) => {
                 scan.classes
@@ -231,7 +230,10 @@ pub fn scan(roots: &[PathBuf], timeout: Duration) -> Scan {
                     }));
                 scan.failures.extend(found.failures);
             }
-            Err(reason) => scan.failures.push(Failure { path, reason }),
+            Err(reason) => scan.failures.push(Failure {
+                path: visible,
+                reason,
+            }),
         }
     }
     scan.failures.sort_by(|a, b| a.path.cmp(&b.path));

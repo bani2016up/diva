@@ -448,6 +448,80 @@ fn package_boundaries() {
     }
 }
 
+fn misleading_aliases() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    bundle(&root, "Healthy");
+    let normal = root.join("Nested");
+    let healthy = normal.join("Healthy.vst3");
+    let alias = root.join("Alias.vst3");
+    symlink(&normal, &alias).unwrap();
+    symlink(".", normal.join("Loop.vst3")).unwrap();
+    for roots in [
+        vec![normal.clone()],
+        vec![root.clone()],
+        vec![root.clone(), healthy.clone()],
+        vec![healthy.clone(), root.clone()],
+        vec![alias.clone(), healthy.clone()],
+        vec![healthy.clone(), alias],
+    ] {
+        let report = scan(&roots, PROBE_TIMEOUT);
+        assert_eq!(
+            report.classes.len(),
+            CLASS_NAMES.len(),
+            "{roots:?}, {:?}",
+            report.failures
+        );
+        assert!(
+            report
+                .classes
+                .iter()
+                .all(|product| product.module == healthy)
+        );
+        assert_eq!(
+            report.failures.len(),
+            1,
+            "one failed probe per canonical target"
+        );
+    }
+}
+
+fn hidden_plugins() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let opaque = root.join("Opaque");
+    let contents = opaque.join("Contents");
+    fs::create_dir_all(contents.join("MacOS")).unwrap();
+    fs::write(contents.join("Info.plist"), "").unwrap();
+    let resources = contents.join("Resources");
+    bundle(&resources, "Private");
+    let public = root.join("Public.vst3");
+    std::os::unix::fs::symlink(resources.join("Nested/Private.vst3"), &public).unwrap();
+    for roots in [
+        vec![root.clone()],
+        vec![public.clone(), opaque.clone()],
+        vec![opaque.clone(), public.clone()],
+        vec![public],
+    ] {
+        let report = scan(&roots, PROBE_TIMEOUT);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        assert!(
+            report.classes.is_empty(),
+            "{roots:?} exposed a private VST3 bundle"
+        );
+    }
+
+    // Steinberg's application-local search root remains public.
+    let app = root.join("Diva.app");
+    fs::rename(opaque, &app).unwrap();
+    let installed = app.join("Contents/VST3");
+    bundle(&installed, "Embedded");
+    let report = scan(&[installed], PROBE_TIMEOUT);
+    assert_eq!(report.classes.len(), CLASS_NAMES.len());
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+}
+
 fn native_path_bytes(valid: &Path, found: &Scan) {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let missing = OsStr::from_bytes(b"missing-\xff");
@@ -573,6 +647,8 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    hidden_plugins();
+    misleading_aliases();
     package_boundaries();
     malformed_factory();
     discovery(&found);
