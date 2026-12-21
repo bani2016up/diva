@@ -19,6 +19,61 @@ pub(super) enum Edit {
     Move,
 }
 
+// Try the requested interval first. A fractional source can fit exactly
+// at the pointer even if the latest possible start overflows Time.
+fn fit_gap(
+    origin: Time,
+    length: Time,
+    left: Time,
+    right: Time,
+) -> Result<(Time, Time), diva_domain::TimeError> {
+    let start = origin.max(left);
+    if let Ok(end) = start.checked_add(length)
+        && end <= right
+    {
+        return Ok((start, end));
+    }
+    let latest = right.checked_sub(length)?;
+    if latest > start {
+        return Err(diva_domain::TimeError::Overflow);
+    }
+    let start = latest.max(left);
+    right.checked_sub(start)?;
+    Ok((start, right))
+}
+
+fn trim_edges(
+    p: &diva_domain::Placement,
+    edit: Edit,
+    delta: Time,
+    step: Time,
+) -> Result<Command, diva_domain::TimeError> {
+    // Only calculate a limit when dragging toward it. A fractional source
+    // can put the unused opposite limit outside Time's exact range.
+    let (start, end) = if edit == Edit::Start {
+        let start = if delta < Time::ZERO {
+            let earliest = p
+                .start
+                .checked_sub(p.offset.checked_div(p.rate)?)?
+                .max(Time::ZERO);
+            p.start.checked_add(delta)?.max(earliest)
+        } else if p.duration.checked_sub(delta)? < step {
+            p.end().checked_sub(step)?
+        } else {
+            p.start.checked_add(delta)?
+        };
+        (start, p.end())
+    } else {
+        let end = if delta < Time::ZERO && p.duration.checked_add(delta)? < step {
+            p.start.checked_add(step)?
+        } else {
+            p.end().checked_add(delta)?
+        };
+        (p.start, end)
+    };
+    Ok(Command::Trim(p.id, start, end))
+}
+
 impl Workspace {
     pub fn placement_key(&mut self, event: &KeyEvent) -> bool {
         if self.selected.is_empty() {
@@ -138,7 +193,7 @@ impl Workspace {
             self.selected.clear();
             return;
         }
-        let step = axis.step().min(right - left);
+        let step = axis.step();
         if d.dx.abs() < 4. {
             if d.phase != Phase::Up {
                 return;
@@ -149,17 +204,22 @@ impl Workspace {
                 .pattern
                 .and_then(|pid| self.project().pattern(pid))
             else {
-                self.pattern_menu(
-                    id,
-                    None,
-                    Some((origin.clamp(left, right - step), right)),
-                    tx,
-                );
+                match fit_gap(origin, step, left, right)
+                    .and_then(|(start, _)| right.checked_sub(start).map(|_| start))
+                {
+                    Ok(start) => self.pattern_menu(id, None, Some((start, right)), tx),
+                    Err(error) => self.notice = Some(error.to_string()),
+                }
                 return;
             };
-            let length = pattern.length.min(right - left);
-            let start = origin.clamp(left, right - length);
-            if self.apply(Command::PlaceRange(id, pattern.id, start, start + length))
+            let (start, end) = match fit_gap(origin, pattern.length, left, right) {
+                Ok(range) => range,
+                Err(error) => {
+                    self.notice = Some(error.to_string());
+                    return;
+                }
+            };
+            if self.apply(Command::PlaceRange(id, pattern.id, start, end))
                 && let Some(p) = self.project().active_placement(id, start)
             {
                 self.select_placement(p.id);
@@ -168,8 +228,19 @@ impl Workspace {
         }
         let origin = axis.snapped(d.start_x).clamp(left, right);
         let edge = axis.snapped(d.x).clamp(left, right);
-        let start = origin.min(edge).min(right - step);
-        let end = origin.max(edge).max(start + step);
+        let range = fit_gap(origin.min(edge), step, left, right).and_then(|(start, min_end)| {
+            let end = origin.max(edge).max(min_end);
+            end.checked_sub(start).map(|_| (start, end))
+        });
+        let (start, end) = match range {
+            Ok(range) => range,
+            Err(error) => {
+                if d.phase == Phase::Up {
+                    self.notice = Some(error.to_string());
+                }
+                return;
+            }
+        };
         if d.phase == Phase::Up {
             self.pattern_menu(id, None, Some((start, end)), tx);
         } else {
@@ -244,15 +315,16 @@ impl Workspace {
         let command = match edit {
             Edit::Move => Command::MovePlacements(self.selected.clone(), delta),
             Edit::Copy => Command::CopyPlacements(self.selected.clone(), delta),
-            Edit::Start => {
-                let earliest = (p.start - p.offset / p.rate).max(Time::ZERO);
-                let start = (p.start + delta).clamp(earliest, p.end() - step);
-                Command::Trim(id, start, p.end())
-            }
-            Edit::End => {
-                let end = (p.end() + delta).max(p.start + step);
-                Command::Trim(id, p.start, end)
-            }
+            Edit::Start | Edit::End => match trim_edges(p, edit, delta, step) {
+                Ok(command) => command,
+                Err(error) => {
+                    self.preview = None;
+                    if d.phase == Phase::Up {
+                        self.notice = Some(error.to_string());
+                    }
+                    return;
+                }
+            },
         };
         if self.gesture(command, d) {
             if edit == Edit::Copy {

@@ -482,3 +482,66 @@ fn extending_under_a_running_cursor_with_a_fractional_source_keeps_the_roll_visi
     assert_eq!(rt.state.roll(id).page, 1);
     assert!(rt.find(&format!("page-cursor-{id}")).is_some());
 }
+
+#[test]
+fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_edges() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    for full_gap in [true, false] {
+        let mut p = Project::new("Shared");
+        p.length = Time::bars(32);
+        let a = Node::new(NodeKind::Oscillator, "Lead", 0., 30.);
+        let b = Node::new(NodeKind::Oscillator, "Double", 520., 30.);
+        let lane = format!("lane-{}", b.id);
+        let pattern = Pattern::new("Shared", Time::bars(2));
+        let offset = Time::new(1, 1_000_000_000_000_000_001);
+        let mut source = Placement::new(a.id, &pattern, Time::ZERO);
+        source.offset = offset;
+        source.duration = Time::ONE;
+        let clip = format!("clip-{}", source.id);
+        p.placements.push(source);
+        p.placements
+            .push(Placement::new(b.id, &pattern, Time::ZERO));
+        if !full_gap {
+            p.placements
+                .push(Placement::new(b.id, &pattern, Time::bars(12)));
+        }
+        let oscillator = b.id;
+        p.patterns.push(pattern);
+        p.nodes.extend([a, b]);
+        let mut rt = project_window(p);
+        let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+        at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), false);
+        let before = rt.state.project().clone();
+        assert_eq!(before.patterns[0].length, Time::bars(3) + offset);
+        let bar = if full_gap { 4 } else { 8 };
+        at(
+            &mut rt,
+            &lane,
+            ((bar as f32 + 0.01) / 32., 0.5),
+            (0., 0.),
+            false,
+        );
+        if full_gap {
+            let placed = rt
+                .state
+                .project()
+                .active_placement(oscillator, Time::bars(4))
+                .unwrap();
+            assert_eq!(placed.start, Time::bars(4));
+            assert_eq!(placed.end(), Time::bars(7) + offset);
+            let name = format!("clip-{}", placed.id);
+            let unit = bar_width(&rt) / rt.presented(&name).unwrap().0[2];
+            let after = rt.state.project().clone();
+            for x in [0.98, 0.02] {
+                at(&mut rt, &name, (x, 0.5), (unit * 0.25, 0.), false);
+                assert!(rt.state.notice.is_some());
+                assert_eq!(rt.state.project(), &after);
+                click(&mut rt, "dismiss-notice");
+            }
+            click(&mut rt, "undo");
+        } else {
+            assert!(rt.state.notice.is_some());
+        }
+        assert_eq!(rt.state.project(), &before);
+    }
+}
