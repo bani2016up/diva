@@ -581,6 +581,44 @@ fn band_gain_allows_preflight_reuse_but_frequency_and_point_edits_do_not() {
 }
 
 #[test]
+fn extending_a_shared_pattern_never_repeats_added_notes_in_shorter_live_uses() {
+    let dir = tempdir().unwrap();
+    let (mut project, osc, instrument) = reference();
+    project.length = Time::bars(8);
+    project.loop_range.enabled = false;
+    project.placements[1].start = Time::bars(4);
+    let path = collected(&mut project, instrument, dir.path());
+    let patches = PatchPaths::from([(instrument, path)]);
+    let first = project.placements[0].id;
+    let pattern = project.patterns[0].id;
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    let mut session = Session::new(project).unwrap();
+    ui.update(session.project(), &patches).unwrap();
+    ui.action(Action::Play);
+    let mut out = [[0.; 2]; 512];
+    audio.render(&mut out);
+    session
+        .execute(Command::Trim(first, Time::ZERO, Time::bars(3)))
+        .unwrap();
+    session
+        .execute(Command::AddNote(
+            pattern,
+            Note::new(60, Time::bars(2), Time::new(1, 4), 110),
+        ))
+        .unwrap();
+    assert_eq!(ui.update(session.project(), &patches).unwrap(), Edit::Score);
+    let mut status = AudioStatus::default();
+    for (bar, audible) in [(2, true), (6, false)] {
+        ui.action(Action::Seek(Time::bars(bar)));
+        no_heap(|| audio.render(&mut out));
+        ui.poll(&mut status);
+        assert!(status.playing);
+        assert_eq!(out.iter().any(|frame| frame[0].abs() > 0.01), audible);
+        assert_eq!(status.midi[&osc].len(), usize::from(audible));
+    }
+}
+
+#[test]
 fn master_meter_follows_the_audible_master_independent_of_cable_visibility_and_reset() {
     let dir = tempdir().unwrap();
     let (mut p, _, inst) = reference();

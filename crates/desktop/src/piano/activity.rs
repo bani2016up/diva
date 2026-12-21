@@ -31,7 +31,7 @@ impl Workspace {
         if Some(current.id) != roll.placement || Some(current.pattern) != roll.pattern {
             return None;
         }
-        Some(current.source_time(self.transport.cursor))
+        Some(super::source_cursor(current, self.transport.cursor))
     }
 
     pub(super) fn held_pitch(&self, id: Id, pitch: u8) -> bool {

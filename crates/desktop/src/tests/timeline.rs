@@ -408,3 +408,224 @@ fn the_timeline_names_a_one_bar_song() {
             .any(|e| e.path.contains("/timeline/") && e.text.as_deref() == Some("1 bar"))
     );
 }
+
+#[test]
+fn extending_a_shared_pattern_opens_empty_bars_and_preserves_every_other_use() {
+    let (mut rt, osc, verse, pattern, _) = arrangement();
+    let repeated = rt.state.project().placements[1].id;
+    assert!(rt.state.apply(diva_domain::Command::MovePlacements(
+        vec![repeated],
+        Time::bars(2)
+    )));
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let clip = format!("clip-{verse}");
+    let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), true);
+    assert_eq!(rt.state.project(), &before);
+    at(&mut rt, &clip, (0.98, 0.5), (unit * 2.5, 0.), false);
+    assert_eq!(
+        rt.state.project(),
+        &before,
+        "collision must roll back both lengths"
+    );
+    at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), false);
+    let p = rt.state.project();
+    assert_eq!(p.pattern(pattern).unwrap().length, Time::bars(4));
+    assert_eq!(p.placement(verse).unwrap().duration, Time::bars(4));
+    assert_eq!(p.placements[1..], before.placements[1..]);
+    assert_eq!(p.patterns[0].notes, before.patterns[0].notes);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, "redo");
+    for page in 1..4 {
+        click(&mut rt, &format!("next-page-{osc}"));
+        assert_eq!(rt.state.roll(osc).page, page);
+    }
+}
+
+#[test]
+fn extending_under_a_running_cursor_with_a_fractional_source_keeps_the_roll_visible() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    let mut p = Project::new("Live offset");
+    p.bpm = 120.;
+    let node = Node::new(NodeKind::Oscillator, "Phrases", 0., 30.);
+    let id = node.id;
+    let pattern = Pattern::new("Live", Time::new(7000000002, 7000000001));
+    let mut slice = Placement::new(id, &pattern, Time::ZERO);
+    let clip = format!("clip-{}", slice.id);
+    slice.duration = Time::ONE;
+    slice.offset = Time::new(1, 7000000001);
+    p.nodes.push(node);
+    p.placements.push(slice);
+    p.patterns.push(pattern);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    let time = Time::new(1333333333, 1000000000);
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.transport.cursor = time;
+        s.transport.follow = true;
+        tx.instant();
+    });
+    rt.frame(0.);
+    let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+    at(&mut rt, &clip, (0.98, 0.5), (unit, 0.), true);
+    assert_eq!(rt.state.project().placements[0].duration, Time::ONE);
+    at(&mut rt, &clip, (0.98, 0.5), (unit, 0.), false);
+    assert_eq!(rt.state.project().placements[0].duration, Time::bars(2));
+    rt.update(|s, tx| {
+        s.piano.reveal(s.session.project(), time);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.roll(id).page, 1);
+    assert!(rt.find(&format!("page-cursor-{id}")).is_some());
+}
+
+#[test]
+fn repeating_an_extended_fractional_source_in_another_row_uses_exact_placement_edges() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    for bar in [4, 8, 12] {
+        let mut p = Project::new("Shared");
+        p.length = Time::bars(32);
+        let a = Node::new(NodeKind::Oscillator, "Lead", 0., 30.);
+        let b = Node::new(NodeKind::Oscillator, "Double", 520., 30.);
+        let lane = format!("lane-{}", b.id);
+        let pattern = Pattern::new("Shared", Time::bars(2));
+        let offset = Time::new(1, 1_000_000_000_000_000_001);
+        let mut source = Placement::new(a.id, &pattern, Time::ZERO);
+        source.offset = offset;
+        source.duration = Time::ONE;
+        let clip = format!("clip-{}", source.id);
+        p.placements.push(source);
+        p.placements
+            .push(Placement::new(b.id, &pattern, Time::ZERO));
+        let neighbors: &[i64] = match bar {
+            4 => &[],
+            8 => &[12],
+            _ => &[10, 13],
+        };
+        for &start in neighbors {
+            p.placements
+                .push(Placement::new(b.id, &pattern, Time::bars(start)));
+        }
+        let oscillator = b.id;
+        p.patterns.push(pattern);
+        p.nodes.extend([a, b]);
+        let mut rt = project_window(p);
+        let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+        at(&mut rt, &clip, (0.98, 0.5), (unit * 2., 0.), false);
+        let before = rt.state.project().clone();
+        assert_eq!(before.patterns[0].length, Time::bars(3) + offset);
+        at(
+            &mut rt,
+            &lane,
+            ((bar as f32 + 0.01) / 32., 0.5),
+            (0., 0.),
+            false,
+        );
+        if bar == 12 {
+            let placed = rt
+                .state
+                .project()
+                .active_placement(oscillator, Time::bars(12))
+                .unwrap();
+            assert_eq!(placed.start, Time::bars(12));
+            assert_eq!(placed.duration, Time::ONE);
+            click(&mut rt, "undo");
+        } else if bar == 4 {
+            let placed = rt
+                .state
+                .project()
+                .active_placement(oscillator, Time::bars(4))
+                .unwrap();
+            assert_eq!(placed.start, Time::bars(4));
+            assert_eq!(placed.end(), Time::bars(7) + offset);
+            let name = format!("clip-{}", placed.id);
+            // The chosen range fits even when one grid step from its
+            // clipped left boundary would overflow the time representation.
+            for (start, width) in [(7.05, 0.95), (8., -0.95)] {
+                at(&mut rt, &lane, (start / 32., 0.5), (width / 32., 0.), false);
+                assert!(rt.find("menu").is_some(), "{:?}", rt.state.notice);
+                key_event_escape(&mut rt);
+            }
+            let unit = bar_width(&rt) / rt.presented(&name).unwrap().0[2];
+            let after = rt.state.project().clone();
+            for x in [0.98, 0.02] {
+                at(&mut rt, &name, (x, 0.5), (unit * 0.25, 0.), false);
+                assert!(rt.state.notice.is_some());
+                assert_eq!(rt.state.project(), &after);
+                click(&mut rt, "dismiss-notice");
+            }
+            click(&mut rt, "undo");
+        } else {
+            assert!(rt.state.notice.is_some());
+        }
+        assert_eq!(rt.state.project(), &before);
+    }
+}
+
+#[test]
+fn overdragging_either_grip_clamps_before_a_large_fraction_can_overflow() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    let duration = Time::new(6_000_000_000_000_000_001, 4_000_000_000_000_000_000);
+    for left in [true, false] {
+        let mut p = Project::new("Hard limits");
+        let osc = Node::new(NodeKind::Oscillator, "Grid", 0., 12.);
+        let pattern = Pattern::new("Shared", duration);
+        let start = if left {
+            Time::ZERO
+        } else {
+            Time::bars(2) - duration
+        };
+        let slice = Placement::new(osc.id, &pattern, start);
+        let clip = format!("clip-{}", slice.id);
+        p.placements.push(slice);
+        p.patterns.push(pattern);
+        p.nodes.push(osc);
+        let mut rt = project_window(p);
+        let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+        let (x, bars) = if left { (0.02, 4.) } else { (0.98, -4.) };
+        at(&mut rt, &clip, (x, 0.5), (unit * bars, 0.), false);
+        let changed = &rt.state.project().placements[0];
+        assert_eq!(changed.duration, Time::new(1, 4), "left {left}");
+        assert_eq!(
+            changed.start,
+            if left {
+                duration - Time::new(1, 4)
+            } else {
+                start
+            }
+        );
+        assert_eq!(rt.state.project().patterns[0].length, duration);
+    }
+}
+
+#[test]
+fn extending_the_start_after_the_end_needs_only_the_requested_fraction() {
+    use diva_domain::{Node, NodeKind, Pattern, Placement};
+    let mut p = Project::new("Fine offset");
+    let osc = Node::new(NodeKind::Oscillator, "Grid", 0., 12.);
+    let pattern = Pattern::new("Shared", Time::bars(2));
+    let fine = Time::new(1, 2_000_000_000_000_000_001);
+    let mut slice = Placement::new(osc.id, &pattern, Time::new(3, 4));
+    let clip = format!("clip-{}", slice.id);
+    slice.duration = Time::ONE;
+    slice.rate = Time::new(1, 2);
+    slice.offset = Time::ONE + fine;
+    p.placements.push(slice);
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    for (x, bars) in [(0.98, 1.), (0.02, -0.5)] {
+        let unit = bar_width(&rt) / rt.presented(&clip).unwrap().0[2];
+        at(&mut rt, &clip, (x, 0.5), (unit * bars, 0.), false);
+        assert!(rt.state.notice.is_none(), "{:?}", rt.state.notice);
+    }
+    let final_slice = &rt.state.project().placements[0];
+    assert_eq!(final_slice.start, Time::new(1, 4));
+    assert_eq!(final_slice.duration, Time::new(5, 2));
+    assert_eq!(final_slice.offset, Time::new(3, 4) + fine);
+    assert_eq!(rt.state.project().patterns[0].length, Time::bars(2) + fine);
+}

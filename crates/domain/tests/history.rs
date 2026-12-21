@@ -220,3 +220,54 @@ fn settings_are_one_history_per_open_project_and_do_not_retime_the_music() {
     }
     assert_eq!(s.snapshot(), after);
 }
+
+#[test]
+fn trim_before_adding_the_pattern_keeps_final_state_validation_in_nested_edits() {
+    for length in [Time::new(1, 2), Time::bars(2)] {
+        let mut s = session();
+        let initial = s.snapshot();
+        let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+        let pattern = Pattern::new("New", Time::ONE);
+        let placement = Placement::new(osc.id, &pattern, Time::ZERO);
+        let id = placement.id;
+        let edits = Compound(vec![
+            AddNode(osc),
+            AddPlacement(placement),
+            Compound(vec![Trim(id, Time::ZERO, length)]),
+        ]);
+        assert!(s.execute(edits.clone()).is_err());
+        assert_eq!(s.snapshot(), initial);
+        s.execute(Compound(vec![edits, AddPattern(pattern)]))
+            .unwrap();
+        assert_eq!(s.project().placements[0].duration, length);
+        assert_eq!(s.project().patterns[0].length, Time::ONE.max(length));
+        assert!(s.undo());
+        assert_eq!(s.snapshot(), initial);
+    }
+}
+
+#[test]
+fn compound_can_correct_a_temporary_source_end_overflow_before_validation() {
+    let mut s = session();
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let pattern = Pattern::new("One", Time::ONE);
+    let slice = Placement::new(osc.id, &pattern, Time::ZERO);
+    let id = slice.id;
+    s.execute(Compound(vec![
+        AddNode(osc),
+        AddPattern(pattern),
+        AddPlacement(slice),
+        SetRate(id, Time::new(1, 2)),
+    ]))
+    .unwrap();
+    let original = s.snapshot();
+    let tiny = Trim(id, Time::ZERO, Time::new(1, i64::MAX));
+    assert!(s.execute(tiny.clone()).is_err());
+    assert_eq!(s.snapshot(), original);
+    s.execute(Compound(vec![tiny, Trim(id, Time::ZERO, Time::ONE)]))
+        .unwrap();
+    assert_eq!(s.project().placements[0].duration, Time::ONE);
+    assert_eq!(s.project().patterns[0].length, Time::ONE);
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), original);
+}

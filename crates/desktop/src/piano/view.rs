@@ -1,6 +1,6 @@
 use super::Roll;
 use crate::{Workspace, menu::Menu, ui::*};
-use diva_domain::{Id, Pattern, Scale, Time};
+use diva_domain::{Id, Pattern, Scale};
 use rune::{Color, Cursor, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
 pub(super) const W: f32 = 494.;
@@ -318,8 +318,8 @@ impl Workspace {
                 if !focused{s.change_roll(id,|v|v.cursor=None);}
             });
         for n in pattern.notes.iter().filter(|n| roll.visible(n)) {
-            let begin = (n.start - roll.page_start()).max(Time::ZERO).as_f64() as f32 * GRID;
-            let end = (n.end() - roll.page_start()).min(Time::ONE).as_f64() as f32 * GRID;
+            let begin = roll.fraction(n.start) as f32 * GRID;
+            let end = roll.fraction(n.end()) as f32 * GRID;
             let top = f32::from(roll.base() + 11 - n.pitch) * row_height;
             let w = (end - begin).max(1.);
             let paired = self.piano.stem == Some((id, n.id));

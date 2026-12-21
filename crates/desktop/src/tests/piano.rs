@@ -282,3 +282,309 @@ fn the_stopped_roll_names_zero_one_and_multiple_notes() {
         );
     }
 }
+
+#[test]
+fn keyboard_fills_only_the_remaining_time_at_a_fractional_pattern_extension() {
+    use diva_domain::Command;
+    let (mut rt, osc, pattern) = keyboard(vec![], 2);
+    let slice = rt.state.project().placements[0].id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::SetRate(slice, Time::new(1, 2))));
+        assert!(s.apply(Command::Trim(slice, Time::ZERO, Time::new(33, 8))));
+    });
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.project().pattern(pattern).unwrap().length,
+        Time::new(33, 16)
+    );
+    click(&mut rt, &format!("division-{osc}"));
+    click(&mut rt, "division-8");
+    for _ in 0..2 {
+        click(&mut rt, &format!("next-page-{osc}"));
+    }
+    rt.update(|_, tx| tx.focus(format!("roll-{osc}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let notes = &rt.state.project().pattern(pattern).unwrap().notes;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].start, notes[0].duration),
+        (Time::bars(2), Time::new(1, 16))
+    );
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().pattern(pattern).unwrap().notes.len(), 1);
+    assert!(rt.state.notice.is_none());
+    click(&mut rt, "undo");
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .notes
+            .is_empty()
+    );
+}
+
+fn long_pattern_window() -> (Runtime<Workspace>, Id) {
+    let mut p = Project::new("Long source");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let id = osc.id;
+    let mut pattern = Pattern::new("Verse", Time::ONE);
+    p.placements.push(Placement::new(id, &pattern, Time::ZERO));
+    pattern.length = Time::bars(i64::MAX);
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    (rt, id)
+}
+
+#[test]
+fn drawing_fills_a_cell_with_a_long_source_and_short_placement() {
+    let (mut rt, id) = long_pattern_window();
+    gesture(&mut rt, id, (0.07, C4), (0., 0.), false);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!(note.start, Time::new(1, 16));
+    assert_eq!(note.duration, Time::new(1, 16));
+}
+
+#[test]
+fn keyboard_fills_a_step_when_the_whole_unplayed_source_would_overflow() {
+    let (mut rt, id) = long_pattern_window();
+    rt.update(|_, tx| tx.focus(format!("roll-{id}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!(note.start, Time::new(1, 16));
+    assert_eq!(note.duration, Time::new(1, 16));
+}
+
+#[test]
+fn moving_a_note_after_extension_does_not_require_a_representable_last_onset() {
+    let duration = Time::new(4_000_000_000_000_000_000, 4_000_000_000_000_000_001);
+    let (mut rt, osc, pid) = keyboard(vec![Note::new(60, Time::ZERO, duration, 100)], 2);
+    let id = rt.state.project().placements[0].id;
+    rt.update(|s, _| assert!(s.apply(diva_domain::Command::Trim(id, Time::ZERO, Time::bars(4)))));
+    rt.frame(0.);
+    gesture(&mut rt, osc, (0.25, C4), (0., -1. / 12.), false);
+    let n = &rt.state.project().pattern(pid).unwrap().notes[0];
+    assert_eq!((n.pitch, n.start, n.duration), (61, Time::ZERO, duration));
+    assert!(rt.state.notice.is_none());
+}
+
+fn move_extreme_duration(delta: (f32, f32)) -> Note {
+    let duration = Time::new(3_000_000_000_000_000_000, 4_000_000_000_000_000_001);
+    let (mut rt, osc, pid) = keyboard(vec![Note::new(60, Time::ZERO, duration, 100)], 1);
+    gesture(&mut rt, osc, (0.25, C4), delta, false);
+    rt.state.project().pattern(pid).unwrap().notes[0].clone()
+}
+
+#[test]
+fn dragging_beyond_the_end_of_an_unusual_gate_still_clamps_to_the_last_onset() {
+    let n = move_extreme_duration((5. / 16., 0.));
+    assert_eq!(n.end(), Time::ONE);
+}
+
+#[test]
+fn an_unrepresentable_drag_is_rejected_as_one_edit() {
+    let n = move_extreme_duration((1. / 16., -1. / 12.));
+    assert_eq!((n.pitch, n.start), (60, Time::ZERO));
+}
+
+fn large_extended_roll() -> (Runtime<Workspace>, Id) {
+    let mut p = Project::new("Long source");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
+    let id = osc.id;
+    let pattern = Pattern::new("Verse", Time::bars(1 << 59));
+    let mut clip = Placement::new(id, &pattern, Time::ZERO);
+    let slice = clip.id;
+    clip.duration = Time::ONE;
+    clip.offset = Time::bars((1 << 59) - 1);
+    p.placements.push(clip);
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    rt.update(|s, _| {
+        assert!(s.apply(diva_domain::Command::Trim(slice, Time::ZERO, Time::bars(2))))
+    });
+    rt.frame(0.);
+    click(&mut rt, &format!("next-page-{id}"));
+    assert_eq!(rt.state.roll(id).page, 1 << 59);
+    (rt, id)
+}
+
+#[test]
+fn unrepresentable_extension_cells_never_change_the_song_by_pointer() {
+    let (mut rt, id) = large_extended_roll();
+    let before = rt.state.project().clone();
+    gesture(&mut rt, id, (0.07, C4), (0., 0.), false);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn unrepresentable_extension_cells_still_allow_keyboard_navigation() {
+    let (mut rt, id) = large_extended_roll();
+    let before = rt.state.project().clone();
+    rt.update(|_, tx| tx.focus(format!("roll-{id}"), true));
+    rt.frame(0.);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(rt.state.project(), &before);
+    key(&mut rt, Key::Left, Mods::NONE);
+    click(&mut rt, &format!("previous-page-{id}"));
+    assert_eq!(rt.state.roll(id).page, (1 << 59) - 1);
+}
+
+#[test]
+fn the_placement_extension_handles_a_whole_note_on_a_very_late_page() {
+    let (mut rt, id) = large_extended_roll();
+    let pattern = rt.state.project().patterns[0].id;
+    let onset = Time::bars(1 << 59);
+    let note = Note::new(60, onset, Time::ONE, 100);
+    rt.update(|s, _| assert!(s.apply(diva_domain::Command::AddNote(pattern, note))));
+    rt.frame(0.);
+    gesture(&mut rt, id, (0.2, C4), (0., -1. / 12.), false);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!((note.start, note.pitch), (onset, 61));
+}
+
+#[test]
+fn extension_drawing_validates_the_complete_drag_before_committing_any_gate() {
+    let (mut rt, id) = large_extended_roll();
+    click(&mut rt, &format!("previous-page-{id}"));
+    let before = rt.state.project().clone();
+    gesture(&mut rt, id, (0.94, C4), (0.05, 0.), false);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn an_unrepresentable_first_cell_can_grow_into_an_exact_two_cell_gate() {
+    let (mut rt, id) = large_extended_roll();
+    gesture(&mut rt, id, (0.01, C4), (1. / 16., 0.), false);
+    let notes = &rt.state.project().patterns[0].notes;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].start, notes[0].duration),
+        (Time::bars(1 << 59), Time::new(1, 8))
+    );
+    click(&mut rt, "undo");
+    assert!(rt.state.project().patterns[0].notes.is_empty());
+}
+
+#[test]
+fn dragging_at_half_a_grid_step_rounds_forward_in_an_imported_eleven_eight_phrase() {
+    let note = Note::new(60, Time::new(59, 44), Time::new(1, 44), 90);
+    let id = note.id;
+    let neighbor = Note::new(61, Time::new(58, 44), Time::new(1, 44), 100);
+    let (mut rt, osc, pid) = keyboard(vec![note, neighbor], 2);
+    rt.update(|s, _| {
+        assert!(s.apply(diva_domain::Command::SetMeter(diva_domain::Meter {
+            beats: 11,
+            denominator: 8
+        })))
+    });
+    rt.frame(0.);
+    click(&mut rt, &format!("next-page-{osc}"));
+    gesture(&mut rt, osc, (15.15 / 44., C4), (0., -1. / 12.), false);
+    let changed = rt
+        .state
+        .project()
+        .pattern(pid)
+        .unwrap()
+        .notes
+        .iter()
+        .find(|n| n.id == id)
+        .unwrap();
+    assert_eq!((changed.pitch, changed.start), (61, Time::new(15, 11)));
+}
+
+#[test]
+fn shortening_a_clipped_note_after_another_extension_never_lengthens_it() {
+    use diva_domain::Command;
+    for mouse in [false, true] {
+        let (mut rt, osc, id) = keyboard(vec![], 2);
+        let placement = rt.state.project().placements[0].id;
+        rt.update(|s, _| {
+            assert!(s.apply(Command::SetRate(placement, Time::new(1, 2))));
+            assert!(s.apply(Command::Trim(placement, Time::ZERO, Time::new(33, 8))));
+        });
+        rt.frame(0.);
+        click(&mut rt, &format!("division-{osc}"));
+        click(&mut rt, "division-8");
+        for _ in 0..2 {
+            click(&mut rt, &format!("next-page-{osc}"));
+        }
+        rt.update(|_, tx| tx.focus(format!("roll-{osc}"), true));
+        rt.frame(0.);
+        key(&mut rt, Key::Enter, Mods::NONE);
+        rt.update(|s, _| assert!(s.apply(Command::Trim(placement, Time::ZERO, Time::new(35, 8)))));
+        rt.frame(0.);
+        let original = rt.state.project().pattern(id).unwrap().notes[0].clone();
+        assert_eq!(original.duration, Time::new(1, 16));
+        let shift = Mods {
+            shift: true,
+            ..Mods::NONE
+        };
+        let revision = rt.state.session.revision();
+        if mouse {
+            gesture(
+                &mut rt,
+                osc,
+                (1. / 16. - 0.002, 0.5 / 12.),
+                (-1. / 8., 0.),
+                false,
+            );
+        } else {
+            key(&mut rt, Key::Left, shift);
+        }
+        assert_eq!(
+            rt.state.project().pattern(id).unwrap().notes,
+            vec![original],
+            "mouse={mouse}"
+        );
+        assert_eq!(rt.state.session.revision(), revision);
+        key(&mut rt, Key::Right, shift);
+        assert_eq!(
+            rt.state.project().pattern(id).unwrap().notes[0].duration,
+            Time::new(3, 16)
+        );
+    }
+}
+
+#[test]
+fn seeking_to_a_page_boundary_after_extension_keeps_the_exact_whole_bar() {
+    let d = 5_000_000_000_000_000_025;
+    let mut p = Project::new("Exact edge");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let id = osc.id;
+    let pattern = Pattern::new("Verse", Time::ONE);
+    let mut placement = Placement::new(id, &pattern, Time::new(8, d));
+    placement.offset = Time::new(4, d);
+    placement.duration = Time::new(d / 3 - 1, d / 3);
+    placement.rate = Time::new(1, 2);
+    let expand = diva_domain::Command::Trim(
+        placement.id,
+        placement.start,
+        placement.end() + Time::bars(2),
+    );
+    p.patterns.push(pattern);
+    p.nodes.push(osc);
+    p.placements.push(placement);
+    let mut rt = project_window(p);
+    rt.update(|s, _| assert!(s.apply(expand)));
+    let narrow = Time::new(1, 2_000_000_000_000_000_001);
+    for (delta, page) in [(Time::ZERO - narrow, 0), (Time::ZERO, 1), (narrow, 1)] {
+        rt.update(|s, _| s.seek(Time::bars(2) + delta));
+        rt.frame(0.);
+        assert_eq!(
+            rt.state.roll(id).page,
+            page,
+            "time relative to edge {delta:?}"
+        );
+    }
+}

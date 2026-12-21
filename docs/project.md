@@ -11,6 +11,7 @@ Use opaque, immutable, project-local IDs for nodes, connections, patterns, place
 | Move, rename, resize or recolor | Preserve every ID and musical reference |
 | Repeat or Option-drag | Allocate a placement ID. Keep the pattern ID. |
 | Make independent | Allocate a pattern ID and fresh note IDs. Retarget only the chosen placement. |
+| Resize a placement | Keep its ID and pattern ID. A right-edge extension beyond the source grows the pattern in the same edit. Other placements keep their lengths. |
 | Delete placement | Remove that reference. Keep the catalog entry even at zero uses. |
 | Disconnect | Remove the connection, its controls and attached curves in the same command. Reconnecting creates a fresh connection at defaults. |
 | Add or move an EQ band | Assign a new ID on creation. Reordering keeps the same controls and curve targets. |
