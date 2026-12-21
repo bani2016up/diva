@@ -68,6 +68,7 @@ pub struct Canvas {
     pan_start: Option<Camera>,
     pointer: Option<[f32; 2]>,
     members: Vec<diva_domain::Id>,
+    modified_click: bool,
     palette: Option<palette::Palette>,
     routing: routing::Routing,
 }

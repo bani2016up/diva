@@ -1,7 +1,7 @@
 use super::{Camera, Geometry, Rect, groups::group_frame, palette::Tint};
 use crate::{Workspace, ui::*};
 use diva_domain::{Command, Id, Node, NodeKind};
-use rune::{Color, Cursor, Drag, El, Phase, Tx, el};
+use rune::{Color, Cursor, Drag, El, Mods, Phase, Tx, el};
 
 enum NodeTarget {
     Frame,
@@ -13,6 +13,9 @@ impl Workspace {
         tx.instant();
         tx.set_cursor((d.phase != Phase::Up).then_some(Cursor::Grabbing));
         if d.phase == Phase::Down {
+            // Rune pairs clicks even when Shift was released between them.
+            self.canvas.modified_click =
+                d.press_mods() != Mods::NONE || (d.clicks > 1 && self.canvas.modified_click);
             d.set_data_xy([self.canvas.camera().zoom, 0.]);
             return;
         }
@@ -200,7 +203,7 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
         grip(bar, id)
             .click_slop(2.)
             .on_double_press(move |s: &mut Workspace, tx: &mut Tx| {
-                if tx.mods() == rune::Mods::NONE && s.canvas.members == [id] {
+                if !s.canvas.modified_click && tx.mods() == Mods::NONE && s.canvas.members == [id] {
                     focus(s, tx);
                 }
             });

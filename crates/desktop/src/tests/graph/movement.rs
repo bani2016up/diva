@@ -53,6 +53,23 @@ fn only_a_deliberate_double_click_on_the_free_title_centers_a_node() {
 }
 
 #[test]
+fn a_shift_selection_cannot_start_a_double_click_to_frame() {
+    let (mut rt, id) = oscillator_at(0.65);
+    let title = format!("header-{id}");
+    let camera = rt.state.canvas.camera();
+    modifiers(&mut rt, Mods::SHIFT);
+    click(&mut rt, &title);
+    modifiers(&mut rt, Mods::NONE);
+    click(&mut rt, &title);
+    assert_eq!(rt.state.canvas.camera(), camera);
+    assert!(!rt.state.session.can_undo());
+    rt.frame(0.6);
+    click(&mut rt, &title);
+    click(&mut rt, &title);
+    assert!(rt.state.canvas.camera().zoom > camera.zoom);
+}
+
+#[test]
 fn dragging_or_cancelling_the_second_title_press_never_frames_the_node() {
     for delta in [(3., 0.), (2.5, 2.5), (42., 33.), (0., 0.)] {
         let (mut rt, id) = oscillator_at(0.5);
