@@ -396,3 +396,70 @@ fn one_schedule_check_per_score_or_rate_and_none_for_gain_or_visual_edits() {
     s.refresh_audio();
     assert_eq!(s.preflight.runs, 3);
 }
+
+#[test]
+fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the_song() {
+    let mut rt = run_workspace();
+    rt.state.audio = Some(Bridge::default());
+    let revision = rt.state.session.revision();
+    let mut m = diva_engine::MasterMeter::new(48000);
+    let wave: Vec<_> = (0..144000)
+        .map(|i| {
+            let v = (0.1 * (997. * std::f64::consts::TAU * i as f64 / 48000.).sin()) as f32;
+            [v, -v]
+        })
+        .collect();
+    m.push(&wave);
+    rt.update(|s, tx| {
+        s.status.device = Some(diva_engine::DeviceInfo {
+            rate: 48000,
+            ..Default::default()
+        });
+        s.status.programme = m.finish();
+        tx.instant();
+    });
+    rt.frame(0.);
+    click(&mut rt, "signals");
+    click(&mut rt, "signals-master-meter");
+    let text = rt.a11y_json();
+    for name in [
+        "Live Master",
+        "Momentary",
+        "Short-term",
+        "Integrated",
+        "LUFS",
+        "-20.0",
+        "True peak",
+        "dBTP",
+        "Sample peak",
+        "dBFS",
+        "Correlation",
+        "-1.00",
+        "Balance",
+        "Stereo image",
+    ] {
+        assert!(text.contains(name), "missing {name}");
+    }
+    assert!(rt.find("master-scope").is_some());
+    click(&mut rt, "meter-close");
+    assert!(rt.find("master-meter").is_none());
+    assert_eq!(rt.state.status.programme, m.finish());
+    assert!(pending(&rt.state).is_empty());
+    click(&mut rt, "open-master-meter");
+    assert!(rt.find("master-meter").is_some());
+    rt.update(|s, tx| {
+        s.status.programme_held = true;
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Preview"));
+    click(&mut rt, "meter-reset");
+    assert!(matches!(
+        pending(&rt.state).as_slice(),
+        [Request::ResetMeter]
+    ));
+    assert_eq!(rt.state.status.programme.frames, 0);
+    assert_eq!(rt.state.session.revision(), revision);
+    crate::tests::key(&mut rt, rune::Key::Escape, rune::Mods::NONE);
+    assert!(rt.find("master-meter").is_none());
+}

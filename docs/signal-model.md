@@ -69,6 +69,9 @@ flowchart LR
 
 ### Stereo mixing
 
+[Live Master](workspace.md#master-meters) observes the post-gain stereo mix before the metronome.
+Its loudness and true-peak calculations neither limit the output nor change graph latency.
+
 Sum left and right independently at unity with floating-point headroom. There is no automatic attenuation, crossfeed or limiter. Convert a gain in dB to amplitude with `10^(dB/20)`. Master starts at −3 dB in Night Drive and 0 dB in new native projects.
 
 - Instrument pan precedes Volume. For mono, use equal-power coefficients `cos(θ), sin(θ)` with `θ = (pan + 100) × π / 400`. For stereo balance, leave the favored side unchanged. Multiply the other side by `cos(|pan| × π / 200)`.

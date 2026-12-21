@@ -65,6 +65,14 @@ impl Workspace {
                 },
             );
         }
+        if cable.is_none() {
+            menu = menu.item(
+                "signals-master-meter",
+                "Master meters",
+                self.canvas.meter_open,
+                Self::toggle_meter,
+            );
+        }
         menu.show(self, tx);
     }
 

@@ -27,6 +27,7 @@ pub(crate) enum Request {
     Stop,
     Seek(Time),
     ResetClip,
+    ResetMeter,
     Audition(diva_domain::Id, u8, u8),
     Release,
     ListDevices,
@@ -204,6 +205,8 @@ impl Workspace {
             || status.playing
             || old.device != status.device
             || old.error != status.error
+            || old.programme != status.programme
+            || old.programme_held != status.programme_held
             || old.master.clip != status.master.clip
             || old.master.peak_db != status.master.peak_db
             || old.xruns != status.xruns

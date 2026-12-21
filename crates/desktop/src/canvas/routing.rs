@@ -23,6 +23,9 @@ pub(super) struct Routing {
 }
 
 impl Routing {
+    pub(super) fn inspecting(&self) -> bool {
+        self.inspected.is_some()
+    }
     pub(super) fn connecting(&self) -> bool {
         self.pending.is_some()
     }
@@ -331,6 +334,10 @@ impl Workspace {
             && (self.canvas.routing.pending.is_some() || self.canvas.routing.inspected.is_some())
         {
             self.inspect(None);
+            return true;
+        }
+        if *key == Key::Escape && self.canvas.meter_open {
+            self.canvas.meter_open = false;
             return true;
         }
         false

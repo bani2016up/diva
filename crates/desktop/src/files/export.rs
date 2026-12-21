@@ -217,22 +217,19 @@ impl Workspace {
     ) {
         match result {
             Ok(report) => {
-                let peak = if report.peak == 0. {
-                    "−∞".into()
+                use crate::signals::master::value;
+                let maximum = |[l, r]: [f32; 2]| value(Some(l.max(r)), 2);
+                let normalized = if report.gain == 1. {
+                    ""
                 } else {
-                    format!("{:.2}", 20. * report.peak.log10())
-                };
-                let gain = if report.gain == 1. {
-                    String::new()
-                } else {
-                    format!(
-                        " · normalized to {:.2} dBFS",
-                        20. * (report.peak * report.gain).log10()
-                    )
+                    " (normalized)"
                 };
                 self.notice = Some(format!(
-                    "Exported {} · Master peak {peak} dBFS{gain}",
-                    count_label(report.frames, "frame", "frames")
+                    "Exported {} · WAV {} LUFS · {} dBTP · {} dBFS{normalized}",
+                    count_label(report.frames, "frame", "frames"),
+                    value(report.integrated_lufs, 1),
+                    maximum(report.true_peak_db),
+                    maximum(report.sample_peak_db)
                 ));
             }
             Err(

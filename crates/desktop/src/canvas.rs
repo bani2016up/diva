@@ -66,6 +66,7 @@ pub struct Canvas {
     fitted: Cell<Camera>,
     focused: bool,
     pub pan_tool: bool,
+    pub meter_open: bool,
     pub manual: Option<Camera>,
     previous: Option<Camera>,
     pan_start: Option<Camera>,
@@ -253,7 +254,15 @@ impl Canvas {
             Some(movement) if ws.preview.is_some() => movement.overlay(stage, self.camera(), size),
             _ => stage,
         };
-        ws.blank_hint(stage, layout)
+        let stage = ws.blank_hint(stage, layout);
+        if self.meter_open
+            && !self.routing.connecting()
+            && (!self.routing.inspecting() || layout.canvas_height() >= 350.)
+        {
+            ws.master_monitor(stage, layout.width)
+        } else {
+            stage
+        }
     }
 }
 

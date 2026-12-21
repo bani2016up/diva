@@ -163,6 +163,18 @@ Editor                                            └── retire v1 off the au
 
 In V1 keep the current plan playing during preparation. On success, pause and clear held notes and effect state before a structural edit, including disconnect and patch replacement. Preserve the playhead and start marker. Wait for Play or Shift+Space. Failed validation or preparation leaves the original plan running. Continuous live rewiring requires separate evidence on clicks, tails and hung notes.
 
+## Master measurement
+
+The [same passive meter](../crates/engine/src/analysis/master.rs) reads the live programme before the click and the final WAV encoder bytes independently.
+The [playback observer](../crates/engine/src/render/player.rs) holds the live measurement while preview audio shares processor state.
+A transport reset removes preview tails. [Run boundaries](workspace.md#master-meters) determine which passages accumulate.
+
+The prepared meter owns two stereo K-weighting sections, a four-phase interpolator and a bounded energy histogram.
+A 100 ms hop updates 400 ms and three-second windows. Completed 400 ms blocks feed the two integrated loudness gates.
+An epoch change resets the histogram without clearing its backing storage in the callback.
+A single writer publishes atomic words. If a reader sees an in-progress update it keeps the preceding reading until the next poll.
+Closing the panel requires no audio command. A [verification note](verification/master-meter.md) gives test signals, tolerances and limits.
+
 ## Checks without a device
 
 - Feed identical MIDI events to the renderer using different block sizes. Compare event frames, including both sides of a block boundary.

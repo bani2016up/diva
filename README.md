@@ -21,6 +21,9 @@ Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. 
 The [native project format](docs/project.md#standalone-recordings) also supports standalone mono and stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings) recordings.
 The shared importer verifies project-owned copies. File pickers and playback belong to the separate Sampler and Audio Player features.
 
+Open **Signals → Master meters** to see [loudness, true peak and phase](docs/workspace.md#master-meters) during playback.
+The completion notice measures the actual WAV, including normalization and its tail.
+
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
