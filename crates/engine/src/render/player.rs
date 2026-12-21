@@ -22,6 +22,10 @@ impl Player {
         }
     }
 
+    pub fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
+        self.plan.score.midi()
+    }
+
     pub fn position(&self) -> f64 {
         self.plan.score.clock.bars(self.cursor)
     }
@@ -182,6 +186,9 @@ impl Player {
                     window,
                     &mut out[offset..offset + size],
                 );
+            }
+            if self.playing {
+                self.plan.score.activity.observe(window, size);
             }
             offset += size;
             if self.remaining == size as u64 {

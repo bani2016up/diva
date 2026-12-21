@@ -256,3 +256,67 @@ fn metronome_accents_first_beat_and_stays_out_of_master_and_export() {
     player.render(&mut out[..1000], &mut ()).unwrap();
     assert_eq!(peak(&out[..1000]), 0.);
 }
+
+#[test]
+fn midi_activity_tracks_live_routes_and_never_resurrects_pre_seek_or_retuned_notes() {
+    let (mut p, osc, inst) = reference();
+    let arp = Node::new(NodeKind::Arpeggiator, "Roll", 0., 0.);
+    let combiner = Node::new(NodeKind::MidiCombiner, "Merge", 0., 0.);
+    p.patterns[0]
+        .notes
+        .push(Note::new(67, Time::ZERO, Time::new(1, 4), 91));
+    p.connections[0].to = combiner.id;
+    p.connections
+        .push(Connection::new(&combiner, Port::Out, &arp, 0));
+    p.connections
+        .push(Connection::new(&arp, Port::Out, p.node(inst).unwrap(), 0));
+    let (chord, roll) = (combiner.id, arp.id);
+    p.nodes.extend([combiner, arp]);
+    let mut player = Player::new(plan(&p));
+    player.play();
+    let mut out = vec![[0.; 2]; 12_001];
+    player.render(&mut out[..128], &mut ()).unwrap();
+    let screen = player.midi();
+    let held = screen.snapshot();
+    assert_eq!(held[&osc].len(), 2);
+    assert_eq!(held[&chord].len(), 2);
+    assert_eq!(held[&roll].len(), 1);
+    assert_eq!(held[&roll][0].pitch, 60);
+    player.seek(Time::new(1, 16));
+    player.render(&mut out[..128], &mut ()).unwrap();
+    assert!(screen.snapshot().values().all(Vec::is_empty));
+    player.seek(Time::ZERO);
+    player.render(&mut out, &mut ()).unwrap();
+    assert_eq!(screen.snapshot()[&roll][0].pitch, 67);
+    p.patterns[0].notes[2].pitch = 65;
+    player
+        .refresh(&mut Score::new(&p, 48_000, None).unwrap())
+        .unwrap();
+    let updated = player.midi().snapshot();
+    assert_eq!(updated[&osc].len(), 1);
+    assert_eq!(updated[&osc][0].pitch, 60);
+    assert!(updated[&roll].is_empty());
+    player.stop();
+    assert!(player.midi().snapshot().values().all(Vec::is_empty));
+}
+
+#[test]
+fn density_preflight_limits_whole_plan_across_individually_valid_fanouts() {
+    let (mut p, osc, _) = reference();
+    p.placements.truncate(1);
+    p.patterns[0].notes = (0..1_500)
+        .map(|i| Note::new(60, Time::new(i, 10_000_000), Time::new(1, 10_000_000), 80))
+        .collect();
+    let second = Node::new(NodeKind::Instrument, "Other", 0., 0.);
+    p.connections
+        .push(Connection::new(p.node(osc).unwrap(), Port::Out, &second, 0));
+    p.connections
+        .push(Connection::new(&second, Port::Out, p.master(), 0));
+    p.nodes.push(second);
+    for range in [None, Some((Time::ZERO, p.length))] {
+        assert!(matches!(
+            Score::new(&p, 48_000, range),
+            Err(crate::EngineError::Density { .. })
+        ));
+    }
+}

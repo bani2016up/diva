@@ -210,3 +210,11 @@ The 64 logarithmic bands span 20 Hz to 20 kHz. Each band retains the larger chan
 Opposite-polarity channels at 1,125 Hz measured −6.02 dBFS at half amplitude. Silence yields −∞. Missing data uses empty arrays.
 Off disables spectra. Selected measures the chosen cable and Master. All includes every rendered audio connection.
 Changing visibility invalidates old results, including delayed packets in the queue.
+
+## Held MIDI observation and total event density
+
+The initial MIDI observer probe failed to find Player::midi. Live Oscillator, MIDI Combiner and Arpeggiator output now exposes held gates.
+The renderer writes atomic flags next to immutable gate data. A seek drops previous gates. A retune never invents a late Note On.
+The instrument preflight previously admitted 6,000 simultaneous transitions when each fan-out track held only 3,000.
+The compiler now also checks the aggregate in every 128-frame window, including live MIDI display events.
+All ten transport tests and the seven schedule tests passed. The full library suite passed 47 tests, including the subprocess lifecycle check.

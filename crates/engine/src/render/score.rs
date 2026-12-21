@@ -92,11 +92,16 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) activity: super::activity::Activity,
     pub(super) click: Option<super::metronome::Click>,
     pub(super) audition: BTreeMap<Id, Audition>,
 }
 
 impl Score {
+    pub fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
+        self.activity.screen()
+    }
+
     pub fn new(
         project: &Project,
         rate: u32,
@@ -152,6 +157,7 @@ impl Score {
         switches.dedup();
 
         let mut slots = BTreeMap::new();
+        let mut event_frames = Vec::new();
         let mut ops = Vec::new();
         let mut audition = BTreeMap::new();
         let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
@@ -194,7 +200,9 @@ impl Score {
                         sequence.gates[&c.from].as_slice()
                     })
                     .unwrap_or_default();
-                part = Some(Box::new(Part::new(Track::prepare(gates, clock)?)));
+                let track = Track::prepare(gates, clock)?;
+                event_frames.extend(track.events.iter().map(|event| event.frame));
+                part = Some(Box::new(Part::new(track)));
                 audible = Audibility::new(project, id, &switches, clock)?;
             } else {
                 for cable in feeds {
@@ -216,7 +224,16 @@ impl Score {
                 controls: Parameters::node(project, node, clock)?,
             });
         }
+        let activity = if range.is_none() {
+            super::activity::Activity::new(&sequence, clock)?
+        } else {
+            Default::default()
+        };
+        event_frames.extend(activity.frames());
+        event_frames.sort_unstable();
+        crate::schedule::check_density(&event_frames, |&at| at)?;
         Ok(Self {
+            activity,
             clock,
             rate,
             end,

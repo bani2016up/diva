@@ -43,6 +43,20 @@ pub(crate) struct Gate {
     parts: Vec<Contribution>,
 }
 
+impl Gate {
+    pub(crate) fn preview(&self) -> MidiGate {
+        MidiGate {
+            pitch: self.pitch,
+            velocity: self.velocity,
+            start: self.start.as_f64(),
+            end: self.end.as_f64(),
+        }
+    }
+    pub(crate) fn keys(&self) -> impl Iterator<Item = NoteKey> + '_ {
+        self.parts.iter().map(|p| p.key)
+    }
+}
+
 pub(crate) struct Sequence {
     pub gates: BTreeMap<Id, Vec<Gate>>,
 }
@@ -93,15 +107,7 @@ impl Sequence {
         self.gates
             .iter()
             .map(|(&id, notes)| {
-                let preview = notes
-                    .iter()
-                    .map(|n| MidiGate {
-                        pitch: n.pitch,
-                        velocity: n.velocity,
-                        start: n.start.as_f64(),
-                        end: n.end.as_f64(),
-                    })
-                    .collect();
+                let preview = notes.iter().map(Gate::preview).collect();
                 (id, preview)
             })
             .collect()
@@ -226,6 +232,18 @@ fn arpeggiate(p: &Project, id: Id, notes: &mut [Gate]) -> Result<(), EngineError
 /// Maximum elementary MIDI transitions crossing one prepared 128-frame window.
 pub const EVENT_BUDGET: usize = 4096;
 
+pub(crate) fn check_density<T>(events: &[T], at: impl Fn(&T) -> u64) -> Result<(), EngineError> {
+    if events
+        .windows(EVENT_BUDGET + 1)
+        .any(|window| at(&window[EVENT_BUDGET]) - at(&window[0]) < BLOCK as u64)
+    {
+        return Err(EngineError::Density {
+            limit: EVENT_BUDGET,
+        });
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Event {
     pub frame: u64,
@@ -277,15 +295,9 @@ impl Track {
         track
             .events
             .sort_by_key(|e| (e.frame, e.velocity > 0, e.pitch));
+        check_density(&track.events, |event| event.frame)?;
         let mut held = 0;
-        for (i, event) in track.events.iter().enumerate() {
-            if i >= EVENT_BUDGET
-                && event.frame - track.events[i - EVENT_BUDGET].frame < BLOCK as u64
-            {
-                return Err(EngineError::Density {
-                    limit: EVENT_BUDGET,
-                });
-            }
+        for event in &track.events {
             if event.velocity == 0 {
                 held -= 1
             } else {
