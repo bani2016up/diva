@@ -373,3 +373,22 @@ fn moving_a_note_after_extension_does_not_require_a_representable_last_onset() {
     assert_eq!((n.pitch, n.start, n.duration), (61, Time::ZERO, duration));
     assert!(rt.state.notice.is_none());
 }
+
+fn move_extreme_duration(delta: (f32, f32)) -> Note {
+    let duration = Time::new(3_000_000_000_000_000_000, 4_000_000_000_000_000_001);
+    let (mut rt, osc, pid) = keyboard(vec![Note::new(60, Time::ZERO, duration, 100)], 1);
+    gesture(&mut rt, osc, (0.25, C4), delta, false);
+    rt.state.project().pattern(pid).unwrap().notes[0].clone()
+}
+
+#[test]
+fn dragging_beyond_the_end_of_an_unusual_gate_still_clamps_to_the_last_onset() {
+    let n = move_extreme_duration((5. / 16., 0.));
+    assert_eq!(n.end(), Time::ONE);
+}
+
+#[test]
+fn an_unrepresentable_drag_is_rejected_as_one_edit() {
+    let n = move_extreme_duration((1. / 16., -1. / 12.));
+    assert_eq!((n.pitch, n.start), (60, Time::ZERO));
+}

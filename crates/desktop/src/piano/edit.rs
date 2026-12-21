@@ -87,18 +87,14 @@ impl NoteEdit {
                 // to represent even though this note still fits at its target.
                 if let Ok(snapped) = Time::new(cell, self.steps).checked_add(delta) {
                     let start = snapped.max(Time::ZERO);
-                    match start.checked_add(n.duration) {
-                        Ok(end) if end <= length => n.start = start,
-                        Ok(_) => {
-                            if let Ok(last) = length.checked_sub(n.duration) {
-                                n.start = last;
-                            }
-                        }
-                        Err(_) => {}
-                    }
+                    // Apply the original clamp if possible. The command validates
+                    // the actual note end and rejects unrepresentable edits atomically.
+                    n.start = length
+                        .checked_sub(n.duration)
+                        .map_or(start, |limit| start.min(limit));
+                    let pitch_shift = 12. * (d.y - d.start_y) / d.h;
+                    n.pitch = (f32::from(n.pitch) - pitch_shift.round()).clamp(0., 127.) as u8;
                 }
-                let pitch_shift = 12. * (d.y - d.start_y) / d.h;
-                n.pitch = (f32::from(n.pitch) - pitch_shift.round()).clamp(0., 127.) as u8;
             }
         }
         if matches!(self.mode, Mode::Draw) {
