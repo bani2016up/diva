@@ -142,7 +142,8 @@ New and reopened projects start at bar 1. The Night Drive demo opens at `9.3.1`.
 
 Sample active continuous curves at full precision in parameter units. Preserve the same interpolation across block sizes.
 The editor and renderer share the [segment function](signal-model.md#parameter-curves). Playback and WAV use the fraction between the two scheduled frames.
-With a curved Velocity Scale lane, scheduled MIDI samples the bend at the attack frame shared with audition and WAV export.
+Inside a curved Velocity Scale segment, scheduled MIDI samples the bend at the attack frame shared with audition and WAV export.
+Adding a bend later in the lane never changes earlier attacks near a step.
 A rate-independent MIDI preview and legacy straight Velocity Scale passages retain musical timing.
 A curved approach to a jump ends on the incoming side. A new outgoing bend starts on the shared frame.
  Apply a 5 ms linear amplitude ramp for direct gain changes and returning from an override. Do not smooth scheduled points a second time. At a [vertical jump](signal-model.md#parameter-curves), apply the outgoing value on the shared frame. If a return ramp would reach or cross that frame, shorten it to approach the incoming value. Returning exactly on the jump takes the outgoing value immediately, including with a stationary audition cursor. When several positions round to one frame, approach the first level in stored order and switch to the last. Only identical musical positions form a jump. Resuming playback during audition checks for jumps inside the remaining return ramp. Discrete controls switch at their exact event frame. Prepare selectable Splitter processors outside the callback. Reset newly selected state on switch and retain its stored controls.

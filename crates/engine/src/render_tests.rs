@@ -1621,3 +1621,38 @@ fn bend_segment_scheduled_midi_uses_the_same_velocity_as_audition_at_a_fractiona
     player.render(&mut [[0.; 2]; 2757], &mut ()).unwrap();
     assert_eq!(player.midi().snapshot()[&osc][0].velocity, preview);
 }
+
+#[test]
+fn bend_segment_elsewhere_does_not_move_a_velocity_jump_across_an_earlier_attack() {
+    let (mut p, osc, _) = reference();
+    p.bpm = 240.;
+    p.patterns[0].notes[0].start = Time::new(1, 4);
+    let t = Target::Node(osc, Param::VelocityScale);
+    let at = Time::new(48001, 192000);
+    automation(
+        &mut p,
+        t,
+        &[
+            (Time::ZERO, 20.),
+            (at, 20.),
+            (at, 120.),
+            (Time::new(1, 2), 120.),
+            (Time::new(3, 4), 30.),
+        ],
+    );
+    for bend in [0., 0.7] {
+        p.curves[0].points[3].bend = bend;
+        p.validate().unwrap();
+        let mut player = crate::render::Player::new(plan_at_rate(&p, 48000));
+        player.play();
+        let mut output = vec![[0.; 2]; 12001];
+        for chunk in output.chunks_mut(128) {
+            player.render(chunk, &mut ()).unwrap();
+        }
+        assert_eq!(
+            player.midi().snapshot()[&osc][0].velocity,
+            20,
+            "later bend {bend}"
+        );
+    }
+}
