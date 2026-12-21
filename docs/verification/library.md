@@ -5,12 +5,13 @@ The catalog resolves relative to the macOS bundle's Resources directory, or the 
 
 ## Reproduction
 
-Prepare sfizz with `crates/engine/prepare-sfizz.sh`. Pick a fresh output directory for each run.
+The final editable projects and WAVs are in `dist/Examples`. Each song folder contains `project.diva.json` and its own Assets.
+Prepare sfizz with `crates/engine/prepare-sfizz.sh`. Pick a fresh output directory for each new run.
 
 ```sh
 cargo test -p diva-library
 cargo clippy -p diva-library --all-targets --no-deps -- -D warnings
-cargo run -p diva-library --example render_songs -- target/Examples
+cargo run --locked -p diva-library --example render_songs -- target/ExampleCheck
 ```
 
 The example saves two editable projects, drops its staging directories, reopens the portable copies and exports stereo 48 kHz, 24-bit PCM.
@@ -19,15 +20,15 @@ Moving the project was tested between local directories on one Apple Silicon Mac
 
 | Song | Length with tail | Stereo frames | Raw sample peak | Final loudness | True peak | Files in Assets |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| First Light | 81.500 s | 3,912,000 | −7.57 dBFS | −18.4 LUFS | −1.0 dBTP | 454 |
+| First Light | 81.500 s | 3,912,000 | −7.91 dBFS | −18.0 LUFS | −1.0 dBTP | 454 |
 | Night Drive | 63.935 s | 3,068,903 | −13.15 dBFS | −15.0 LUFS | −0.7 dBTP | 187 |
 
 FFmpeg's EBU R128 meter measured the final WAV files. Each table entry below is unnormalized stereo RMS in dBFS for four bars.
 
 | Song | 1–4 | 5–8 | 9–12 | 13–16 | 17–20 | 21–24 | 25–28 | 29–32 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| First Light | −29.5 | −26.2 | −26.7 | −26.2 | −33.2 | −26.4 | −25.8 | −28.3 |
-| Night Drive | −38.5 | −29.7 | −28.9 | −27.6 | −27.9 | −29.3 | −31.1 | −29.0 |
+| First Light | −29.5 | −26.2 | −26.6 | −26.0 | −33.2 | −26.6 | −25.8 | −28.4 |
+| Night Drive | −38.7 | −29.7 | −28.9 | −27.6 | −27.9 | −29.3 | −31.2 | −28.9 |
 
 ## Listening and choices
 
@@ -42,7 +43,7 @@ The local SFZ trims are +6 dB for Glass Keys and −5 dB for Lately Bass. No sam
 After processing, the same stems measured −29.41, −36.19 and −31.15 dBFS RMS respectively.
 A second listening pass distinguished the chord rise, kick and bridge over the bass.
 With one second of tail, the final 100 ms peaked at −46.31 dBFS, above the −62 dBFS delivery check.
-Two seconds brought that peak to −71.89 dBFS. First Light reached −93.66 dBFS.
+Two seconds brought that peak to −71.89 dBFS. First Light reached −93.27 dBFS.
 
 Listening used short 24 kHz mono downmixes of the rendered stereo WAVs, without changing device volume.
 These excerpts test arrangement and balance. They cannot verify stereo imaging or physical device routing.
@@ -54,3 +55,18 @@ Native sfizz then played 1,445 mapped notes across 3,456 key and bank pairs. Eve
 The Night Drive and First Light tests first failed on missing constructors. The export example was initially absent.
 A separate balance regression failed on the original solo levels before either SFZ trim.
 All ten library tests passed together after the changes, including actual import, render, history, transfer and WAV checks.
+
+## Final delivery check
+
+The initial First Light render in `target/Examples` measured −7.57 dBFS before normalization and −18.4 LUFS afterwards.
+The final render uses [isolated sfizz take selection](engine.md#native-random-take-isolation). It preserves the score and chooses different recorded takes.
+
+| Song | Instruments | Patterns | Notes in catalog | Placements | Onsets in slices before mute |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First Light | 7 | 30 | 715 | 45 | 1,031 |
+| Night Drive | 3 | 4 | 116 | 76 | 1,315 |
+
+All 641 files matched the byte counts and SHA-256 digests in their manifests.
+A separate Rune run reopened both delivery projects through the [native dialogs](files.md) and rendered to temporary files.
+An independent byte comparison matched both WAVs in full with the command-line exports on this Mac.
+The last listening pass covered the Night Drive chord entrance and the First Light hook and final decay.

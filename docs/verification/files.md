@@ -44,3 +44,12 @@ It reads the original projects and WAVs without changing them. Temporary outputs
 ```sh
 DIVA_TEST_PORTABLE_EXAMPLES="$PWD/dist/Examples" cargo test --locked -p diva-desktop files::tests::export::portable_examples
 ```
+
+## Independent renderer review
+
+An isolated copy of the engine at `8ce614c` passed 16 extra probes.
+These included 30 queued plan changes, 48 concurrent edit and load cycles, 6 simultaneous Hang renders and full-queue recovery.
+The tested callback paths used no Rust heap operations. This probe cannot count C++ allocations.
+Further checks covered late releases, Undo during playback, frozen tail controls and 7/8 clicks at both export rates.
+The review reproduced shared sample selection, interrupted gain ramps, preview mute and MIDI contribution errors.
+The corresponding [engine regressions](engine.md) are permanent. The independent probes were temporary.
