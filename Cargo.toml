@@ -15,3 +15,10 @@ thiserror = "2"
 
 [profile.dev]
 debug = 0
+
+# Keep full sample validation and real-time rendering usable during native UI development.
+[profile.dev.package.claxon]
+opt-level = 3
+
+[profile.dev.package.diva-engine]
+opt-level = 1
