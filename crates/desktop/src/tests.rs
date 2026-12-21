@@ -328,5 +328,6 @@ mod automation;
 mod night_drive;
 mod playback;
 mod processors;
+pub(crate) mod retained;
 mod sounds;
 mod splitter;

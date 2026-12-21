@@ -1,6 +1,17 @@
 use super::Axis;
 use crate::{Workspace, transport::position, ui::*};
-use diva_domain::{Node, Param, Placement};
+use diva_domain::{Node, Note, Param, Placement};
+use std::hash::{Hash, Hasher};
+
+struct Miniature<'a>(&'a [Note]);
+
+impl Hash for Miniature<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for n in self.0 {
+            (n.pitch, n.start, n.duration).hash(state);
+        }
+    }
+}
 use rune::{Cursor, El, Shape, TextStyle, Tx, canvas, el};
 
 impl Axis {
@@ -97,22 +108,40 @@ impl Workspace {
             .expect("validated placement");
         let w = (axis.x(p.duration) - 1.).max(1.);
         let height = h - 5.;
-        let tint = tint(self.project().branch_color(p.oscillator));
-        let mut shape = Shape::new();
-        let mut pitches = pattern.notes.iter().map(|n| n.pitch);
-        let min = pitches.clone().min().unwrap_or(0);
-        let max = pitches.by_ref().max().unwrap_or(0);
-        let dy = (height - 6.) / f32::from((max - min + 1).max(12));
-        for note in &pattern.notes {
-            let start = (note.start.as_f64() - p.offset.as_f64()) / p.rate.as_f64();
-            let end = (note.end().as_f64() - p.offset.as_f64()) / p.rate.as_f64();
-            let x = (start / p.duration.as_f64()) as f32 * w;
-            let y = height - 5. - f32::from(note.pitch - min) * dy;
-            let width = ((end - start) / p.duration.as_f64()) as f32 * w;
-            if start >= 0. && start < p.duration.as_f64() {
-                shape = shape.rect([x, y, width.max(1.4), dy.clamp(1.5, 3.)], tint);
-            }
-        }
+        let color = self.project().branch_color(p.oscillator);
+        let tint = tint(color);
+        let glyphs = rune::memo(
+            format!("notes-{}", p.id),
+            (
+                w.to_bits(),
+                height.to_bits(),
+                color,
+                p.duration,
+                p.offset,
+                p.rate,
+                Miniature(&pattern.notes),
+            ),
+            || {
+                let mut shape = Shape::new();
+                #[cfg(test)]
+                crate::tests::retained::CLIP.set(crate::tests::retained::CLIP.get() + 1);
+                let mut pitches = pattern.notes.iter().map(|n| n.pitch);
+                let min = pitches.clone().min().unwrap_or(0);
+                let max = pitches.by_ref().max().unwrap_or(0);
+                let dy = (height - 6.) / f32::from((max - min + 1).max(12));
+                for note in &pattern.notes {
+                    let start = (note.start.as_f64() - p.offset.as_f64()) / p.rate.as_f64();
+                    let end = (note.end().as_f64() - p.offset.as_f64()) / p.rate.as_f64();
+                    let x = (start / p.duration.as_f64()) as f32 * w;
+                    let y = height - 5. - f32::from(note.pitch - min) * dy;
+                    let width = ((end - start) / p.duration.as_f64()) as f32 * w;
+                    if start >= 0. && start < p.duration.as_f64() {
+                        shape = shape.rect([x, y, width.max(1.4), dy.clamp(1.5, 3.)], tint);
+                    }
+                }
+                canvas(shape).absolute(0., 0.).size(w, height)
+            },
+        );
         let title = format!(
             "{} · {} · drag to move, Option-drag to copy",
             pattern.name,
@@ -128,7 +157,7 @@ impl Workspace {
             .clip_soft(2.)
             .cursor(Cursor::Grab)
             .fill(rgb(WELL).mix(tint, if selected { 0.36 } else { 0.2 }))
-            .child(canvas(shape).absolute(0., 0.).size(w, height))
+            .child(glyphs)
             .on_drag(move |s: &mut Workspace, d, tx| s.clip_drag(axis, id, d, tx));
         if self.status.playing
             && p.start <= self.transport.cursor

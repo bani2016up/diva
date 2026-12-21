@@ -242,7 +242,6 @@ impl Canvas {
 }
 
 fn grid(layout: Layout, camera: Camera) -> El {
-    let mut shape = Shape::new();
     let w = layout.width;
     let h = layout.canvas_height();
     let mut step = 24. * camera.zoom;
@@ -252,15 +251,31 @@ fn grid(layout: Layout, camera: Camera) -> El {
     while step > 42. {
         step /= 2.;
     }
-    let mut x = camera.x.rem_euclid(step);
-    let dot = rgb(0x212226);
-    while x < w {
-        let mut y = camera.y.rem_euclid(step);
-        while y < h {
-            shape = shape.rounded_rect([x, y, 1.8, 1.8], 0.9, dot);
-            y += step;
-        }
-        x += step;
-    }
-    canvas(shape).size(w, h).absolute(0., 0.)
+    // The dot field survives scrolling. One extra row and column cover a whole interval.
+    let x = camera.x.rem_euclid(step) - step;
+    let y = camera.y.rem_euclid(step) - step;
+    rune::el()
+        .absolute(x, y)
+        .size(w + step, h + step)
+        .inert()
+        .child(rune::memo(
+            "canvas-dots",
+            (w.to_bits(), h.to_bits(), step.to_bits()),
+            || {
+                #[cfg(test)]
+                crate::tests::retained::GRID.set(crate::tests::retained::GRID.get() + 1);
+                let mut shape = Shape::new();
+                let dot = rgb(0x212226);
+                let mut x = 0.;
+                while x < w + step {
+                    let mut y = 0.;
+                    while y < h + step {
+                        shape = shape.rounded_rect([x, y, 1.8, 1.8], 0.9, dot);
+                        y += step;
+                    }
+                    x += step;
+                }
+                canvas(shape).size(w + step, h + step)
+            },
+        ))
 }
