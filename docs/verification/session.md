@@ -25,6 +25,33 @@ cargo test --locked -p diva-desktop tests::session
 At 124 BPM in 4/4, the selected four bars produced 371,613 stereo frames at 48 kHz with 24-bit PCM.
 Both channels exceeded −60 dBFS during the first second of every bar.
 
+## Live and offline comparison
+
+Three fresh Lighthouse sessions matched every floating-point sample across all 371,613 stereo frames.
+This comparison used a temporary harness at `d8d352a`. The [live controller](../../crates/engine/src/live/control.rs) is private to the engine.
+The regular Rune test above covers the editor and WAV export. The extra comparison used the following procedure.
+
+1. After reopening the moved folder, pass the project and its two resolved patch paths to a helper inside `diva-engine`.
+2. Create `Controller::channel(48_000)`, call `update`, select `Analysis::All` and send `Action::Play`.
+   Open a separate [offline renderer](../../crates/engine/src/render/offline.rs) for bars 1–4 with no tail.
+3. Cycle through 64, 127, 128, 256 and 512 frames per read. Give the callback exactly the frame count returned by each offline read.
+   Compare both channels before normalization and PCM encoding. Poll the controller after each callback.
+4. At the end, send Stop and render 512 more frames. Verify silence, a stopped transport and a zero cursor.
+
+The maximum absolute sample difference was zero in each run. Four MIDI sources showed activity.
+The [cable meters](../../crates/engine/src/analysis/mod.rs) showed these peak levels across both channels.
+
+| Signal path | Peak in dBFS |
+| --- | ---: |
+| FM Piano → Splitter | −21.655 |
+| Splitter A → Blender | −21.209 |
+| Splitter B → Blender | −32.723 |
+| Blender → Master | −21.655 |
+| Finger Bass → Master | −20.087 |
+
+Blender at unity matched the Splitter input peak. Finger Bass had the highest cable peak.
+These unpaced calls used the live rendering code without a hardware device. They measure signal agreement only.
+
 ## Regression and limits
 
 Before [the return cable fix](../../crates/desktop/src/tests/routing.rs), the automatically placed Blender sat below Splitter.
