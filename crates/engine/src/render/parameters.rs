@@ -13,7 +13,7 @@ pub(crate) fn is_ramped_gain(key: Param) -> bool {
 }
 
 /// Return the editor value in whole-note fractions or the control's physical units.
-/// During playback, timed curves use the same frame boundaries as the audio lane.
+/// During playback, bends, timing parameters and transitions follow the rendered frames.
 /// Stopped edits keep the exact musical cursor. Overrides always win.
 pub fn control_value_at(
     project: &Project,
@@ -22,12 +22,26 @@ pub fn control_value_at(
     playback_rate: Option<u32>,
 ) -> Option<f64> {
     if let Some(rate) = playback_rate
-        && target.param().timing().is_some()
         && let Some(curve) = project.curve(target)
         && curve.override_value.is_none()
         && let Ok(clock) = Clock::new(project, rate)
         && let Ok(frame) = clock.at(cursor)
     {
+        // Straight legacy controls preserve exact musical readouts inside
+        // their spans. At a rounded boundary the rendered side wins.
+        if target.param().timing().is_none() {
+            let at = curve.points.partition_point(|p| p.time <= cursor);
+            if curve.points[..at]
+                .last()
+                .is_none_or(|p| p.bend == 0. && clock.at(p.time).is_ok_and(|f| f <= frame))
+                && curve
+                    .points
+                    .get(at)
+                    .is_none_or(|p| clock.at(p.time).is_ok_and(|f| f > frame))
+            {
+                return Some(curve.automated_value(cursor));
+            }
+        }
         // Only convert the points visited by binary search. The callback
         // uses the same lookup on its precomputed (frame, value) pairs.
         return Some(value_at_frame(

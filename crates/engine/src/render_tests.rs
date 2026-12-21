@@ -1544,3 +1544,24 @@ fn bend_segment_timing_readout_matches_the_render_lane_and_override() {
         }
     }
 }
+
+#[test]
+fn bend_segment_pan_readout_uses_exact_rounded_frames_during_playback() {
+    let (mut p, _, inst) = reference();
+    p.bpm = 124.;
+    let t = Target::Node(inst, Param::Pan);
+    automation(&mut p, t, &[(Time::new(7, 8), -100.), (Time::ONE, 100.)]);
+    p.curves[0].points[0].bend = 1.;
+    p.validate().unwrap();
+    let clock = Clock::new(&p, 48000).unwrap();
+    let params = Parameters::node(&p, p.node(inst).unwrap(), clock).unwrap();
+    for frame in [81289, 81290, 81291, 90001, 92902, 92903] {
+        let tm = Time::new((clock.bars(frame) * 1e9).round() as i64, 1_000_000_000);
+        let value = crate::control_value_at(&p, t, tm, Some(48000));
+        assert_eq!(value, Some(params.at(Param::Pan, frame)));
+        assert_eq!(
+            crate::control_value_at(&p, t, tm, None),
+            p.control_value(t, tm)
+        );
+    }
+}
