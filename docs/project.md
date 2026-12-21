@@ -127,6 +127,7 @@ Older applications reject the new asset kind. Missing IDs, duplicate bindings an
    Check the source size and SHA-256 against the staged copy. [Validate the audio](audio-engine.md#preparing-recordings) there.
 2. Use `SetRecordings(node_id, recording_ids, new_assets)` to replace the node's list.
    Combine new imports and consumer edits into one command. Discard failed or stale candidates.
+   Check the new recording by asset ID. Retain the complete report, including unresolved files on the same node.
 3. Resolve recordings through `ProjectFiles::check` and `DependencyReport.recordings[asset_id]` from the first read.
    Save publishes under `Assets/<recording-id>/<filename>`. A missing published file stays missing until repaired.
 4. Removing the last consumer drops the manifest entry. Save As keeps hidden copies available to Undo and Redo after moving the previous folder.

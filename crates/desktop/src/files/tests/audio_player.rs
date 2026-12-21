@@ -1014,3 +1014,65 @@ fn audio_player_missing_export_dependency_keeps_other_verified_waveforms_and_cli
     assert!(rt.find(&format!("source-region-{player}")).is_some());
     assert!(!output.exists());
 }
+
+#[test]
+fn audio_player_import_adds_a_verified_recording_beside_a_missing_take_on_the_same_node() {
+    let dir = tempdir().unwrap();
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds");
+    let source = samples.join("studio-kit/samples/ClosedHiHat01-01.wav");
+    let (mut original, player) = draft();
+    import(&mut original, player, &source);
+    let a = original.state.project().assets[0].clone();
+    let clip = draw(&mut original, player, a.id, 1., 1.);
+    let mut files = original.state.files.project.clone();
+    files
+        .save_as(original.state.project(), dir.path(), "Unresolved take")
+        .unwrap();
+    let root = files.root().unwrap();
+    fs::remove_file(root.join(&a.path)).unwrap();
+
+    let mut rt = run_workspace();
+    recording_shortcut(&mut rt, 'o');
+    rt.resolve_file_dialog(Some(root.into())).unwrap();
+    drain(&mut rt);
+    assert!(rt.find(&format!("locate-{}", a.id)).is_some());
+    click(&mut rt, "file-close");
+    click(&mut rt, &format!("fit-node-{player}"));
+    let old = rt.state.session.snapshot();
+    let second = samples.join("upright-piano/samples/C8vL.flac");
+    import(&mut rt, player, &second);
+    let both = rt.state.session.snapshot();
+    let recordings = &both.node(player).unwrap().recordings;
+    assert_eq!(recordings.len(), 2, "{:?}", rt.state.notice);
+    let b = recordings[1];
+    assert_ne!(b, a.id);
+    assert_eq!(recordings[0], a.id);
+    assert_eq!(old.audio_placement(clip), both.audio_placement(clip));
+    assert_eq!(rt.state.files.dependencies.issues.len(), 1);
+    assert_eq!(rt.state.files.dependencies.issues[0].asset, Some(a.id));
+    assert!(rt.find(&format!("locate-{}", a.id)).is_some());
+    assert!(rt.state.files.dependencies.waveforms.contains_key(&b));
+    assert!(rt.state.files.dependencies.render_paths().is_empty());
+    assert!(!rt.state.files.ready());
+    click(&mut rt, "file-close");
+    click(&mut rt, "play");
+    assert!(!rt.state.status.playing);
+    assert!(rt.state.notice.as_deref().unwrap().contains("dependencies"));
+    click(&mut rt, "dismiss-notice");
+    click(&mut rt, "undo");
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), old);
+    assert!(!rt.state.files.dependencies.waveforms.contains_key(&b));
+    click(&mut rt, "file-close");
+    click(&mut rt, "redo");
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), both);
+    assert!(rt.state.files.dependencies.waveforms.contains_key(&b));
+    click(&mut rt, &format!("locate-{}", a.id));
+    rt.resolve_file_dialog(Some(source)).unwrap();
+    drain(&mut rt);
+    assert!(rt.state.files.ready());
+    assert_eq!(rt.state.files.dependencies.render_paths().len(), 2);
+    click(&mut rt, "play");
+    assert!(rt.state.status.playing);
+}

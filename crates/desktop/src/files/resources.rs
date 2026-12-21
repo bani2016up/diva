@@ -1,7 +1,7 @@
 //! Prepare a collected patch or recording before the one global editing command becomes visible.
 use super::{Dialog, Files, Task, Workspace};
 use diva_domain::{Command, Id, Node, Project, Session};
-use diva_storage::{DependencyReport, ProjectFiles, StorageError};
+use diva_storage::{DependencyIssue, DependencyReport, ProjectFiles, StorageError};
 use rune::{FileDialogOptions, Tx};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -191,9 +191,12 @@ impl Workspace {
                             .recordings
                             .clone();
                         let recording = files.collect_recording(&path)?;
-                        loaded.push(recording.id);
+                        let id = recording.id;
+                        loaded.push(id);
                         let command = Command::SetRecordings(player, loaded, vec![recording]);
-                        Candidate::check(files, project, player, path, command)
+                        Candidate::check(files, project, path, command, |issue| {
+                            issue.asset == Some(id)
+                        })
                     },
                     move |s, _| {
                         s.timeline.recording.remove(&player);
@@ -268,25 +271,24 @@ impl Candidate {
             PatchTarget::Existing(_) => bind,
             PatchTarget::New(node) => Command::Compound(vec![Command::AddNode(*node), bind]),
         };
-        Self::check(files, project, id, path, command)
+        Self::check(files, project, path, command, |issue| {
+            issue.asset.is_some() && issue.nodes.contains(&id)
+        })
     }
 
     fn check(
         files: ProjectFiles,
         project: &Project,
-        id: Id,
         path: PathBuf,
         command: Command,
+        import_failed: impl Fn(&DependencyIssue) -> bool,
     ) -> Result<Self, StorageError> {
         let draft = Session::new(project.clone())?
             .prepare(command.clone())?
             .snapshot();
         let report = files.check(&draft);
-        if let Some(issue) = report
-            .issues
-            .iter()
-            .find(|i| i.asset.is_some() && i.nodes.contains(&id))
-        {
+        // Preserve the full report. An older missing take can share the same node.
+        if let Some(issue) = report.issues.iter().find(|issue| import_failed(issue)) {
             return Err(StorageError::Asset(path, issue.reason.clone()));
         }
         Ok(Self {
