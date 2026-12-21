@@ -336,3 +336,22 @@ The sfizz build adjusts the upstream unconditional CMake 10.9 value to the same 
 `scripts/macos/check-target.sh target/debug/diva target/release/diva target/sfizz/arm64/lib/libsfizz.1.dylib` passed.
 The binary load commands and the bundle declare macOS 13.0. Runtime verification used macOS 27.2 on arm64.
 No macOS 13 or Intel test machine was available.
+
+## Local application
+
+Run `scripts/package-macos.sh` from the checkout on macOS with Rust, Command Line Tools, CMake and Python 3.
+It builds the pinned sfizz source if needed and compiles the locked release for the local architecture.
+The app lives at `dist/Diva.app`. It includes a resolved sampler dylib, all 27 banks and dependency notices.
+The build creates a rounded icon from the six Signals strokes in the HTML mock using native Core Graphics.
+It signs the dylib and bundle ad hoc, verifies the result, then swaps a previous signed local build atomically.
+A symlink, an unmarked bundle or a modified application is preserved. The command leaves Applications and example projects untouched.
+
+Initial checks found no build script, app, ignore rule or icon helper.
+`scripts/test-package-macos.sh --helpers` passed the 10 image sizes, atomic exchange, unmanaged directory and symlink tests.
+The restricted sandbox rejected native icon conversion. The same tool passed in a normal macOS process.
+`scripts/test-package-macos.sh` passed after copying the signed app to a fresh directory with spaces in its name.
+Strict deep signature verification, executable architecture, deployment metadata and complete resource comparison passed.
+The copied app rendered a 1,512 × 982 Rune frame from an empty working directory.
+An isolated test executable beside that copy then loaded the packaged sfizz and rendered every bundled bank.
+The application executable and the sampler only linked system libraries. The sampler carries its own @rpath install name.
+This is a local ad-hoc signature. Distribution signing and notarization were outside scope.
