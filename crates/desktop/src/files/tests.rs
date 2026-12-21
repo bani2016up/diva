@@ -4,7 +4,7 @@ use diva_domain::{Command, Time};
 use rune::Runtime;
 use std::time::{Duration, Instant};
 
-fn drain(rt: &mut Runtime<Workspace>) {
+pub(super) fn drain(rt: &mut Runtime<Workspace>) {
     // Rune queues a native file dialog answer for the next frame.
     rt.frame(0.);
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -81,6 +81,7 @@ fn interactive_startup_wakes_rune_without_pointer_or_keyboard_input() {
     assert_eq!(rt.state.files.dependencies.paths.len(), 3);
 }
 
+mod audio_player;
 mod dependencies;
 mod export;
 mod lifecycle;

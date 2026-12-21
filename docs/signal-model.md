@@ -7,6 +7,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
 | Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
+| Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Read a recording at its original speed |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
 | Instrument | One MIDI connection | Stereo audio | Render notes with a local patch |
@@ -71,9 +72,9 @@ flowchart LR
 
 Sum left and right independently at unity with floating-point headroom. There is no automatic attenuation, crossfeed or limiter. Convert a gain in dB to amplitude with `10^(dB/20)`. Master starts at −3 dB in Night Drive and 0 dB in new native projects.
 
-- Instrument pan precedes Volume. For mono, use equal-power coefficients `cos(θ), sin(θ)` with `θ = (pan + 100) × π / 400`. For stereo balance, leave the favored side unchanged. Multiply the other side by `cos(|pan| × π / 200)`.
-- Every audio connection has one send gain, initially 0 dB. Instrument connections can tap **Pre** after pan before Volume, or **Post** after Volume (default). Both respect Instrument mute and solo. Other connections use their source output. A Blender fader edits that same connection gain exactly once.
-- Oscillator mute/solo filters MIDI contributions. Instrument mute/solo gates audio before both taps. Evaluate solo independently within each class. Multiple solos form a set. Mute wins. Shared returns can finish existing tails. Stop clears all tails immediately.
+- Instrument and Audio Player pan precede Volume. Audio Player duplicates a mono recording into stereo before applying balance. For mono, use equal-power coefficients `cos(θ), sin(θ)` with `θ = (pan + 100) × π / 400`. For stereo balance, leave the favored side unchanged. Multiply the other side by `cos(|pan| × π / 200)`.
+- Every audio connection has one send gain, initially 0 dB. Instrument and Audio Player connections can tap **Pre** after pan before Volume, or **Post** after Volume (default). Both respect the source mute and solo. Other connections use their source output. A Blender fader edits that same connection gain exactly once.
+- Oscillator mute/solo filters MIDI contributions. Instruments and Audio Players share the audio solo set and gate audio before both taps. Evaluate solo independently within each class. Multiple solos form a set. Mute wins. Shared returns can finish existing tails. Stop clears all tails immediately.
 - For an insert, route Instrument → Reverb → Master. For a shared return, keep the direct route and send each Instrument to a 100% wet Reverb in parallel. Change the send for one source or duplicate Reverb for independent processing.
 
 ## Splitter
@@ -108,9 +109,47 @@ In Night Drive, **Air & Space** groups EQ, Delay, Reverb and Compressor. The cab
 
 ## Song time
 
-**Decision** · Each Oscillator is a source with one timeline row. Each placement schedules one reading of a chosen project pattern or a slice of it. Repetition means copying a placement. The Oscillator has no repeat switch.
+**Decision** · Each Oscillator and Audio Player has one timeline row. Each placement schedules a slice of a pattern or recording.
+Placements on the same row cannot overlap. Copy a placement to repeat it. The Oscillator has no repeat switch. The transport loop spans all rows.
 
 The Oscillator emits MIDI into the connected graph. Instruments, effects, Blender, Splitter and Master follow their connections. They need no placements. A gap stops new note starts from that source. Shared paths can still receive input from other sources.
+
+### Audio placements
+
+An Audio Player loads [project recordings](project.md#standalone-recordings) once per asset ID.
+Each placement names a loaded ID, a start and duration in bars, and an independent source offset in seconds.
+
+```text
+4/4 at 120 BPM       bar 1           bar 2           bar 3           bar 4
+Audio Player         [ A from 0 s   ][ B     · rest ][ A from 0.5 s ]
+Stereo output             └───────────────────┴────────────┘ → EQ → Master
+```
+
+Here A lasts at least 2.5 seconds and B lasts one second.
+B plays for one second, then its row contributes silence until bar 3. Downstream effects can keep ringing.
+Changing the middle placement to A leaves both neighbors and the routing intact.
+Changing a recording resets that placement's offset to zero and preserves its musical window.
+
+A left trim advances the offset by the removed time at the current tempo and meter. Dragging back restores material up to source time zero.
+The right edge changes only the window. Both edges leave the original file intact.
+Tempo or meter edits move the musical boundaries while playback keeps its natural pitch and speed.
+Stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
+There is no automatic stretch, repeat or wrap at file end. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
+
+For example, take a two-bar recording window at 124 BPM in 4/4. These positions count bars from zero.
+
+```text
+operation             window           net left trim
+place                 [0.50, 2.50)     0
+trim left to 1        [1.00, 2.50)     0.50
+move by 0.50          [1.50, 3.00)     0.50
+trim left to 2.25     [2.25, 3.00)     1.25
+move by 0.25          [2.50, 3.25)     1.25
+restore left edge     [1.25, 3.25)     0
+```
+
+The [net trim](project.md#reversible-left-trims) of 1.25 bars corresponds to 2,419,354,839 ns.
+Moving the clip leaves that value unchanged. The restored edge meets a neighbor ending at 1.25 exactly.
 
 ### Project MIDI patterns
 
@@ -197,7 +236,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
 | Arpeggiator | — | Up / Down (Up), Bypass off |
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Free Attack and Release 0–6000 ms (40 and 640) | Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
-| Audio connection | Send −48…+12 dB (0) | Instrument tap Post / Pre (Post) |
+| Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
+| Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
 | Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
@@ -219,7 +259,7 @@ EQ or Splitter
 └─ Node ID + band B → Frequency, Gain ← independent curve for band B
 ```
 
-Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
+Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, placement settings, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 
 Store the original base and ordered time/value points. A new curve starts flat at the base. Hold the nearest value outside the points. Interpolate continuous values in their own units at full precision. The default shape is linear. Switch discrete values at the point itself. At 9.1.2 in 4/4 the Volume example yields −15.75 dB even when the editor displays −16 dB.
 
@@ -269,4 +309,4 @@ The registry describes the timing contract. Reverb currently exposes Decay and M
 
 ## Instrument identity
 
-The Instrument output is its audio port. The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two Instruments have the same tint. Group colors are independent.
+Instruments and Audio Players each have one audio output. The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two sources have the same tint. Group colors are independent.

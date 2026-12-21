@@ -108,7 +108,7 @@ impl Workspace {
         self.clean_routes();
         self.file_changed();
         self.selected
-            .retain(|id| self.session.project().placement(*id).is_some());
+            .retain(|id| self.session.project().placement_window(*id).is_some());
         let project = self.project();
         let cursor = self.transport.cursor.min(project.length);
         let range = project.loop_range;

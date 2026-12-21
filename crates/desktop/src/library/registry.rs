@@ -441,4 +441,14 @@ const BUILTINS: &[Builtin] = &[
         description: "Sums audio from several inputs.",
         glyph: ui::BLENDER,
     },
+    Builtin {
+        id: "audio-player",
+        name: "Audio Player",
+        kind: NodeKind::AudioPlayer,
+        section: Section::Sources,
+        category: None,
+        aliases: "wav flac waveform recording playback",
+        description: "Plays recordings from its timeline row.",
+        glyph: ui::SIGNALS,
+    },
 ];

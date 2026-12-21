@@ -5,7 +5,7 @@ use super::{
 use crate::{
     EngineError, Fault, PatchPaths,
     analysis::{Feed, Levels, Published, SpectrumReader},
-    render::{MidiScreen, Plan, Player, Score, Slots},
+    render::{MidiScreen, Plan, Player, Recordings, Score, Slots},
 };
 use diva_domain::Project;
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -18,6 +18,7 @@ struct Revision {
     midi: Arc<MidiScreen>,
     slots: Arc<Slots>,
     sources: Sources,
+    recordings: Recordings,
 }
 
 pub(crate) struct Controller {
@@ -78,7 +79,13 @@ impl Controller {
 
     pub fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<Edit, EngineError> {
         project.validate()?;
-        let sources = Sources::inspect(patches, self.current.as_ref().map(|old| &old.sources))?;
+        let sources = Sources::inspect(
+            project,
+            patches,
+            self.current
+                .as_ref()
+                .map(|old| (&old.sources, &old.project)),
+        )?;
         let edit = self.current.as_ref().map_or(Edit::Plan, |old| {
             if old.sources != sources {
                 Edit::Plan
@@ -86,15 +93,25 @@ impl Controller {
                 Edit::classify(&old.project, project, &old.patches, patches)
             }
         });
+        if edit == Edit::Visual {
+            return Ok(edit);
+        }
+        let recordings = Recordings::prepare(project, patches, |id| {
+            self.current
+                .as_ref()
+                .filter(|old| old.project.id == project.id && sources.unchanged(id, &old.sources))
+                .map(|old| &old.recordings)
+        })?;
         let (levels, midi, slots) = match edit {
-            Edit::Visual => return Ok(edit),
+            Edit::Visual => unreachable!(),
             Edit::Plan => {
                 let reusable = self
                     .current
                     .as_ref()
                     .map(|old| sources.compatible(project, &old.sources, &old.project, &old.slots))
                     .unwrap_or_default();
-                let plan = Plan::prepare(project, patches, self.rate, None, &reusable)?;
+                let plan =
+                    Plan::prepare(project, patches, self.rate, None, &reusable, &recordings)?;
                 let slots = Arc::new(plan.slots());
                 let player = Player::new(plan);
                 let levels = Levels::new(project, self.rate);
@@ -104,7 +121,7 @@ impl Controller {
                 (published, midi, slots)
             }
             Edit::Gain | Edit::Score => {
-                let score = Box::new(Score::new(project, self.rate, None)?);
+                let score = Box::new(Score::with_audio(project, self.rate, None, &recordings)?);
                 let midi = score.midi();
                 self.send(Message::Score(score, edit))?;
                 let published = Arc::clone(&self.current.as_ref().unwrap().levels);
@@ -122,6 +139,7 @@ impl Controller {
             midi,
             slots,
             sources,
+            recordings,
         });
         Ok(edit)
     }
@@ -167,4 +185,171 @@ impl Controller {
             reading.waveform = plot.waveform;
         }
     }
+}
+
+#[test]
+fn audio_player_rejects_changed_files_and_accepts_identical_replacements() {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, paths) = crate::audio_player_tests::song(dir.path());
+    let a = project.audio_placements[0].recording;
+    let b = project.audio_placements[1].recording;
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    control.update(&project, &paths).unwrap();
+    let mut out = [[0.; 2]; 16];
+    callback.render(&mut out);
+    let buffers = |ui: &Controller| {
+        [a, b].map(|id| ui.current.as_ref().unwrap().recordings.buffer(id).unwrap())
+    };
+    let [first_a, first_b] = buffers(&control);
+    let changed = dir.path().join("changed.wav");
+    let original = std::fs::read(&paths[&b]).unwrap();
+    let mut same_size = original.clone();
+    same_size[44..48].copy_from_slice(&[0x01, 0, 0xff, 0xff]);
+    let mut gain = project.clone();
+    gain.nodes[1]
+        .controls
+        .insert(diva_domain::Param::Volume, -6.);
+    for invalid in [std::fs::read(&paths[&a]).unwrap(), same_size] {
+        std::fs::write(&changed, invalid).unwrap();
+        std::fs::rename(&changed, &paths[&b]).unwrap();
+        assert!(
+            control.update(&gain, &paths).is_err(),
+            "another recording was accepted under B's asset ID"
+        );
+        assert_eq!(buffers(&control), [first_a, first_b]);
+        control.action(Action::PlayFrom(project.audio_placements[1].start));
+        crate::live_tests::no_heap(|| callback.render(&mut out));
+        assert_eq!(out[0], [-2. / 32768., 2. / 32768.]);
+    }
+    std::fs::write(&changed, original).unwrap();
+    std::fs::rename(&changed, &paths[&b]).unwrap();
+    assert_eq!(control.update(&project, &paths).unwrap(), Edit::Plan);
+    let [second_a, second_b] = buffers(&control);
+    assert_eq!(
+        first_a, second_a,
+        "the other recording must remain resident"
+    );
+    assert_ne!(
+        first_b, second_b,
+        "a new inode at the same path must replace the old buffer"
+    );
+    control.action(Action::PlayFrom(project.audio_placements[1].start));
+    crate::live_tests::no_heap(|| callback.render(&mut out));
+    assert_eq!(out[0], [-2. / 32768., 2. / 32768.]);
+}
+
+#[test]
+fn audio_player_rejects_an_unplaced_replacement_before_a_gain_edit_without_loading_its_pcm() {
+    use crate::live_tests::no_heap;
+    use diva_domain::Param;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = crate::audio_player_tests::song(dir.path());
+    let a = project.audio_placements[0].recording;
+    let b = project.audio_placements[1].recording;
+    project.audio_placements.truncate(1);
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    control.update(&project, &paths).unwrap();
+    let buffers =
+        |ui: &Controller| [a, b].map(|id| ui.current.as_ref().unwrap().recordings.buffer(id));
+    let resident = buffers(&control);
+    assert!(resident[0].is_some());
+    assert!(resident[1].is_none());
+    control.action(Action::Play);
+    let mut out = [[0.; 2]; 16];
+    no_heap(|| callback.render(&mut out));
+    assert_eq!(out[0], [1. / 32768., -1. / 32768.]);
+
+    let original = fs::read(&paths[&b]).unwrap();
+    let mut other = original.clone();
+    other[44..48].copy_from_slice(&[0x01, 0, 0xff, 0xff]);
+    let replace = |bytes: &[u8]| {
+        let temp = dir.path().join("candidate.wav");
+        fs::write(&temp, bytes).unwrap();
+        fs::rename(&temp, &paths[&b]).unwrap();
+    };
+    replace(&other);
+    let mut gain = project.clone();
+    gain.nodes[1].controls.insert(Param::Volume, -6.);
+    for _ in 0..2 {
+        let error = control.update(&gain, &paths).unwrap_err();
+        assert!(error.to_string().contains("checksum"), "{error}");
+        assert_eq!(control.current.as_ref().unwrap().project, project);
+        assert_eq!(buffers(&control), resident);
+    }
+    no_heap(|| callback.render(&mut out));
+    assert_eq!(out[0], [9. / 32768., -9. / 32768.]);
+    let mut status = AudioStatus::default();
+    control.poll(&mut status);
+    assert!(status.playing);
+    control.action(Action::Pause);
+    no_heap(|| callback.render(&mut out));
+    control.poll(&mut status);
+    assert!(!status.playing);
+
+    replace(&original);
+    control.update(&gain, &paths).unwrap();
+    assert_eq!(buffers(&control), resident);
+    no_heap(|| callback.render(&mut out));
+    control.poll(&mut status);
+    assert!(!status.playing);
+}
+
+#[test]
+fn audio_player_requires_every_unplaced_recording_path_before_publishing_a_live_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = crate::audio_player_tests::song(dir.path());
+    let b = project.audio_placements[1].recording;
+    project.audio_placements.truncate(1);
+    let mut incomplete = paths.clone();
+    incomplete.remove(&b).unwrap();
+    let mut mismatched = project.clone();
+    mismatched
+        .assets
+        .iter_mut()
+        .find(|a| a.id == b)
+        .unwrap()
+        .checksum = "0".repeat(64);
+
+    let (mut control, _callback) = Controller::channel(48_000).unwrap();
+    let missing = |result| {
+        assert!(
+            matches!(result, Err(EngineError::Dependency(name)) if name == format!("Recording {b}"))
+        );
+    };
+    missing(control.update(&mismatched, &incomplete));
+    missing(control.update(&project, &incomplete));
+    assert!(control.current.is_none());
+    control.update(&project, &paths).unwrap();
+    missing(control.update(&project, &incomplete));
+    missing(control.update(&mismatched, &incomplete));
+    let current = control.current.as_ref().unwrap();
+    assert_eq!(current.project, project);
+    assert_eq!(current.patches, paths);
+    assert!(current.recordings.buffer(b).is_none());
+    assert_eq!(control.update(&project, &paths).unwrap(), Edit::Visual);
+}
+
+#[test]
+fn audio_player_checks_unplaced_bytes_on_first_use_and_when_the_manifest_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = crate::audio_player_tests::song(dir.path());
+    let b = project.audio_placements[1].recording;
+    project.audio_placements.truncate(1);
+    let mut mismatched = project.clone();
+    let asset = mismatched
+        .assets
+        .iter_mut()
+        .find(|asset| asset.id == b)
+        .unwrap();
+    asset.checksum = "0".repeat(64);
+
+    let (mut control, _callback) = Controller::channel(48_000).unwrap();
+    assert!(control.update(&mismatched, &paths).is_err());
+    assert!(control.current.is_none());
+    control.update(&project, &paths).unwrap();
+    assert!(control.update(&mismatched, &paths).is_err());
+    assert_eq!(control.current.as_ref().unwrap().project, project);
+    assert_eq!(control.update(&project, &paths).unwrap(), Edit::Visual);
 }

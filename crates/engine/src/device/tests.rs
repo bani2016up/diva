@@ -375,3 +375,51 @@ fn lost_stream_reopens_at_the_new_format_and_waits_for_play() {
     assert_eq!(host.poll().device.as_ref().unwrap().rate, 48_000);
     assert!(!host.poll().playing);
 }
+
+#[test]
+fn audio_player_reconnects_the_last_complete_revision_after_output_loss() {
+    let dir = tempdir().unwrap();
+    let (mut project, paths) = crate::audio_player_tests::song(dir.path());
+    let b = project.audio_placements[1].recording;
+    project.audio_placements.truncate(1);
+    let mut host = Host::new(Fake::new(), usb());
+    host.update(&project, &paths).unwrap();
+    let mut empty = paths.clone();
+    empty.insert(b, Default::default());
+    assert!(matches!(
+        host.update(&project, &empty),
+        Err(EngineError::Dependency(_))
+    ));
+    host.action(Action::Play);
+    tick(&mut host);
+    let position = host.poll().position;
+    assert!(host.poll().playing && position > 0.);
+
+    let device = host.backend.connected.pop().unwrap();
+    host.active
+        .as_ref()
+        .unwrap()
+        .stream
+        .events
+        .notify(ErrorKind::DeviceNotAvailable);
+    assert!(host.poll().device.is_none());
+    let mut missing = paths.clone();
+    missing.remove(&b).unwrap();
+    let mut edit = project.clone();
+    edit.bpm = 95.;
+    assert!(matches!(
+        host.update(&edit, &missing),
+        Err(EngineError::Dependency(_))
+    ));
+    assert_eq!(host.current.as_ref().unwrap(), &(project, paths));
+
+    host.backend.connected.push(device);
+    host.next_probe = Instant::now();
+    assert_eq!(host.poll().device.as_ref().unwrap().id, "USB");
+    tick(&mut host);
+    assert_eq!(host.poll().position, position);
+    assert!(!host.poll().playing);
+    host.action(Action::Play);
+    tick(&mut host);
+    assert!(host.poll().playing);
+}

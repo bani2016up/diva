@@ -1,7 +1,7 @@
 use crate::project::Source;
-use crate::{ProjectFiles, Result, StorageError};
+use crate::{ProjectFiles, RecordingWaveform, Result, StorageError};
 use diva_domain::{Asset, AssetKind, Id, Patch, Project};
-use sha2::{Digest, Sha256};
+use diva_engine::asset_digest;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -25,9 +25,19 @@ pub struct DependencyReport {
     pub paths: BTreeMap<Id, PathBuf>,
     /// Standalone copies keyed by asset ID, shared by every consumer.
     pub recordings: BTreeMap<Id, PathBuf>,
+    pub waveforms: BTreeMap<Id, RecordingWaveform>,
 }
 
 impl DependencyReport {
+    /// Node and asset identities share one project-wide namespace.
+    pub fn render_paths(&self) -> diva_engine::PatchPaths {
+        self.paths
+            .iter()
+            .chain(&self.recordings)
+            .map(|(&id, path)| (id, path.clone()))
+            .collect()
+    }
+
     pub fn is_ready(&self) -> bool {
         self.issues.is_empty()
     }
@@ -88,28 +98,24 @@ pub(crate) fn check_paths(project: &Project, root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn digest(path: &Path) -> Result<(u64, String)> {
-    let mut reader = File::open(path)?;
-    let mut hash = Sha256::new();
-    let bytes = io::copy(&mut reader, &mut hash)?;
-    Ok((bytes, format!("{:x}", hash.finalize())))
+fn verify_bytes(asset: &Asset, path: &Path) -> Result<()> {
+    diva_engine::with_verified_asset(asset, path, |_| Ok(())).map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidData => StorageError::Asset(path.into(), error.to_string()),
+        _ => StorageError::Io(error),
+    })
+}
+
+fn invalid_recording(path: &Path, error: io::Error) -> StorageError {
+    StorageError::Asset(
+        path.into(),
+        format!("Invalid or unsupported mono/stereo WAV or FLAC recording. {error}"),
+    )
 }
 
 pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<()> {
-    let meta = fs::metadata(path)?;
-    let mismatch = |reason: &str| StorageError::Asset(path.into(), reason.into());
-    if !meta.is_file() || meta.len() != asset.bytes {
-        return Err(mismatch("Unexpected file type or byte length"));
-    }
-    if !digest(path)?.1.eq_ignore_ascii_case(&asset.checksum) {
-        return Err(mismatch("SHA-256 checksum mismatch"));
-    }
+    verify_bytes(asset, path)?;
     if asset.kind == AssetKind::Recording {
-        diva_engine::inspect_recording(path).map_err(|error| {
-            mismatch(&format!(
-                "Invalid or unsupported mono/stereo WAV or FLAC recording. {error}"
-            ))
-        })?;
+        diva_engine::inspect_recording(path).map_err(|error| invalid_recording(path, error))?;
     }
     Ok(())
 }
@@ -216,7 +222,7 @@ impl ProjectFiles {
                 fs::copy(file.source, &path)?;
                 (Id::new(), AssetKind::Sample)
             };
-            let (bytes, checksum) = digest(&path)?;
+            let (bytes, checksum) = asset_digest(&path)?;
             assets.push(Asset {
                 id,
                 kind,
@@ -259,7 +265,7 @@ impl ProjectFiles {
         let path = format!("Assets/{id}/{name}");
         let directory = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
         let target = safe_path(directory.path(), &path)?;
-        let (bytes, checksum) = digest(source)?;
+        let (bytes, checksum) = asset_digest(source)?;
         let asset = Asset {
             id,
             kind: AssetKind::Recording,
@@ -294,11 +300,15 @@ impl ProjectFiles {
         for asset in &project.assets {
             let result = self
                 .asset_root(asset)
-                .and_then(|root| safe_path(root, &asset.path))
-                .and_then(|path| verify(asset, &path).map(|_| path));
+                .and_then(|root| safe_path(root, &asset.path));
             if asset.kind == AssetKind::Recording {
-                match result {
-                    Ok(path) => {
+                match result.and_then(|path| {
+                    let waveform = RecordingWaveform::read(asset, &path)
+                        .map_err(|error| invalid_recording(&path, error))?;
+                    Ok((path, waveform))
+                }) {
+                    Ok((path, waveform)) => {
+                        report.waveforms.insert(asset.id, waveform);
                         report.recordings.insert(asset.id, path);
                     }
                     Err(error) => report.issues.push(DependencyIssue {
@@ -314,7 +324,7 @@ impl ProjectFiles {
                             .collect(),
                     }),
                 }
-            } else if let Err(error) = result {
+            } else if let Err(error) = result.and_then(|path| verify_bytes(asset, &path)) {
                 let affected: Vec<_> = project
                     .nodes
                     .iter()
@@ -381,4 +391,27 @@ impl ProjectFiles {
         }
         report
     }
+}
+
+#[test]
+fn verification_distinguishes_filesystem_failures_from_repairable_corrupt_assets() {
+    // Source::copy_to can skip a corrupt previous asset on Save As. A read
+    // failure must propagate so Save As cannot silently discard a good copy.
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("take.wav");
+    let asset = Asset {
+        id: Id::new(),
+        kind: AssetKind::Recording,
+        path: "Assets/test/take.wav".into(),
+        bytes: 4,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    };
+    assert!(
+        matches!(verify_bytes(&asset, &path), Err(StorageError::Io(e)) if e.kind() == io::ErrorKind::NotFound)
+    );
+    fs::write(&path, b"RIFF").unwrap();
+    assert!(
+        matches!(verify_bytes(&asset, &path), Err(StorageError::Asset(_, message)) if message.contains("checksum"))
+    );
 }

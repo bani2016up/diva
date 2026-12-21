@@ -6,8 +6,8 @@ mod identities;
 mod routing;
 
 use crate::{
-    Asset, Connection, Division, EqBand, Error, Group, Id, LoopRange, Meter, Metronome, Node,
-    NodeKind, Note, Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
+    Asset, AudioPlacement, Connection, Division, EqBand, Error, Group, Id, LoopRange, Meter,
+    Metronome, Node, Note, Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +44,9 @@ pub enum Command {
     EditNote(Id, Note),
     DeleteNote(Id, Id),
     AddPlacement(Placement),
+    AddAudioPlacement(AudioPlacement),
+    ReplaceRecording(Id, Id),
+    SetRecordingOffset(Id, u64),
     PlaceRange(Id, Id, Time, Time),
     MovePlacements(Vec<Id>, Time),
     CopyPlacements(Vec<Id>, Time),
@@ -92,8 +95,18 @@ impl Command {
                 }
             }
             Self::RenameProject(name) => p.name = name,
-            Self::SetTempo(bpm) => p.bpm = bpm,
-            Self::SetMeter(meter) => p.meter = meter,
+            Self::SetTempo(bpm) => {
+                if bpm != p.bpm {
+                    p.rebase_audio_trims();
+                    p.bpm = bpm;
+                }
+            }
+            Self::SetMeter(meter) => {
+                if meter != p.meter {
+                    p.rebase_audio_trims();
+                    p.meter = meter;
+                }
+            }
             Self::SetLoop(range) => p.loop_range = range,
             Self::SetScale(scale) => p.scale = scale,
             Self::SetMetronome(metronome) => p.metronome = metronome,
@@ -107,8 +120,10 @@ impl Command {
             }
             Self::SetColor(id, color) => {
                 let node = p.node_mut(id)?;
-                if node.kind != NodeKind::Instrument {
-                    return Err(Error::Invalid("Assign branch colors on Instruments"));
+                if !node.kind.is_audio_source() {
+                    return Err(Error::Invalid(
+                        "Assign branch colors on Instruments or Audio Players",
+                    ));
                 }
                 node.color = color;
             }
@@ -159,6 +174,22 @@ impl Command {
                 notes.remove(index);
             }
             Self::AddPlacement(slice) => p.placements.push(slice),
+            Self::AddAudioPlacement(slice) => p.audio_placements.push(slice),
+            Self::ReplaceRecording(id, recording) => {
+                let slice = p.audio_placement_mut(id)?;
+                if slice.recording != recording {
+                    slice.recording = recording;
+                    slice.offset_nanos = 0;
+                    slice.trim_delta = None;
+                }
+            }
+            Self::SetRecordingOffset(id, nanos) => {
+                let slice = p.audio_placement_mut(id)?;
+                if slice.offset_nanos != nanos {
+                    slice.offset_nanos = nanos;
+                    slice.trim_delta = None;
+                }
+            }
             Self::PlaceRange(oscillator, pattern, start, end) => {
                 p.place_range(oscillator, pattern, start, end)?
             }
@@ -166,11 +197,17 @@ impl Command {
             Self::CopyPlacements(ids, delta) => p.move_placements(&ids, delta, true)?,
             Self::DeletePlacements(ids) => p.delete_placements(&ids)?,
             Self::Repeat(id) => {
-                let duration = p.placement_mut(id)?.duration;
+                let duration = p
+                    .placement_window(id)
+                    .ok_or(Error::Missing("placement", id))?
+                    .duration;
                 p.move_placements(&[id], duration, true)?;
             }
             Self::MakeIndependent(id) => p.make_independent(id)?,
             Self::ReplacePattern(id, pattern) => p.replace_pattern(id, pattern)?,
+            Self::Trim(id, start, end) if p.audio_placement(id).is_some() => {
+                p.trim_audio(id, start, end)?
+            }
             Self::Trim(id, start, end) => p.trim(id, start, end, pending)?,
             Self::SetRate(id, rate) => p.set_rate(id, rate)?,
 

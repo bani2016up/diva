@@ -110,7 +110,7 @@ impl Project {
                 add(note.id)?;
             }
         }
-        for placement in &self.placements {
+        for placement in self.placement_windows() {
             add(placement.id)?;
         }
         for curve in &self.curves {
@@ -231,7 +231,27 @@ impl Project {
             }
             disjoint(&mut gates, "Notes at the same pitch cannot overlap")?;
         }
-        let mut slices = Vec::with_capacity(self.placements.len());
+        let mut slices = Vec::with_capacity(self.placements.len() + self.audio_placements.len());
+        let seconds = self.seconds_per_bar_ratio()?;
+        for placement in &self.audio_placements {
+            placement.base_offset(seconds)?;
+            let player = self
+                .node(placement.player)
+                .ok_or(Error::Missing("Audio Player", placement.player))?;
+            require(
+                player.kind == NodeKind::AudioPlayer
+                    && player.recordings.contains(&placement.recording),
+                "Choose a recording loaded on the Audio Player row",
+            )?;
+            let end = placement.start.checked_add(placement.duration)?;
+            require(
+                placement.start >= Time::ZERO
+                    && end <= self.length
+                    && placement.duration > Time::ZERO,
+                "Keep the placement inside the song",
+            )?;
+            slices.push((placement.player, placement.start, end));
+        }
         for placement in &self.placements {
             let pattern = self
                 .pattern(placement.pattern)
@@ -259,10 +279,7 @@ impl Project {
             )?;
             slices.push((placement.oscillator, placement.start, end));
         }
-        disjoint(
-            &mut slices,
-            "Placements cannot overlap on one Oscillator row",
-        )
+        disjoint(&mut slices, "Placements cannot overlap on one row")
     }
 
     fn validate_curves(&self) -> Check {
@@ -351,7 +368,7 @@ impl Project {
         let mut recordings = HashSet::new();
         for node in self.nodes.iter().filter(|node| !node.recordings.is_empty()) {
             require(
-                node.kind == NodeKind::Instrument && node.patch.is_none(),
+                node.kind.is_audio_source() && node.patch.is_none(),
                 "Choose a recording consumer without an SFZ patch",
             )?;
             require(

@@ -3,7 +3,7 @@
 mod menu;
 
 use super::{Axis, CURVE as HEIGHT};
-use crate::{Workspace, controls::ControlScale, ui::*};
+use crate::{Workspace, controls::ControlScale, transport::bar_number, ui::*};
 use diva_domain::{Command, Curve, Effect, Id, NodeKind, Param, Point, Target, Time};
 use rune::{Cursor, Drag, El, Phase, Shape, TextStyle, Tx, canvas, el};
 
@@ -115,12 +115,6 @@ fn bend_command(target: Target, press: Bend, d: &mut Drag) -> Option<Command> {
         (press.original - amount).clamp(-1., 1.)
     };
     Some(Command::BendSegment(target, press.point, bend))
-}
-
-fn bar_number(time: Time) -> String {
-    time.checked_add(Time::ONE)
-        .map(crate::transport::decimal)
-        .unwrap_or_else(|_| format!("{:.6}", time.as_f64() + 1.))
 }
 
 /// Separate close handles without moving the vertical line or either musical time.

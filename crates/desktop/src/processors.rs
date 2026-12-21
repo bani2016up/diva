@@ -1,5 +1,6 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
+mod audio_player;
 mod effects;
 mod midi;
 mod sounds;
@@ -22,6 +23,7 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::VelocityScale), 136.)
                     .absolute(8., 32.),
             ),
+            NodeKind::AudioPlayer => self.audio_player(body, node, w),
             NodeKind::Instrument => self.instrument(body, id, incoming.len()),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);

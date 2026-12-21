@@ -1,7 +1,7 @@
-//! Prepare a collected patch before the one global editing command becomes visible.
+//! Prepare a collected patch or recording before the one global editing command becomes visible.
 use super::{Dialog, Files, Task, Workspace};
 use diva_domain::{Command, Id, Node, Project, Session};
-use diva_storage::{DependencyReport, ProjectFiles, StorageError};
+use diva_storage::{DependencyIssue, DependencyReport, ProjectFiles, StorageError};
 use rune::{FileDialogOptions, Tx};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -158,14 +158,71 @@ impl Workspace {
         version: Option<String>,
         recent: Option<String>,
     ) {
+        let inserted = matches!(target, PatchTarget::New(_)).then(|| target.id());
+        self.prepare_import(
+            Task::CollectInstrument,
+            move |files, project| Candidate::prepare(files, project, target, path, bank, version),
+            move |s, tx| {
+                if let Some(id) = inserted {
+                    s.finish_insert(id, tx);
+                }
+                if let Some(key) = recent {
+                    s.record_recent(key);
+                }
+            },
+        );
+    }
+
+    pub(crate) fn import_recording(&mut self, player: Id, tx: &mut Tx) {
+        let options = FileDialogOptions {
+            title: "Import recording".into(),
+            message: Some("Diva will copy this recording into the project.".into()),
+            confirm_label: Some("Import".into()),
+            ..Default::default()
+        }
+        .filter("Audio recordings", &["wav", "flac"]);
+        tx.open_file(
+            options,
+            move |s: &mut Workspace, result, _: &mut Tx| match result {
+                Ok(Some(path)) => s.prepare_import(
+                    Task::CollectRecording,
+                    move |mut files, project| {
+                        let mut loaded = project
+                            .node(player)
+                            .ok_or(StorageError::Invalid("Audio Player was removed"))?
+                            .recordings
+                            .clone();
+                        let recording = files.collect_recording(&path)?;
+                        let id = recording.id;
+                        loaded.push(id);
+                        let command = Command::SetRecordings(player, loaded, vec![recording]);
+                        Candidate::check(files, project, path, command, |issue| {
+                            issue.asset == Some(id)
+                        })
+                    },
+                    move |s, _| {
+                        s.timeline.recording.remove(&player);
+                    },
+                ),
+                Ok(None) => (),
+                Err(error) => s.notice = Some(error.to_string()),
+            },
+        );
+    }
+
+    fn prepare_import(
+        &mut self,
+        task: Task,
+        prepare: impl FnOnce(ProjectFiles, &Project) -> Result<Candidate, StorageError> + Send + 'static,
+        finish: impl FnOnce(&mut Workspace, &mut Tx) + Send + 'static,
+    ) {
         let files = self.files.project.clone();
         let base = self.session.snapshot();
         let before = Arc::clone(&base);
-        let inserted = matches!(target, PatchTarget::New(_)).then(|| target.id());
         self.notice = None;
         self.work(
-            Task::Collect,
-            move |_| Candidate::prepare(files, &before, target, path, bank, version),
+            task,
+            move |_| prepare(files, &before),
             move |s, result, tx| match result {
                 Ok(next) if s.matches_base(&base) => {
                     let previous = std::mem::replace(&mut s.files.project, next.files);
@@ -176,12 +233,7 @@ impl Workspace {
                         s.files.dependencies = old_report;
                         s.files.verified = old_bindings;
                     } else {
-                        if let Some(id) = inserted {
-                            s.finish_insert(id, tx);
-                        }
-                        if let Some(key) = recent {
-                            s.record_recent(key);
-                        }
+                        finish(s, tx);
                         if !s.files.ready() {
                             s.files.dialog = Some(Dialog::Dependencies(None));
                         }
@@ -222,15 +274,24 @@ impl Candidate {
             PatchTarget::Existing(_) => bind,
             PatchTarget::New(node) => Command::Compound(vec![Command::AddNode(*node), bind]),
         };
+        Self::check(files, project, path, command, |issue| {
+            issue.asset.is_some() && issue.nodes.contains(&id)
+        })
+    }
+
+    fn check(
+        files: ProjectFiles,
+        project: &Project,
+        path: PathBuf,
+        command: Command,
+        import_failed: impl Fn(&DependencyIssue) -> bool,
+    ) -> Result<Self, StorageError> {
         let draft = Session::new(project.clone())?
             .prepare(command.clone())?
             .snapshot();
         let report = files.check(&draft);
-        if let Some(issue) = report
-            .issues
-            .iter()
-            .find(|i| i.asset.is_some() && i.nodes.contains(&id))
-        {
+        // Preserve the full report. An older missing take can share the same node.
+        if let Some(issue) = report.issues.iter().find(|issue| import_failed(issue)) {
             return Err(StorageError::Asset(path, issue.reason.clone()));
         }
         Ok(Self {

@@ -6,12 +6,14 @@ mod ruler;
 mod tracks;
 
 use crate::{Workspace, layout::Layout, transport::TransportPosition, ui::*};
-use diva_domain::{NodeKind, Time};
+use diva_domain::{Id, Time};
 use rune::{El, ScrollSpec, col, el};
+use std::collections::HashMap;
 
 pub struct Timeline {
     snap: u8,
     bend: Option<automation::Bend>,
+    pub(crate) recording: HashMap<Id, Id>,
     seek_origin: Option<TransportPosition>,
     range: Option<edit::Range>,
     edit: Option<edit::Edit>,
@@ -22,6 +24,7 @@ impl Default for Timeline {
         Self {
             snap: 4,
             bend: None,
+            recording: HashMap::new(),
             seek_origin: None,
             range: None,
             edit: None,
@@ -103,7 +106,7 @@ impl Workspace {
             .project()
             .nodes
             .iter()
-            .filter(|n| n.kind == NodeKind::Oscillator)
+            .filter(|n| n.kind.has_placements())
         {
             rows = rows.child(self.lane(axis, node, row_height).shrink_by(0.));
         }

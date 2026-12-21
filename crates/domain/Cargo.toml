@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Enabled by the desktop test harness to check row drawing without timing thresholds.
+test-placement-comparisons = []
+
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
