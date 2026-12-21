@@ -66,3 +66,44 @@ cargo run -p diva-desktop -- --snap /tmp/diva.png --size 1512x982 --scale 2
 | Device-specific loop boundaries | Four new regressions exposed a rejected live loop shorter than one rounded frame, invalid tempo and meter transitions, playback of incompatible loaded bounds and stale plans after a rate change. | Enabled edits now validate absolute frame boundaries before commit. Disabled loops retain their exact bounds. Undo and device transitions keep the project editable, detach incompatible audio and restore valid revisions. The active device rate wins, with 48 kHz offline. 140 editor checks and strict Clippy passed. |
 | Full mailbox recovery | Three tests reproduced stale BPM after a dropped update, stale documents on audition and Pause shown for a dropped Play. | A saturated 64-command mailbox keeps only Pause. Seeking updates the editor while detached. The next explicit Play or audition sends the current revision and cursor first. No automatic restart occurred. 143 regular editor checks and strict Clippy passed. |
 | Minimum-window recheck | A horizontal return click at x = 447.34 selected a socket. The audio defaults hint truncated its last word. | Horizontal return targets now use the outer wire span. Both inspectors opened at 960 × 520 and 1512 × 982. Rune reported no truncation for the revised hint. Strict Clippy passed. |
+
+## Workspace coverage
+
+These checks use the real Rune view and its input handlers.
+The macOS bundle launch and the Metal audio runs below complement the default device-free suite.
+
+| [Workspace](../workspace.md) behavior | Runtime evidence |
+| --- | --- |
+| [Editing by zooming](../workspace.md#editing-by-zooming) | [Workspace tests](../../crates/desktop/src/tests.rs) check the fixed 1512 × 982 layout, resize and fold, pinch, pointer zoom, Escape and V/H/F camera tools. [Search](../../crates/desktop/src/tests/search.rs) covers ⌘F, type-to-filter, Return and dismiss. |
+| Compact windows and pointer targets | [Graph](../../crates/desktop/src/tests/graph.rs), [routing](../../crates/desktop/src/tests/routing.rs) and [transport](../../crates/desktop/src/tests/transport.rs) check 960 × 520, tiny Fit scales, dense inputs, visible inspectors and all transport controls. |
+| Nodes and groups | [Graph](../../crates/desktop/src/tests/graph.rs) adds every kind and tests move, cancel, rename, delete and Master protection. [Groups](../../crates/desktop/src/tests/groups.rs) checks Shift selection, grouping, resize, move, fit, color, rename and ungroup. |
+| Typed routing and failed edits | [Routing](../../crates/desktop/src/tests/routing.rs) covers click and captured drag, invalid destinations, existing routes and cycles, MIDI insert, return cables and Undo while holding a pointer. |
+| [Transport](../workspace.md#transport) | [Musical settings](../../crates/desktop/src/tests/transport.rs) covers Tap, BPM, meter, metronome, mode, root, Home, L, ⌘L, fractional ranges, loop preflight and history. [Playback](../../crates/desktop/src/tests/playback.rs) includes Space, pause, Stop, seek, pulse and input focus. |
+| [Playback focus](../workspace.md#playback-focus) | [Playback](../../crates/desktop/src/tests/playback.rs) separates selected and sounding placements, explicit Edit, Follow on and off, chords, muted sources, gaps and rests. [Catalog](../../crates/desktop/src/tests/catalog.rs) checks the source page, offsets, rates and active edits. |
+| [Piano roll](../workspace.md#piano-roll) | [Piano](../../crates/desktop/src/tests/piano.rs) covers absolute pitch limits, meter-aware grids, note body and edge drags, onset toggle, Shift-arrow resize, collision rejection, stem navigation and velocity collapse. [Audio bridge](../../crates/desktop/src/audio/tests.rs) confirms preview on entry, key release and cancel. |
+| [Project patterns](../workspace.md#project-patterns) and [placement](../workspace.md#place-a-pattern) | [Catalog](../../crates/desktop/src/tests/catalog.rs) and [timeline](../../crates/desktop/src/tests/timeline.rs) cover shared edits, independence, range selection, repeat, ⌘D, Option-copy, Shift multi-row edits, both trim edges, rate, Delete and shared-use markers. |
+| [Parameter automation](../workspace.md#change-a-graph-parameter-over-time) | [Automation](../../crates/desktop/src/tests/automation.rs) creates every registered target through the menu. It checks exact Night Drive values at 11 and 9.1.2, secondary clicks, stepped controls, unused processors, hidden overrides and global and local return. |
+| [Routing examples](../workspace.md#routing-examples) | [Processors](../../crates/desktop/src/tests/processors.rs) checks dials, fine adjustment, reset, arrow keys, bypass, MIDI merge and direction. [Splitter](../../crates/desktop/src/tests/splitter.rs) verifies actual comparisons, A/B gain, shared return names and Master inputs. |
+| [Signals](../workspace.md#signals-on-connections) and [color](../workspace.md#color-and-density) | [Signals and scope](../../crates/desktop/src/tests/splitter.rs) checks global defaults against per-cable overrides, Pre/Post, clip, silent versus unavailable, held gates and release tails. [Groups](../../crates/desktop/src/tests/groups.rs) checks palette preview, Enter, Escape and foreground contrast. |
+| Patch selector | [Sounds](../../crates/desktop/src/tests/sounds.rs) checks all eight families, search, SFZ import action, sample coverage, drum names and automatic octaves for empty patterns. [Dependency tests](../../crates/desktop/src/files/tests/dependencies.rs) exercise import, failure, repair and Undo. |
+| [Project menu](../workspace.md#project-menu-and-mock-limits) and native actions | [File lifecycle](../../crates/desktop/src/files/tests/lifecycle.rs) covers the common macOS and toolbar handlers, dirty guards, failed and canceled pickers, close, quit and Shift+B. [WAV dialogs](../../crates/desktop/src/files/tests/export.rs) cover export choices, validation, consent and cancellation. |
+| Output devices and overlays | [Output settings](../../crates/desktop/src/audio/tests/output.rs) checks ⌘, selection, stereo pair, rate, buffer, error recovery, local defaults, inner Escape and modal exclusion. [UI files](../../crates/desktop/src/files/menu.rs) guards overlapping native actions. |
+| End-to-end workflow | [Session](../../crates/desktop/src/tests/session.rs) creates a project, composes, moves and reopens it, then exports a bounded four-bar selection. [Hardware probes](../../crates/desktop/src/audio/trial/song.rs) measure note entry and playback separately. |
+
+## Visual and interaction review
+
+| Before | After | Why |
+| --- | --- | --- |
+| Traffic lights covered Project. Hover hid dark button text. | Standard macOS titlebar, translucent hover and pressed states. | All top-level actions stay readable and clickable. |
+| A captured header gesture could commit after Undo. | Changing the revision cancels the gesture. | Releasing the pointer cannot destroy the restored redo branch. |
+| Master labels collided near 20 kHz. A quiet bass read like silence. | Five separated log-frequency ticks and labeled display gain. | Reading small waveforms no longer requires a mix edit. |
+| A cable could cover its own peak label or pass behind its editor. | Level plot spans, clear short curves and separate return targets. | Direction and inspection stay available. |
+| Matching colors hid shared source identity. The Sum used a different time axis. | Ordered Instrument names and a common comparison interval. | Routing stays legible when branches share a tint. |
+| Fit could panic with eight input slots or zoom in on Zoom Out. | Socket bounds respect free space. Camera steps begin at the fitted scale. | The same dense project remains editable on a small display. |
+| Mute and Solo lacked secondary-click binding. | Right-click creates or reveals a row with a linked-control symbol. | Stepped and continuous controls expose the same workflow. |
+
+## Additional red and green evidence
+
+| Behavior | Observed before implementation | Check after the change |
+| --- | --- | --- |
+| Callback, meter and full-song measurements | The first cold meter update could not establish output latency. | Six entry timings reached the first nonzero audio callback in 3.19–14.91 ms. The full First Light playback and final 24-case matrix completed without misses or xruns. See the [performance report](desktop-performance.md) for all measurements and limitations. |

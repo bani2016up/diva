@@ -44,6 +44,8 @@ struct Mailbox {
     configured: Option<Result<DeviceSettings, String>>,
     #[cfg(test)]
     timings: Vec<diva_engine::CallbackTiming>,
+    #[cfg(test)]
+    updates: Vec<(std::time::Instant, std::time::Instant)>,
 }
 
 impl Mailbox {
