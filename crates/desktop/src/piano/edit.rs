@@ -53,8 +53,16 @@ impl NoteEdit {
         } else {
             let step = roll.step_at(d, steps);
             let start = roll.grid_start(step, steps)?;
-            let duration = grid_gate(start, Time::new(1, steps), pattern.length)?;
-            (Mode::Draw, Note::new(pitch, start, duration, 100))
+            if start >= pattern.length {
+                return None;
+            }
+            // The very first tentative gate can overflow even when the final
+            // drag spans an exact number of cells. Validate every preview and
+            // the release separately, without publishing this draft.
+            (
+                Mode::Draw,
+                Note::new(pitch, start, Time::new(1, steps), 100),
+            )
         };
         Some(Self {
             oscillator,
@@ -66,7 +74,7 @@ impl NoteEdit {
         })
     }
 
-    fn command(&self, d: &Drag, length: Time) -> Command {
+    fn command(&self, d: &Drag, length: Time) -> Option<Command> {
         let mut n = self.note.clone();
         let displacement = f64::from((d.x - d.start_x) / d.w);
         let delta = Time::new(
@@ -75,41 +83,37 @@ impl NoteEdit {
         );
         let step = Time::new(1, self.steps);
         if d.dx.hypot(d.dy) < 4. && !matches!(self.mode, Mode::Draw) {
-            return Command::DeleteNote(self.pattern, n.id);
+            return Some(Command::DeleteNote(self.pattern, n.id));
         }
         match self.mode {
             Mode::Draw | Mode::Resize => {
-                if let Ok(wanted) = n.duration.checked_add(delta)
-                    && let Some(gate) = grid_gate(n.start, wanted.max(step), length)
-                {
-                    n.duration = gate;
-                }
+                let wanted = n.duration.checked_add(delta).ok()?;
+                n.duration = grid_gate(n.start, wanted.max(step), length)?;
             }
             Mode::Move => {
                 let bar = Time::bars(n.start.floor());
                 let cell = ((n.start - bar).as_f64() * self.steps as f64).round() as i64;
                 // An extension can make the very last legal onset too large
                 // to represent even though this note still fits at its target.
-                if let Ok(snapped) = Time::new(cell, self.steps)
+                let snapped = Time::new(cell, self.steps)
                     .checked_add(delta)
                     .and_then(|offset| bar.checked_add(offset))
-                {
-                    let start = snapped.max(Time::ZERO);
-                    // Apply the original clamp if possible. The command validates
-                    // the actual note end and rejects unrepresentable edits atomically.
-                    n.start = length
-                        .checked_sub(n.duration)
-                        .map_or(start, |limit| start.min(limit));
-                    let pitch_shift = 12. * (d.y - d.start_y) / d.h;
-                    n.pitch = (f32::from(n.pitch) - pitch_shift.round()).clamp(0., 127.) as u8;
-                }
+                    .ok()?;
+                let start = snapped.max(Time::ZERO);
+                // Apply the original clamp if possible. The command validates
+                // the actual note end and rejects unrepresentable edits atomically.
+                n.start = length
+                    .checked_sub(n.duration)
+                    .map_or(start, |limit| start.min(limit));
+                let pitch_shift = 12. * (d.y - d.start_y) / d.h;
+                n.pitch = (f32::from(n.pitch) - pitch_shift.round()).clamp(0., 127.) as u8;
             }
         }
-        if matches!(self.mode, Mode::Draw) {
+        Some(if matches!(self.mode, Mode::Draw) {
             Command::AddNote(self.pattern, n)
         } else {
             Command::EditNote(self.pattern, n)
-        }
+        })
     }
 }
 
@@ -164,6 +168,10 @@ impl Workspace {
         if d.phase == Phase::Up {
             self.piano.note_edit = None;
         }
+        let Some(command) = command else {
+            self.preview = None;
+            return;
+        };
         let entry = match &command {
             Command::AddNote(_, note) if audition => Some((note.pitch, note.velocity)),
             _ => None,

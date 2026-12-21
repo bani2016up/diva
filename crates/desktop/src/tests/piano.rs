@@ -452,3 +452,26 @@ fn the_placement_extension_handles_a_whole_note_on_a_very_late_page() {
     let note = &rt.state.project().patterns[0].notes[0];
     assert_eq!((note.start, note.pitch), (onset, 61));
 }
+
+#[test]
+fn extension_drawing_validates_the_complete_drag_before_committing_any_gate() {
+    let (mut rt, id) = large_extended_roll();
+    click(&mut rt, &format!("previous-page-{id}"));
+    let before = rt.state.project().clone();
+    gesture(&mut rt, id, (0.94, C4), (0.05, 0.), false);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn an_unrepresentable_first_cell_can_grow_into_an_exact_two_cell_gate() {
+    let (mut rt, id) = large_extended_roll();
+    gesture(&mut rt, id, (0.01, C4), (1. / 16., 0.), false);
+    let notes = &rt.state.project().patterns[0].notes;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].start, notes[0].duration),
+        (Time::bars(1 << 59), Time::new(1, 8))
+    );
+    click(&mut rt, "undo");
+    assert!(rt.state.project().patterns[0].notes.is_empty());
+}
