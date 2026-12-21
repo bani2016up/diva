@@ -3,7 +3,7 @@
 use super::{Geometry, Layout, Rect, insert::Insertion};
 use crate::{Workspace, menu::Menu, ui::*};
 use diva_domain::{Command, Id, Node, NodeKind, Pattern, Placement, Project, Time};
-use rune::{El, TextStyle, Tx, el};
+use rune::{El, Key, KeyEvent, Mods, TextStyle, Tx, el};
 
 fn named_node(project: &Project, kind: NodeKind, base: &str) -> Node {
     let mut name = base.to_owned();
@@ -88,6 +88,52 @@ impl Workspace {
         self.canvas.pan_tool = false;
         self.selected.clear();
         self.canvas.members.clear();
+    }
+
+    pub fn delete_node_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if !event.mods.cmd || !matches!(event.key, Key::Backspace | Key::Delete) {
+            return false;
+        }
+        // A selected timeline placement may outlive canvas focus. Never let this
+        // shortcut fall through to the unmodified placement deletion command.
+        if event.mods != Mods::CMD
+            || tx.key_repeat()
+            || self.pointer_held.get()
+            || self.preview.is_some()
+            || self.canvas.routing.connecting()
+            || self.canvas.pan_tool
+        {
+            return true;
+        }
+        let Some(key) = tx.focused().and_then(|key| key.strip_prefix("node-")) else {
+            return true;
+        };
+        let Some(active) = self
+            .project()
+            .nodes
+            .iter()
+            .find(|node| node.id.to_string() == key)
+        else {
+            return true;
+        };
+        let ids = if self.canvas.members.contains(&active.id) {
+            self.canvas.members.as_slice()
+        } else {
+            // Keyboard focus after a Library insertion or Tab navigation.
+            std::slice::from_ref(&active.id)
+        };
+        let master = self.project().master().id;
+        let edits: Vec<_> = ids
+            .iter()
+            .copied()
+            .filter(|id| *id != master)
+            .map(Command::DeleteNode)
+            .collect();
+        if !edits.is_empty() && self.apply(Command::Compound(edits)) {
+            self.canvas.members.clear();
+            tx.blur();
+        }
+        true
     }
 
     pub(super) fn node_menu(&mut self, id: Id, tx: &mut Tx) {

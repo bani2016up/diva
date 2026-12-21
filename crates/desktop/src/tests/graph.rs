@@ -255,3 +255,111 @@ fn fit_keeps_a_wide_group_inside_the_visible_canvas_and_never_reports_zero() {
             .any(|e| e.text.as_deref() == Some("<1%"))
     );
 }
+
+#[test]
+fn command_delete_targets_the_new_node_then_undo_restores_its_placement() {
+    use rune::{Key, Mods};
+    let mut rt = run_workspace();
+    let id = add_at(&mut rt, "osc", 350., 320.);
+    let before = rt.state.project().clone();
+    key(&mut rt, Key::Delete, Mods::CMD);
+    let p = rt.state.project();
+    assert!(p.node(id).is_none());
+    assert!(p.placements.is_empty());
+    assert_eq!(p.patterns, before.patterns);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn command_delete_cannot_leak_into_placement_deletion_or_other_editors() {
+    use rune::{Key, Mods};
+    let (mut rt, id, verse, _, _) = super::catalog::arrangement();
+    let header = format!("header-{id}");
+    let clip = format!("clip-{verse}");
+    let before = rt.state.project().clone();
+    click(&mut rt, &header);
+    click(&mut rt, &clip);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, &header);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, &header);
+    key(&mut rt, Key::Text("A".into()), Mods::SHIFT);
+    assert!(rt.state.browser.is_some());
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    click(&mut rt, "bpm");
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, &clip);
+    key(&mut rt, Key::Backspace, Mods::NONE);
+    assert!(rt.state.project().placement(verse).is_none());
+    assert!(rt.state.project().node(id).is_some());
+}
+
+#[test]
+fn command_delete_requires_a_deliberate_press_on_the_active_selection() {
+    use rune::{Key, Mods};
+    let (mut rt, id, verse, _, _) = super::catalog::arrangement();
+    let header = format!("header-{id}");
+    click(&mut rt, &format!("clip-{verse}"));
+    click(&mut rt, &header);
+    let before = rt.state.project().clone();
+    rt.physical_key_input(
+        rune::PhysicalInput::Key {
+            key: rune::PhysicalKeyCode::Backspace,
+            mods: Mods::CMD,
+            pressed: true,
+            repeat: true,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        rune::KeyEvent {
+            key: Key::Backspace,
+            mods: Mods::CMD,
+        },
+        None,
+    );
+    rt.frame(0.);
+    assert_eq!(rt.state.project(), &before);
+    let (x, y) = rt.find(&header).unwrap();
+    rt.pointer_down(x, y);
+    key(&mut rt, Key::Delete, Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    rt.cancel_pointer();
+    rt.frame(0.);
+    click(&mut rt, &header);
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert!(rt.state.project().node(id).is_none());
+    assert!(rt.state.selected.is_empty());
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn command_delete_leaves_piano_focus_and_modified_shortcuts_alone() {
+    use rune::{Key, Mods};
+    let (mut rt, id, verse, _, _) = super::catalog::arrangement();
+    click(&mut rt, &format!("clip-{verse}"));
+    click(&mut rt, &format!("header-{id}"));
+    let before = rt.state.project().clone();
+    key(
+        &mut rt,
+        Key::Delete,
+        Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    );
+    assert_eq!(rt.state.project(), &before);
+    let roll = format!("roll-{id}");
+    rt.update(|_, tx| tx.focus(roll.clone(), true));
+    rt.frame(0.);
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some(roll.as_str())));
+    key(&mut rt, Key::Backspace, Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+}

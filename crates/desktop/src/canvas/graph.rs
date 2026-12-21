@@ -34,9 +34,15 @@ impl Workspace {
                     self.select_member(id);
                 } else if matches!(target, NodeTarget::DistantEditor) {
                     self.focus_node(id);
+                    return;
                 } else {
                     self.canvas.members.clear();
                     self.canvas.members.push(id);
+                }
+                if let Some(selected) = self.canvas.members.last() {
+                    tx.focus(format!("node-{selected}"), false);
+                } else {
+                    tx.blur();
                 }
             }
             return;

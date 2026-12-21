@@ -95,7 +95,8 @@ It uses a demo synth, illustrative meters and a separate file format. Save befor
 ![Desktop mockup with three instrument branches and a 32-bar timeline](mockup/workspace.png)
 
 - Use **Project** to create, open or save a song. Use **⌘Z** and **⇧⌘Z** across editors.
-- Pinch over a node or use **⌘ + scroll**. Click a small node or its header to center it. **Esc** returns to the previous view.
+- Pinch over a node or use **⌘ + scroll**. Click a small node or double-click its header to center it. **Esc** returns to the previous view.
+- Click a header to select a node. Shift-click more headers and press **⌘Delete** to remove the selection. Master always stays. **⌘Z** restores the edit.
 - Zoom into **Chords**. Draw a note, stretch its right edge, change octave or snap and audition the result. Pick a root and scale in the [timeline transport](docs/workspace.md#transport) to highlight the matching pitches.
 - Click **Tap** on each quarter note. Turn on the visual metronome and press **Space**. Drag the top of the timeline to resize it.
 - Select **Bridge** at bar 28 and click **Selection**. Leave **Follow** on to watch the piano roll advance through four bars. Press **L** to leave the loop.
