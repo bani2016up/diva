@@ -36,6 +36,10 @@ impl Workspace {
         } else if cursor >= song.length {
             self.seek(Time::ZERO);
         }
+        if self.transport.follow {
+            self.piano
+                .reveal(self.session.project(), self.transport.cursor);
+        }
         self.send_audio(Request::Play);
         self.status.playing = true;
     }

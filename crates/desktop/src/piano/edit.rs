@@ -125,10 +125,19 @@ impl Workspace {
             return;
         };
         let command = edit.command(d, pattern.length);
+        let audition = edit.roll.audition;
         if d.phase == Phase::Up {
             self.piano.note_edit = None;
         }
-        self.gesture(command, d);
+        let entry = match &command {
+            Command::AddNote(_, note) if audition => Some((note.pitch, note.velocity)),
+            _ => None,
+        };
+        if self.gesture(command, d)
+            && let Some((pitch, velocity)) = entry
+        {
+            self.audition(id, pitch, velocity);
+        }
     }
 
     pub(super) fn grid_key(&mut self, id: Id, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -152,7 +161,10 @@ impl Workspace {
                     Some(n) => Command::DeleteNote(pattern.id, n.id),
                     None => Command::AddNote(pattern.id, Note::new(pitch, start, duration, 100)),
                 };
-                self.apply(edit);
+                let audition = roll.audition && onset.is_none();
+                if self.apply(edit) && audition {
+                    self.audition(id, pitch, 100);
+                }
             }
             Key::Left | Key::Right if event.mods.shift => {
                 if let Some(original) = onset {

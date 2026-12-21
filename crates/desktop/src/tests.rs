@@ -306,7 +306,7 @@ fn modifiers(rt: &mut Runtime<Workspace>, mods: rune::Mods) {
 mod routing;
 
 mod catalog;
-mod piano;
+pub(crate) mod piano;
 mod timeline;
 
 fn at(rt: &mut Runtime<Workspace>, id: &str, from: (f32, f32), delta: (f32, f32), cancel: bool) {

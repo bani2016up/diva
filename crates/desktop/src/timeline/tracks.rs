@@ -130,6 +130,18 @@ impl Workspace {
             .fill(rgb(WELL).mix(tint, if selected { 0.36 } else { 0.2 }))
             .child(canvas(shape).absolute(0., 0.).size(w, height))
             .on_drag(move |s: &mut Workspace, d, tx| s.clip_drag(axis, id, d, tx));
+        if self.status.playing
+            && p.start <= self.transport.cursor
+            && self.transport.cursor < p.end()
+        {
+            clip = clip.child(
+                el().key(format!("current-{id}"))
+                    .absolute(0., height - 3.)
+                    .size(w, 3.)
+                    .fill(rgb(ACCENT))
+                    .inert(),
+            );
+        }
         if w >= 72. {
             clip = clip.child(
                 label(&pattern.name)
@@ -225,6 +237,14 @@ impl Workspace {
                     .child(label("Edit"))
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
+                        if s.status.playing
+                            && s.project()
+                                .active_placement(oscillator, s.transport.cursor)
+                                .map(|p| p.id)
+                                != Some(placement)
+                        {
+                            s.pause();
+                        }
                         s.show_placement(placement);
                         s.focus_node(oscillator);
                     }),

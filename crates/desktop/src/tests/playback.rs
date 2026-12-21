@@ -84,3 +84,93 @@ fn seek_immediately_clears_sounding_gates_but_keeps_clip() {
     assert_eq!(s.status.master.clip, [true, false]);
     assert!(s.status.playing);
 }
+
+#[test]
+fn selection_during_playback_never_steals_the_edit_source_and_edit_pauses_on_another_slice() {
+    let (mut rt, id, verse, a, b) = super::catalog::arrangement();
+    rt.update(|s, tx| {
+        s.seek(Time::bars(7));
+        tx.instant()
+    });
+    rt.frame(0.);
+    let bridge = rt.state.roll(id).placement.unwrap();
+    click(&mut rt, "play");
+    click(&mut rt, &format!("clip-{verse}"));
+    assert_eq!(rt.state.selected, [verse]);
+    assert!(rt.state.status.playing);
+    assert_eq!(rt.state.roll(id).pattern, Some(b));
+    assert_eq!(rt.state.roll(id).page, 3);
+    assert!(rt.find(&format!("current-{bridge}")).is_some());
+    click(&mut rt, "edit-pattern");
+    assert!(!rt.state.status.playing);
+    assert_eq!(rt.state.roll(id).pattern, Some(a));
+    assert_eq!(rt.state.transport.cursor, Time::bars(7));
+}
+
+#[test]
+fn follow_switch_resynchronizes_an_edit_page_only_during_playback() {
+    let (mut rt, id, _, a, b) = super::catalog::arrangement();
+    click(&mut rt, "play");
+    click(&mut rt, "follow");
+    rt.update(|s, tx| {
+        s.seek(Time::bars(7));
+        tx.instant()
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.roll(id).pattern, Some(a));
+    assert!(rt.find(&format!("page-cursor-{id}")).is_none());
+    click(&mut rt, "follow");
+    assert_eq!(rt.state.roll(id).pattern, Some(b));
+    assert_eq!(rt.state.roll(id).page, 3);
+    assert!(rt.find(&format!("page-cursor-{id}")).is_some());
+}
+
+#[test]
+fn full_chord_gates_light_keys_and_notes_then_clear_on_rest_gap_or_mute() {
+    use diva_domain::{Note, Param};
+    use diva_engine::MidiGate;
+    let chord = [60, 64, 67].map(|p| Note::new(p, Time::ZERO, Time::new(1, 2), 100));
+    let (mut rt, id, _) = super::piano::keyboard(chord.to_vec(), 1);
+    click(&mut rt, "play");
+    rt.update(move |s, tx| {
+        s.seek(Time::new(1, 4));
+        s.status.midi.insert(
+            id,
+            [60, 64, 67]
+                .map(|pitch| MidiGate {
+                    pitch,
+                    velocity: 100,
+                    start: 0.,
+                    end: 0.5,
+                })
+                .into(),
+        );
+        tx.instant()
+    });
+    rt.frame(0.);
+    for note in &chord {
+        assert!(rt.find(&format!("held-{id}-{}", note.pitch)).is_some());
+        assert!(rt.find(&format!("sounding-{id}-{}", note.id)).is_some());
+    }
+    rt.update(move |s, tx| {
+        s.toggle(diva_domain::Target::Node(id, Param::Mute));
+        tx.instant()
+    });
+    rt.frame(0.);
+    assert!(rt.find(&format!("muted-{id}")).is_some());
+    assert!(rt.find(&format!("held-{id}-60")).is_none());
+    click(&mut rt, "undo");
+    rt.update(|s, tx| {
+        s.seek(Time::new(3, 4));
+        tx.instant()
+    });
+    rt.frame(0.);
+    assert!(rt.find(&format!("rest-{id}")).is_some());
+    rt.update(|s, tx| {
+        s.seek(Time::bars(2));
+        tx.instant()
+    });
+    rt.frame(0.);
+    assert!(rt.find(&format!("gap-{id}")).is_some());
+    assert!(rt.find(&format!("page-cursor-{id}")).is_none());
+}

@@ -196,3 +196,65 @@ fn transport_refresh_shows_the_latest_status_without_starving_status_on_motion()
     assert!(s.read_audio());
     assert_eq!(s.transport.cursor, Time::new(7, 4));
 }
+
+#[test]
+fn the_keyboard_auditions_without_recording_and_always_releases_on_up_or_cancel() {
+    let (mut rt, id, _) = crate::tests::piano::keyboard(vec![], 1);
+    rt.state.audio = Some(Bridge::default());
+    let (x, y) = rt.find(&format!("key-{id}-60")).unwrap();
+    for cancelled in [false, true] {
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 50., y + 40.);
+        rt.frame(0.);
+        assert!(
+            matches!(pending(&rt.state).as_slice(),[Request::Audition(source,60,100)] if *source==id)
+        );
+        if cancelled {
+            rt.cancel_pointer()
+        } else {
+            rt.pointer_up(x + 50., y + 40.)
+        }
+        rt.frame(0.);
+        assert!(matches!(pending(&rt.state).as_slice(), [Request::Release]));
+        assert!(!rt.state.session.is_dirty());
+    }
+}
+
+#[test]
+fn valid_new_entries_audition_when_enabled_and_deletions_are_silent() {
+    let (mut rt, id, _) = crate::tests::piano::keyboard(vec![], 1);
+    rt.state.audio = Some(Bridge::default());
+    let roll = format!("roll-{id}");
+    click(&mut rt, &roll);
+    assert!(
+        pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r,Request::Audition(source,_,100) if *source==id))
+    );
+    click(&mut rt, &roll);
+    assert!(
+        !pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Audition(..)))
+    );
+    click(&mut rt, &format!("audition-{id}"));
+    click(&mut rt, &roll);
+    assert!(
+        !pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Audition(..)))
+    );
+    click(&mut rt, &format!("audition-{id}"));
+    click(&mut rt, &roll);
+    pending(&rt.state);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::NONE,
+    });
+    rt.frame(0.);
+    assert!(
+        pending(&rt.state)
+            .iter()
+            .any(|r| matches!(r, Request::Audition(..)))
+    );
+}

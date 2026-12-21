@@ -1,5 +1,6 @@
 //! Each Oscillator keeps its own view onto a shared, immutable project pattern.
 
+mod activity;
 mod catalog;
 mod edit;
 mod velocity;

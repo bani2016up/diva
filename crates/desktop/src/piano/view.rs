@@ -128,9 +128,9 @@ impl Workspace {
                 }),
             )
             .child(
-                tiny(format!("{} notes", pattern.notes.len()))
-                    .color(rgb(MUTED))
-                    .absolute(321., 10.),
+                self.roll_status(id, pattern.notes.len())
+                    .absolute(317., 10.)
+                    .w(65.),
             )
             .child(
                 el().absolute(402., 3.)
@@ -204,7 +204,12 @@ impl Workspace {
                 .press(rgb(ACCENT))
                 .on_drag(move |s: &mut Workspace, d, tx| {
                     tx.instant();
-                    s.piano.held = (d.phase != Phase::Up).then_some((id, pitch));
+                    if d.phase == Phase::Down {
+                        s.piano.held = Some((id, pitch));
+                        s.audition(id, pitch, 100);
+                    } else if d.phase == Phase::Up {
+                        s.release_key();
+                    }
                 });
             let mut key = if pitch <= 127 && black && !root {
                 key.child(
@@ -220,6 +225,16 @@ impl Workspace {
                     tiny(name)
                         .absolute(if black { 4. } else { 31. }, (row_height - 12.) / 2.)
                         .color(if black && !root { rgb(TEXT) } else { rgb(WELL) }),
+                );
+            }
+            if self.held_pitch(id, pitch) || self.piano.held == Some((id, pitch)) {
+                key = key.child(
+                    el().key(format!("held-{id}-{pitch}"))
+                        .absolute(0., 0.)
+                        .size(KEYS, row_height - 0.6)
+                        .fill(rgb(ACCENT).alpha(0.55))
+                        .border(1., rgb(ACCENT))
+                        .inert(),
                 );
             }
             keys = keys.child(key);
@@ -287,7 +302,27 @@ impl Workspace {
             if w >= 18. {
                 block = block.child(tiny(pitch_name(n.pitch)).color(rgb(WELL)));
             }
+            if self.active_note(id, roll, n) {
+                block = block.fill(rgb(TEXT)).border(1., rgb(ACCENT)).child(
+                    el().key(format!("sounding-{id}-{}", n.id))
+                        .absolute(0., row_height - 2.)
+                        .size(w, 2.)
+                        .fill(rgb(ACCENT)),
+                );
+            }
             cells = cells.child(block.inert());
+        }
+        if let Some(time) = self.roll_time(id, roll)
+            && time.floor() == roll.page
+        {
+            let x = (time - roll.page_start()).as_f64() as f32 * GRID;
+            cells = cells.child(
+                el().key(format!("page-cursor-{id}"))
+                    .absolute(x, 0.)
+                    .size(1.5, h)
+                    .fill(rgb(ACCENT))
+                    .inert(),
+            );
         }
         if let Some((pitch, step)) = roll.cursor
             && (roll.base()..roll.base() + 12).contains(&pitch)

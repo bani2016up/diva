@@ -260,8 +260,10 @@ impl Workspace {
         self.transport.cursor = time.clamp(Time::ZERO, self.project().length);
         self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
         self.flush_activity();
-        self.piano
-            .reveal(self.session.project(), self.transport.cursor);
+        if !self.status.playing || self.transport.follow {
+            self.piano
+                .reveal(self.session.project(), self.transport.cursor);
+        }
     }
 
     pub fn transport_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -313,7 +315,13 @@ impl Workspace {
             .child(
                 tool("follow", "Follow playback", FOLLOW, self.transport.follow)
                     .absolute(x + 233., 8.)
-                    .on_press(|s: &mut Workspace| s.transport.follow = !s.transport.follow),
+                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.transport.follow = !s.transport.follow;
+                        if s.status.playing && s.transport.follow {
+                            s.piano.reveal(s.session.project(), s.transport.cursor);
+                        }
+                    }),
             )
     }
 }

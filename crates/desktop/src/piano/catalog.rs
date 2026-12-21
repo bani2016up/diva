@@ -50,6 +50,9 @@ impl Roll {
 
 impl Workspace {
     pub fn show_placement(&mut self, id: Id) {
+        if self.status.playing {
+            return;
+        }
         let project = self.session.project();
         if let Some(placement) = project.placement(id) {
             let view = self.piano.views.entry(placement.oscillator).or_default();

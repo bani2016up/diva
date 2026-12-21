@@ -20,6 +20,8 @@ pub(crate) enum Request {
     Stop,
     Seek(Time),
     ResetClip,
+    Audition(diva_domain::Id, u8, u8),
+    Release,
 }
 
 #[derive(Default)]

@@ -2,7 +2,7 @@ use super::*;
 use diva_domain::{Node, NodeKind, Note, Pattern, Placement, Time};
 use rune::{Key, Mods};
 
-pub(super) fn keyboard(notes: Vec<Note>, length: i64) -> (Runtime<Workspace>, Id, Id) {
+pub(crate) fn keyboard(notes: Vec<Note>, length: i64) -> (Runtime<Workspace>, Id, Id) {
     let mut p = Project::new("Étude");
     let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 40.);
     let id = osc.id;

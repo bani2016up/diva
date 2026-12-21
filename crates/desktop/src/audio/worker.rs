@@ -40,6 +40,8 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                 Request::Stop => engine.stop(),
                 Request::Seek(at) => engine.seek(at),
                 Request::ResetClip => engine.reset_clip(),
+                Request::Audition(id, pitch, velocity) => engine.audition(id, pitch, velocity),
+                Request::Release => engine.release(),
             }
         }
         // Give the callback one hardware block to apply transport actions before reporting its position.
