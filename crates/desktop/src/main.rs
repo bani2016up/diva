@@ -84,6 +84,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 ),
         );
     }
+    if let Some(palette) = s.palette_view(layout) {
+        surface = surface.child(palette);
+    }
     if let Some(prompt) = s.prompt_view(layout) {
         surface = surface.child(prompt);
     }
@@ -104,6 +107,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.menu.is_some() {
         return s.menu_key(event, tx);
     }
+    if s.palette_view_active() {
+        return s.palette_key(event, tx);
+    }
     if s.transport_key(event, tx) {
         return true;
     }
@@ -111,6 +117,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    if s.group_key(event, tx) {
+        return true;
+    }
     if event.is_command('z') {
         s.history(event.mods.shift);
         return true;

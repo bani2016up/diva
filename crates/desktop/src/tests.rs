@@ -295,3 +295,10 @@ fn enter(rt: &mut Runtime<Workspace>, value: &str) {
     key(rt, rune::Key::Text(value.into()), rune::Mods::NONE);
     key(rt, rune::Key::Enter, rune::Mods::NONE);
 }
+
+mod groups;
+
+fn modifiers(rt: &mut Runtime<Workspace>, mods: rune::Mods) {
+    rt.physical_key_input_with_modifier(rune::PhysicalInput::Modifiers(mods), None, None, None);
+    rt.frame(0.);
+}

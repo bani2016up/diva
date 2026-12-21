@@ -86,6 +86,7 @@ impl Workspace {
             self.canvas.fit();
             self.canvas.pan_tool = false;
             self.selected.clear();
+            self.canvas.members.clear();
             if kind == NodeKind::Oscillator {
                 self.dock.folded = false;
             }
@@ -133,7 +134,12 @@ impl Workspace {
         if d.dx.hypot(d.dy) < 3. {
             self.preview = None;
             if d.phase == Phase::Up && !d.cancelled() {
-                self.focus_node(id);
+                if d.press_mods().shift {
+                    self.select_member(id);
+                } else {
+                    self.canvas.members.clear();
+                    self.focus_node(id);
+                }
             }
             return;
         }
@@ -158,6 +164,9 @@ impl Workspace {
                 .child(icon(DOWN, 12., rgb(MUTED)).absolute(94., 8.))
                 .on_press(Self::add_menu),
         );
+        if self.canvas.members.len() >= 2 {
+            return bar.child(self.group_control());
+        }
         if self
             .project()
             .nodes

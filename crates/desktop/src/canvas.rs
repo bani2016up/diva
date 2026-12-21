@@ -2,7 +2,9 @@
 
 mod geometry;
 mod graph;
+mod groups;
 mod nodes;
+mod palette;
 use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
@@ -61,6 +63,8 @@ pub struct Canvas {
     pub manual: Option<Camera>,
     previous: Option<Camera>,
     pan_start: Option<Camera>,
+    members: Vec<diva_domain::Id>,
+    palette: Option<palette::Palette>,
 }
 
 impl Canvas {
@@ -161,7 +165,7 @@ impl Canvas {
                 .absolute(348., 6.)
                 .on_press(Workspace::search),
         );
-        if self.previous.is_some() {
+        if self.previous.is_some() && self.members.len() < 2 {
             bar = bar.child(
                 button("back-to-graph", "Back to graph (Esc)")
                     .size(132., 28.)

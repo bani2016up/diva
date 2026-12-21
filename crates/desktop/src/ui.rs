@@ -124,3 +124,40 @@ pub fn dropdown(key: impl Into<String>, title: &str, value: impl Into<String>, w
 pub const PITCHES: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
 ];
+pub const MORE: &str = "M4 12h.2M12 12h.2M20 12h.2";
+
+// The source palette is exact. Only foreground text and outlines receive the mock's luminance lift.
+pub fn foreground(hex: u32) -> u32 {
+    let channels = [16, 8, 0].map(|shift| {
+        let v = ((hex >> shift) & 255) as f32 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let light = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    if light >= 0.34 {
+        return hex;
+    }
+    let white = (0.34 - light) / (1. - light);
+    channels.into_iter().fold(0, |rgb, c| {
+        let v = c + (1. - c) * white;
+        let x = if v <= 0.0031308 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1. / 2.4) - 0.055
+        };
+        (rgb << 8) | (255. * x).round() as u32
+    })
+}
+
+pub fn assigned(index: Option<u8>) -> u32 {
+    index
+        .map(|i| diva_domain::PALETTE[i as usize])
+        .unwrap_or(NEUTRAL)
+}
+
+pub fn tint(index: Option<u8>) -> Color {
+    rgb(foreground(assigned(index)))
+}

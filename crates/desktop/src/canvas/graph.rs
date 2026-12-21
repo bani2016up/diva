@@ -1,6 +1,6 @@
-use super::{Camera, Geometry, Rect};
+use super::{Camera, Geometry, Rect, groups::group_frame, palette::Tint};
 use crate::{Workspace, ui::*};
-use diva_domain::{Group, Node, NodeKind, PALETTE};
+use diva_domain::{Node, NodeKind};
 use rune::{Cursor, El, Tx, el};
 
 impl Workspace {
@@ -36,30 +36,6 @@ fn place(element: El, rect: Rect, camera: Camera) -> El {
         .scale(camera.zoom)
 }
 
-fn group_frame(group: &Group, rect: Rect) -> El {
-    let id = group.id;
-    let color = rgb(PALETTE[group.color as usize]).mix(rune::Color::WHITE, 0.25);
-    el().key(format!("group-{id}"))
-        .radius(4.)
-        .fill(color.alpha(0.045))
-        .border(1., color.alpha(0.45))
-        .child(icon(GROUP, 16., color).absolute(9., 8.))
-        .child(
-            label(&group.name)
-                .color(color)
-                .absolute(30., 9.)
-                .w(rect.w - 100.),
-        )
-        .child(
-            tool(&format!("fit-group-{id}"), "Fit group", FIT, false)
-                .absolute(rect.w - 62., 2.)
-                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                    tx.instant();
-                    s.focus_node(id);
-                }),
-        )
-}
-
 fn glyph(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Oscillator => OSC,
@@ -80,24 +56,34 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
     } else {
         28.
     };
-    let frame = el()
+    let branch = ws.project().branch_color(id);
+    let color = tint(branch);
+    let mut frame = el()
         .key(format!("node-{id}"))
         .role("group")
         .label(&node.name)
         .help(&node.name)
         .radius(3.)
         .fill(rgb(SURFACE))
-        .border(1., rgb(LINE))
+        .border(
+            1.,
+            if ws.canvas.members.contains(&id) {
+                rgb(ACCENT)
+            } else {
+                rgb(LINE)
+            },
+        )
         .hover_border(rgb(MUTED));
     let title = el()
         .key(format!("header-{id}"))
         .size(rect.w - 2., header)
         .fill(rgb(RAISED))
-        .child(icon(glyph(node.kind), 15., rgb(NEUTRAL)).absolute(8., (header - 15.) / 2.))
+        .child(icon(glyph(node.kind), 15., color).absolute(8., (header - 15.) / 2.))
         .child(
             label(&node.name)
+                .color(color)
                 .absolute(28., (header - 15.) / 2.)
-                .w(rect.w - 60.),
+                .w(rect.w - 85.),
         )
         .child(icon(FIT, 14., rgb(MUTED)).absolute(rect.w - 25., (header - 14.) / 2.));
     if ws.canvas.pan_tool {
@@ -111,7 +97,18 @@ fn node_frame(ws: &Workspace, node: &Node, rect: Rect) -> El {
         .cursor(Cursor::Grab)
         .on_drag(move |s: &mut Workspace, d, tx| s.node_drag(id, d, tx))
         .on_secondary_press(move |s: &mut Workspace, _, tx| s.node_menu(id, tx));
-    let frame = frame.child(title).focusable(true);
+    frame = frame.child(title).focusable(true);
+    if node.kind == NodeKind::Instrument {
+        frame = frame.child(
+            button(format!("swatch-{id}"), "Instrument color")
+                .absolute(rect.w - 58., 1.)
+                .size(26., 26.)
+                .child(el().size(12., 12.).radius(2.).fill(rgb(assigned(branch))))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    s.pick_color(Tint::Instrument(id), tx)
+                }),
+        );
+    }
     if ws.canvas.camera().zoom < 0.98 && !ws.canvas.focused {
         frame.cursor(Cursor::Pointer).on_press(focus)
     } else {
