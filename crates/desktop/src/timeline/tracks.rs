@@ -383,6 +383,7 @@ fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selec
     project.nodes.extend([player, oscillator]);
     project.patterns.push(pattern);
     let mut ws = Workspace::for_project(project);
+    let mut comparisons = Vec::new();
     for (node, selected, shared) in [
         (voice, audio, COUNT - 1),
         (notes, midi, COUNT - 1),
@@ -391,7 +392,8 @@ fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selec
     ] {
         ws.selected = vec![selected];
         let source = ws.project().node(node).unwrap();
-        let view = ws.lane(axis, source, 60.);
+        let (view, count) = diva_domain::count_placement_comparisons(|| ws.lane(axis, source, 60.));
+        comparisons.push(count);
         let clips = view
             .children
             .last()
@@ -412,4 +414,7 @@ fn repeated_placements_draw_each_clip_once_and_link_only_other_uses_of_the_selec
             .count();
         assert_eq!(markers, shared);
     }
+    // The last selected ID or a miss can require one full scan per row.
+    eprintln!("Placement ID comparisons per {COUNT}-clip row: {comparisons:?}");
+    assert!(comparisons.iter().all(|count| *count <= COUNT));
 }

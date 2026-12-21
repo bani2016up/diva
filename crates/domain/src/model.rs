@@ -97,6 +97,27 @@ pub struct Project {
     pub instrument_ordinal: u64,
 }
 
+#[cfg(feature = "test-placement-comparisons")]
+thread_local! {
+    static PLACEMENT_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count placement ID comparisons on this test thread during a single draw.
+#[cfg(feature = "test-placement-comparisons")]
+#[doc(hidden)]
+pub fn count_placement_comparisons<T>(draw: impl FnOnce() -> T) -> (T, usize) {
+    let before = PLACEMENT_COMPARISONS.get();
+    let result = draw();
+    (result, PLACEMENT_COMPARISONS.get() - before)
+}
+
+#[inline]
+fn placement_id_matches(candidate: Id, requested: Id) -> bool {
+    #[cfg(feature = "test-placement-comparisons")]
+    PLACEMENT_COMPARISONS.set(PLACEMENT_COMPARISONS.get() + 1);
+    candidate == requested
+}
+
 impl Project {
     pub fn new(name: impl Into<String>) -> Self {
         let length = Time::bars(32);
@@ -161,11 +182,15 @@ impl Project {
     }
 
     pub fn placement(&self, id: Id) -> Option<&Placement> {
-        self.placements.iter().find(|placement| placement.id == id)
+        self.placements
+            .iter()
+            .find(|p| placement_id_matches(p.id, id))
     }
 
     pub fn audio_placement(&self, id: Id) -> Option<&AudioPlacement> {
-        self.audio_placements.iter().find(|p| p.id == id)
+        self.audio_placements
+            .iter()
+            .find(|p| placement_id_matches(p.id, id))
     }
 
     pub fn placement_windows(&self) -> impl Iterator<Item = PlacementWindow> + '_ {
@@ -186,7 +211,8 @@ impl Project {
     }
 
     pub fn placement_window(&self, id: Id) -> Option<PlacementWindow> {
-        self.placement_windows().find(|p| p.id == id)
+        self.placement_windows()
+            .find(|p| placement_id_matches(p.id, id))
     }
 
     pub fn seconds_per_bar(&self) -> f64 {
