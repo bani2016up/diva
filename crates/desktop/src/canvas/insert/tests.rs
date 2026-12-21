@@ -544,3 +544,42 @@ fn compact_insertion_uses_the_nearest_space_below_one_node_and_left_of_another()
     assert_eq!(rt.state.project(), &after);
     assert_eq!(rt.state.canvas.camera(), camera);
 }
+
+#[test]
+fn an_extreme_zoom_in_a_short_window_keeps_a_grabbable_title_for_fit() {
+    for steps in [15, 16, 17, 18] {
+        let mut rt = application().headless_runtime((960., 520.), Env::new(true, 2.));
+        rt.frame(0.);
+        let overview = rt.state.canvas.camera();
+        for _ in 0..steps {
+            click(&mut rt, "zoom-in");
+        }
+        let camera = rt.state.canvas.camera();
+        rt.pointer_move(100., 100.);
+        shift_a(&mut rt);
+        key(&mut rt, Key::Enter, Mods::NONE);
+        assert_eq!(rt.state.canvas.camera(), camera);
+        let osc = &rt.state.project().nodes[1];
+        assert_eq!(osc.y.rem_euclid(24.), 0.);
+        let title = format!("header-{}", osc.id);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(&title))
+            .unwrap()
+            .visible;
+        assert!(h >= 24. && w >= 48., "{steps} zoom steps: {w}×{h} visible");
+        let (u, v) = (x + 40., y + h / 2.);
+        rt.pointer_move(u, v);
+        rt.frame(0.);
+        assert_eq!(rt.cursor(), rune::Cursor::Grab);
+        for _ in 0..2 {
+            rt.pointer_down(u, v);
+            rt.pointer_up(u, v);
+            rt.frame(0.);
+        }
+        assert!(rt.state.canvas.camera().zoom < camera.zoom);
+        key(&mut rt, Key::Escape, Mods::NONE);
+        assert_eq!(rt.state.canvas.camera(), overview);
+    }
+}

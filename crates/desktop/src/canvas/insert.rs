@@ -1,6 +1,6 @@
 //! Capture the canvas location before the pointer moves into the node chooser.
 
-use super::geometry::{ceil, floor, nearest};
+use super::geometry::{CELL, ceil, floor, nearest};
 use super::{Canvas, Geometry, Rect, routing::Routes};
 use crate::Workspace;
 use diva_domain::{Node, Project};
@@ -94,8 +94,14 @@ impl Insertion {
         let [width, height] = canvas.size.get();
         let [left, top] = camera.world([8., 8.]);
         let [right, bottom] = camera.world([width - 8., height - 8.]);
-        // If a node is larger than the viewport keep its title and drag handle visible.
-        let (left, top) = (ceil(left), ceil(top));
+        let left = ceil(left);
+        // At extreme zoom a grid row can be taller than the canvas. Every
+        // title is at least one row tall, so use the nearer row to keep a grip.
+        let top = if ceil(top) + CELL > bottom {
+            nearest(top)
+        } else {
+            ceil(top)
+        };
         let right = floor(right - w).max(left);
         let bottom = floor(bottom - h).max(top);
         let x = nearest(self.center[0] - w / 2.).clamp(left, right);
