@@ -188,13 +188,25 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Arpeggiator | — | Up / Down (Up), Bypass off |
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Attack 0–300 ms (40), Release 0–1200 ms (640) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument tap Post / Pre (Post) |
-| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3) | Bypass off |
+| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
+| Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
 | Reverb | Decay 0.2–8 s (2.4), Mix 0–100% (38) | Bypass off |
 | Delay | Time 40–900 ms (324), Feedback 0–95% (42) | Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
 | Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
+
+The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
+`Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
+EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate linearly before display rounding.
+
+```text
+EQ or Splitter
+├─ Node ID          → Low cut, High shelf, Shelf freq
+├─ Node ID + band A → Frequency, Gain ← curve for band A
+└─ Node ID + band B → Frequency, Gain ← independent curve for band B
+```
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 

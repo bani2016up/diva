@@ -72,6 +72,16 @@ Sample active continuous curves at full precision in parameter units. Preserve t
 
 A note edit affects future onsets at the next block. Match held notes by placement and note ID. Release deleted, retuned or newly out-of-range notes immediately. Recalculate a changed remaining duration. A backward start edit never creates a late attack. Apply the same rules on undo and redo.
 
+### Effect parameter preparation
+
+The score compiler resolves fixed parameter keys and each band ID to indexed automation lanes.
+The renderer reads only the selected processor's controls at each frame.
+Each EQ band has its own prepared stereo filter history. The effect node and Splitter use the same processor.
+No parameter discovery, band allocation or disposal occurs inside the callback.
+
+The synthetic Splitter comparison uses the selected effect, bypass, its fixed controls, ordered band IDs and values, and both direct send gains.
+A change to any of these inputs invalidates the cached plot. Editing an inactive effect keeps the plot.
+
 ## From connections to a render plan
 
 The compiler runs outside the audio callback. It checks port types and connection counts, finds the paths feeding Master, then orders each operation after its inputs. Reject cycles and keep the last valid plan.
@@ -115,6 +125,8 @@ At unity gain, A + B recovers the aligned input within floating-point precision.
 | Edit notes in a pattern | Update scheduled events while keeping the routing plan |
 | Turn a gain dial | Send a parameter change and smooth the gain in the renderer |
 | Inspect a connection | Enable a bounded copy of its signal for analysis |
+| Edit an effect value or curve | Replace the prepared score at a block boundary while preserving processor history. |
+| Add, reorder or delete an EQ band | Prepare the ordered bands and filter state. Pause at commit, then resume on request. |
 | Rewire ports or change processing latency | Validate and prepare before switching. Pause for a structural commit in V1. |
 
 The [audio callback has a deadline](https://files.portaudio.com/docs/v19-doxydocs/writing_a_callback.html) on every block. Allocate buffers, load data and prepare processors ahead of time. Keep locks, file access, logging, allocation and deallocation outside the callback.

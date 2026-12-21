@@ -96,7 +96,8 @@ The [file worker](verification/files.md) can finish saving an older revision whi
 - **Diva effects.** The five processors use Diva's sample clock, bypass state and reset operations directly.
   This keeps Splitter subtraction and control timing in one render plan. FunDSP was considered during design. No comparative CPU trial was run.
   Direct Core Audio input and output via AUHAL remains a candidate for a future recording workflow.
-- **DSP choices.** EQ combines a second-order Butterworth low cut with a 5 kHz high shelf at delivery rates.
+- **DSP choices.** EQ combines a second-order Butterworth low cut with a high shelf that defaults to 5 kHz at delivery rates.
+  Additional bands reuse that shelf filter with independent Frequency and Gain. Existing projects start with no additional bands.
   Compressor follows the louder channel with a 2 ms attack and 80 ms recovery. Saturator mixes in a hyperbolic tangent waveshaper.
   Reverb uses eight damped feedback delay lines. See the [impulse and mix tests](verification/engine.md#d9-d11-and-d15-processors).
 - **Precision.** Playback and WAV rendering use stereo 32-bit floating-point frames.

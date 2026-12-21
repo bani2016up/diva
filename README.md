@@ -25,6 +25,11 @@ Right-click empty canvas space or press **Shift+A** to [open the node library](d
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
 
+In an EQ node or a Splitter set to EQ, open **Main** beside the response plot.
+Choose **Page 2** for the shelf frequency or **Add high shelf band** for a separate Frequency and Gain.
+Right-click a dial or use **+ Parameter** to [automate a band](docs/workspace.md#effect-controls).
+Moving a band keeps its curves attached.
+
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
 
@@ -83,6 +88,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Keyboard focus, menu behavior and visual comparison | [Independent editor review](docs/verification/review-desktop.md) |
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
+| Fixed controls, EQ band automation and Splitter reconstruction | [Effect parameter checks](docs/verification/engine.md#effect-parameters) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
 | Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |

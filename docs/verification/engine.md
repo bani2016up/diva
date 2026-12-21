@@ -119,11 +119,31 @@ They include a two-stage Splitter chain, bypass, reset on selection, a simulated
 The 8 kHz, 1.5-second synthetic display compares Blender's direct sends in double precision at the documented 10⁻¹⁰ threshold.
 Live and offline signals use stereo 32-bit floating-point frames.
 
-Diva's five processors have zero technical latency. The low cut is a second-order Butterworth filter with a 5 kHz high shelf at delivery rates.
+Diva's five processors have zero technical latency. EQ uses a second-order Butterworth low cut and a high shelf that defaults to 5 kHz at delivery rates.
 The compressor links stereo peaks with 2 ms attack and 80 ms recovery. Saturator applies a parallel hyperbolic tangent waveshaper.
 Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
 Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
 The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.
+
+### Effect parameters
+
+The [parameter registry](../signal-model.md#parameter-registry) serves fixed controls and independent high shelf bands.
+Before the extension, adding bands to the manifest left both the rendered signal and the control list unchanged.
+The following checks run with `cargo test --locked --workspace`.
+
+| Fixture | What it checks |
+| --- | --- |
+| [Band edits](../../crates/domain/tests/effect_parameters.rs) | Reordering keeps each Gain target. Undo restores deleted bands and their exact curves. Invalid owners, IDs and controls fail validation. |
+| [Native controls](../../crates/desktop/src/tests/processors.rs) | Both EQ editors expose the third fixed control. Right-click, **+ Parameter**, override, resume, effect switching and Undo use the same targets. |
+| [Renderer](../../crates/engine/src/render_tests.rs) | An older High shelf curve reproduces eight recorded reference samples within 10⁻⁶. Identical stereo input gives identical output with 1, 7, 31, 64, 127 and 128 frames. |
+| [Live callback](../../crates/engine/src/live_tests.rs) | Compare live and offline output at matching 31, 128 and 511 frame requests. Check bypass, A + B, live edits and zero Rust heap events during rendering. |
+| [WAV export](../../crates/storage/tests/export.rs) | Reopen a schema 1 project, add two bands, reorder and save. Float WAV samples match 128 and 512 frame offline reads at 44.1 and 48 kHz. |
+
+The WAV writer requests 4096 frames. The renderer splits these and the 512 frame reads into 128 frame blocks.
+The block independence check uses a deterministic test voice.
+Local SFZ samples varied with different sampler block boundaries even on the dry path.
+The live check therefore supplies the same boundaries to the sampler in both renders.
+These callback checks run without a physical output device.
 
 ### Collected sample integrity
 
