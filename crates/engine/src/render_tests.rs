@@ -514,3 +514,98 @@ fn prepared_instruments_move_by_identity_on_rewire_with_no_second_construction()
     assert_eq!(out[0][0], 1.);
     assert_eq!(out[1920][0], 2.);
 }
+
+fn overlapping_chain() -> (Project, Id, Id) {
+    let (mut project, first, _) = merged_events(Time::new(1, 4));
+    let join = project.connections[0].to;
+    project.patterns[0].notes[0].duration = Time::new(1, 2);
+    project.patterns[0]
+        .notes
+        .push(Note::new(60, Time::new(1, 2), Time::new(1, 2), 100));
+    project.patterns[1].notes[0].duration = Time::new(1, 2);
+    (project, first, join)
+}
+
+#[test]
+fn merged_chain_keeps_real_continuations_after_unmuting_an_earlier_onset() {
+    use crate::render::Player;
+    let (mut project, first, join) = overlapping_chain();
+    node_mut(&mut project, first)
+        .controls
+        .insert(Param::Mute, 1.);
+    let mut player = Player::new(plan(&project));
+    player.seek(Time::new(1, 8));
+    player.play();
+    let mut sound = vec![[0.; 2]; 60_001];
+    player.render(&mut sound[..24_000], &mut ()).unwrap();
+    assert_eq!(sound[11_999][0], 0.);
+    assert_eq!(sound[12_000][0], 1.);
+    node_mut(&mut project, first)
+        .controls
+        .insert(Param::Mute, 0.);
+    player
+        .refresh(&mut Score::new(&project, 48_000, None).unwrap())
+        .unwrap();
+    player.render(&mut sound[..60_000], &mut ()).unwrap();
+    assert_eq!(player.midi().snapshot()[&join].len(), 1);
+    assert_eq!(
+        sound[..60_000].iter().position(|f| f[0] != 1.),
+        None,
+        "lost the held pitch after the first contribution ended"
+    );
+    player.render(&mut sound[60_000..], &mut ()).unwrap();
+    assert_eq!(sound[60_000][0], 0.);
+    assert!(player.midi().snapshot()[&join].is_empty());
+}
+
+#[test]
+fn merged_chain_display_ignores_a_retroactively_moved_unplayed_note() {
+    use crate::render::Player;
+    let (mut project, _, join) = overlapping_chain();
+    let mut player = Player::new(plan(&project));
+    player.play();
+    let mut sound = vec![[0.; 2]; 12_000];
+    player.render(&mut sound, &mut ()).unwrap();
+    assert_eq!(player.midi().snapshot()[&join].len(), 1);
+    project.patterns[0].notes.clear();
+    project.patterns[1].notes[0].start = Time::new(1, 16);
+    player
+        .refresh(&mut Score::new(&project, 48_000, None).unwrap())
+        .unwrap();
+    player.render(&mut sound, &mut ()).unwrap();
+    assert!(sound.iter().all(|f| *f == [0.; 2]));
+    assert!(player.midi().snapshot()[&join].is_empty());
+}
+
+#[test]
+fn merged_chain_after_seek_does_not_invent_a_missing_first_attack() {
+    use crate::render::Player;
+    let (project, _, join) = overlapping_chain();
+    let mut player = Player::new(plan(&project));
+    player.seek(Time::new(1, 8));
+    player.play();
+    let mut sound = vec![[0.; 2]; 72_000];
+    player.render(&mut sound, &mut ()).unwrap();
+    assert!(sound.iter().all(|f| *f == [0.; 2]));
+    assert!(player.midi().snapshot()[&join].is_empty());
+}
+
+#[test]
+fn merged_chain_of_subframe_notes_clears_the_first_displayed_attack_on_final_release() {
+    use crate::render::Player;
+    let (mut project, osc, _) = reference();
+    let step = Time::new(1, 1_000_000);
+    project.patterns[0].notes = vec![
+        Note::new(60, Time::ZERO, step, 100),
+        Note::new(60, step, step, 75),
+    ];
+    let mut player = Player::new(plan(&project));
+    player.play();
+    let mut out = [[0.; 2]; 1];
+    player.render(&mut out, &mut ()).unwrap();
+    assert_eq!(out[0][0], 1.);
+    assert_eq!(player.midi().snapshot()[&osc].len(), 1);
+    player.render(&mut out, &mut ()).unwrap();
+    assert_eq!(out[0][0], 0.);
+    assert!(player.midi().snapshot()[&osc].is_empty());
+}

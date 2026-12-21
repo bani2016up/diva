@@ -220,8 +220,12 @@ impl Player {
                     &mut out[offset..offset + size],
                 );
             }
-            if self.playing {
-                self.plan.score.activity.observe(window, size);
+            if self.playing
+                && let Err(fault) = self.plan.score.activity.observe(window, size)
+            {
+                self.pause();
+                out.fill([0.; 2]);
+                return Err(fault);
             }
             offset += size;
             if let Some(preview) = &mut self.preview {

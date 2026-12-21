@@ -389,3 +389,15 @@ The scheduled voice and preview still sounded together at frames 61 and 94 despi
 Active previews now retain their source ID. The player splits at source switches and releases the preview at exclusion.
 Paused direct mute, a solo on a different Oscillator and a running automated mute all passed.
 Unmuting did not create an attack. The scheduled note remained audible throughout.
+
+## Overlap after live edits
+
+The independent review found a lost continuation and a phantom MIDI gate.
+Two `merged_chain` tests failed. One held C4 stopped 24,000 frames early after unmuting another source behind the seek point.
+A second case displayed an unplayed note moved behind the cursor. A further regression caught a stuck marker for two sub-frame onsets.
+
+A shared contribution tracker now drives both Instrument events and live MIDI activity.
+It adopts only previously active note identities. An active pitch accepts intersecting future contributions across a seek.
+The display publishes one atomic gate index per pitch. Final release clears that pitch regardless of which contribution started it.
+All four chain tests passed, including the control case where seeking past an initial attack stays silent.
+The engine suite passed 71 tests and its child process. Strict Clippy passed for every engine target.

@@ -1,6 +1,7 @@
 //! An editable project never enters the audio callback. A score describes when
 //! and how to play. The plan holds the mutable, preallocated processor state.
 mod activity;
+mod contributions;
 pub(crate) use activity::MidiScreen;
 mod metronome;
 mod offline;
@@ -300,7 +301,7 @@ impl Plan {
                 a.adopt(b, window.start, voice.as_mut())?;
             }
         }
-        next.activity.adopt(&self.score.activity, window.start);
+        next.activity.adopt(&self.score.activity, window.start)?;
         std::mem::swap(&mut self.score, next);
         Ok(())
     }

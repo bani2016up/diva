@@ -52,9 +52,6 @@ impl Gate {
             end: self.end.as_f64(),
         }
     }
-    pub(crate) fn keys(&self) -> impl Iterator<Item = NoteKey> + '_ {
-        self.parts.iter().map(|p| p.key)
-    }
 }
 
 pub(crate) struct Sequence {
@@ -246,6 +243,8 @@ pub(crate) fn check_density<T>(events: &[T], at: impl Fn(&T) -> u64) -> Result<(
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Event {
+    /// Index in the logical MIDI stream, shared by every overlapping contribution.
+    pub gate: usize,
     pub frame: u64,
     pub pitch: u8,
     /// Zero marks Note Off.
@@ -264,7 +263,7 @@ pub(crate) struct Track {
 impl Track {
     pub fn prepare(gates: &[Gate], clock: Clock) -> Result<Self, EngineError> {
         let mut track = Self::default();
-        for gate in gates {
+        for (index, gate) in gates.iter().enumerate() {
             let first = clock.at(gate.start)?;
             for contribution in &gate.parts {
                 let frame = clock.at(contribution.start)?;
@@ -277,6 +276,7 @@ impl Track {
                     contribution.velocity
                 };
                 let on = Event {
+                    gate: index,
                     frame,
                     pitch: gate.pitch,
                     velocity,
