@@ -6,7 +6,7 @@ use crate::{
 };
 use diva_domain::Project;
 use diva_storage::WaveFormat;
-use rune::{El, TextStyle, Tx, el, text_input};
+use rune::{El, TextStyle, Tx, el};
 
 fn chip(key: &str, title: &str, active: bool) -> El {
     button(key, title)
@@ -121,16 +121,13 @@ impl Wave {
             form = form
                 .child(label(title).absolute(x, 121.).color(rgb(MUTED)))
                 .child(
-                    text_input(&self.fields[index], TextStyle::new(14., 500.).mono())
+                    field_view(&self.fields[index], TextStyle::new(14., 500.).mono())
                         .key(key)
                         .label(title)
                         .absolute(x, 144.)
                         .size(178., 32.)
                         .px(8.)
                         .radius(2.)
-                        .color(rgb(TEXT))
-                        .fill(rgb(WELL))
-                        .focus_border(rgb(ACCENT))
                         .on_edit_opt(move |s: &mut Workspace| {
                             s.wave_mut().map(|editor| &mut editor.fields[index])
                         })

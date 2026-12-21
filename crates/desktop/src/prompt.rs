@@ -1,7 +1,7 @@
 //! Single-value text prompts for names and musical lengths. Confirming calls the editor once.
 
 use crate::{Workspace, layout::Layout, ui::*};
-use rune::{El, TextStyle, Tx, el, text_input};
+use rune::{El, TextStyle, Tx, el};
 
 type Submit = Box<dyn FnOnce(&mut Workspace, String, &mut Tx)>;
 
@@ -59,15 +59,12 @@ impl Workspace {
                 .on_escape(Self::cancel_prompt)
                 .child(label(&prompt.title).absolute(14., 12.))
                 .child(
-                    text_input(&self.input, TextStyle::new(14., 500.))
+                    field_view(&self.input, TextStyle::new(14., 500.))
                         .key("prompt-field")
                         .label(&prompt.title)
                         .absolute(14., 36.)
                         .size(298., 32.)
                         .px(8.)
-                        .color(rgb(TEXT))
-                        .fill(rgb(WELL))
-                        .focus_border(rgb(ACCENT))
                         .autofocus()
                         .on_edit(|s: &mut Workspace| &mut s.input)
                         .on_submit(Self::submit_prompt),

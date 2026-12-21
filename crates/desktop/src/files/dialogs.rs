@@ -1,6 +1,6 @@
 use super::{Change, Folder, Task, Workspace};
 use crate::{layout::Layout, ui::*};
-use rune::{Color, El, TextStyle, Tx, el, text_input};
+use rune::{Color, El, TextStyle, Tx, el};
 use std::path::PathBuf;
 
 pub(super) enum Dialog {
@@ -121,15 +121,12 @@ impl Workspace {
                             .help(location),
                     )
                     .child(
-                        text_input(&self.input, TextStyle::new(14., 500.))
+                        field_view(&self.input, TextStyle::new(14., 500.))
                             .key("file-name")
                             .label("Project folder name")
                             .absolute(16., 72.)
                             .size(424., 34.)
                             .px(8.)
-                            .color(rgb(TEXT))
-                            .fill(rgb(WELL))
-                            .focus_border(rgb(ACCENT))
                             .autofocus()
                             .on_edit(|s: &mut Workspace| &mut s.input)
                             .on_submit(Self::confirm_file),

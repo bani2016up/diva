@@ -2,6 +2,9 @@
 
 use rune::{Color, Cursor, El, LineCap, Shape, TextStyle, canvas, el, text};
 
+#[cfg(test)]
+mod fields;
+
 pub const BAR: u32 = 0x232428;
 pub const SURFACE: u32 = 0x1a1b1e;
 pub const HOVER: u32 = 0x3a3b41;
@@ -122,6 +125,15 @@ pub fn field(value: impl Into<String>) -> rune::TextEdit {
     let mut field = rune::TextEdit::new(value);
     field.set_single_line(true);
     field
+}
+
+pub fn field_view(edit: &rune::TextEdit, style: TextStyle) -> El {
+    rune::text_input(edit, style)
+        .single_line()
+        .align_y(rune::Align::Center)
+        .color(rgb(TEXT))
+        .fill(rgb(WELL))
+        .focus_border(rgb(ACCENT))
 }
 
 pub const FOLLOW: &str = "M13 3v18M3 12h7m-3-3 3 3-3 3m10-6 4 3-4 3";

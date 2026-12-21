@@ -3,7 +3,7 @@
 use crate::Workspace;
 use crate::layout::Layout;
 use crate::ui::*;
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row, text_input, tok::type_};
+use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row, tok::type_};
 use std::rc::Rc;
 
 type Action = Rc<dyn Fn(&mut Workspace, &mut Tx)>;
@@ -119,7 +119,7 @@ impl Menu {
             );
         if self.filter {
             panel = panel.child(
-                text_input(&s.input, type_::BODY)
+                field_view(&s.input, type_::BODY)
                     .key("menu-filter")
                     .label("Filter")
                     .placeholder("Search by name", rgb(MUTED))
@@ -127,9 +127,6 @@ impl Menu {
                     .h(32.)
                     .px(8.)
                     .radius(2.)
-                    .color(rgb(TEXT))
-                    .fill(rgb(WELL))
-                    .focus_border(rgb(ACCENT))
                     .autofocus()
                     .on_edit(|s: &mut Workspace| &mut s.input)
                     .on_submit(Self::submit),

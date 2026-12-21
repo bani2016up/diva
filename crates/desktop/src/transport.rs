@@ -7,7 +7,7 @@ use diva_domain::{Command, LoopRange, Meter, Rhythm, Time};
 
 mod music;
 mod playback;
-use rune::{El, Key, KeyEvent, TextStyle, Tx, text_input};
+use rune::{El, Key, KeyEvent, TextStyle, Tx};
 use std::collections::VecDeque;
 
 pub struct Transport {
@@ -128,14 +128,11 @@ impl Field {
         let (key, title) = self.label();
         let style = TextStyle::new(13., 500.).mono();
         if s.transport.editing == Some(self) {
-            text_input(&s.input, style)
+            field_view(&s.input, style)
                 .key("transport-input")
                 .label(title)
                 .size(width, 28.)
                 .px(6.)
-                .color(rgb(TEXT))
-                .fill(rgb(WELL))
-                .focus_border(rgb(ACCENT))
                 .autofocus()
                 .on_edit(|s: &mut Workspace| &mut s.input)
                 .on_submit(move |s: &mut Workspace, tx| {
