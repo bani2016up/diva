@@ -7,8 +7,8 @@ use crate::{
     signals::{db, trace},
     ui::*,
 };
-use diva_domain::{Command, Connection, Effect, Id, NodeKind, Param, Port, Project, Target};
-use diva_engine::{SplitPreview, splitter_preview};
+use diva_domain::{Command, Connection, Effect, Id, NodeKind, Param, Project, Target};
+use diva_engine::{SplitPreview, SplitPreviewSettings};
 use rune::{Color, El, Tx, el};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
@@ -20,6 +20,13 @@ pub fn direct_splitter(project: &Project, blend: Id) -> Option<Id> {
         return None;
     }
     (project.node(a.from)?.kind == NodeKind::Splitter).then_some(a.from)
+}
+
+fn comparison_help(plot: &SplitPreview) -> String {
+    format!(
+        "Synthetic note · maximum error · f32 samples {:.4e} · f64 reference {:.4e}",
+        plot.sample_difference, plot.difference
+    )
 }
 
 fn comparison_plot(
@@ -44,8 +51,8 @@ fn comparison_plot(
 }
 
 struct Entry {
-    values: [f64; 6],
-    preview: Rc<SplitPreview>,
+    values: SplitPreviewSettings,
+    preview: Option<Rc<SplitPreview>>,
 }
 
 type CacheKey = (Id, Option<Id>);
@@ -63,35 +70,14 @@ impl Comparisons {
 
 impl Workspace {
     fn comparison(&self, id: Id, blend: Option<Id>) -> Option<Rc<SplitPreview>> {
-        let control = |p| self.value(Target::Node(id, p));
-        let fx = control(Param::Effect);
-        let [a, b] = Effect::ALL[fx as usize].params();
-        let gain = |port| {
-            blend
-                .and_then(|to| {
-                    self.project()
-                        .connections
-                        .iter()
-                        .find(|e| e.to == to && e.port == port && e.from == id)
-                })
-                .map(|edge| self.value(Target::Connection(edge.id, Param::Send)))
-                .unwrap_or(0.)
-        };
-        let values = [
-            fx,
-            control(Param::Bypass),
-            control(a),
-            control(b),
-            gain(Port::A),
-            gain(Port::B),
-        ];
+        let values =
+            SplitPreviewSettings::capture(self.project(), id, blend, self.transport.cursor).ok()?;
         let key = (id, blend);
         let mut cache = self.comparisons.0.borrow_mut();
         if let Some(hit) = cache.get(&key).filter(|e| e.values == values) {
-            return Some(hit.preview.clone());
+            return hit.preview.clone();
         }
-        let preview =
-            Rc::new(splitter_preview(self.project(), id, blend, self.transport.cursor).ok()?);
+        let preview = values.render().ok().map(Rc::new);
         cache.insert(
             key,
             Entry {
@@ -99,7 +85,7 @@ impl Workspace {
                 preview: preview.clone(),
             },
         );
-        Some(preview)
+        preview
     }
 
     pub(super) fn split_editor(&self, mut body: El, id: Id) -> El {
@@ -109,7 +95,6 @@ impl Workspace {
         let choices = Param::Effect.spec().choices;
         let tint = self.target_tint(target);
         body = body
-            .child(mono("A + B = Input").absolute(192., 8.).color(rgb(MUTED)))
             .child(self.bypass(id).absolute(5., 33.))
             .child(
                 dropdown(
@@ -140,8 +125,23 @@ impl Workspace {
             .child(el().absolute(159., 28.).size(1., 166.).fill(rgb(LINE)))
             .child(el().absolute(160., 111.).size(162., 1.).fill(rgb(LINE)));
         let Some(plot) = self.comparison(id, None) else {
-            return body;
+            return body.child(
+                small("Preview unavailable")
+                    .absolute(182., 95.)
+                    .color(rgb(MUTED)),
+            );
         };
+        let status = if plot.matches_input {
+            mono("A + B = Input")
+        } else {
+            mono("Precision loss").key(format!("precision-loss-{id}"))
+        };
+        body = body.child(
+            status
+                .absolute(192., 8.)
+                .color(rgb(MUTED))
+                .help(comparison_help(&plot)),
+        );
         let scale = plot
             .a
             .iter()
@@ -223,11 +223,18 @@ impl Workspace {
             .child(el().absolute(0., y - 2.).size(w, 1.).fill(rgb(LINE)))
             .child(label("Sum").absolute(8., y + 4.).color(rgb(NEUTRAL)));
         let color = tint(self.project().branch_color(id));
-        if let Some(split) = direct_splitter(self.project(), id)
-            && let Some(plot) = self.comparison(split, Some(id))
-        {
+        if let Some(split) = direct_splitter(self.project(), id) {
+            let Some(plot) = self.comparison(split, Some(id)) else {
+                return body.child(
+                    small("Preview unavailable")
+                        .absolute(67., y + 5.)
+                        .color(rgb(MUTED)),
+                );
+            };
             let (key, title) = if plot.matches_input {
                 ("matches", "Matches input")
+            } else if plot.precision_loss {
+                ("precision-loss", "Precision loss")
             } else {
                 ("modified", "Modified sum")
             };
@@ -238,10 +245,7 @@ impl Workspace {
                         .key(format!("{key}-{id}"))
                         .absolute(91., y + 5.)
                         .color(color)
-                        .help(format!(
-                            "Synthetic comparison · maximum difference {:.4e}",
-                            plot.difference
-                        )),
+                        .help(comparison_help(&plot)),
                 )
                 .child(
                     comparison_plot("Sum", effect, &plot.sum, [w - 16., 40.], color, 1.)
@@ -286,5 +290,44 @@ impl Workspace {
                 );
         }
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diva_domain::EqBand;
+
+    #[test]
+    fn preview_cache_tracks_all_active_values_and_ignores_hidden_processors() {
+        let mut p = Project::new("Preview");
+        let mut split = diva_domain::Node::new(NodeKind::Splitter, "Split", 0., 0.);
+        let id = split.id;
+        let band = EqBand::default();
+        let gain = Target::Band(id, band.id, Param::Gain);
+        split.bands.push(band);
+        p.nodes.push(split);
+        let mut s = Workspace::for_project(p);
+        let initial = s.comparison(id, None).unwrap();
+        s.apply(Command::SetValue(Target::Node(id, Param::Feedback), 27.));
+        assert!(Rc::ptr_eq(&initial, &s.comparison(id, None).unwrap()));
+        s.apply(Command::SetValue(Target::Node(id, Param::HighShelf), 5.));
+        let shelf = s.comparison(id, None).unwrap();
+        s.apply(Command::SetValue(
+            Target::Node(id, Param::ShelfFrequency),
+            500.,
+        ));
+        let moved = s.comparison(id, None).unwrap();
+        assert_ne!(shelf.a, moved.a);
+        s.apply(Command::SetValue(gain, -6.));
+        let cut = s.comparison(id, None).unwrap();
+        assert_ne!(cut.a, moved.a);
+        assert!(cut.matches_input);
+        s.apply(Command::SetValue(Target::Node(id, Param::Effect), 2.));
+        let delay = s.comparison(id, None).unwrap();
+        s.apply(Command::SetValue(gain, 3.));
+        assert!(Rc::ptr_eq(&delay, &s.comparison(id, None).unwrap()));
+        s.apply(Command::SetValue(Target::Node(id, Param::Effect), 0.));
+        assert_ne!(s.comparison(id, None).unwrap().a, cut.a);
     }
 }

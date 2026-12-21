@@ -48,6 +48,12 @@ impl Player {
             self.jump(0);
         }
         self.follow_loop();
+        if !self.playing && self.preview.is_some() {
+            // An audition ramp was targeting the frozen cursor. Its endpoint
+            // now advances with the song for the remaining audio frames.
+            self.plan
+                .resume_gains(Window::running(self.cursor, self.since));
+        }
         self.playing = true;
     }
 

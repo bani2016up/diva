@@ -582,6 +582,102 @@ fn export_estimate_and_worker_share_the_same_duration_and_riff_limits() {
 }
 
 #[test]
+fn legacy_eq_reopens_with_its_curves_and_new_bands_export_to_float_wav() {
+    use Command::*;
+    let parent = tempdir().unwrap();
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let eq = Node::new(NodeKind::Splitter, "Filter", 0., 0.);
+    let id = eq.id;
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &eq, 0),
+        Connection::new(&eq, Port::A, project.master(), 0),
+    ]);
+    project.nodes.push(eq);
+    let mut session = Session::new(project).unwrap();
+    let old = Target::Node(id, Param::HighShelf);
+    session
+        .execute(Compound(vec![
+            AddCurve(old),
+            SetPoint(old, Time::new(1, 16), 6.),
+        ]))
+        .unwrap();
+    files
+        .save_as(session.project(), parent.path(), "Legacy")
+        .unwrap();
+    let root = files.root().unwrap();
+    let path = root.join("project.diva.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let filter = data["nodes"].as_array_mut().unwrap().last_mut().unwrap();
+    assert!(filter.get("bands").is_none());
+    filter["controls"]
+        .as_object_mut()
+        .unwrap()
+        .remove("shelfFrequency")
+        .unwrap();
+    fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
+    let (reopened, legacy) = ProjectFiles::open(root).unwrap();
+    assert_eq!(&legacy, session.project());
+    let mut session = Session::new(legacy).unwrap();
+    let (a, b) = (EqBand::default(), EqBand::default());
+    let gain = Target::Band(id, a.id, Param::Gain);
+    let other = Target::Band(id, b.id, Param::Gain);
+    session
+        .execute(Compound(vec![
+            AddBand(id, a.clone()),
+            AddBand(id, b.clone()),
+            SetValue(Target::Node(id, Param::ShelfFrequency), 750.),
+            SetValue(Target::Band(id, b.id, Param::Frequency), 4000.),
+            AddCurve(gain),
+            SetPoint(gain, Time::new(1, 64), 7.5),
+            AddCurve(other),
+            SetValue(other, -3.2),
+            MoveBand(id, a.id, 1),
+        ]))
+        .unwrap();
+    reopened.save(session.project()).unwrap();
+    let (files, project) = ProjectFiles::open(root).unwrap();
+    assert_eq!(&project, session.project());
+    let paths = files.check(&project).paths;
+    for rate in [44_100, 48_000] {
+        let options = ExportOptions {
+            rate,
+            format: WaveFormat::Float32,
+            end: Time::new(1, 16),
+            ..two_bars(&project)
+        };
+        let path = parent.path().join(format!("{rate}.wav"));
+        let report = files
+            .export(&project, &path, &options, ExportConsent::default(), |_| {
+                true
+            })
+            .unwrap();
+        assert!(report.peak > 0.);
+        let wav = fs::read(&path).unwrap();
+        let data = payload(&wav);
+        assert_eq!(data.len(), report.frames as usize * 8);
+        // Match the source sampler's internal 128-frame calls in the WAV writer.
+        for size in [128, 512] {
+            let mut offline =
+                diva_engine::Offline::new(&project, &paths, rate, options.start, options.end, 0.)
+                    .unwrap();
+            let mut rendered = vec![[0.; 2]; report.frames as usize];
+            for block in rendered.chunks_mut(size) {
+                assert_eq!(offline.read(block).unwrap(), block.len());
+            }
+            for (frame, &sample) in rendered.iter().flatten().zip(data.as_chunks::<4>().0) {
+                let exported = f32::from_le_bytes(sample);
+                assert_eq!(*frame, exported, "rate {rate} read size {size}");
+            }
+        }
+    }
+}
+
+#[test]
 fn master_meter_matches_final_wav_bytes_for_normalized_and_unnormalized_ranges() {
     let source = phrase();
     let dir = tempdir().unwrap();

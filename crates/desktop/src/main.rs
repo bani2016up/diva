@@ -32,6 +32,7 @@ struct Workspace {
     snap_to_nodes: bool,
     menu_handle: Option<rune::AppHandle<Workspace>>,
     comparisons: processors::Comparisons,
+    effect_pages: std::collections::BTreeMap<Id, diva_domain::Target>,
     status: diva_engine::AudioStatus,
     audio: Option<audio::Bridge>,
     preflight: audio::Preflight,
@@ -105,6 +106,7 @@ impl Workspace {
             snap_to_nodes: true,
             menu_handle: None,
             comparisons: Default::default(),
+            effect_pages: Default::default(),
             status: Default::default(),
             audio: None,
             preflight: Default::default(),
@@ -309,10 +311,14 @@ fn application_for(mut workspace: Workspace) -> App<Workspace> {
         .on_key_capture(shortcut)
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    if let Some(status) = diva_vst3::command() {
+        return status;
+    }
     let mut workspace = Workspace::startup();
     if !rune::is_headless() {
         workspace.initialize_output();
     }
     files::file_app(application_for(workspace)).run();
+    std::process::ExitCode::SUCCESS
 }

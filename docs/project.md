@@ -4,7 +4,7 @@ V1 lets a musician save a song manually, move its folder and deliver a stereo WA
 
 ## Identity and commands
 
-Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A node parameter uses `(node_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
+Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, EQ bands, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A fixed node parameter uses `(node_id, parameter_key)`. An EQ band parameter uses `(node_id, band_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
 
 | Edit | Identity and consequences |
 | --- | --- |
@@ -13,6 +13,8 @@ Use opaque, immutable, project-local IDs for nodes, connections, patterns, place
 | Make independent | Allocate a pattern ID and fresh note IDs. Retarget only the chosen placement. |
 | Delete placement | Remove that reference. Keep the catalog entry even at zero uses. |
 | Disconnect | Remove the connection, its controls and attached curves in the same command. Reconnecting creates a fresh connection at defaults. |
+| Add or move an EQ band | Assign a new ID on creation. Reordering keeps the same controls and curve targets. |
+| Delete an EQ band | Remove that band's controls, curves and overrides in one command. Undo restores the original band, order and all attached data. |
 | Delete node | Remove incident connections, owned controls and curves, group membership and any owned row with placements. Keep project patterns. Dissolve groups with fewer than two members. Master cannot be deleted. |
 | Change a patch | Prepare first. Retain the Instrument ID, routes and common controls. Reject incompatible bindings and list them before changing the project. |
 | Undo / redo | Restore the same IDs and references. Fresh edits never reuse retired IDs. |
@@ -55,7 +57,14 @@ The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. 
 | Assets | ID, type, project-relative path, byte length, SHA-256 checksum and patch IDs for SFZ resources |
 | Requirements | External kind, stable product ID, display name, vendor, required version and affected node IDs. Include state references where applicable. |
 
-Use an empty requirements list when all resources are local. Record only dependencies used by the project. Future plugin metadata can identify VST3 products and external libraries. V1 cannot load hosted plugins. Never package plugin binaries, licenses or machine-specific device paths.
+Use an empty requirements list when all resources are local. Record only dependencies used by the project.
+The [post-V1 VST3 adapter](vst3.md#state-and-editor-boundary) uses one requirement per instance in schema version 1.
+Set `kind` to `VST3`, `productId` to the stable nonzero class ID and `nodes` to the single owning node ID.
+Record the product name, vendor and version. The `state` string contains a versioned JSON object.
+It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.
+A missing `control_voltage` field defaults to false for an older bus record. The host rechecks the installed layout before activation.
+Preserve unresolved data unchanged. The V1 graph still blocks unresolved hosted requirements.
+Never package plugin binaries, activation data, external content libraries or machine-specific paths.
 
 **Import** copies the entire referenced SFZ tree, nested includes and sample files into Assets. Resolve paths from their definition context. Preserve or rewrite references so moving the root works. Validate the copied patch with the original library unavailable. Distinct banks with equal filenames must coexist. Reject missing or uncollectable files before activating a patch. Keep the previous patch and graph on failure.
 
@@ -64,6 +73,17 @@ Use an empty requirements list when all resources are local. Record only depende
 **Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
 
 For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+
+### Effect controls
+
+Schema version 1 keeps the existing node keys and numeric Splitter selector values.
+An EQ or Splitter node may store an ordered `bands` array. Each entry has a unique `id` and a `controls` map.
+Each band curve uses the `band` target with the owning node ID, band ID and parameter key in that order.
+A missing or empty array means no additional bands.
+
+Older nodes with `highShelf` and no `shelfFrequency` load with the original 5000 Hz setting.
+Their `lowCut`, `highShelf` and existing automation targets remain unchanged.
+The next manual save writes the frequency. Opening a project never rewrites its manifest.
 
 ### Standalone recordings
 

@@ -112,9 +112,9 @@ impl Callback {
             match &mut message {
                 Message::Graph(slot) => self.activate(slot),
                 Message::Score(next, edit) => {
-                    if *edit == Edit::Gain
-                        && matches!(self.rx.peek(), Ok(Message::Score(_, Edit::Gain)))
-                    {
+                    // Every score contains all controls. A superseded gain must never
+                    // start a ramp, even if the next score also changes other controls.
+                    if *edit == Edit::Gain && matches!(self.rx.peek(), Ok(Message::Score(..))) {
                         self.coalesced = self.coalesced.wrapping_add(1);
                     } else if let Some(graph) = &mut self.graph
                         && let Err(error) = graph.player.refresh(next)

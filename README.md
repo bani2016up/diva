@@ -31,6 +31,14 @@ Right-click empty canvas space or press **Shift+A** to [open the node library](d
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
 
+In an EQ node or a Splitter set to EQ, open **Main** beside the response plot.
+Choose **Page 2** for the shelf frequency or **Add high shelf band** for a separate Frequency and Gain.
+Right-click a dial or use **+ Parameter** to [automate a band](docs/workspace.md#effect-controls).
+Moving a band keeps its curves attached. If you move Gain several times between audio blocks, only the last edit takes effect.
+Live Gain changes and returns to automation take 5 ms.
+The [EQ tuning rules](docs/audio-engine.md#eq-shelf-frequencies) distinguish device playback from the 8 kHz Splitter preview.
+If the [Splitter preview](docs/workspace.md#splitter-and-blender) reports **Precision loss**, reduce the EQ boost and check the sum again.
+
 Drag the title or any edge to move a node. **Esc** cancels a drag.
 Click the frame to select a node without changing zoom. Double-click the title or use **Fit** to frame the node.
 Shift-click more headers and press **⌘Delete** to remove the selection. Master always stays. **⌘Z** restores the edit.
@@ -90,9 +98,19 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Keyboard focus, menu behavior and visual comparison | [Independent editor review](docs/verification/review-desktop.md) |
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
+| Fixed controls, EQ band automation, Splitter reconstruction and preview | [Effect parameter checks](docs/verification/engine.md#effect-parameters) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves and export | [Storage](docs/verification/storage.md) |
 | Playable ranges, mix and arrangement | [Library and example renders](docs/verification/library.md) |
+
+### Check the VST3 host
+
+The [macOS VST3 adapter](docs/vst3.md) can scan installed classes and process native test Instruments and Effects.
+Project playback and the Add node browser still use the existing built-ins and SFZ Instruments.
+
+Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
+The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.
+A scan reports malformed factory entries separately and keeps usable classes from the same bundle.
 
 ## Try the desktop mockup
 
