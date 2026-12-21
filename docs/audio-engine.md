@@ -105,8 +105,13 @@ Each EQ band has its own prepared stereo filter history. The effect node and Spl
 No parameter discovery, band allocation or disposal occurs inside the callback.
 
 The compiler also prepares band slots in ID order for live Gain changes. The filter chain keeps its signal order.
-Consecutive pending Volume, Send and band Gain edits reuse the schedule. The renderer activates only the latest score at the block boundary.
-This includes overrides and returns to automation. Releasing a pending override before activation leaves the original curve uninterrupted.
+At a fixed sample rate the desktop can reuse its schedule preflight result for edits limited to Volume, Send and band Gain.
+The controller still prepares a complete score, including routed MIDI, for every such edit.
+
+At a block boundary the renderer skips a pending gain edit if another score follows immediately.
+That score contains all controls, including simultaneous releases of Gain and other overrides.
+A pending override released this way leaves the original curve uninterrupted.
+The renderer preserves other score changes and keeps transport commands and graph replacements in order.
 
 When a band Gain edit or override release takes effect, a 5 ms linear amplitude ramp starts from the current level.
 The ramp uses rendered frames, so it advances during audition and keeps its remaining duration across tempo changes.

@@ -485,10 +485,15 @@ The test changes tempo after 80 ramp frames and checks for Rust heap activity du
 Other checks cover frozen audition, retargeting, reset, reordered band IDs and joining a moving curve at 44.1, 48 and 96 kHz.
 
 The [live EQ and Splitter tests](../../crates/engine/src/live_tests.rs) queue three consecutive band Gain edits, then repeat with overrides and a release.
-Each batch skips two pending scores and reuses the schedule. A simultaneous frequency or curve point edit prevents reuse.
+Each batch skips two pending scores. The desktop can reuse its preflight result for these edits at a fixed sample rate.
+A simultaneous frequency or curve point edit prevents that reuse. The controller still prepares each score and its MIDI routes.
+
 At 48 kHz, the test curve reaches 0, +9 and 0 dB at frames 16, 136 and 256.
 Applying a −3 dB override and releasing it between callbacks used to flatten the peak.
-Both channels now match the untouched offline render within 10⁻⁶ at every frame with identical block boundaries.
+The tests release Gain alone and together with a 301 Hz override on the flat main shelf's 5 kHz curve.
+Both channels match the untouched offline render within 10⁻⁶ at every frame with identical block boundaries.
+A note deletion immediately after a gain edit still releases the held note.
+Separate checks preserve frequency edits and prevent coalescing across Pause or a graph replacement.
 
 ## Preview and source audibility
 
