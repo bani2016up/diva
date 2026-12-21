@@ -1,4 +1,4 @@
-use super::{EffectValues, Splitter};
+use super::{EffectValues, RenderRate, Splitter};
 use crate::EngineError;
 use diva_domain::{Controls, Effect, EqBand, Id, NodeKind, Param, Port, Project, Target, Time};
 
@@ -123,9 +123,9 @@ impl SplitPreviewSettings {
 
     /// Only complete, finite traces can participate in the comparison.
     pub fn render(&self) -> Result<SplitPreview, EngineError> {
-        const RATE: u32 = 8000;
+        let rate = RenderRate::Preview.hz();
         const N: usize = 12000;
-        let mut fx = Splitter::new(RATE, self.bands.len());
+        let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len());
         let [gain_a, gain_b] = self.gains.map(|gain| gain as f32);
         let mut plot = SplitPreview {
             input: Vec::with_capacity(N),
@@ -138,7 +138,7 @@ impl SplitPreviewSettings {
             precision_loss: false,
         };
         for frame in 0..N {
-            let seconds = frame as f32 / RATE as f32;
+            let seconds = frame as f32 / rate as f32;
             let phase = std::f32::consts::TAU * 65.41 * seconds;
             let wave = phase.sin()
                 + 0.42 * (phase * 3.).sin()

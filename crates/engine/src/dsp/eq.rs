@@ -1,4 +1,4 @@
-use super::{EffectValues, Frame};
+use super::{EffectValues, Frame, RenderRate};
 use diva_domain::Param;
 use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2, TAU};
 
@@ -34,9 +34,9 @@ impl Biquad {
 }
 
 // The bilinear transform uses k = tan(pi * hz / rate). Reuse sin and cos
-// from the existing shelf coefficients, including the preview's rate limit.
+// from the existing shelf coefficients.
 fn shelf_tuning(rate: f64, hz: f64) -> (f64, f64, f64) {
-    let (s, c) = (TAU * hz.min(rate * 0.25) / rate).sin_cos();
+    let (s, c) = (TAU * hz / rate).sin_cos();
     (s, c, s / (1. + c))
 }
 
@@ -98,6 +98,8 @@ impl Shelf {
 pub(super) struct Eq {
     rate: f64,
     reference_warp: f64,
+    main_scale: f64,
+    max_hz: f64,
     cut: Biquad,
     // The main shelf always occupies the first slot, followed by the ordered bands.
     shelves: Box<[Shelf]>,
@@ -105,11 +107,26 @@ pub(super) struct Eq {
 }
 
 impl Eq {
-    pub fn new(rate: u32, bands: usize) -> Self {
-        let rate = f64::from(rate);
+    pub fn new(output: RenderRate, bands: usize) -> Self {
+        let rate = f64::from(output.hz());
+        let spec = Param::ShelfFrequency.spec();
+        let reference_hz = spec.default.min(rate * 0.25);
+        let (main_scale, max_hz) = match output {
+            RenderRate::Preview => (1., rate * 0.25),
+            RenderRate::Audio(_) => {
+                // Below 20 kHz, preserve both 20 Hz and the old main shelf's
+                // quarter-rate tuning at its 5 kHz default. Use one continuous
+                // mapping for the dial and its curve. Extra bands use actual Hz.
+                let scale = (reference_hz - spec.min) / (spec.default - spec.min);
+                // Keep the bilinear transform away from its pole at Nyquist.
+                (scale, (rate - 1.) * 0.5)
+            }
+        };
         Self {
             rate,
-            reference_warp: shelf_tuning(rate, Param::ShelfFrequency.spec().default).2,
+            reference_warp: shelf_tuning(rate, reference_hz).2,
+            main_scale,
+            max_hz,
             cut: Biquad::default(),
             shelves: (0..=bands).map(|_| Shelf::default()).collect(),
             previous_cut: f64::NAN,
@@ -132,11 +149,16 @@ impl Eq {
             self.cut
                 .set([k, -2. * k, k], [1. + alpha, -2. * c, 1. - alpha]);
         }
+        let mut hz = controls.value(Param::ShelfFrequency);
+        if self.main_scale != 1. {
+            const DEFAULT: f64 = Param::ShelfFrequency.spec().default;
+            hz = self.rate * 0.25 + (hz - DEFAULT) * self.main_scale;
+        }
         let mut output = self.shelves[0].process(
             self.cut.process(frame),
             self.rate,
             self.reference_warp,
-            controls.value(Param::ShelfFrequency),
+            hz.min(self.max_hz),
             controls.value(Param::HighShelf),
         );
         for (i, band) in self.shelves[1..].iter_mut().enumerate() {
@@ -144,7 +166,7 @@ impl Eq {
                 output,
                 self.rate,
                 self.reference_warp,
-                controls.band(i, Param::Frequency),
+                controls.band(i, Param::Frequency).min(self.max_hz),
                 controls.band(i, Param::Gain),
             );
         }

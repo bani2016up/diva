@@ -45,6 +45,22 @@ pub(crate) trait EffectValues: Copy {
     fn band(self, index: usize, key: Param) -> f64;
 }
 
+// A real output can run at the same sample rate as the synthetic comparison.
+#[derive(Clone, Copy)]
+enum RenderRate {
+    Audio(u32),
+    Preview,
+}
+
+impl RenderRate {
+    fn hz(self) -> u32 {
+        match self {
+            Self::Audio(rate) => rate,
+            Self::Preview => 8000,
+        }
+    }
+}
+
 enum Processor {
     Eq(eq::Eq),
     Delay(DelayLine<Frame>),
@@ -65,9 +81,14 @@ pub(crate) struct EffectUnit {
 
 impl EffectUnit {
     pub fn new(effect: Effect, rate: u32, bands: usize) -> Self {
+        Self::prepare(effect, RenderRate::Audio(rate), bands)
+    }
+
+    fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
+        let rate = output.hz();
         let time_constant = |seconds: f32| 1. - (-1. / (rate as f32 * seconds)).exp();
         let processor = match effect {
-            Effect::Eq => Processor::Eq(eq::Eq::new(rate, bands)),
+            Effect::Eq => Processor::Eq(eq::Eq::new(output, bands)),
             Effect::Reverb => Processor::Reverb(Box::new(reverb::Room::new(rate))),
             Effect::Delay => Processor::Delay(DelayLine::new(rate as usize)),
             Effect::Compressor => Processor::Compressor {
@@ -163,7 +184,11 @@ pub(crate) struct Splitter {
 
 impl Splitter {
     pub fn new(rate: u32, bands: usize) -> Self {
-        let effects = Effect::ALL.map(|kind| EffectUnit::new(kind, rate, bands));
+        Self::prepare(RenderRate::Audio(rate), bands)
+    }
+
+    fn prepare(output: RenderRate, bands: usize) -> Self {
+        let effects = Effect::ALL.map(|kind| EffectUnit::prepare(kind, output, bands));
         let latency = effects
             .iter()
             .map(EffectUnit::latency)

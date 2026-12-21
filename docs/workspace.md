@@ -361,7 +361,7 @@ The preview measures its synthetic note. Results for other material can differ.
 If a trace exceeds the display range, the native editor hides that comparison and shows **Preview unavailable**.
 Reduce the gain or bypass the effect to restore the preview.
 
-The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz at this rate. See the [signal model](signal-model.md#splitter) for the calculation.
+The preview uses a 1.5-second synthetic mono note sampled at 8 kHz. These settings apply only to the Splitter comparison plot. The native plot limits shelf frequencies to 2 kHz. [Playback and export](audio-engine.md#eq-shelf-frequencies) use the output sample rate. See the [signal model](signal-model.md#splitter) for the calculation.
 
 ## Desktop mockup
 

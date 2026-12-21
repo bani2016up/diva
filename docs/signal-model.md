@@ -201,6 +201,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
 EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate linearly before display rounding.
+The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
 
 ```text
 EQ or Splitter

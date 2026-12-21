@@ -147,6 +147,12 @@ The 16-band preview measured peak errors of 5.82 × 10⁻¹¹ for the reference 
 With 17 bands, both checks fail. At 86 bands, the branches remain finite until +12 dB sends overflow, even with equal gains.
 At 100 bands, the branches themselves overflow. These cases test the computation without setting a limit on band count.
 
+The device-rate tests use a deterministic stereo step in a prepared render plan.
+At 32 kHz, 8, 9 and 10 kHz settings give distinct responses for the main shelf and an additional band.
+Both EQ and Splitter follow the same automated sweep. A separate 8 kHz playback test distinguishes 2 and 3 kHz settings.
+The synthetic preview retains its 2 kHz ceiling. Four reference samples verify legacy tuning at 8, 16 and 32 kHz.
+Alternating the frequency limits every frame produces finite samples at 8, 16 and 20 kHz.
+
 The frequency automation fixture drives the main shelf and an additional band separately with the same 440 Hz sample.
 At 48 kHz, the frequency jumps from 20 Hz to 5 kHz for one frame every 480 frames.
 After two and forty pulses, the +3 dB shelf boosts the peak by less than a factor of two.

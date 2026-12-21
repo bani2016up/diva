@@ -740,29 +740,42 @@ fn effect_samples_are_block_independent_with_an_identical_input() {
     }
 }
 
-fn check_rapid_shelf_tuning(repeated: bool) {
+fn shelf_project(kind: NodeKind, band: bool, hz: f64, db: f64) -> (Project, Id, Target) {
     let (mut project, _, instrument) = reference();
-    let dir = tempfile::tempdir().unwrap();
-    let path = collected(&mut project, instrument, dir.path());
-    let paths = PatchPaths::from([(instrument, path)]);
-    let mut fx = Node::new(NodeKind::Effect(Effect::Eq), "Shelves", 0., 0.);
-    let target = if repeated {
+    let mut fx = Node::new(kind, "Shelves", 0., 0.);
+    let target = if band {
         fx.controls.insert(Param::HighShelf, 0.);
         let mut band = EqBand::default();
-        band.controls.insert(Param::Frequency, 5000.);
-        band.controls.insert(Param::Gain, 3.);
+        band.controls.insert(Param::Frequency, hz);
+        band.controls.insert(Param::Gain, db);
         let target = Target::Band(fx.id, band.id, Param::Frequency);
         fx.bands.push(band);
         target
     } else {
+        fx.controls.insert(Param::ShelfFrequency, hz);
+        fx.controls.insert(Param::HighShelf, db);
         Target::Node(fx.id, Param::ShelfFrequency)
+    };
+    let port = if kind == NodeKind::Splitter {
+        Port::A
+    } else {
+        Port::Out
     };
     project.connections.pop();
     project.connections.extend([
         Connection::new(project.node(instrument).unwrap(), Port::Out, &fx, 0),
-        Connection::new(&fx, Port::Out, project.master(), 0),
+        Connection::new(&fx, port, project.master(), 0),
     ]);
     project.nodes.push(fx);
+    (project, instrument, target)
+}
+
+fn check_rapid_shelf_tuning(repeated: bool) {
+    let (mut project, instrument, target) =
+        shelf_project(NodeKind::Effect(Effect::Eq), repeated, 5000., 3.);
+    let dir = tempfile::tempdir().unwrap();
+    let path = collected(&mut project, instrument, dir.path());
+    let paths = PatchPaths::from([(instrument, path)]);
     // One 5 kHz sample every 10 ms. The shelf otherwise stays at 20 Hz.
     let points: Vec<_> = (0..40)
         .flat_map(|i| {
@@ -799,4 +812,102 @@ fn rapid_shelf_frequency_automation_stays_bounded() {
 #[test]
 fn rapid_band_frequency_automation_stays_bounded() {
     check_rapid_shelf_tuning(true);
+}
+
+fn shelf_response(project: &Project, rate: u32) -> [f32; 16] {
+    let mut graph = Plan::with_factory(project, rate, None, |_| {
+        Ok(Some(Box::<TestVoice>::default()))
+    })
+    .unwrap();
+    let mut out = [[0.; 2]; 16];
+    graph
+        .process(Window::running(0, 0), &mut out, &mut ())
+        .unwrap();
+    out.map(|frame| frame[0])
+}
+
+#[test]
+fn device_at_32_khz_resolves_manual_and_automated_shelves_up_to_10_khz() {
+    for kind in [NodeKind::Effect(Effect::Eq), NodeKind::Splitter] {
+        for band in [false, true] {
+            let [low, middle, high] = [8000., 9000., 10000.].map(|hz| {
+                let (project, _, _) = shelf_project(kind, band, hz, 9.);
+                shelf_response(&project, 32_000)
+            });
+            assert!(low[0] > middle[0] && middle[0] > high[0]);
+            let (mut project, _, target) = shelf_project(kind, band, 10000., 9.);
+            automation(
+                &mut project,
+                target,
+                &[(Time::ZERO, 8000.), (Time::new(8, 64_000), 10000.)],
+            );
+            let sweep = shelf_response(&project, 32_000);
+            assert_eq!(sweep[0], low[0]);
+            assert_ne!(sweep[1], low[1]);
+            assert!(sweep.into_iter().all(f32::is_finite));
+        }
+    }
+}
+
+#[test]
+fn synthetic_shelf_limit_is_separate_from_device_tuning_even_at_8_khz() {
+    for band in [false, true] {
+        let [low, high, maximum] = [2000., 3000., 10000.].map(|hz| {
+            let (project, _, target) = shelf_project(NodeKind::Splitter, band, hz, 9.);
+            let plot = crate::splitter_preview(&project, target.owner(), None, Time::ZERO).unwrap();
+            (plot.a, shelf_response(&project, 8000))
+        });
+        assert!(low.0 == high.0 && low.0 == maximum.0);
+        assert_ne!(low.1, high.1);
+        assert!(maximum.1.into_iter().all(f32::is_finite));
+    }
+}
+
+#[test]
+fn legacy_shelf_samples_and_continuous_tuning_survive_low_device_rates() {
+    let kind = NodeKind::Effect(Effect::Eq);
+    let (project, _, _) = shelf_project(kind, false, 5000., 9.);
+    let mut legacy = serde_json::to_value(project).unwrap();
+    legacy["nodes"][3]["controls"]
+        .as_object_mut()
+        .unwrap()
+        .remove("shelfFrequency");
+    let project: Project = serde_json::from_value(legacy).unwrap();
+    // Captured before separating the preview and device tuning limits.
+    for (rate, expected) in [
+        (8000, [1.6005063, 0.48440903, 0.72110844, 0.7367022]),
+        (16000, [1.6391882, 0.5743093, 0.8419703, 0.89506054]),
+        (32000, [1.9859686, 0.8994805, 0.69824487, 0.81628036]),
+    ] {
+        let samples = shelf_response(&project, rate);
+        for (sample, reference) in samples.iter().zip(expected) {
+            assert!((sample - reference).abs() < 1e-6);
+        }
+        let [below, above] = [4999., 5001.].map(|hz| {
+            let (edited, _, _) = shelf_project(kind, false, hz, 9.);
+            shelf_response(&edited, rate)[0]
+        });
+        assert!(below > samples[0] && samples[0] > above && below - above < 0.001);
+    }
+}
+
+#[test]
+fn shelf_automation_near_nyquist_stays_finite_at_low_device_rates() {
+    for rate in [8000, 16000, 20000] {
+        let points: Vec<_> = (0..16)
+            .map(|i| {
+                let hz = if i % 2 == 0 { 10000. } else { 20. };
+                (Time::new(i, i64::from(rate) * 2), hz)
+            })
+            .collect();
+        for band in [false, true] {
+            let (mut project, _, target) = shelf_project(NodeKind::Splitter, band, 5000., 9.);
+            automation(&mut project, target, &points);
+            assert!(
+                shelf_response(&project, rate)
+                    .iter()
+                    .all(|v| v.is_finite() && v.abs() < 8.)
+            );
+        }
+    }
 }

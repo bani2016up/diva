@@ -87,6 +87,23 @@ The double-precision reference computes B from the input and A before applying t
 A match requires maximum absolute errors below 10⁻⁶ for the plotted samples and 10⁻¹⁰ for the reference.
 A nonfinite sample returns `EngineError::NonFinitePreview`. The editor caches that result until the settings change.
 
+### EQ shelf frequencies
+
+Manual controls and automation share the same tuning. On a 32 kHz output both the main shelf and added bands cover 20 Hz to 10 kHz.
+The renderer prepares the following limits separately for playback, export and the synthetic Splitter preview.
+
+| Output | Main shelf | Additional bands |
+| --- | --- | --- |
+| Device at 20 kHz or higher, or WAV export | Requested frequency | Requested frequency |
+| Device below 20 kHz | Linear scale preserving 20 Hz and the original default tuning | Requested frequency |
+| Synthetic preview at 8 kHz | Up to 2 kHz | Up to 2 kHz |
+
+Device and export shelves stay at least 0.5 Hz below Nyquist to keep the bilinear frequency transform finite.
+At rates below 20 kHz, the main shelf maps its 5 kHz default to one quarter of the sample rate.
+For example, the default sounds at 4 kHz on a 16 kHz device.
+The same linear scale extends above the default, so crossing 5 kHz introduces no jump.
+The stored controls and curve points keep their original values.
+
 ## From connections to a render plan
 
 The compiler runs outside the audio callback. It checks port types and connection counts, finds the paths feeding Master, then orders each operation after its inputs. Reject cycles and keep the last valid plan.
