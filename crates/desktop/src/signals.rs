@@ -2,6 +2,7 @@
 
 mod display;
 mod inspector;
+pub(crate) mod master;
 
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Id, Param, Target};
@@ -233,7 +234,12 @@ impl Workspace {
             .child(
                 spectrum(reading, w - 16., 76., color, false)
                     .absolute(8., 34.)
-                    .help("Log frequency in Hz · magnitude in dBFS"),
+                    .key("open-master-meter")
+                    .role("button")
+                    .label("Master meters")
+                    .help("Log frequency in Hz · magnitude in dBFS · Click for Master meters")
+                    .cursor(rune::Cursor::Pointer)
+                    .on_press(Self::toggle_meter),
             )
             .child(
                 self.clip_latch("master-clip", reading)

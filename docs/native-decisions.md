@@ -42,7 +42,7 @@ flowchart LR
     B -->|"Live instance"| L["Playback renderer"]
     B -->|"Isolated instance"| O["Offline renderer"]
     L --> D["CPAL · Core Audio"]
-    L -->|"Peaks and clip latches"| U
+    L -->|"Master measurement, peaks and clip latches"| U
     L -->|"Bounded observations"| A["Analysis worker"]
     A -->|"Spectra and waveforms"| U
     O --> W["Stereo WAV writer"]
@@ -79,6 +79,7 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Undo and Locate then work independently of the original project folder.
 - **Export.** The worker streams stereo frames in blocks. With normalization, one temporary floating-point render feeds both peak measurement and encoding.
   This preserves the first pass's randomly selected takes. Both consent and cancellation happen before publishing a final file.
+  A separate [measurement](verification/master-meter.md) reads final encoder bytes, including saturation or quantization.
 - **Repeated hits.** Each sfizz instance owns its take selection and modulation state. A repeated hit can play a different recorded take.
   Running a simultaneous export cannot advance the other instance's sequence. [Independent renders](verification/engine.md#native-random-take-isolation) reproduced the original race and verified the correction.
 

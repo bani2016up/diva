@@ -14,6 +14,9 @@ pub(crate) struct Player {
     pub since: u64,
     pub playing: bool,
     preview: Option<Preview>,
+    /// Audition and playback share instruments and nonlinear effect state.
+    /// Ignore the contaminated pass until that state is reset.
+    pub programme_held: bool,
 }
 
 impl Player {
@@ -24,6 +27,7 @@ impl Player {
             since: 0,
             playing: false,
             preview: None,
+            programme_held: false,
         }
     }
 
@@ -45,6 +49,9 @@ impl Player {
         }
         self.follow_loop();
         if !self.playing && self.preview.is_some() {
+            // Release can arrive in the same batch, but processors may
+            // still contain this preview when playback resumes.
+            self.programme_held = true;
             // An audition ramp was targeting the frozen cursor. Its endpoint
             // now advances with the song for the remaining audio frames.
             self.plan
@@ -78,6 +85,7 @@ impl Player {
         self.plan.release();
         self.plan.reset();
         self.preview = None;
+        self.programme_held = false;
         self.cursor = frame;
         self.since = frame;
     }
@@ -150,10 +158,15 @@ impl Player {
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
             {
                 let attack = op.controls.at(Param::Attack, self.cursor) as f32;
-                op.part
+                if !op
+                    .part
                     .as_mut()
                     .unwrap()
-                    .preview(synth.as_mut(), pitch, scaled, attack);
+                    .preview(synth.as_mut(), pitch, scaled, attack)
+                {
+                    continue;
+                }
+                self.programme_held |= self.playing;
                 self.preview = Some(Preview {
                     source: id,
                     remaining: (u64::from(self.plan.score.rate) * 380 + 500) / 1000,
@@ -216,6 +229,9 @@ impl Player {
                 self.pause();
                 out.fill([0.; 2]);
                 return Err(fault);
+            }
+            if self.playing && !self.programme_held {
+                observer.programme(&out[offset..offset + size]);
             }
             if self.playing
                 && let Some(click) = &self.plan.score.click

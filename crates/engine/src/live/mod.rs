@@ -52,6 +52,8 @@ pub struct AudioStatus {
     pub device: Option<DeviceInfo>,
     pub error: Option<String>,
     pub master: MeterReading,
+    pub programme: crate::MasterReading,
+    pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
     pub voices: BTreeMap<Id, u32>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
@@ -70,6 +72,7 @@ pub(crate) enum Action {
     Release,
     Analysis(Analysis),
     ResetClip,
+    ResetMeter,
 }
 
 struct Graph {
@@ -91,6 +94,7 @@ const CLEAR: u8 = 4;
 #[derive(Default)]
 struct Progress {
     position: AtomicU64,
+    meter_resets: AtomicU64,
     playing: AtomicBool,
     epoch: AtomicU64,
     skipped: AtomicU64,

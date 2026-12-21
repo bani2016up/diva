@@ -54,6 +54,28 @@ impl WaveFormat {
         Ok(bytes)
     }
 
+    /// Inspect the bytes delivered by the encoder, without another pass over the file.
+    pub(crate) fn meter(self, bytes: &[u8], meter: &mut diva_engine::MasterMeter) {
+        let size = self.frame_bytes() as usize / 2;
+        let sample = |s: &[u8]| match self {
+            Self::Float32 => f32::from_le_bytes([s[0], s[1], s[2], s[3]]),
+            Self::Pcm16 => f32::from(i16::from_le_bytes([s[0], s[1]])) / 32768.,
+            Self::Pcm24 => {
+                i32::from_le_bytes([s[0], s[1], s[2], if s[2] & 0x80 == 0 { 0 } else { 255 }])
+                    as f32
+                    / 8_388_608.
+            }
+        };
+        let mut frames = [[0.; 2]; 256];
+        for chunk in bytes.chunks(2 * size * frames.len()) {
+            let count = chunk.len() / (2 * size);
+            for (dst, s) in frames.iter_mut().zip(chunk.chunks_exact(2 * size)) {
+                *dst = [sample(s), sample(&s[size..])];
+            }
+            meter.push(&frames[..count]);
+        }
+    }
+
     pub(crate) fn write(
         self,
         file: &mut impl Write,

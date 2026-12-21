@@ -27,6 +27,8 @@ pub(crate) struct Controller {
     progress: Arc<Progress>,
     reader: SpectrumReader,
     current: Option<Revision>,
+    requested_resets: u64,
+    clearing_meter: bool,
     rate: u32,
 }
 
@@ -46,6 +48,8 @@ impl Controller {
                 progress,
                 reader,
                 current: None,
+                requested_resets: 0,
+                clearing_meter: false,
                 rate,
             },
             callback,
@@ -74,7 +78,10 @@ impl Controller {
 
     pub fn action(&mut self, action: Action) {
         // An overflow is reported in the next status, including for infallible UI actions.
-        let _ = self.send(Message::Transport(action));
+        if self.send(Message::Transport(action)).is_ok() && matches!(action, Action::ResetMeter) {
+            self.requested_resets = self.requested_resets.wrapping_add(1);
+            self.clearing_meter = true;
+        }
     }
 
     pub fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<Edit, EngineError> {
@@ -160,8 +167,28 @@ impl Controller {
         status.signals.clear();
         status.midi.clear();
         status.voices.clear();
-        let Some(current) = &self.current else { return };
+        let Some(current) = &self.current else {
+            status.programme = crate::MasterReading::default();
+            status.programme_held = false;
+            return;
+        };
         let levels = &current.levels;
+        // A control poll can run before the first callback after Reset, or during
+        // publication. Never show a pre-reset reading while waiting for either.
+        if self.clearing_meter {
+            status.programme = crate::MasterReading::default();
+        }
+        if (!self.clearing_meter
+            || progress
+                .meter_resets
+                .load(std::sync::atomic::Ordering::Acquire)
+                == self.requested_resets)
+            && let Some((meter, held)) = levels.programme()
+        {
+            self.clearing_meter = false;
+            status.programme = meter;
+            status.programme_held = held;
+        }
         status.master = levels.master();
         status
             .signals

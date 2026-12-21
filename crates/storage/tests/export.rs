@@ -854,6 +854,64 @@ fn extending_a_shared_pattern_preserves_independent_lengths_on_disk_and_in_wav()
 }
 
 #[test]
+fn master_meter_matches_final_wav_bytes_for_normalized_and_unnormalized_ranges() {
+    let source = phrase();
+    let dir = tempdir().unwrap();
+    for (i, (rate, format, normalize)) in [
+        (48000, WaveFormat::Pcm24, true),
+        (44100, WaveFormat::Pcm16, true),
+        (48000, WaveFormat::Float32, true),
+        (44100, WaveFormat::Pcm16, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = dir.path().join(format!("master-{i}.wav"));
+        let options = ExportOptions {
+            rate,
+            format,
+            normalize,
+            start: Time::bars(2),
+            end: Time::bars(3),
+            tail_seconds: 0.5,
+        };
+        let report = source
+            .files
+            .export(
+                &source.project,
+                &path,
+                &options,
+                ExportConsent::default(),
+                |_| true,
+            )
+            .unwrap();
+        let data = fs::read(path).unwrap();
+        let mut meter = diva_engine::MasterMeter::new(rate);
+        let width = (word(&data, 34) / 8) as usize;
+        let decode = |s: &[u8]| match format {
+            WaveFormat::Pcm16 => i16::from_le_bytes(s.try_into().unwrap()) as f32 / 32768.,
+            WaveFormat::Pcm24 => i32::from_le_bytes([0, s[0], s[1], s[2]]) as f32 / 2147483648.,
+            WaveFormat::Float32 => f32::from_le_bytes(s.try_into().unwrap()),
+        };
+        let frames: Vec<_> = payload(&data)
+            .chunks_exact(2 * width)
+            .map(|pair| [decode(&pair[..width]), decode(&pair[width..])])
+            .collect();
+        meter.push(&frames);
+        let measured = meter.finish();
+        assert_eq!(measured.frames, report.frames);
+        assert!(measured.integrated.is_some());
+        assert_eq!(report.integrated_lufs, measured.integrated);
+        assert_eq!(report.true_peak_db, measured.true_peak_db);
+        assert_eq!(report.sample_peak_db, measured.sample_peak_db);
+        if normalize {
+            assert!((report.sample_peak_db[0] + 1.).abs() < 0.001);
+            assert!((20. * report.peak.log10() - report.sample_peak_db[0]).abs() > 0.5);
+        }
+    }
+}
+
+#[test]
 fn autosave_snapshots_are_protected_from_explicit_wav_replacement() {
     let Phrase {
         mut files,

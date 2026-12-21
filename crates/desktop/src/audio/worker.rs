@@ -57,6 +57,7 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                 Request::Stop => engine.stop(),
                 Request::Seek(at) => engine.seek(at),
                 Request::ResetClip => engine.reset_clip(),
+                Request::ResetMeter => engine.reset_meter(),
                 Request::Audition(id, pitch, velocity) => engine.audition(id, pitch, velocity),
                 Request::Release => engine.release(),
                 Request::ListDevices => {
