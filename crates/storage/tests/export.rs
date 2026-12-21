@@ -789,3 +789,65 @@ fn vertical_jump_reopens_and_starts_a_partial_wav_on_the_outgoing_value() {
     assert!(payload(&constant).iter().any(|b| *b != 0));
     assert!(payload(&jumped) == payload(&constant));
 }
+
+#[test]
+fn extending_a_shared_pattern_preserves_independent_lengths_on_disk_and_in_wav() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    project.length = Time::bars(8);
+    project.patterns[0].length = Time::bars(2);
+    project.placements[1].start = Time::bars(4);
+    for clip in &mut project.placements {
+        clip.duration = Time::bars(2);
+    }
+    let first = project.placements[0].id;
+    let pattern = project.patterns[0].id;
+    let mut s = Session::new(project).unwrap();
+    s.execute(Command::Trim(first, Time::ZERO, Time::bars(4)))
+        .unwrap();
+    s.execute(Command::AddNote(
+        pattern,
+        Note::new(60, Time::bars(2), Time::new(1, 8), 127),
+    ))
+    .unwrap();
+    let parent = tempdir().unwrap();
+    files
+        .save_as(s.project(), parent.path(), "Extended")
+        .unwrap();
+    let (files, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(&project, s.project());
+    assert_eq!(project.placements[0].duration, Time::bars(4));
+    assert_eq!(project.placements[1].duration, Time::bars(2));
+
+    let target = parent.path().join("Extended.wav");
+    let options = ExportOptions {
+        format: WaveFormat::Float32,
+        ..ExportOptions::defaults(&project, &[])
+    };
+    files
+        .export(
+            &project,
+            &target,
+            &options,
+            ExportConsent::default(),
+            |_| true,
+        )
+        .unwrap();
+    let data = fs::read(target).unwrap();
+    let audio = payload(&data);
+    for (bar, audible) in [(0, true), (2, true), (4, true), (6, false)] {
+        let start = bar * 96_000 * 8;
+        assert_eq!(
+            audio[start..start + 8_000]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|bytes| f32::from_le_bytes(*bytes).abs() > 0.001),
+            audible,
+            "bar index {bar}"
+        );
+    }
+}
