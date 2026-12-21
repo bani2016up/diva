@@ -136,3 +136,8 @@ A separate output check found that the bank probe labeled every curated sound as
 `cargo run --offline -p diva-engine --example bank_probe -- assets/sounds/*/patch.sfz` passed on all 27 curated banks.
 Summed preparation time in two local runs changed from 23.81 s in plain debug to 3.49 s with optimized decoder and engine profiles.
 The curated Glass Keys covered 60–93 and Studio Kit covered 48–71, both contiguous. These replace the source ranges in the table for desktop use.
+
+A follow-up review found that an intact data chunk still passed with invalid PCM metadata.
+`rejects_broken_wav_format_rate_width_and_alignment` returned a one-region patch before the correction.
+The loader now checks sample format, rate, byte rate, sample width and frame alignment.
+All three sampler integrity tests, all three corresponding storage checks and the 27-bank input probe passed.

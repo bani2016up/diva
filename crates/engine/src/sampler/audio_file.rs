@@ -56,14 +56,11 @@ fn wave(file: File) -> io::Result<u16> {
             return Err(invalid());
         }
         match &chunk[..4] {
-            b"fmt " if len >= 16 => {
-                let mut fmt = [0; 16];
-                reader.read_exact(&mut fmt)?;
-                let channels = u16::from_le_bytes([fmt[2], fmt[3]]);
-                let block = u16::from_le_bytes([fmt[12], fmt[13]]);
-                format = Some((channels, block));
+            b"fmt " if format.is_none() && len >= 16 => {
+                format = Some(wave_format(&mut reader, len)?)
             }
-            b"data" => data_len = len,
+            b"data" if format.is_some() && data_len == 0 && len > 0 => data_len = len,
+            b"fmt " | b"data" => return Err(invalid()),
             _ => (),
         }
         reader.seek(SeekFrom::Start(next + len % 2))?;
@@ -73,4 +70,45 @@ fn wave(file: File) -> io::Result<u16> {
         return Err(invalid());
     }
     Ok(channels)
+}
+
+fn wave_format(reader: &mut impl Read, len: u64) -> io::Result<(u16, u16)> {
+    let mut fmt = [0; 16];
+    reader.read_exact(&mut fmt)?;
+    let word = |i: usize| u16::from_le_bytes([fmt[i], fmt[i + 1]]);
+    let mut encoding = word(0);
+    let channels = word(2);
+    let rate = u32::from_le_bytes(fmt[4..8].try_into().unwrap());
+    let bytes_per_second = u32::from_le_bytes(fmt[8..12].try_into().unwrap());
+    let block = word(12);
+    let bits = word(14);
+    if encoding == 0xfffe {
+        // WAVEFORMATEXTENSIBLE encodes the PCM or float subtype in a GUID.
+        if len < 40 {
+            return Err(invalid());
+        }
+        let mut extension = [0; 24];
+        reader.read_exact(&mut extension)?;
+        let used = u16::from_le_bytes([extension[2], extension[3]]);
+        if extension[..2] != [22, 0]
+            || used > bits
+            || extension[10..] != [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
+        {
+            return Err(invalid());
+        }
+        encoding = u16::from_le_bytes([extension[8], extension[9]]);
+    }
+    let supported = matches!(
+        (encoding, bits),
+        (1, 8 | 16 | 24 | 32) | (3, 32 | 64) | (6 | 7, 8)
+    );
+    if !supported
+        || !(1..=2).contains(&channels)
+        || rate == 0
+        || block != channels * (bits / 8)
+        || rate.checked_mul(u32::from(block)) != Some(bytes_per_second)
+    {
+        return Err(invalid());
+    }
+    Ok((channels, block))
 }

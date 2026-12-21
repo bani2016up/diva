@@ -33,3 +33,24 @@ fn rejects_truncated_flac_even_with_complete_metadata() {
     let flac = fs::read(root.join("C3_s2_02.flac")).unwrap();
     rejected("truncated.flac", &flac[..flac.len() - 128]);
 }
+
+#[test]
+fn rejects_broken_wav_format_rate_width_and_alignment() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let original = fs::read(path).unwrap();
+    for (name, offset, len) in [
+        ("encoding.wav", 20, 2),
+        ("rate.wav", 24, 4),
+        ("byte-rate.wav", 28, 4),
+        ("alignment.wav", 32, 2),
+        ("width.wav", 34, 2),
+    ] {
+        let mut bytes = original.clone();
+        bytes[offset..offset + len].fill(0);
+        rejected(name, &bytes);
+    }
+    let mut broken = original;
+    broken[32..34].copy_from_slice(&2_u16.to_le_bytes());
+    rejected("bad-frame-width.wav", &broken);
+}
