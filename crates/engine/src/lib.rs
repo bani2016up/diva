@@ -1,5 +1,7 @@
 //! Diva's device-independent audio renderer and macOS output adapter.
 mod clock;
+mod dsp;
+pub use dsp::{SplitPreview, splitter_preview};
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
@@ -32,6 +34,8 @@ pub enum EngineError {
     Sampler(String),
 }
 
+#[cfg(test)]
+mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]

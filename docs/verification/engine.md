@@ -110,3 +110,17 @@ Further tests cover half-frame rounding, one-frame minimum gates, 7/8, fractiona
 MIDI tests cover transitive same-pitch intersections, touching intervals, stable wire order, mute/solo and Arpeggiator direction/bypass.
 Plans reject over 4,096 elementary transitions in a 128-frame window per MIDI feed.
 A 3,000-note sparse track passes. A 3,000-note burst fails preparation.
+
+## D9, D11 and D15 processors
+
+`cargo test --offline -p diva-engine --lib dsp_tests` first reported unresolved DSP and Splitter preview modules.
+Eight tests now cover mono pan, stereo balance, EQ bands, linked compression, saturator mix, stereo reverb decay and delay cancellation.
+They include a two-stage Splitter chain, bypass, reset on selection, a simulated 240-frame lookahead and a 1,920-frame intentional echo.
+The 8 kHz, 1.5-second synthetic display compares Blender's direct sends in double precision at the documented 10⁻¹⁰ threshold.
+Live and offline signals use stereo 32-bit floating-point frames.
+
+Diva's five processors have zero technical latency. The low cut is a second-order Butterworth filter with a 5 kHz high shelf at delivery rates.
+The compressor links stereo peaks with 2 ms attack and 80 ms recovery. Saturator applies a parallel hyperbolic tangent waveshaper.
+Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
+Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
+The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.

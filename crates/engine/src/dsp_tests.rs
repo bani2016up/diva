@@ -1,0 +1,195 @@
+use crate::{
+    Layout,
+    dsp::{DelayLine, EffectUnit, Splitter, alignment, amplitude, balance},
+    splitter_preview,
+};
+use diva_domain::*;
+
+const RATE: u32 = 48_000;
+fn impulse(i: usize) -> [f32; 2] {
+    if i == 0 { [0.75, -0.5] } else { [0.; 2] }
+}
+
+#[test]
+fn mono_pan_and_stereo_balance_keep_unity_headroom() {
+    assert_eq!(balance([2., -3.], Layout::Stereo, 0.), [2., -3.]);
+    let center = balance([1., 1.], Layout::Mono, 0.);
+    for sample in center {
+        assert!((sample - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6)
+    }
+    for layout in [Layout::Mono, Layout::Stereo] {
+        let l = balance([1.; 2], layout, -100.);
+        let r = balance([1.; 2], layout, 100.);
+        assert!((l[0] - 1.).abs() < 1e-6 && l[1].abs() < 1e-6);
+        assert!((r[1] - 1.).abs() < 1e-6 && r[0].abs() < 1e-6);
+    }
+    assert_eq!(amplitude(0.), 1.);
+    assert!((amplitude(6.) - 1.9952623).abs() < 1e-6);
+}
+
+#[test]
+fn wet_delay_and_signed_remainder_cancel_at_unity_with_reset_on_switch() {
+    let mut split = Splitter::new(RATE);
+    for i in 0..6000 {
+        let x = impulse(i);
+        let (a, b) = split.process(x, Effect::Delay, [40., 50.], false);
+        if i == 0 {
+            assert_eq!(a, [0.; 2]);
+            assert_eq!(b, x)
+        }
+        if i == 1920 {
+            assert_eq!(a, impulse(0));
+            assert_eq!(b, [-0.75, 0.5])
+        }
+        if i == 3840 {
+            assert_eq!(a, [0.375, -0.25])
+        }
+        for c in 0..2 {
+            assert!((a[c] + b[c] - x[c]).abs() < 1e-6)
+        }
+    }
+    let paused = split.process(impulse(0), Effect::Eq, [85., 0.], true);
+    assert_eq!(paused, (impulse(0), [0.; 2]));
+    for _ in 0..4096 {
+        assert_eq!(
+            split.process([0.; 2], Effect::Delay, [40., 50.], false),
+            ([0.; 2], [0.; 2])
+        );
+    }
+}
+
+#[test]
+fn each_splitter_preset_and_a_two_stage_chain_recover_the_input() {
+    let mut s1 = Splitter::new(RATE);
+    let mut s2 = Splitter::new(RATE);
+    for kind in Effect::ALL {
+        let parameters = kind.params().map(|p| p.spec().default);
+        for i in 0..32_000 {
+            let x = [(i as f32 * 0.05).cos(), -(i as f32 * 0.017).sin()];
+            let (a, b) = s1.process(x, kind, parameters, false);
+            let (c, d) = s2.process(b, Effect::Saturator, [9., 88.], false);
+            for channel in 0..2 {
+                let recovered = a[channel] + (c[channel] + d[channel]);
+                assert!((recovered - x[channel]).abs() < 5e-7, "{kind:?} {i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn align_shorter_paths_for_lookahead_and_never_erase_musical_echoes() {
+    let (latency, delays) = alignment(&[0, 240, 96]);
+    assert_eq!((latency, delays), (240, vec![240, 0, 144]));
+    let mut short = DelayLine::<[f32; 2]>::new(240);
+    let mut late = DelayLine::<[f32; 2]>::new(240);
+    let mut effect = EffectUnit::new(Effect::Delay, RATE);
+    assert_eq!(effect.latency(), 0);
+    for i in 0..2400 {
+        let x = impulse(i);
+        let wet = effect.process(x, [40., 0.], false);
+        let a = late.delay(wet, 240);
+        let aligned = short.delay(x, 240);
+        let b = [aligned[0] - a[0], aligned[1] - a[1]];
+        if i == 2160 {
+            assert_eq!(a, impulse(0));
+            assert_eq!(b, [-0.75, 0.5]);
+        }
+        let recovered = [a[0] + b[0], a[1] + b[1]];
+        assert_eq!(recovered, if i == 240 { impulse(0) } else { [0.; 2] });
+    }
+    short.reset();
+    assert_eq!(short.delay([1.; 2], 240), [0.; 2]);
+    assert_eq!(short.delay([2.; 2], 0), [2.; 2]);
+}
+
+#[test]
+fn eq_cuts_low_frequencies_and_boosts_the_high_shelf() {
+    fn rms(hz: f32, shelf: f64) -> f32 {
+        let mut unit = EffectUnit::new(Effect::Eq, RATE);
+        let mut power = 0.;
+        for i in 0..24_000 {
+            let frame = unit.process(
+                [(std::f32::consts::TAU * hz * i as f32 / 48_000.).sin(), 0.],
+                [180., shelf],
+                false,
+            );
+            assert_eq!(frame[1], 0.);
+            if i >= 12_000 {
+                power += frame[0] * frame[0]
+            }
+        }
+        (power / 12_000.).sqrt()
+    }
+    assert!(rms(45., 0.) < 0.08);
+    assert!((rms(1500., 0.) - 0.707).abs() < 0.01);
+    assert!(rms(14000., 6.) > 1.3);
+}
+
+#[test]
+fn reverberation_is_stereo_wet_only_at_full_mix_and_decays_with_the_control() {
+    fn tail(seconds: f64) -> f32 {
+        let mut fx = EffectUnit::new(Effect::Reverb, RATE);
+        let mut late = 0.;
+        let mut early = 0.;
+        assert_eq!(fx.process([1., 0.], [seconds, 100.], false), [0.; 2]);
+        for i in 1..36_000 {
+            let [l, r] = fx.process([0.; 2], [seconds, 100.], false);
+            if i < 12_000 {
+                early += r * r;
+            }
+            if i > 24_000 {
+                late += l * l + r * r;
+            }
+        }
+        assert!(early > 0.00001, "{early}");
+        fx.reset();
+        for _ in 0..4096 {
+            assert_eq!(fx.process([0.; 2], [seconds, 100.], false), [0.; 2]);
+        }
+        assert_eq!(fx.process([0.75, -0.5], [seconds, 0.], false), [0.75, -0.5]);
+        late
+    }
+    assert!(tail(3.0) > 10. * tail(0.25));
+}
+
+#[test]
+fn linked_compressor_preserves_stereo_ratio_and_saturator_blends_in_parallel() {
+    let x = [1.0, -0.35];
+    let mut compressor = EffectUnit::new(Effect::Compressor, RATE);
+    let mut y = x;
+    for _ in 0..9600 {
+        y = compressor.process(x, [-12., 4.], false);
+    }
+    assert!((y[0] - amplitude(-9.)).abs() < 0.002);
+    assert!((y[1] + 0.35 * y[0]).abs() < 1e-6);
+    assert_eq!(compressor.process(x, [-12., 4.], true), x);
+    let mut saturation = EffectUnit::new(Effect::Saturator, RATE);
+    assert_eq!(saturation.process(x, [18., 0.], false), x);
+    assert_eq!(saturation.process(x, [18., 100.], true), x);
+    let wet = saturation.process(x, [18., 100.], false);
+    assert!(wet[0] <= 1. && wet[1] < -0.9);
+    let half = saturation.process(x, [18., 50.], false);
+    assert!((half[1] - (x[1] + wet[1]) * 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn synthetic_comparison_uses_the_two_direct_send_gains_exactly_once() {
+    let mut p = Project::new("Preview");
+    let split = Node::new(NodeKind::Splitter, "Split", 0., 0.);
+    let blend = Node::new(NodeKind::Blender, "Blend", 0., 0.);
+    let (s, b) = (split.id, blend.id);
+    p.connections.extend([
+        Connection::new(&split, Port::B, &blend, 0),
+        Connection::new(&split, Port::A, &blend, 0),
+    ]);
+    p.nodes.extend([split, blend]);
+    let flat = splitter_preview(&p, s, Some(b), Time::ZERO).unwrap();
+    assert_eq!(flat.input.len(), 12_000);
+    assert!(flat.matches_input && flat.difference < 1e-10);
+    p.connections[0].controls.insert(Param::Send, -12.);
+    let edited = splitter_preview(&p, s, Some(b), Time::ZERO).unwrap();
+    assert!(!edited.matches_input && edited.difference > 0.01);
+    for i in 0..edited.input.len() {
+        assert!((edited.sum[i] - edited.a[i] - amplitude(-12.) * edited.b[i]).abs() < 1e-6);
+    }
+}
