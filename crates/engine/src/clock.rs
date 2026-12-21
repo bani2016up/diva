@@ -1,6 +1,6 @@
 //! Musical positions become absolute sample boundaries once, at plan preparation.
 use crate::EngineError;
-use diva_domain::{Division, LoopRange, Meter, Project, Target, Time};
+use diva_domain::{Division, LoopRange, Meter, Project, Time};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clock {
@@ -93,42 +93,6 @@ impl Clock {
     pub fn bars(self, frame: u64) -> f64 {
         frame as f64 / self.frames_per_bar()
     }
-}
-
-/// Read active Sync automation at the same sample boundary as the renderer.
-/// A frame reported in bars can sit just before a point rounded onto that frame.
-/// Keep the exact cursor for stopped edits, Free curves and manual overrides.
-pub fn sync_step_time(
-    project: &Project,
-    target: Target,
-    cursor: Time,
-    playback_rate: Option<u32>,
-) -> Time {
-    let Some(rate) = playback_rate else {
-        return cursor;
-    };
-    if target.param().timing().is_none() {
-        return cursor;
-    }
-    let Some(curve) = project.curve(target) else {
-        return cursor;
-    };
-    if !curve.synced || curve.override_value.is_some() {
-        return cursor;
-    }
-    let Ok(clock) = Clock::new(project, rate) else {
-        return cursor;
-    };
-    let Ok(frame) = clock.at(cursor) else {
-        return cursor;
-    };
-    // Match Lane::at when several musical positions fall on the same frame.
-    let next = curve.points.partition_point(|point| {
-        point.time <= cursor || clock.at(point.time).is_ok_and(|at| at <= frame)
-    });
-    curve.points[..next]
-        .last()
-        .map_or(cursor, |point| point.time.max(cursor))
 }
 
 /// Number of stereo frames in a bounded export. Round the total including tail once.

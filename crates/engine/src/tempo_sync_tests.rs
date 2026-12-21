@@ -171,22 +171,27 @@ fn tempo_sync_prepares_all_timed_lanes_with_exact_step_boundaries_and_override_m
             if key == Param::Time { 1. } else { 0.5 }
         );
         let cursor = Time::new(249_999, 1_000_000);
-        let at = |p: &Project, time| crate::sync_step_time(p, target, time, Some(48_000));
-        assert_eq!(at(s.project(), cursor), cursor, "Free override");
+        let at =
+            |p: &Project, time| crate::control_value_at(p, target, time, Some(48_000)).unwrap();
+        assert_eq!(
+            at(s.project(), cursor),
+            read(s.project(), 22_500),
+            "Free override"
+        );
         s.execute(ResumeAutomation(None)).unwrap();
         assert_eq!(read(s.project(), 22_500), 0.15625 * factor);
-        assert_eq!(at(s.project(), cursor), Time::new(1, 4));
+        assert_eq!(at(s.project(), cursor), 1. / 12.);
         // Two distinct positions round to frame 22,500. Only the last is heard.
         let last = Time::new(250_001, 1_000_000);
         s.execute(SetPoint(target, last, 0.25)).unwrap();
         for (time, frame) in [(Time::new(22_499, 90_000), 22_499), (cursor, 22_500)] {
-            let at = at(s.project(), time);
+            let raw = at(s.project(), time);
             assert_eq!(
-                s.project().value(target, at),
+                key.physical(raw, true, s.project().bpm),
                 Some(read(s.project(), frame))
             );
         }
-        assert_eq!(at(s.project(), cursor), last);
+        assert_eq!(at(s.project(), cursor), 0.25);
     }
 }
 
@@ -429,9 +434,114 @@ fn tempo_sync_repeated_loop_status_and_compiled_points_share_a_frame() {
         assert!(status.playing && status.position < 1.);
         let cursor = Time::new((status.position * 1e9).round() as i64, 1_000_000_000);
         assert_eq!(clock.at(cursor).unwrap(), 92_903);
-        let at = crate::sync_step_time(p, target, cursor, Some(48_000));
-        assert_eq!(p.value(target, at), Some(120_000. / 124.));
-        assert_eq!(crate::sync_step_time(p, target, cursor, None), cursor);
+        let raw = crate::control_value_at(p, target, cursor, Some(48_000)).unwrap();
+        assert_eq!(raw, 0.5);
+        assert_eq!(
+            Param::Time.physical(raw, true, p.bpm),
+            Some(120_000. / 124.)
+        );
+        assert_eq!(crate::control_value_at(p, target, cursor, None), Some(0.25));
         assert_eq!(p.value(target, cursor), Some(60_000. / 124.));
+    }
+}
+
+#[test]
+fn tempo_sync_free_freeze_preserves_the_native_sfz_echo_at_loop_start() {
+    use crate::{Offline, PatchPaths, fixtures::collected};
+    let root = tempfile::tempdir().unwrap();
+    let (session, target) = echo(false);
+    let mut p = session.project().clone();
+    p.bpm = 124.;
+    p.meter = Meter {
+        beats: 4,
+        denominator: 4,
+    };
+    p.placements[0].start = Time::ONE;
+    p.patterns[0].notes[0].duration = Time::new(1, 4);
+    let inst = p
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Instrument)
+        .unwrap()
+        .id;
+    let patches = PatchPaths::from([(inst, collected(&mut p, inst, root.path()))]);
+    let range = LoopRange {
+        start: Time::ONE,
+        end: Time::new(100_551, 100_000),
+        enabled: true,
+    };
+    p.loop_range = range;
+    let first_echo = |project: &Project| {
+        let mut audio =
+            Offline::new(project, &patches, 48_000, range.start, range.end, 0.).unwrap();
+        let mut out = [[0.; 2]; 512];
+        assert_eq!(audio.read(&mut out).unwrap(), out.len());
+        out.iter().position(|f| f[0] != 0.).unwrap()
+    };
+    let cursor = Time::new(999_997_569, 1_000_000_000);
+    let mut held_echoes = Vec::new();
+    for at in [Time::ONE, Time::new(99_999, 100_000)] {
+        let mut s = Session::new(p.clone()).unwrap();
+        s.execute(Compound(vec![
+            SetValue(target, 2.),
+            AddCurve(target),
+            SetPoint(target, at, 2.),
+            InsertPoint(target, Time::ONE, 8.),
+        ]))
+        .unwrap();
+        assert_eq!(first_echo(s.project()), 384);
+        let current = crate::control_value_at(s.project(), target, cursor, Some(48_000)).unwrap();
+        s.execute(SetValue(target, current)).unwrap();
+        held_echoes.push(first_echo(s.project()));
+    }
+    assert_eq!(held_echoes, [384, 384]);
+}
+
+#[test]
+fn tempo_sync_free_controls_match_lane_interpolation_between_rounded_points() {
+    let (mut p, _, instrument) = reference();
+    p.bpm = 124.;
+    let split = Node::new(NodeKind::Splitter, "Both effects", 0., 0.);
+    let split_id = split.id;
+    p.nodes.push(split);
+    for (id, key) in [
+        (instrument, Param::Attack),
+        (instrument, Param::Release),
+        (split_id, Param::Decay),
+        (split_id, Param::Time),
+    ] {
+        let target = Target::Node(id, key);
+        let mut s = Session::new(p.clone()).unwrap();
+        s.execute(Compound(vec![
+            SetValue(target, 2.),
+            AddCurve(target),
+            SetPoint(target, Time::new(99_997, 100_000), 2.),
+            SetPoint(target, Time::ONE, 5.),
+            InsertPoint(target, Time::ONE, 7.),
+            SetPoint(target, Time::new(1_000_001, 1_000_000), 8.),
+            SetPoint(target, Time::new(100_003, 100_000), 2.),
+        ]))
+        .unwrap();
+        let p = s.project();
+        let clock = Clock::new(p, 48_000).unwrap();
+        let lane = Parameters::node(p, p.node(id).unwrap(), clock).unwrap();
+        for (frame, expected) in [
+            (92_900, 2.),
+            (92_901, 3.),
+            (92_902, 4.),
+            (92_903, 8.),
+            (92_904, 6.),
+            (92_905, 4.),
+            (92_906, 2.),
+        ] {
+            assert_eq!(lane.at(key, frame), expected);
+            let cursor = Time::new((clock.bars(frame) * 1e9).round() as i64, 1_000_000_000);
+            let playing = crate::control_value_at(p, target, cursor, Some(48_000));
+            assert_eq!(playing, Some(expected), "{key:?} frame {frame}");
+            assert_eq!(
+                crate::control_value_at(p, target, cursor, None),
+                p.value(target, cursor)
+            );
+        }
     }
 }

@@ -12,6 +12,58 @@ pub(crate) fn is_ramped_gain(key: Param) -> bool {
     matches!(key, Param::Volume | Param::Send | Param::Gain)
 }
 
+/// Return the editor value in whole-note fractions or the control's physical units.
+/// During playback, timed curves use the same frame boundaries as the audio lane.
+/// Stopped edits keep the exact musical cursor. Overrides always win.
+pub fn control_value_at(
+    project: &Project,
+    target: Target,
+    cursor: Time,
+    playback_rate: Option<u32>,
+) -> Option<f64> {
+    if let Some(rate) = playback_rate
+        && target.param().timing().is_some()
+        && let Some(curve) = project.curve(target)
+        && curve.override_value.is_none()
+        && let Ok(clock) = Clock::new(project, rate)
+        && let Ok(frame) = clock.at(cursor)
+    {
+        // Only convert the points visited by binary search. The callback
+        // uses the same lookup on its precomputed (frame, value) pairs.
+        return Some(value_at_frame(
+            &curve.points,
+            curve.base,
+            curve.stepped(),
+            frame,
+            |point| (clock.at(point.time).unwrap_or(u64::MAX), point.value),
+        ));
+    }
+    project.control_value(target, cursor)
+}
+
+fn value_at_frame<P>(
+    points: &[P],
+    base: f64,
+    stepped: bool,
+    frame: u64,
+    read: impl Fn(&P) -> (u64, f64),
+) -> f64 {
+    if points.is_empty() {
+        return base;
+    }
+    // Approach the first point on a shared frame and take the last at that frame.
+    let index = points.partition_point(|p| read(p).0 <= frame);
+    if index == 0 {
+        return read(&points[0]).1;
+    }
+    let (start, a) = read(&points[index - 1]);
+    if index == points.len() || stepped {
+        return a;
+    }
+    let (end, b) = read(&points[index]);
+    a + (b - a) * ((frame - start) as f64 / (end - start) as f64)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
     Manual,
@@ -131,19 +183,7 @@ impl Lane {
     }
 
     fn at(&self, frame: u64) -> f64 {
-        if self.points.is_empty() {
-            return self.base;
-        }
-        let index = self.points.partition_point(|p| p.0 <= frame);
-        if index == 0 {
-            return self.points[0].1;
-        }
-        let (start, a) = self.points[index - 1];
-        if index == self.points.len() || self.stepped {
-            return a;
-        }
-        let (end, b) = self.points[index];
-        a + (b - a) * ((frame - start) as f64 / (end - start) as f64)
+        value_at_frame(&self.points, self.base, self.stepped, frame, |&point| point)
     }
 
     fn ramped_gain(&self, rendered: u64) -> Option<f32> {

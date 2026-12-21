@@ -101,13 +101,16 @@ A note edit affects future onsets at the next block. Match held notes by placeme
 
 The [score compiler](../crates/engine/src/render/parameters.rs) resolves [Sync](signal-model.md#musical-durations-and-repetition-rates) bases, points and overrides to processor units before playback or export.
 It holds each Sync point until the next point's exact frame. Free curves interpolate in physical units.
-The editor uses `Project::value` for physical units and `Project::control_value` for the stored control units.
 
-During playback, [the clock](../crates/engine/src/clock.rs) maps the reported playhead and active Sync points to frames at the output rate.
+During playback, [the clock](../crates/engine/src/clock.rs) maps the playhead and timing points to frames at the output rate.
 Converting a frame to bars can put the cursor just before a point that already took effect.
-When several Sync points round to one frame, the last point wins. Node controls, automation rows and Free entry use that same division.
-The Splitter and Blender comparisons select the division at the output rate before rendering their synthetic note at 8 kHz.
-Paused or stopped edits, continuous Free curves and manual overrides keep the exact musical cursor.
+The editor and renderer share the same search and interpolation in `value_at_frame`.
+Sync selects the active division. Free interpolates using the number of frames between points.
+For several points on one frame, a ramp approaches the first value and takes the last value on that frame.
+
+The editor calls `control_value_at` for the node control, automation row, Free prompt and manual override.
+The Splitter and Blender comparisons use this same value before rendering their synthetic note at 8 kHz.
+Paused or stopped edits read `Project::control_value` at the exact musical cursor. A manual override stays fixed until automation resumes.
 
 A tempo change or division edit swaps the prepared score at the next block boundary.
 Sync Delay uses the transport clock to round the duration to the nearest frame, with ties upward.

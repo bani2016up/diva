@@ -7,24 +7,32 @@ use diva_domain::{Command, Division, Id, Param, Target};
 use rune::{El, Tx};
 
 impl Workspace {
-    fn control_time(&self, target: Target) -> diva_domain::Time {
-        diva_engine::sync_step_time(
+    fn control_value(&self, target: Target) -> f64 {
+        diva_engine::control_value_at(
             self.project(),
             target,
             self.transport.cursor,
             self.playback_rate(),
         )
+        .unwrap_or_default()
+    }
+
+    fn control_division(&self, target: Target) -> Option<Division> {
+        if self.project().synced(target) {
+            Division::from_fraction(self.control_value(target))
+        } else {
+            None
+        }
     }
 
     pub fn value(&self, target: Target) -> f64 {
-        self.project()
-            .value(target, self.control_time(target))
-            .unwrap_or_default()
-    }
-
-    fn control_value(&self, target: Target) -> f64 {
-        self.project()
-            .control_value(target, self.control_time(target))
+        target
+            .param()
+            .physical(
+                self.control_value(target),
+                self.project().synced(target),
+                self.project().bpm,
+            )
             .unwrap_or_default()
     }
 

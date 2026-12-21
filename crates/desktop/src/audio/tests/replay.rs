@@ -95,39 +95,51 @@ fn shift_space_resumes_the_exact_device_position_without_replacing_the_start() {
     assert_eq!(rt.state.transport.cursor, start);
 }
 
+fn delay_loop() -> (Runtime<Workspace>, diva_domain::Target) {
+    use crate::tests::project_window;
+    use diva_domain::{Effect, LoopRange, Node, NodeKind, Param, Target};
+    let mut p = Project::new("Loop boundary");
+    p.bpm = 124.;
+    let delay = Node::new(NodeKind::Effect(Effect::Delay), "Delay", 840., 201.);
+    let id = delay.id;
+    let target = Target::Node(id, Param::Time);
+    p.nodes.push(delay);
+    p.loop_range = LoopRange {
+        start: Time::ONE,
+        end: Time::new(100_551, 100_000),
+        enabled: true,
+    };
+    let mut rt = project_window(p);
+    click(&mut rt, &format!("fit-node-{id}"));
+    rt.state.audio = Some(Bridge::default());
+    (rt, target)
+}
+
+fn open_at_loop_report(rt: &mut Runtime<Workspace>, scope: &str, target: diva_domain::Target) {
+    rt.frame(0.);
+    click(rt, "play");
+    click(rt, &format!("{scope}-timing-{}-Time", target.owner()));
+    // Every 512-frame callback lands back on frame 92,903 at 48 kHz.
+    publish(rt, 0.9999975694444444, true);
+}
+
 #[test]
 fn tempo_sync_loop_report_selects_the_rendered_step_in_each_timing_control() {
-    use crate::{tests::project_window, ui};
-    use diva_domain::{Division, Effect, LoopRange, Node, NodeKind, Param, Target};
+    use crate::ui;
+    use diva_domain::Division;
 
     for scope in ["node", "curve"] {
-        let mut p = Project::new("Loop boundary");
-        p.bpm = 124.;
-        let delay = Node::new(NodeKind::Effect(Effect::Delay), "Delay", 840., 201.);
-        let id = delay.id;
-        let target = Target::Node(id, Param::Time);
-        p.nodes.push(delay);
-        p.loop_range = LoopRange {
-            start: Time::ONE,
-            end: Time::new(100_551, 100_000),
-            enabled: true,
-        };
-        let mut rt = project_window(p);
-        click(&mut rt, &format!("fit-node-{id}"));
+        let (mut rt, target) = delay_loop();
+        let id = target.owner();
         rt.update(|s, tx| {
             assert!(s.apply(Command::Compound(vec![
                 Command::SetDivision(target, Division::try_from([1, 4]).unwrap()),
                 Command::AddCurve(target),
                 Command::SetPoint(target, Time::ONE, 0.5),
             ])));
-            s.audio = Some(Bridge::default());
             tx.instant();
         });
-        rt.frame(0.);
-        click(&mut rt, "play");
-        click(&mut rt, &format!("{scope}-timing-{id}-Time"));
-        // Every 512-frame callback lands back on frame 92,903 at 48 kHz.
-        publish(&mut rt, 0.9999975694444444, true);
+        open_at_loop_report(&mut rt, scope, target);
         let cursor = rt.state.transport.cursor;
         assert!(cursor < Time::ONE);
         let elements = rt.elements();
@@ -172,4 +184,68 @@ fn tempo_sync_loop_report_selects_the_rendered_step_in_each_timing_control() {
         );
         assert_eq!(rt.state.transport.cursor, cursor);
     }
+}
+
+fn hold_free_at_loop(jump: bool, prompt: bool) {
+    let (mut rt, target) = delay_loop();
+    let before = if jump {
+        Time::ONE
+    } else {
+        Time::new(99_999, 100_000)
+    };
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::SetValue(target, 2.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, before, 2.),
+            Command::InsertPoint(target, Time::ONE, 8.),
+        ])));
+        tx.instant();
+    });
+    let original = rt.state.project().clone();
+    open_at_loop_report(&mut rt, if prompt { "curve" } else { "node" }, target);
+    let cursor = rt.state.transport.cursor;
+    let paused = original.value(target, cursor).unwrap();
+    assert!(paused < 8.);
+    let labels = rt.elements();
+    if prompt {
+        click(&mut rt, "timing-entry");
+        assert_eq!(rt.state.input.text, "8");
+        click(&mut rt, "prompt-ok");
+    } else {
+        click(&mut rt, "timing-free");
+    }
+    assert_eq!(
+        rt.state.project().curve(target).unwrap().override_value,
+        Some(8.)
+    );
+    for key in ["node", "node-timing", "curve", "curve-timing"] {
+        let item = format!("{key}-{}-Time", target.owner());
+        let label = labels
+            .iter()
+            .find(|e| e.key.as_ref() == Some(&item))
+            .unwrap()
+            .label
+            .as_deref()
+            .unwrap();
+        assert!(label.contains("Free · 8 ms"), "{label}");
+    }
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &original);
+    assert_eq!(rt.state.value(target), 8.);
+    click(&mut rt, "pause");
+    assert_eq!(rt.state.transport.cursor, cursor);
+    assert_eq!(rt.state.value(target), paused);
+}
+
+#[test]
+fn tempo_sync_free_hold_and_prompt_follow_the_outgoing_jump_frame() {
+    hold_free_at_loop(true, false);
+    hold_free_at_loop(true, true);
+}
+
+#[test]
+fn tempo_sync_free_hold_and_prompt_follow_the_final_ramp_frame() {
+    hold_free_at_loop(false, true);
+    hold_free_at_loop(false, false);
 }

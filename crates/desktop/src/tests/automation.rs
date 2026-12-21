@@ -721,42 +721,47 @@ fn tempo_sync_option_drag_keeps_a_free_jump_editable_during_a_sync_override() {
 
 #[test]
 fn tempo_sync_free_menu_freezes_a_running_free_curve_until_resumed() {
-    let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
-    let target = Target::Node(id, Param::Time);
-    rt.update(|s, tx| {
-        assert!(s.apply(Command::Compound(vec![
-            Command::SetValue(target, 300.),
-            Command::AddCurve(target),
-            Command::SetPoint(target, Time::ONE, 600.),
-        ])));
-        tx.instant();
-    });
-    rt.frame(0.);
-    click(&mut rt, "play");
-    let before = rt.state.project().clone();
-    click(&mut rt, &format!("curve-timing-{id}-Time"));
-    let advance = |rt: &mut Runtime<Workspace>, at| {
+    // At 128 BPM the midpoint is an exact frame. At 124 BPM the bar
+    // spans an odd number of frames, so the first frame after halfway wins.
+    for (bpm, held) in [(128., 450.), (124., 300. + 300. * (46_452. / 92_903.))] {
+        let (mut rt, id) = processor(NodeKind::Effect(Effect::Delay));
+        let target = Target::Node(id, Param::Time);
         rt.update(|s, tx| {
-            s.transport.cursor = at;
+            assert!(s.apply(Command::Compound(vec![
+                Command::SetTempo(bpm),
+                Command::SetValue(target, 300.),
+                Command::AddCurve(target),
+                Command::SetPoint(target, Time::ONE, 600.),
+            ])));
             tx.instant();
         });
         rt.frame(0.);
-    };
-    advance(&mut rt, Time::new(1, 2));
-    assert_eq!(rt.state.value(target), 450.);
-    click(&mut rt, "timing-free");
-    advance(&mut rt, Time::ONE);
-    assert_eq!(rt.state.value(target), 450.);
-    assert!(rt.state.status.playing);
-    let curve = rt.state.project().curve(target).unwrap();
-    assert_eq!(curve.override_value, Some(450.));
-    assert!(!curve.override_synced);
-    assert_eq!(curve.points, before.curve(target).unwrap().points);
-    click(&mut rt, "undo");
-    assert_eq!(rt.state.project(), &before);
-    click(&mut rt, "redo");
-    assert_eq!(rt.state.value(target), 450.);
-    click(&mut rt, "resume-all");
-    assert_eq!(rt.state.value(target), 600.);
-    assert_eq!(rt.state.project(), &before);
+        click(&mut rt, "play");
+        let before = rt.state.project().clone();
+        click(&mut rt, &format!("curve-timing-{id}-Time"));
+        let advance = |rt: &mut Runtime<Workspace>, at| {
+            rt.update(|s, tx| {
+                s.transport.cursor = at;
+                tx.instant();
+            });
+            rt.frame(0.);
+        };
+        advance(&mut rt, Time::new(1, 2));
+        assert_eq!(rt.state.value(target), held);
+        click(&mut rt, "timing-free");
+        advance(&mut rt, Time::ONE);
+        assert_eq!(rt.state.value(target), held);
+        assert!(rt.state.status.playing);
+        let curve = rt.state.project().curve(target).unwrap();
+        assert_eq!(curve.override_value, Some(held));
+        assert!(!curve.override_synced);
+        assert_eq!(curve.points, before.curve(target).unwrap().points);
+        click(&mut rt, "undo");
+        assert_eq!(rt.state.project(), &before);
+        click(&mut rt, "redo");
+        assert_eq!(rt.state.value(target), held);
+        click(&mut rt, "resume-all");
+        assert_eq!(rt.state.value(target), 600.);
+        assert_eq!(rt.state.project(), &before);
+    }
 }

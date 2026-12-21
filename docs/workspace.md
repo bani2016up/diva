@@ -323,7 +323,7 @@ Click the value below an Instrument’s Attack or Release label, or below a Dela
 Splitter and linked timeline rows offer the same menu. **Sync** lists whole-note fractions beside their physical durations at the current BPM.
 Choose **1/2** for 937.5 ms at 128 BPM. Drag the dial or fader to move between divisions. Arrow keys move one choice at a time.
 The checkmark follows the playhead while the menu stays open.
-During playback, Sync follows the step at the current audio frame, including at a loop start.
+During playback, Sync and Free follow the current audio frame, including at a loop start or vertical jump.
 When paused or stopped, the cursor selects the exact musical position.
 Hover the control to check its current physical value. Double-click to reset in the selected mode.
 
@@ -339,7 +339,7 @@ Set the mode before adding a curve. Sync points hold their division until the ne
 Free curves support vertical jumps. Option-drag a handle to add its outgoing value.
 On a Sync curve, Option-drag moves the same handle. Placing a division at an occupied time replaces the existing division.
 Choosing a fraction or **Free · Keep current value** on a linked control creates an override, even in its current mode.
-For example, choose Free halfway through a 300–600 ms Free ramp to hold 450 ms. The ramp’s points remain intact.
+For example, choose Free when a 300–600 ms ramp reaches 450 ms to hold that value. The ramp’s points remain intact.
 Editing points keeps the original curve mode.
 **Re-enable automation** restores that mode and resumes the curve at the playhead.
 
