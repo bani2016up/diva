@@ -76,19 +76,36 @@ pub(super) fn open_location(path: PathBuf, id: Id) -> Result<(PathBuf, PathBuf, 
     // The caller protects that file and offers Save As instead of replacing it.
     let exists = match matching_order(&manifest, id) {
         Ok(order) => order.is_some(),
-        Err(StorageError::Json(_) | StorageError::Domain(_)) => false,
+        Err(error) if broken_document(&error, &manifest) => false,
         Err(error) => return Err(error),
     };
     Ok((root.to_owned(), manifest, exists))
 }
 
+fn broken_document(error: &StorageError, manifest: &Path) -> bool {
+    matches!(
+        error,
+        StorageError::Json(_) | StorageError::Domain(_) | StorageError::Definition(_)
+    ) || matches!(error, StorageError::UnsafePath(path) if path != manifest)
+}
+
 fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => Err(StorageError::UnsafePath(path.into())),
-        Ok(_) if read_manifest(path)?.id != id => Err(StorageError::Invalid(
-            "The folder now contains a different project",
-        )),
-        Ok(_) => Ok(Some(read_order(path)?.save_sequence)),
+        Ok(_) => {
+            let project = read_manifest(path)?;
+            if project.id != id {
+                return Err(StorageError::Invalid(
+                    "The folder now contains a different project",
+                ));
+            }
+            check_paths(
+                &project,
+                path.parent()
+                    .ok_or_else(|| StorageError::UnsafePath(path.into()))?,
+            )?;
+            Ok(Some(read_order(path)?.save_sequence))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -211,7 +228,7 @@ impl ProjectFiles {
         let mut publication = loc.publication.lock().expect("file worker");
         let manual = match matching_order(&loc.manifest, project.id) {
             Ok(order) => order,
-            Err(StorageError::Json(_) | StorageError::Domain(_)) if loc.protected => None,
+            Err(error) if loc.protected && broken_document(&error, &loc.manifest) => None,
             Err(error) => return Err(error),
         };
         let older = self.autosaves(project.id)?;
@@ -234,6 +251,11 @@ impl ProjectFiles {
                 .max(publication.last_order),
         )?;
         let sequence = order.save_sequence;
+        if sequence & SaveOrder::AUTOMATIC_MASK == 0 {
+            return Err(StorageError::Invalid(
+                "Save the project to start a new snapshot range",
+            ));
+        }
         let timestamp_ms = order.saved_at_ms;
         let dir = directory(&loc.root, true)?.expect("created directory");
         self.install_assets(project, &publication, &loc.root, &mut cancelled)?;

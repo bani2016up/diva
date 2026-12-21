@@ -392,12 +392,20 @@ impl ProjectFiles {
         let mut publication = location.publication.lock().expect("file worker");
         self.install_assets(project, &publication, asset_root, &mut cancelled)?;
         // A blocked Autosave directory must never prevent an explicit manual Save.
-        let previous = self
-            .autosaves(project.id)
+        // A manual save starts a new range even when the previous automatic
+        // copies are temporarily unavailable. The clock may have moved back.
+        let backups = self.autosaves(project.id);
+        let previous = backups
+            .as_ref()
             .ok()
-            .and_then(|list| Autosave::latest(&list, project.id).map(|s| s.sequence))
-            .unwrap_or(0);
-        let order = SaveOrder::next(previous.max(publication.last_order))?;
+            .and_then(|list| Autosave::latest(list, project.id).map(|s| s.sequence))
+            .unwrap_or(0)
+            .max(publication.last_order);
+        let order = if previous == 0 && backups.is_ok() {
+            SaveOrder::next(0)?
+        } else {
+            SaveOrder::next(previous | SaveOrder::AUTOMATIC_MASK)?
+        };
         let temporary = stage_manifest(&location.root, project, order, write_manifest)?;
         if cancelled() {
             return Err(StorageError::Cancelled);
@@ -438,6 +446,9 @@ struct SaveOrder {
 }
 
 impl SaveOrder {
+    // The high half orders manual saves. The low half orders edits between them.
+    const AUTOMATIC_MASK: u64 = u32::MAX as u64;
+
     fn next(previous: u64) -> Result<Self> {
         Ok(Self {
             save_sequence: previous

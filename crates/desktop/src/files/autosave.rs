@@ -83,13 +83,16 @@ impl Autosave {
         // Save changes the newest revision on disk. A pending cleanup
         // belongs to this folder and must survive an in-place publication.
         self.last_revision = None;
-        if !self.cleanup_due {
+        if !self.cleanup_due && !self.busy() {
             self.reset();
         }
     }
 
     pub(super) fn cancel(&mut self) {
-        if self.pending.take().is_some() {
+        if let Some(job) = &self.pending {
+            // The snapshot may already have reached disk. Keep its reply
+            // channel until poll observes the outcome of retention.
+            job.token.cancel();
             self.last_revision = None;
         }
     }
@@ -102,7 +105,8 @@ impl Autosave {
         let job = self.pending.as_ref()?;
         let error = match job.reply.try_recv() {
             Ok(Ok(())) => {
-                self.last_revision = (job.keep == self.settings.keep).then_some(job.revision);
+                self.last_revision = (job.keep == self.settings.keep && !job.token.cancelled())
+                    .then_some(job.revision);
                 self.cleanup_due = false;
                 None
             }
@@ -257,6 +261,12 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn autosave_manual_save_in_the_same_folder_preserves_pending_rotation() {
+    for ready in [true, false] {
+        save_during_rotation_failure(ready);
+    }
+}
+#[cfg(test)]
+fn save_during_rotation_failure(ready: bool) {
     use crate::tests::run_workspace;
     use diva_domain::{Command, Time};
     use diva_storage::ProjectFiles;
@@ -266,7 +276,21 @@ fn autosave_manual_save_in_the_same_folder_preserves_pending_rotation() {
     rt.update(|s, _| {
         s.install_project(super::Loaded::new(files, p, Time::ZERO));
         assert!(s.apply(Command::RenameProject("Take".into())));
-        s.files.autosave.cleanup_due = true;
+        if ready {
+            s.files.autosave.cleanup_due = true;
+        } else {
+            let (send, reply) = mpsc::channel();
+            s.files.autosave.pending = Some(Pending {
+                revision: s.session.revision(),
+                keep: s.files.autosave.settings.keep,
+                token: Arc::new(Progress::default()),
+                reply,
+            });
+            send.send(Err(StorageError::Retention(
+                std::io::ErrorKind::PermissionDenied.into(),
+            )))
+            .unwrap();
+        }
         s.save_snapshot(None, None);
     });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);

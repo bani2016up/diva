@@ -269,7 +269,9 @@ fn autosave_does_not_use_an_unrelated_filename_as_a_committed_save_sequence() {
     files.save(&p).unwrap();
     p.name = "C".into();
     let c = files.autosave(&p, 1, || false).unwrap().unwrap();
-    assert_eq!(c.sequence, a.sequence + 2);
+    // A real manual save reserves a new range. Neither forged number can influence it.
+    assert_eq!(a.sequence, 2);
+    assert_eq!(c.sequence, (1_u64 << 32) + 1);
     assert!(!a.path.exists());
     assert_eq!(fs::read_dir(c.path.parent().unwrap()).unwrap().count(), 3);
 }
@@ -290,4 +292,30 @@ fn autosave_retry_retention_does_not_publish_a_clean_manual_revision() {
     files.retry_retention(1).unwrap();
     assert_eq!(files.autosaves(p.id).unwrap(), vec![b]);
     assert_eq!(fs::read(manual).unwrap(), bytes);
+}
+
+#[test]
+fn autosave_does_not_skip_repeated_content_after_save_during_a_directory_failure() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Song").unwrap();
+    files.save(&p).unwrap();
+    p.name = "A".into();
+    files.autosave(&p, 5, || false).unwrap();
+    p.name = "B".into();
+    let b = files.autosave(&p, 5, || false).unwrap().unwrap();
+    let root = files.root().unwrap();
+    let (again, mut edit) = ProjectFiles::open(root).unwrap();
+    fs::rename(root.join("Autosave"), root.join("Away")).unwrap();
+    fs::write(root.join("Autosave"), b"occupied").unwrap();
+    edit.name = "Manual".into();
+    again.save(&edit).unwrap();
+    fs::rename(root.join("Autosave"), root.join("occupied")).unwrap();
+    fs::rename(root.join("Away"), root.join("Autosave")).unwrap();
+    let (next, manual) = ProjectFiles::open(root).unwrap();
+    assert_eq!(manual, edit);
+    let n = next
+        .autosave(&p, 5, || false)
+        .unwrap()
+        .expect("B is a new revision after Manual");
+    assert!(n.sequence > b.sequence);
 }

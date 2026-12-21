@@ -580,3 +580,37 @@ fn autosave_does_not_evict_a_usable_copy_for_one_with_an_invalid_recording_path(
     assert!(a.path.exists());
     assert_eq!(fs::read_to_string(&b.path).unwrap(), unsafe_copy);
 }
+
+#[test]
+fn autosave_protects_the_manual_manifest_with_an_invalid_recording_path() {
+    let dir = tempdir().unwrap();
+    let (mut files, p) = ProjectFiles::create(dir.path(), "Pinned").unwrap();
+    let mut session = pair(&mut files, p);
+    files.save(session.project()).unwrap();
+    session.execute(RenameProject("Later".into())).unwrap();
+    let copy = files
+        .autosave(session.project(), 2, || false)
+        .unwrap()
+        .unwrap();
+    let original = &session.project().assets[0].path;
+    let manual = files.root().unwrap().join(MANIFEST);
+    let broken = fs::read_to_string(&manual)
+        .unwrap()
+        .replace(original, "../tone.wav");
+    fs::write(&manual, &broken).unwrap();
+    assert!(matches!(
+        ProjectFiles::open(&manual),
+        Err(StorageError::UnsafePath(_))
+    ));
+    let (from_copy, mut restored) = ProjectFiles::open(&copy.path).unwrap();
+    assert!(from_copy.needs_save_as());
+    assert!(from_copy.save(&restored).is_err());
+    restored.bpm = 135.;
+    assert!(
+        from_copy
+            .autosave(&restored, 5, || false)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(fs::read_to_string(manual).unwrap(), broken);
+}
