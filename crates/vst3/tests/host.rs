@@ -484,10 +484,16 @@ fn misleading_aliases() {
     bundle(&root, "Healthy");
     let normal = root.join("Nested");
     let healthy = normal.join("Healthy.vst3");
-    let alias = root.join("Alias.vst3");
-    symlink(&normal, &alias).unwrap();
+    let plugins = root.join("Plugins");
+    fs::create_dir(&plugins).unwrap();
+    let alias = plugins.join("Alias.vst3");
+    symlink("../Nested", &alias).unwrap();
     symlink(".", normal.join("Loop.vst3")).unwrap();
     for roots in [
+        vec![plugins.clone()],
+        vec![alias.clone()],
+        vec![plugins.clone(), normal.clone()],
+        vec![normal.clone(), plugins],
         vec![normal.clone()],
         vec![root.clone()],
         vec![root.clone(), healthy.clone()],

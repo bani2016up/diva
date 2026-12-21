@@ -171,7 +171,8 @@ fn candidates(roots: &[PathBuf], failures: &mut Vec<Failure>) -> BTreeMap<PathBu
             }
         };
         let probe = vst3_extension(&path) || vst3_extension(&target);
-        if !probe && !target.is_dir() {
+        let directory = target.is_dir();
+        if !probe && !directory {
             if explicit {
                 failures.push(Failure {
                     path,
@@ -186,13 +187,14 @@ fn candidates(roots: &[PathBuf], failures: &mut Vec<Failure>) -> BTreeMap<PathBu
         if probe {
             // Probe once per target, reporting the same visible alias on error
             // regardless of the order in which the caller supplied the roots.
-            let name = probes.entry(target).or_insert_with(|| path.clone());
+            let name = probes.entry(target.clone()).or_insert_with(|| path.clone());
             if path < *name {
-                *name = path;
+                name.clone_from(&path);
             }
-            continue;
         }
-        if packages.opaque(&target) || !visited.insert(target.clone()) {
+        // An ordinary directory may only be reachable through a misleading
+        // .vst3 link. Keep walking it independently of the queued probe.
+        if !directory || packages.opaque(&target) || !visited.insert(target.clone()) {
             continue;
         }
         match target.read_dir() {
