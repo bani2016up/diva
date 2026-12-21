@@ -185,6 +185,8 @@ dependencies = [
  "diva-library",
  "diva-storage",
  "rune",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
