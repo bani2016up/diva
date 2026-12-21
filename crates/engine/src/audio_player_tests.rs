@@ -1,0 +1,284 @@
+use crate::{
+    Offline, PatchPaths,
+    live::{Action, Controller, Edit},
+    live_tests::no_heap,
+    render::{Plan, Player},
+};
+use diva_domain::*;
+use std::fs;
+use std::path::Path;
+use tempfile::tempdir;
+
+fn marked(
+    dir: &Path,
+    p: &mut Project,
+    paths: &mut PatchPaths,
+    name: &str,
+    scale: i16,
+    frames: u32,
+) -> Id {
+    let path = dir.join(format!("{name}.wav"));
+    let size = frames * 4;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + size).to_le_bytes());
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    bytes.extend(24_000_u32.to_le_bytes());
+    bytes.extend(96_000_u32.to_le_bytes());
+    bytes.extend(b"\x04\0\x10\0data");
+    bytes.extend(size.to_le_bytes());
+    for i in 0..frames {
+        let v = scale * (1 + (i % 8000) as i16);
+        bytes.extend(v.to_le_bytes());
+        bytes.extend((-v).to_le_bytes());
+    }
+    fs::write(&path, bytes).unwrap();
+    let id = Id::new();
+    p.assets.push(Asset {
+        id,
+        kind: AssetKind::Recording,
+        path: format!("Assets/{id}/{name}.wav"),
+        bytes: u64::from(size) + 44,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    });
+    paths.insert(id, path);
+    id
+}
+
+// At 120 BPM the row plays A for 250 ms, B for 120 ms with 130 ms of silence,
+// then A from 100 ms through its 320 ms file end.
+fn song(dir: &Path) -> (Project, PatchPaths) {
+    let mut p = Project::new("One row");
+    p.bpm = 120.;
+    let mut paths = PatchPaths::new();
+    let a = marked(dir, &mut p, &mut paths, "A", 1, 7680);
+    let b = marked(dir, &mut p, &mut paths, "B", -2, 2880);
+    let mut player = Node::new(NodeKind::AudioPlayer, "Voice", 0., 0.);
+    player.recordings = vec![a, b];
+    for (i, key) in [a, b, a].into_iter().enumerate() {
+        let mut clip = AudioPlacement::new(player.id, key, Time::new(i as i64, 8), Time::new(1, 8));
+        if i == 2 {
+            clip.offset_nanos = 100_000_000;
+        }
+        p.audio_placements.push(clip);
+    }
+    p.connections
+        .push(Connection::new(&player, Port::Out, p.master(), 0));
+    p.nodes.push(player);
+    p.validate().unwrap();
+    (p, paths)
+}
+
+fn expected(sample: i32) -> [f32; 2] {
+    [sample as f32 / 32768., -sample as f32 / 32768.]
+}
+
+#[test]
+fn audio_player_reads_a_b_a_at_native_speed_through_seeks_resume_and_loop_wraps() {
+    let dir = tempdir().unwrap();
+    let (p, paths) = song(dir.path());
+    for rate in [44_100, 48_000] {
+        let mut player = Player::new(Plan::new(&p, &paths, rate, None).unwrap());
+        player.play();
+        let mut frames = vec![[f32::NAN; 2]; rate as usize];
+        let mut at = 0;
+        for size in [1, 37, 128, 1001].into_iter().cycle() {
+            let end = (at + size).min(frames.len());
+            no_heap(|| player.render(&mut frames[at..end], &mut ()).unwrap());
+            at = end;
+            if end == frames.len() {
+                break;
+            }
+        }
+        let index = |ms: usize| rate as usize * ms / 1000;
+        for (ms, v) in [
+            (0, 1),
+            (100, 2401),
+            (250, -2),
+            (350, -4802),
+            (370, 0),
+            (500, 2401),
+            (600, 4801),
+            (720, 0),
+            (750, 0),
+        ] {
+            assert_eq!(frames[index(ms)], expected(v), "at {ms} ms, rate {rate}");
+        }
+        player.seek(Time::new(3, 10));
+        let mut first = [[0.; 2]; 127];
+        player.render(&mut first, &mut ()).unwrap();
+        assert_eq!(first, frames[index(600)..][..127]);
+        player.pause();
+        player.render(&mut first, &mut ()).unwrap();
+        assert_eq!(first, [[0.; 2]; 127]);
+        player.play();
+        player.render(&mut first, &mut ()).unwrap();
+        assert_eq!(first, frames[index(600) + 127..][..127]);
+
+        let mut looped = p.clone();
+        looped.loop_range = LoopRange {
+            enabled: true,
+            start: Time::new(3, 10),
+            end: Time::new(7, 20),
+        };
+        let mut player = Player::new(Plan::new(&looped, &paths, rate, None).unwrap());
+        player.play();
+        let mut repeated = vec![[0.; 2]; 2 * index(100) + 9];
+        no_heap(|| player.render(&mut repeated, &mut ()).unwrap());
+        let cycle = &frames[index(600)..index(700)];
+        for (i, frame) in repeated.iter().enumerate() {
+            assert_eq!(*frame, cycle[i % cycle.len()]);
+        }
+
+        let mut offline = Offline::new(
+            &looped,
+            &paths,
+            rate,
+            Time::new(3, 10),
+            Time::new(7, 20),
+            0.1,
+        )
+        .unwrap();
+        let mut export = vec![[f32::NAN; 2]; offline.frames() as usize];
+        for chunk in export.chunks_mut(511) {
+            assert_eq!(offline.read(chunk).unwrap(), chunk.len());
+        }
+        assert_eq!(&export[..cycle.len()], cycle);
+        assert!(export[cycle.len()..].iter().all(|f| *f == [0.; 2]));
+    }
+}
+
+#[test]
+fn audio_player_score_edits_keep_playing_and_tempo_moves_only_musical_boundaries() {
+    let dir = tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Plan);
+    ui.action(Action::PlayFrom(Time::new(1, 8)));
+    let mut out = [[0.; 2]; 48];
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(out[0], expected(-2));
+    project.audio_placements[1].recording = project.audio_placements[0].recording;
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Score);
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(out[0], expected(25));
+    project.bpm = 60.;
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Score);
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(out[0], expected(97));
+    ui.action(Action::Seek(Time::new(1, 40)));
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(out[0], expected(2401));
+    ui.action(Action::Seek(Time::new(1, 10)));
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(out, [[0.; 2]; 48]);
+}
+
+#[test]
+fn audio_player_mute_solo_pre_post_and_downstream_delay_keep_existing_tails() {
+    let dir = tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    let id = project.nodes[1].id;
+    let second = Node::new(NodeKind::Instrument, "Other", 0., 0.);
+    project.nodes.push(second);
+    let at_start = |p: &Project| {
+        let mut out = [[0.; 2]; 1];
+        Offline::new(p, &paths, 48_000, Time::ZERO, Time::ONE, 0.)
+            .unwrap()
+            .read(&mut out)
+            .unwrap();
+        out[0]
+    };
+    project.nodes[2].controls.insert(Param::Solo, 1.);
+    assert_eq!(at_start(&project), [0.; 2]);
+    project.nodes[1].controls.insert(Param::Solo, 1.);
+    project.nodes[1].controls.insert(Param::Volume, -6.);
+    assert!(at_start(&project)[0] < expected(1)[0] * 0.51);
+    project.connections[0].controls.insert(Param::Tap, 1.);
+    assert_eq!(at_start(&project), expected(1));
+    project.nodes[1].controls.insert(Param::Mute, 1.);
+    assert_eq!(at_start(&project), [0.; 2]);
+    project.nodes[1].controls.insert(Param::Mute, 0.);
+    let mut delay = Node::new(NodeKind::Effect(Effect::Delay), "Echo", 0., 0.);
+    delay.controls.insert(Param::Time, 40.);
+    delay.controls.insert(Param::Feedback, 0.);
+    project.connections[0].to = delay.id;
+    project
+        .connections
+        .push(Connection::new(&delay, Port::Out, project.master(), 0));
+    project.nodes.push(delay);
+    crate::fixtures::automation(
+        &mut project,
+        Target::Node(id, Param::Mute),
+        &[(Time::ZERO, 0.), (Time::new(1, 200), 1.)],
+    );
+    let mut offline = Offline::new(
+        &project,
+        &paths,
+        48_000,
+        Time::ZERO,
+        Time::new(1, 100),
+        0.06,
+    )
+    .unwrap();
+    let mut out = vec![[0.; 2]; offline.frames() as usize];
+    offline.read(&mut out).unwrap();
+    assert_eq!(out[1920], expected(1));
+    assert_eq!(out[1920 + 478], expected(240));
+    assert_eq!(out[1920 + 480], [0.; 2]);
+    assert!(out[2400..].iter().all(|f| *f == [0.; 2]));
+}
+
+#[test]
+fn audio_player_reads_the_end_of_a_long_recording_after_unlink_without_heap_work() {
+    let dir = tempdir().unwrap();
+    let (mut p, mut paths) = song(dir.path());
+    let frames = 120 * 24_000;
+    let take = marked(dir.path(), &mut p, &mut paths, "Long", 1, frames);
+    p.nodes[1].recordings.push(take);
+    p.audio_placements = vec![AudioPlacement::new(
+        p.nodes[1].id,
+        take,
+        Time::ZERO,
+        Time::bars(60),
+    )];
+    p.length = Time::bars(60);
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(&p, &paths).unwrap();
+    drop(dir);
+    ui.action(Action::PlayFrom(Time::new(1199, 20)));
+    let mut out = [[0.; 2]; 4801];
+    no_heap(|| audio.render(&mut out));
+    assert_eq!(out[0], expected(5601));
+    assert_eq!(out[4798], expected(8000));
+    assert_eq!(out[4800], [0.; 2]);
+    ui.clear();
+    no_heap(|| audio.render(&mut out));
+}
+
+#[test]
+fn an_offset_at_exact_file_end_is_silent_even_when_seconds_round_down() {
+    let dir = tempdir().unwrap();
+    let (mut project, mut paths) = song(dir.path());
+    let short = marked(dir.path(), &mut project, &mut paths, "End", 1, 216);
+    project.nodes[1].recordings.push(short);
+    project.audio_placements[0].recording = short;
+    project.audio_placements[0].offset_nanos = 9_000_000;
+    let mut render = Offline::new(&project, &paths, 48_000, Time::ZERO, Time::ONE, 0.).unwrap();
+    let mut out = [[0.; 2]; 2];
+    render.read(&mut out).unwrap();
+    assert_eq!(out, [[0.; 2]; 2]);
+}
+
+#[test]
+fn a_clip_starting_at_the_exclusive_export_end_never_leaks_into_a_rounded_window() {
+    let dir = tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    let (start, end) = (Time::new(1, 160_000), Time::new(1, 80_000));
+    project.audio_placements[0].start = end;
+    project.audio_placements[0].duration = Time::new(1, 16);
+    let mut render = Offline::new(&project, &paths, 48_000, start, end, 0.).unwrap();
+    let mut out = [[0.; 2]; 1];
+    assert_eq!(render.read(&mut out).unwrap(), 1);
+    assert_eq!(out, [[0.; 2]; 1]);
+}

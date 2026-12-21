@@ -5,7 +5,7 @@ use super::{
 use crate::{
     EngineError, Fault, PatchPaths,
     analysis::{Feed, Levels, Published, SpectrumReader},
-    render::{MidiScreen, Plan, Player, Score, Slots},
+    render::{MidiScreen, Plan, Player, Recordings, Score, Slots},
 };
 use diva_domain::Project;
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -18,6 +18,7 @@ struct Revision {
     midi: Arc<MidiScreen>,
     slots: Arc<Slots>,
     sources: Sources,
+    recordings: Recordings,
 }
 
 pub(crate) struct Controller {
@@ -78,7 +79,11 @@ impl Controller {
 
     pub fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<Edit, EngineError> {
         project.validate()?;
-        let sources = Sources::inspect(patches, self.current.as_ref().map(|old| &old.sources))?;
+        let sources = Sources::inspect(
+            project,
+            patches,
+            self.current.as_ref().map(|old| &old.sources),
+        )?;
         let edit = self.current.as_ref().map_or(Edit::Plan, |old| {
             if old.sources != sources {
                 Edit::Plan
@@ -86,15 +91,25 @@ impl Controller {
                 Edit::classify(&old.project, project, &old.patches, patches)
             }
         });
+        if edit == Edit::Visual {
+            return Ok(edit);
+        }
+        let previous = self
+            .current
+            .as_ref()
+            .filter(|old| old.sources == sources && old.project.id == project.id)
+            .map(|old| &old.recordings);
+        let recordings = Recordings::prepare(project, patches, previous)?;
         let (levels, midi, slots) = match edit {
-            Edit::Visual => return Ok(edit),
+            Edit::Visual => unreachable!(),
             Edit::Plan => {
                 let reusable = self
                     .current
                     .as_ref()
                     .map(|old| sources.compatible(project, &old.sources, &old.project, &old.slots))
                     .unwrap_or_default();
-                let plan = Plan::prepare(project, patches, self.rate, None, &reusable)?;
+                let plan =
+                    Plan::prepare(project, patches, self.rate, None, &reusable, &recordings)?;
                 let slots = Arc::new(plan.slots());
                 let player = Player::new(plan);
                 let levels = Levels::new(project, self.rate);
@@ -104,7 +119,7 @@ impl Controller {
                 (published, midi, slots)
             }
             Edit::Gain | Edit::Score => {
-                let score = Box::new(Score::new(project, self.rate, None)?);
+                let score = Box::new(Score::with_audio(project, self.rate, None, &recordings)?);
                 let midi = score.midi();
                 self.send(Message::Score(score, edit))?;
                 let published = Arc::clone(&self.current.as_ref().unwrap().levels);
@@ -122,6 +137,7 @@ impl Controller {
             midi,
             slots,
             sources,
+            recordings,
         });
         Ok(edit)
     }

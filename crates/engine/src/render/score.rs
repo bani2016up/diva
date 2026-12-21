@@ -47,6 +47,7 @@ pub(super) struct Operation {
     pub incoming: Vec<Route>,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
+    pub regions: Vec<super::recordings::Region>,
     pub audible: Audibility,
 }
 
@@ -196,10 +197,20 @@ impl Score {
         self.activity.screen()
     }
 
+    #[cfg(test)]
     pub fn new(
         project: &Project,
         rate: u32,
         range: Option<(Time, Time)>,
+    ) -> Result<Self, EngineError> {
+        Self::with_audio(project, rate, range, &super::Recordings::default())
+    }
+
+    pub fn with_audio(
+        project: &Project,
+        rate: u32,
+        range: Option<(Time, Time)>,
+        recordings: &super::Recordings,
     ) -> Result<Self, EngineError> {
         if let Some(req) = project.requirements.first() {
             return Err(EngineError::Dependency(req.name.clone()));
@@ -247,8 +258,13 @@ impl Score {
                 continue;
             }
             let mut incoming = Vec::new();
-            let mut audible = Audibility::default();
+            let audible = if node.kind.is_audio_source() {
+                Audibility::new(project, id, &switches, clock)?
+            } else {
+                Audibility::default()
+            };
             let mut part = None;
+            let mut regions = Vec::new();
             if node.kind == NodeKind::Instrument {
                 let track = feeds
                     .next()
@@ -264,7 +280,8 @@ impl Score {
                     })
                     .unwrap_or_default();
                 part = Some(Box::new(Part::new(track)));
-                audible = Audibility::new(project, id, &switches, clock)?;
+            } else if node.kind == NodeKind::AudioPlayer {
+                regions = recordings.schedule(project, id, clock, rate, range)?;
             } else {
                 for cable in feeds {
                     incoming.push(Route {
@@ -281,6 +298,7 @@ impl Score {
                 id,
                 incoming,
                 part,
+                regions,
                 audible,
                 controls: Parameters::node(project, node, clock)?,
             });

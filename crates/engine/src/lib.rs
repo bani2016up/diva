@@ -58,6 +58,8 @@ pub enum EngineError {
 #[cfg(test)]
 mod analysis_tests;
 #[cfg(test)]
+mod audio_player_tests;
+#[cfg(test)]
 mod dsp_tests;
 #[cfg(test)]
 mod fixtures;

@@ -1,0 +1,161 @@
+//! Native-rate PCM is prepared off the audio thread. Every placement
+//! holds an immutable reference. The render thread only reads the selected span.
+use super::{Frame, PatchPaths, Window};
+use crate::{EngineError, clock::Clock, decode_recording, inspect_recording};
+use diva_domain::{Id, Project, Time};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+struct Recording {
+    samples: Vec<Frame>,
+    rate: u32,
+}
+
+impl Recording {
+    fn load(path: &Path) -> Result<Self, EngineError> {
+        let failure = |reason: String| EngineError::Patch {
+            path: path.into(),
+            reason,
+        };
+        let info = inspect_recording(path).map_err(|e| failure(e.to_string()))?;
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(info.frames as usize)
+            .map_err(|_| failure("Not enough memory to prepare this recording".into()))?;
+        let decoded = decode_recording(path, |chunk| {
+            if samples.len() + chunk.len() <= info.frames as usize {
+                samples.extend_from_slice(chunk);
+            }
+        })
+        .map_err(|e| failure(e.to_string()))?;
+        if decoded != info || samples.len() as u64 != info.frames {
+            return Err(failure(
+                "The recording changed while it was being prepared".into(),
+            ));
+        }
+        Ok(Self {
+            samples,
+            rate: info.sample_rate,
+        })
+    }
+}
+
+/// Only placed files are resident. Reuse unchanged recordings when the score
+/// moves, a placement switches source or a graph edit replaces the plan.
+#[derive(Default)]
+pub(crate) struct Recordings(BTreeMap<Id, Arc<Recording>>);
+
+impl Recordings {
+    pub fn prepare(
+        project: &Project,
+        paths: &PatchPaths,
+        previous: Option<&Self>,
+    ) -> Result<Self, EngineError> {
+        let mut loaded = BTreeMap::new();
+        for clip in &project.audio_placements {
+            let id = clip.recording;
+            if loaded.contains_key(&id) {
+                continue;
+            }
+            let data = if let Some(data) = previous.and_then(|cache| cache.0.get(&id)) {
+                Arc::clone(data)
+            } else {
+                let path = paths
+                    .get(&id)
+                    .ok_or_else(|| EngineError::Dependency(format!("Recording {id}")))?;
+                Arc::new(Recording::load(path)?)
+            };
+            loaded.insert(id, data);
+        }
+        Ok(Self(loaded))
+    }
+
+    pub(super) fn schedule(
+        &self,
+        project: &Project,
+        player: Id,
+        clock: Clock,
+        rate: u32,
+        range: Option<(Time, Time)>,
+    ) -> Result<Vec<Region>, EngineError> {
+        let mut regions = Vec::new();
+        for clip in project
+            .audio_placements
+            .iter()
+            .filter(|p| p.player == player)
+        {
+            // Export duration and absolute endpoints round separately.
+            if range.is_some_and(|(start, end)| clip.start >= end || clip.end() <= start) {
+                continue;
+            }
+            let start = clock.at(clip.start)?;
+            let end = clock.at(clip.end())?;
+            if start == end {
+                continue;
+            }
+            let source = self
+                .0
+                .get(&clip.recording)
+                .ok_or_else(|| EngineError::Dependency(format!("Recording {}", clip.recording)))?;
+            regions.push(Region {
+                start,
+                end,
+                offset: u128::from(clip.offset_nanos) * u128::from(source.rate) * u128::from(rate),
+                step: u64::from(source.rate) * 1_000_000_000,
+                denominator: u64::from(rate) * 1_000_000_000,
+                source: Arc::clone(source),
+            });
+        }
+        regions.sort_unstable_by_key(|region| region.start);
+        Ok(regions)
+    }
+}
+
+pub(super) struct Region {
+    start: u64,
+    end: u64,
+    // Source position in native frames = (offset + elapsed * step) / denominator.
+    offset: u128,
+    step: u64,
+    denominator: u64,
+    source: Arc<Recording>,
+}
+
+pub(super) fn render(regions: &[Region], window: Window, out: &mut [Frame]) {
+    // A frozen clock feeds only effect tails or an auditioned instrument.
+    if !window.moving {
+        return;
+    }
+    let first = regions.partition_point(|region| region.end <= window.start);
+    let limit = window.start.saturating_add(out.len() as u64);
+    for clip in &regions[first..] {
+        if clip.start >= limit {
+            break;
+        }
+        let first = clip.start.max(window.start);
+        let last = clip.end.min(limit);
+        let span = &mut out[(first - window.start) as usize..(last - window.start) as usize];
+        let samples = &clip.source.samples;
+        // Recompute the exact phase from the absolute output frame. Only
+        // interpolation needs floating point. No rounding at file end or seek.
+        let position = clip.offset + u128::from(first - clip.start) * u128::from(clip.step);
+        let denominator = u128::from(clip.denominator);
+        if position >= samples.len() as u128 * denominator {
+            continue;
+        }
+        let mut index = (position / denominator) as usize;
+        let mut phase = (position % denominator) as u64;
+        for dest in span {
+            let Some(&a) = samples.get(index) else {
+                break;
+            };
+            let b = samples.get(index + 1).copied().unwrap_or(a);
+            let f = phase as f32 / clip.denominator as f32;
+            *dest = std::array::from_fn(|ch| a[ch] * (1. - f) + b[ch] * f);
+            phase += clip.step;
+            index += (phase / clip.denominator) as usize;
+            phase %= clip.denominator;
+        }
+    }
+}

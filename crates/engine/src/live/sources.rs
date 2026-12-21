@@ -40,7 +40,13 @@ struct Version {
 }
 
 impl Version {
-    fn inspect(path: &Path) -> Result<Self, EngineError> {
+    fn inspect(path: &Path, recording: bool) -> Result<Self, EngineError> {
+        if recording {
+            return Ok(Self {
+                definition: path.into(),
+                files: vec![(path.into(), Stamp::at(path)?)],
+            });
+        }
         let bank = read_bank(path)?;
         let mut files = Vec::with_capacity(bank.files.len());
         for file in bank.files {
@@ -66,12 +72,22 @@ impl Version {
 pub(super) struct Sources(BTreeMap<Id, Arc<Version>>);
 
 impl Sources {
-    pub fn inspect(paths: &PatchPaths, previous: Option<&Self>) -> Result<Self, EngineError> {
+    pub fn inspect(
+        project: &Project,
+        paths: &PatchPaths,
+        previous: Option<&Self>,
+    ) -> Result<Self, EngineError> {
         let mut versions = BTreeMap::new();
         for (&id, path) in paths {
             let version = match previous.and_then(|old| old.0.get(&id)) {
                 Some(version) if version.current(path) => Arc::clone(version),
-                _ => Arc::new(Version::inspect(path)?),
+                _ => {
+                    let recording = project
+                        .assets
+                        .iter()
+                        .any(|a| a.id == id && a.kind == diva_domain::AssetKind::Recording);
+                    Arc::new(Version::inspect(path, recording)?)
+                }
             };
             versions.insert(id, version);
         }
