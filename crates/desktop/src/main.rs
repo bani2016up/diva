@@ -258,6 +258,9 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.key == rune::Key::Escape && s.focused_frame(tx).is_some() {
         tx.blur();
     }
+    if s.note_shortcut(event, tx) {
+        return true;
+    }
     if s.close_route(&event.key) || s.group_key(event, tx) || s.add_node_key(event, tx) {
         return true;
     }
