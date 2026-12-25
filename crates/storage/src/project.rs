@@ -11,7 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::{NamedTempFile, TempDir};
 
 mod autosave;
+mod recovery;
 pub use autosave::Autosave;
+pub use recovery::{Recovered, Recovery};
 
 pub const MANIFEST: &str = "project.diva.json";
 
@@ -56,10 +58,36 @@ impl Source {
 #[derive(Clone, Debug)]
 struct Location {
     root: PathBuf,
+    identity: FolderIdentity,
     manifest: PathBuf,
     project_id: Id,
     protected: bool,
     publication: Arc<Mutex<Publication>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FolderIdentity(u64, u64);
+
+impl FolderIdentity {
+    fn read(path: &Path) -> Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::symlink_metadata(path)?;
+        if !meta.is_dir() {
+            return Err(StorageError::UnsafePath(path.into()));
+        }
+        Ok(Self(meta.dev(), meta.ino()))
+    }
+}
+
+impl Location {
+    fn check_identity(&self) -> Result<()> {
+        if FolderIdentity::read(&self.root)? != self.identity {
+            return Err(StorageError::Invalid(
+                "The project folder moved or was replaced. Reconnect it or use Save As.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default)]
@@ -68,6 +96,8 @@ struct Publication {
     installed: HashMap<Id, Asset>,
     exists: bool,
     last_order: u64,
+    previous: u64,
+    recovery_session: Option<Id>,
     opened: Option<PathBuf>,
     // Either an opened manual file or a snapshot can be older than another copy.
     opened_content: Option<Arc<Project>>,
@@ -91,6 +121,7 @@ fn destination(parent: &Path, name: &str, project_id: Id) -> Result<Location> {
         Err(error) => return Err(error.into()),
     }
     Ok(Location {
+        identity: FolderIdentity::read(&root)?,
         manifest: root.join(MANIFEST),
         root,
         project_id,
@@ -249,16 +280,42 @@ impl ProjectFiles {
             manual_order,
             protected,
         } = autosave::open_location(manifest, project.id, order)?;
+        let backup = (selected != manifest).then_some(selected);
+        let (files, project) = Self::from_manifest(
+            project,
+            root,
+            manifest,
+            manual_order.is_some(),
+            selected_order.max(manual_order.unwrap_or(0)),
+            protected,
+        )?;
+        if let Some(loc) = &files.location {
+            loc.publication.lock().expect("file worker").opened = backup;
+        }
+        Ok((files, project))
+    }
+
+    fn from_manifest(
+        project: Project,
+        root: PathBuf,
+        manifest: PathBuf,
+        exists: bool,
+        last_order: u64,
+        protected: bool,
+    ) -> Result<(Self, Project)> {
         check_paths(&project, &root)?;
         let publication = Publication {
             installed: project.assets.iter().map(|a| (a.id, a.clone())).collect(),
-            exists: manual_order.is_some(),
+            exists,
             opened_content: Some(Arc::new(project.clone())),
-            opened: (selected != manifest).then_some(selected),
-            last_order: selected_order.max(manual_order.unwrap_or(0)),
+            opened: None,
+            last_order,
+            previous: 0,
+            recovery_session: None,
         };
         let files = Self {
             location: Some(Location {
+                identity: FolderIdentity::read(&root)?,
                 root,
                 manifest,
                 project_id: project.id,
@@ -424,8 +481,8 @@ impl ProjectFiles {
         // A recovered copy can outlive a folder replacement. Check before
         // installing files and again just before replacing the manual manifest.
         let verify_owner = || {
-            if publication.opened.is_some()
-                && !matches!(autosave::matching_order(&location.manifest, project.id),
+            location.check_identity()?;
+            if !matches!(autosave::matching_order(&location.manifest, project.id),
                     Ok(order) if order.is_some() == publication.exists)
             {
                 return Err(StorageError::Invalid(
@@ -446,7 +503,8 @@ impl ProjectFiles {
             .as_ref()
             .copied()
             .unwrap_or(0)
-            .max(publication.last_order);
+            .max(publication.last_order)
+            .max(publication.previous);
         let order = if previous == 0 && !publication.exists && backups.is_ok() {
             SaveOrder::next(0)?
         } else {
@@ -475,6 +533,7 @@ impl ProjectFiles {
             temporary.persist_noclobber(&location.manifest)?;
         }
         publication.exists = true;
+        publication.opened = None;
         publication.opened_content = None;
         publication.last_order = order.save_sequence;
         publication
@@ -491,6 +550,9 @@ impl ProjectFiles {
 struct SaveOrder {
     save_sequence: u64,
     saved_at_ms: u64,
+    // Snapshot provenance is independent of the editable project and wall clock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_session: Option<Id>,
 }
 
 impl SaveOrder {
@@ -502,6 +564,7 @@ impl SaveOrder {
             save_sequence: previous
                 .checked_add(1)
                 .ok_or(StorageError::Invalid("The save sequence is full"))?,
+            recovery_session: None,
             saved_at_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
