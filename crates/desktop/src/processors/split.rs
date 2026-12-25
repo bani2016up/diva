@@ -97,7 +97,7 @@ impl Workspace {
     pub(super) fn split_editor(&self, mut body: El, id: Id) -> El {
         let target = Target::Node(id, Param::Effect);
         let index = self.value(target) as usize;
-        let effect = Effect::ALL[index];
+        let effect = Effect::SPLITTER[index];
         let choices = Param::Effect.spec().choices;
         let tint = self.target_tint(target);
         body = body
@@ -114,7 +114,8 @@ impl Workspace {
                 .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     let mut menu = Menu::new("Splitter effect");
-                    for (n, fx) in Effect::ALL.iter().enumerate() {
+                    for fx in Effect::ALL {
+                        let Some(n) = fx.selector() else { continue };
                         menu = menu.item(
                             format!("split-{fx:?}"),
                             choices[n],
@@ -244,7 +245,7 @@ impl Workspace {
             } else {
                 ("modified", "Modified sum")
             };
-            let effect = Effect::ALL[self.value(Target::Node(split, Param::Effect)) as usize];
+            let effect = Effect::SPLITTER[self.value(Target::Node(split, Param::Effect)) as usize];
             body = body
                 .child(
                     small(title)

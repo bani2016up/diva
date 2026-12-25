@@ -999,6 +999,206 @@ fn bend_segment_partial_wav_starts_mid_fall_then_jumps_and_rises_after_reopen() 
     }
 }
 
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_bypass_exports_the_original_first_and_last_samples() {
+    let Phrase {
+        files,
+        mut project,
+        instrument,
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let export = |project: &Project, name: &str| {
+        let path = dir.path().join(name);
+        let options = ExportOptions {
+            format: WaveFormat::Float32,
+            end: Time::new(1, 100),
+            tail_seconds: 0.,
+            ..two_bars(project)
+        };
+        files
+            .export(project, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        fs::read(path).unwrap()
+    };
+    let direct = export(&project, "direct.wav");
+    let mut fx = Node::new(NodeKind::Effect(Effect::Hollow), "Latency", 0., 0.);
+    fx.controls.insert(Param::Bypass, 1.);
+    project.connections.retain(|c| c.from != instrument);
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, project.master(), 0),
+    ]);
+    project.nodes.push(fx);
+    let bypassed = export(&project, "bypass.wav");
+    let reference = payload(&direct);
+    let result = payload(&bypassed);
+    assert!(reference.iter().rev().take(11 * 8).any(|&v| v != 0));
+    assert_eq!(reference.len(), result.len());
+    assert_eq!(reference.iter().zip(result).position(|(a, b)| a != b), None);
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_older_splitters_gain_only_new_defaults_and_keep_their_selector_curve() {
+    let dir = tempdir().unwrap();
+    let (files, mut p) = ProjectFiles::create(dir.path(), "Legacy").unwrap();
+    let mut split = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    split.controls.insert(Param::Effect, 3.);
+    let target = Target::Node(split.id, Param::Effect);
+    let mut lane = Curve::new(target, 3.);
+    lane.points.push(Point::new(Time::ONE, 4.));
+    p.curves.push(lane);
+    p.nodes.push(split);
+    files.save(&p).unwrap();
+    let path = files.root().unwrap().join(MANIFEST);
+    let mut previous: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let settings = previous["nodes"][1]["controls"].as_object_mut().unwrap();
+    for added in [Param::HollowDepth, Param::JetDepth] {
+        settings
+            .remove(serde_json::to_value(added).unwrap().as_str().unwrap())
+            .unwrap();
+    }
+    fs::write(&path, serde_json::to_vec(&previous).unwrap()).unwrap();
+    let (_, actual) = ProjectFiles::open(&path).unwrap();
+    assert_eq!(actual, p);
+    for (time, kind) in [
+        (Time::ZERO, Effect::Compressor),
+        (Time::ONE, Effect::Saturator),
+    ] {
+        assert_eq!(
+            Effect::from_selector(actual.value(target, time).unwrap() as usize),
+            Some(kind)
+        );
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+mod compensated_registry {
+    use super::*;
+    use diva_engine::Offline;
+
+    fn render(files: &ProjectFiles, project: &Project, block: usize) -> Vec<[f32; 2]> {
+        let mut offline = Offline::new(
+            project,
+            &files.check(project).paths,
+            48000,
+            Time::ZERO,
+            Time::new(1, 100),
+            0.,
+        )
+        .unwrap();
+        let mut frames = vec![[0.; 2]; offline.frames() as usize];
+        for slice in frames.chunks_mut(block) {
+            assert_eq!(offline.read(slice).unwrap(), slice.len());
+        }
+        frames
+    }
+
+    fn pair(split: bool) -> (ProjectFiles, Project, Project) {
+        let Phrase {
+            files,
+            mut project,
+            instrument,
+        } = phrase();
+        let mut fx = Node::new(
+            if split {
+                NodeKind::Splitter
+            } else {
+                NodeKind::Effect(Effect::Hollow)
+            },
+            "Pair",
+            0.,
+            0.,
+        );
+        fx.controls.insert(Param::Bypass, 1.);
+        project.connections.retain(|c| c.from != instrument);
+        project.connections.extend([
+            Connection::new(project.node(instrument).unwrap(), Port::Out, &fx, 0),
+            Connection::new(
+                &fx,
+                if split { Port::A } else { Port::Out },
+                project.master(),
+                0,
+            ),
+        ]);
+        if split {
+            let delay = Effect::Delay.selector().unwrap() as f64;
+            fx.controls.insert(Param::Effect, delay);
+            let mut bypass = Curve::new(Target::Node(fx.id, Param::Bypass), 1.);
+            bypass.points.push(Point::new(Time::new(1, 200), 0.));
+            project.curves.push(bypass);
+            project.nodes.push(fx.clone());
+            let mut delayed = project.clone();
+            let mut choice = Curve::new(Target::Node(fx.id, Param::Effect), delay);
+            choice.points.push(Point::new(
+                Time::ONE,
+                Effect::Hollow.selector().unwrap() as f64,
+            ));
+            delayed.curves.push(choice);
+            (files, project, delayed)
+        } else {
+            let mut reference = project.clone();
+            reference.connections.pop();
+            reference.connections.pop();
+            reference.connections.push(Connection::new(
+                reference.node(instrument).unwrap(),
+                Port::Out,
+                reference.master(),
+                0,
+            ));
+            project.nodes.push(fx);
+            (files, reference, project)
+        }
+    }
+
+    fn compare(files: &ProjectFiles, reference: &Project, delayed: &Project, sizes: &[usize]) {
+        for &block in sizes {
+            let a = render(files, reference, block);
+            let b = render(files, delayed, block);
+            assert!(a[469..480].iter().any(|f| f[0] != 0.));
+            assert_eq!(
+                a.iter().zip(&b).position(|(x, y)| x != y),
+                None,
+                "first different frame, block {block}"
+            );
+        }
+    }
+
+    #[test]
+    fn registry_fixture_bypass_preserves_instrument_block_boundaries() {
+        let (files, a, b) = pair(false);
+        compare(&files, &a, &b, &[511, 129, 255, 31, 128, 1024]);
+    }
+
+    #[test]
+    fn registry_fixture_keeps_master_and_send_jumps_at_the_audible_frame() {
+        for send in [false, true] {
+            let (files, mut a, mut b) = pair(false);
+            for p in [&mut a, &mut b] {
+                let target = if send {
+                    Target::Connection(p.connections.last().unwrap().id, Param::Send)
+                } else {
+                    Target::Node(p.master().id, Param::Volume)
+                };
+                let mut lane = Curve::new(target, 0.);
+                let at = Time::new(1, 200);
+                lane.points
+                    .extend([Point::new(at, 0.), Point::new(at, -24.)]);
+                p.curves.push(lane);
+            }
+            compare(&files, &a, &b, &[31, 128, 1024, 511]);
+        }
+    }
+
+    #[test]
+    fn registry_fixture_choice_after_export_does_not_move_splitter_bypass() {
+        let (files, a, b) = pair(true);
+        compare(&files, &a, &b, &[31, 128, 1024, 511]);
+    }
+}
+
 #[test]
 fn phrase_editing_renders_identical_placement_repeats_before_and_after_reopen() {
     let Phrase {

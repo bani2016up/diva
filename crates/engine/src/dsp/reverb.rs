@@ -1,8 +1,9 @@
-use super::{DelayLine, Frame};
+use super::{DelayLine, EffectValues, Frame};
+use diva_domain::Param;
 
 /// Eight decorrelated paths with an orthogonal feedback matrix and high-frequency damping.
 /// The requested decay is the time to lose 60 dB in the low-frequency feedback path.
-pub(super) struct Room {
+pub(super) struct Processor {
     rate: f64,
     lines: [DelayLine<f32>; 8],
     diffuse: [DelayLine<f32>; 2],
@@ -12,7 +13,11 @@ pub(super) struct Room {
     feedback: [f32; 8],
 }
 
-impl Room {
+impl Processor {
+    pub fn latency(_: u32) -> usize {
+        0
+    }
+
     pub fn new(rate: u32) -> Self {
         let line =
             |n: u32| DelayLine::new((f64::from(n) * f64::from(rate) / 48_000.).round() as usize);
@@ -34,7 +39,9 @@ impl Room {
         self.damping.fill(0.);
     }
 
-    pub fn process(&mut self, input: Frame, [decay, mix]: [f64; 2]) -> Frame {
+    pub fn process(&mut self, input: Frame, _: Frame, controls: impl EffectValues) -> Frame {
+        let decay = controls.value(Param::Decay);
+        let mix = controls.value(Param::ReverbMix);
         if self.decay != decay {
             self.decay = decay;
             for (feedback, line) in self.feedback.iter_mut().zip(&self.lines) {

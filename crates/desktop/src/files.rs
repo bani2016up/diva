@@ -6,6 +6,7 @@ mod export;
 mod issues;
 mod lifecycle;
 mod menu;
+mod recovery;
 mod resources;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ use worker::{Task, Worker};
 #[derive(Default)]
 pub(crate) struct Files {
     project: ProjectFiles,
+    recovery: recovery::Tracker,
     pub(crate) autosave: autosave::Autosave,
     pub(crate) registry: Registry,
     pub(crate) dependencies: DependencyReport,
@@ -51,6 +53,7 @@ struct Loaded {
     project: Project,
     position: Time,
     dependencies: DependencyReport,
+    recovered: Option<recovery::Restore>,
 }
 
 impl Loaded {
@@ -61,6 +64,7 @@ impl Loaded {
             project,
             position,
             dependencies,
+            recovered: None,
         }
     }
 
@@ -93,9 +97,12 @@ impl Workspace {
     }
 
     fn startup_interactive() -> Self {
-        let mut s = Self::default();
-        s.load_demo("Night Drive");
-        s
+        let directory = if cfg!(test) {
+            None
+        } else {
+            std::env::home_dir().map(|home| home.join("Library/Application Support/Diva/Recovery"))
+        };
+        Self::startup_with_recovery(directory)
     }
 
     fn load_demo(&mut self, name: &'static str) {
@@ -122,6 +129,9 @@ impl Workspace {
     }
 
     fn install_project(&mut self, loaded: Loaded) {
+        if !self.end_document() {
+            return;
+        }
         self.files.autosave.opened();
         self.files.project = loaded.files;
         self.files.dependencies = loaded.dependencies;
@@ -136,5 +146,10 @@ impl Workspace {
             self.files.autosave.loaded_snapshot(self.session.revision());
         }
         self.files.verified = Some(self.session.snapshot());
+        if let Some(restore) = loaded.recovered {
+            self.restore_session(restore);
+        } else {
+            self.track_document();
+        }
     }
 }

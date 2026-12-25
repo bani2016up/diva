@@ -27,6 +27,10 @@ pub enum Param {
     Ratio,
     Drive,
     SaturatorMix,
+    #[cfg(feature = "registry-fixtures")]
+    JetDepth,
+    #[cfg(feature = "registry-fixtures")]
+    HollowDepth,
     Effect,
     Frequency,
     Gain,
@@ -102,10 +106,9 @@ impl Param {
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
-            Self::Effect => Spec::discrete(
-                "Effect",
-                &["EQ", "Reverb", "Delay", "Compressor", "Saturator"],
-            ),
+            #[cfg(feature = "registry-fixtures")]
+            Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
+            Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
         }
     }
 

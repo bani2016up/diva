@@ -50,8 +50,8 @@ V1 is a personal macOS DAW written in Rust. Arrange MIDI through local SFZ Instr
 | EQ, Reverb, Delay, Compressor, Saturator, Splitter, Blender and stereo Master | Shared effects process the sum. Use separate effects for independent processing. |
 | Instrument mixing, connection sends, automation of every adjustable musical parameter and temporary overrides | No live gesture recording |
 | Canvas, visual groups, signal inspection, Follow and branch colors | No mandatory track hierarchy |
-| Project-wide undo and redo from the first edit, manual save, [autosaves](project.md#autosaves), portable project folders and dependency checks | Restore saved content after moving the folder. History lasts for the editing session. |
-| [Project-owned recordings](project.md#standalone-recordings) and [Audio Player placements](signal-model.md#audio-placements) | Import from the node, trim, move, reuse and play at natural speed. The transport loop can span recordings. |
+| Project-wide undo and redo from the first edit, manual save, [autosaves](project.md#autosaves), [crash recovery](project.md#recovering-an-interrupted-session), portable project folders and dependency checks | Restore saved content after moving the folder. History lasts for the editing session. |
+| [Project-owned recordings](project.md#standalone-recordings) and [Audio Player placements](signal-model.md#audio-placements) | Import from the node, trim, move, reuse and play at natural speed. Loop a region per recording and Audio Player. The transport loop can span recordings. |
 | [Master meters](workspace.md#master-meters) | Judge loudness, true peak and stereo image during playback. Compare with the encoded WAV. |
 | Bounded stereo WAV export with tail, rate, format and peak controls | Render the Master mix |
 

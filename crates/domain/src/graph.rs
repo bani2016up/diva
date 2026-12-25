@@ -1,4 +1,4 @@
-use crate::{Division, Id, Param, Patch, Target};
+use crate::{Division, Effect, Id, Param, Patch, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -9,46 +9,6 @@ pub const PALETTE: [u32; 32] = [
     0xFFBF8B, 0x9DD4FF, 0xFFA4D2, 0xFFF096, 0x9FF3FF, 0xFFAAA2, 0x9853D4, 0x12BB74, 0xE46100,
     0x3184DB, 0xE53E8D, 0xDCB024, 0x18BACA, 0xE34B40,
 ];
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Effect {
-    Eq,
-    Reverb,
-    Delay,
-    Compressor,
-    Saturator,
-}
-
-impl Effect {
-    pub const ALL: [Self; 5] = [
-        Self::Eq,
-        Self::Reverb,
-        Self::Delay,
-        Self::Compressor,
-        Self::Saturator,
-    ];
-
-    /// Selectable processor ownership excludes the node's Bypass and selector.
-    pub fn owns(self, target: Target) -> bool {
-        match target {
-            Target::Node(_, key) => self.params().contains(&key),
-            Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
-            Target::Connection(..) => false,
-        }
-    }
-
-    /// Fixed controls in editor order. Processors read them by name.
-    pub const fn params(self) -> &'static [Param] {
-        match self {
-            Self::Eq => &[Param::LowCut, Param::HighShelf, Param::ShelfFrequency],
-            Self::Reverb => &[Param::Decay, Param::ReverbMix],
-            Self::Delay => &[Param::Time, Param::Feedback],
-            Self::Compressor => &[Param::Threshold, Param::Ratio],
-            Self::Saturator => &[Param::Drive, Param::SaturatorMix],
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,7 +97,9 @@ impl NodeKind {
         };
         let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
         for effect in Effect::ALL {
-            if self == Self::Effect(effect) || self == Self::Splitter {
+            if self == Self::Effect(effect)
+                || (self == Self::Splitter && effect.selector().is_some())
+            {
                 controls.extend(
                     effect
                         .params()
@@ -195,7 +157,39 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
             .entry(Param::ShelfFrequency)
             .or_insert(Param::ShelfFrequency.spec().default);
     }
+    if controls.contains_key(&Param::Effect) {
+        // Original schema-1 keys remain required. Add only settings belonging
+        // to choices introduced after the original five shipped.
+        for effect in &Effect::SPLITTER[5..] {
+            for &key in effect.params() {
+                controls
+                    .entry(key)
+                    .or_insert_with(|| NodeKind::Splitter.control_default(key));
+            }
+        }
+    }
     Ok(controls)
+}
+
+/// Source frame limits are independent of project tempo and output sample rate.
+/// A binding is local to one Audio Player and one of its collected recordings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AudioLoop {
+    pub enabled: bool,
+    pub start: u64,
+    pub end: u64,
+    pub smooth: bool,
+}
+
+impl AudioLoop {
+    pub fn whole(frames: u64) -> Self {
+        Self {
+            enabled: false,
+            start: 0,
+            end: frames,
+            smooth: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -207,6 +201,12 @@ pub struct Node {
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
+    #[serde(
+        default,
+        rename = "audioLoops",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub audio_loops: BTreeMap<Id, AudioLoop>,
     #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
@@ -242,6 +242,7 @@ impl Node {
             kind,
             patch: None,
             recordings: Vec::new(),
+            audio_loops: BTreeMap::new(),
             controls,
             sync,
             bands: Vec::new(),
