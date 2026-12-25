@@ -227,8 +227,10 @@ version = "0.1.0"
 dependencies = [
  "claxon",
  "cpal",
+ "dispatch2",
  "diva-domain",
  "diva-sfz",
+ "diva-vst3",
  "libloading",
  "md-5",
  "rtrb",

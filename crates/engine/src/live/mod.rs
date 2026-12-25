@@ -111,6 +111,7 @@ impl Progress {
                 Some(Fault::Overflow) => 1,
                 Some(Fault::NonFinite) => 2,
                 Some(Fault::Topology) => 3,
+                Some(Fault::Vst) => 4,
             },
             Relaxed,
         );
@@ -121,6 +122,7 @@ impl Progress {
             1 => Some(Fault::Overflow),
             2 => Some(Fault::NonFinite),
             3 => Some(Fault::Topology),
+            4 => Some(Fault::Vst),
             _ => None,
         }
     }

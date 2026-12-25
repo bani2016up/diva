@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
     pub(super) project: Id,
-    nodes: Vec<(Id, NodeKind, Option<Id>)>,
+    nodes: Vec<(Id, NodeKind, Option<Id>, bool)>,
     cables: Vec<(Id, Id, Port, Id, u8)>,
     bands: Vec<(Id, Id)>,
 }
@@ -24,7 +24,14 @@ impl Topology {
             nodes: p
                 .nodes
                 .iter()
-                .map(|n| (n.id, n.kind, n.patch.as_ref().map(|patch| patch.id)))
+                .map(|n| {
+                    (
+                        n.id,
+                        n.kind,
+                        n.patch.as_ref().map(|patch| patch.id),
+                        n.disabled,
+                    )
+                })
                 .collect(),
             bands: p
                 .nodes
@@ -44,6 +51,8 @@ pub(super) struct Route {
     pub id: Id,
     pub source: usize,
     pub port: Port,
+    pub bus: Option<usize>,
+    pub disabled: bool,
     pub tap: bool,
     pub parameters: Parameters,
 }
@@ -142,7 +151,13 @@ impl RoutedMidi {
             if !live.contains(&id) {
                 continue;
             }
-            let instrument = project.node(id).unwrap().kind == NodeKind::Instrument;
+            let node = project.node(id).unwrap();
+            if node.disabled {
+                // Activity still tracks each MIDI source once. There is
+                // no processor, Instrument track or audition destination.
+                continue;
+            }
+            let instrument = node.kind == NodeKind::Instrument;
             for cable in project.connections.iter().filter(|c| c.to == id) {
                 live.insert(cable.from);
                 if instrument {
@@ -193,6 +208,7 @@ impl RoutedMidi {
 pub(crate) struct Score {
     pub topology: Topology,
     pub clock: Clock,
+    pub transport: diva_vst3::Transport,
     pub rate: u32,
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
@@ -222,7 +238,11 @@ impl Score {
         range: Option<(Time, Time)>,
         recordings: &super::Recordings,
     ) -> Result<Self, EngineError> {
-        if let Some(req) = project.requirements.first() {
+        if let Some(req) = project
+            .requirements
+            .iter()
+            .find(|r| project.vst_node(r).is_none())
+        {
             return Err(EngineError::Dependency(req.name.clone()));
         }
         let midi = RoutedMidi::prepare(project, rate, range)?;
@@ -276,28 +296,33 @@ impl Score {
             let mut part = None;
             let mut regions = Vec::new();
             if node.kind == NodeKind::Instrument {
-                let track = feeds
-                    .next()
-                    .map(|c| {
-                        for source in &ancestors[&c.from] {
-                            audition
-                                .get_mut(source)
-                                .unwrap()
-                                .destinations
-                                .push(ops.len());
-                        }
-                        midi.tracks[&c.from].clone()
-                    })
-                    .unwrap_or_default();
-                part = Some(Box::new(Part::new(track)));
+                if !node.disabled {
+                    let track = feeds
+                        .next()
+                        .map(|c| {
+                            for source in &ancestors[&c.from] {
+                                audition
+                                    .get_mut(source)
+                                    .unwrap()
+                                    .destinations
+                                    .push(ops.len());
+                            }
+                            midi.tracks[&c.from].clone()
+                        })
+                        .unwrap_or_default();
+                    part = Some(Box::new(Part::new(track)));
+                }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
             } else {
                 for cable in feeds {
+                    let source = project.node(cable.from).unwrap();
                     incoming.push(Route {
                         id: cable.id,
                         source: slots[&cable.from],
                         port: cable.port,
+                        bus: source.vst_bus(cable.port).map(|bus| bus.index as usize),
+                        disabled: source.disabled,
                         tap: cable.controls.contains_key(&Param::Tap),
                         parameters: Parameters::connection(project, cable, clock)?,
                     });
@@ -329,6 +354,13 @@ impl Score {
             click: (range.is_none() && project.metronome.enabled)
                 .then(|| super::metronome::Click::new(project, rate)),
             topology: Topology::new(project),
+            transport: diva_vst3::Transport {
+                position: 0,
+                playing: false,
+                numerator: project.meter.beats,
+                denominator: project.meter.denominator,
+                tempo: project.bpm,
+            },
         })
     }
 }

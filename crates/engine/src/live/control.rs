@@ -14,6 +14,7 @@ use std::sync::{Arc, atomic::Ordering::Relaxed};
 struct Revision {
     project: Project,
     patches: PatchPaths,
+    instruments: diva_vst3::Instruments,
     levels: Arc<Published>,
     midi: Arc<MidiScreen>,
     slots: Arc<Slots>,
@@ -84,7 +85,17 @@ impl Controller {
         }
     }
 
+    #[cfg(test)]
     pub fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<Edit, EngineError> {
+        self.update_with_instruments(project, patches, &diva_vst3::Instruments::new())
+    }
+
+    pub fn update_with_instruments(
+        &mut self,
+        project: &Project,
+        patches: &PatchPaths,
+        instruments: &diva_vst3::Instruments,
+    ) -> Result<Edit, EngineError> {
         project.validate()?;
         let sources = Sources::inspect(
             project,
@@ -94,7 +105,7 @@ impl Controller {
                 .map(|old| (&old.sources, &old.project)),
         )?;
         let edit = self.current.as_ref().map_or(Edit::Plan, |old| {
-            if old.sources != sources {
+            if old.sources != sources || old.instruments != *instruments {
                 Edit::Plan
             } else {
                 Edit::classify(&old.project, project, &old.patches, patches)
@@ -115,10 +126,22 @@ impl Controller {
                 let reusable = self
                     .current
                     .as_ref()
-                    .map(|old| sources.compatible(project, &old.sources, &old.project, &old.slots))
+                    .map(|old| {
+                        let mut slots =
+                            sources.compatible(project, &old.sources, &old.project, &old.slots);
+                        slots.retain(|id, _| old.instruments.get(id) == instruments.get(id));
+                        slots
+                    })
                     .unwrap_or_default();
-                let plan =
-                    Plan::prepare(project, patches, self.rate, None, &reusable, &recordings)?;
+                let plan = Plan::prepare(
+                    project,
+                    patches,
+                    instruments,
+                    self.rate,
+                    None,
+                    &reusable,
+                    &recordings,
+                )?;
                 let slots = Arc::new(plan.slots());
                 let player = Player::new(plan);
                 let levels = Levels::new(project, self.rate);
@@ -142,6 +165,7 @@ impl Controller {
         self.current = Some(Revision {
             project: project.clone(),
             patches: patches.clone(),
+            instruments: instruments.clone(),
             levels,
             midi,
             slots,

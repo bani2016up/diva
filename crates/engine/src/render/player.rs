@@ -8,19 +8,34 @@ struct Preview {
     remaining: u64,
 }
 
-pub(crate) struct Player {
+/// Device-independent live rendering. The output adapter uses the same transport.
+pub struct Player {
     plan: Plan,
-    pub cursor: u64,
-    pub since: u64,
-    pub playing: bool,
+    pub(crate) cursor: u64,
+    pub(crate) since: u64,
+    pub(crate) playing: bool,
     preview: Option<Preview>,
     /// Audition and playback share instruments and nonlinear effect state.
     /// Ignore the contaminated pass until that state is reset.
-    pub programme_held: bool,
+    pub(crate) programme_held: bool,
 }
 
 impl Player {
-    pub fn new(plan: Plan) -> Self {
+    /// Prepare on the macOS main thread or a worker with a running main queue.
+    pub fn prepare(
+        project: &diva_domain::Project,
+        patches: &super::PatchPaths,
+        instruments: &diva_vst3::Instruments,
+        rate: u32,
+    ) -> Result<Self, crate::EngineError> {
+        Plan::with_instruments(project, patches, instruments, rate, None).map(Self::new)
+    }
+
+    pub fn read(&mut self, out: &mut [Frame]) -> Result<(), Fault> {
+        self.render(out, &mut ())
+    }
+
+    pub(crate) fn new(plan: Plan) -> Self {
         Self {
             plan,
             cursor: 0,
@@ -31,7 +46,7 @@ impl Player {
         }
     }
 
-    pub fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
+    pub(crate) fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
         self.plan.score.midi()
     }
 
@@ -98,8 +113,25 @@ impl Player {
         }
     }
 
+    /// The native VST3 harness runs on the main thread. Compile its test
+    /// score here, then exercise the same handoff used by the live callback.
+    #[cfg(feature = "vst3-test")]
+    #[doc(hidden)]
+    pub fn refresh_fixture(
+        &mut self,
+        project: &diva_domain::Project,
+    ) -> Result<(), crate::EngineError> {
+        let mut next = Score::with_audio(
+            project,
+            self.plan.score.rate,
+            None,
+            &super::Recordings::default(),
+        )?;
+        Ok(self.refresh(&mut next)?)
+    }
+
     /// Keep the musical position, including the boundary that rejects late attacks.
-    pub fn refresh(&mut self, next: &mut Score) -> Result<(), Fault> {
+    pub(crate) fn refresh(&mut self, next: &mut Score) -> Result<(), Fault> {
         let old = &self.plan.score;
         let convert = |frame| (old.clock.bars(frame) * next.clock.frames_per_bar()).round() as u64;
         let at = convert(self.cursor).min(next.end);
@@ -125,7 +157,7 @@ impl Player {
     }
 
     /// Hand the entire retired graph back to the control thread, including all voices.
-    pub fn replace(&mut self, next: &mut Self) {
+    pub(crate) fn replace(&mut self, next: &mut Self) {
         if self.same_project(next) {
             let at = (self.position() * next.plan.score.clock.frames_per_bar()).round() as u64;
             next.cursor = at.min(next.plan.score.end);
@@ -136,7 +168,7 @@ impl Player {
         std::mem::swap(self, next);
     }
 
-    pub fn same_project(&self, other: &Self) -> bool {
+    pub(crate) fn same_project(&self, other: &Self) -> bool {
         self.plan.score.topology.project == other.plan.score.topology.project
     }
 
@@ -157,12 +189,12 @@ impl Player {
             if op.audible(self.cursor)
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
             {
-                let attack = op.controls.at(Param::Attack, self.cursor) as f32;
+                let attack = || op.controls.at(Param::Attack, self.cursor) as f32;
                 if !op
                     .part
                     .as_mut()
                     .unwrap()
-                    .preview(synth.as_mut(), pitch, scaled, attack)
+                    .preview(synth, pitch, scaled, attack)
                 {
                     continue;
                 }
@@ -181,7 +213,7 @@ impl Player {
         }
         for (state, op) in self.plan.states.iter_mut().zip(&mut self.plan.score.ops) {
             if let (Stage::Instrument(Some(synth)), Some(part)) = (&mut state.stage, &mut op.part) {
-                part.end_preview(synth.as_mut());
+                part.end_preview(synth);
             }
         }
         if !self.playing {
@@ -189,7 +221,11 @@ impl Player {
         }
     }
 
-    pub fn render(&mut self, out: &mut [Frame], observer: &mut impl Observer) -> Result<(), Fault> {
+    pub(crate) fn render(
+        &mut self,
+        out: &mut [Frame],
+        observer: &mut impl Observer,
+    ) -> Result<(), Fault> {
         let mut offset = 0;
         while offset < out.len() {
             if !self.active() {

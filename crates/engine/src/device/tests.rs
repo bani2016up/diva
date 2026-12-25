@@ -411,7 +411,10 @@ fn audio_player_reconnects_the_last_complete_revision_after_output_loss() {
         host.update(&edit, &missing),
         Err(EngineError::Dependency(_))
     ));
-    assert_eq!(host.current.as_ref().unwrap(), &(project, paths));
+    assert_eq!(
+        host.current.as_ref().unwrap(),
+        &(project, paths, Instruments::new())
+    );
 
     host.backend.connected.push(device);
     host.next_probe = Instant::now();

@@ -3,6 +3,7 @@
 mod activity;
 mod contributions;
 pub(crate) use activity::MidiScreen;
+mod hosted;
 mod metronome;
 mod offline;
 mod parameters;
@@ -15,16 +16,20 @@ mod voices;
 pub use offline::Offline;
 pub use parameters::control_value_at;
 pub(crate) use parameters::{Parameters, is_ramped_gain};
-pub(crate) use player::Player;
+pub use player::Player;
 pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};
 
+#[cfg(test)]
+use crate::Instrument;
 use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
-use crate::{BLOCK, EngineError, Instrument, Sampler};
+use crate::{BLOCK, EngineError, Sampler};
 use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
+use diva_vst3::{Instruments, Mode, Transport};
 use score::Operation;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use voices::Voice;
 
 /// Collected SFZ definitions by Instrument node ID and recordings by asset ID.
 pub type PatchPaths = BTreeMap<Id, PathBuf>;
@@ -37,6 +42,8 @@ pub enum Fault {
     NonFinite,
     #[error("The prepared score belongs to a different graph.")]
     Topology,
+    #[error("VST3 Instrument processing failed. Playback paused.")]
+    Vst,
 }
 
 /// Analysis is optional and receives post-send and post-Master samples only.
@@ -84,7 +91,7 @@ impl Window {
 
 enum Stage {
     Transfer(Slot),
-    Instrument(Option<Box<dyn Instrument>>),
+    Instrument(Option<Voice>),
     AudioPlayer,
     Effect(EffectUnit),
     Splitter(Box<Splitter>),
@@ -95,6 +102,7 @@ impl Stage {
     fn latency(&self) -> usize {
         match self {
             Self::Transfer(slot) => slot.latency,
+            Self::Instrument(Some(Voice::Vst(plugin))) => plugin.latency(),
             Self::Effect(fx) => fx.latency(),
             Self::Splitter(s) => s.latency(),
             _ => 0,
@@ -135,25 +143,51 @@ pub(crate) struct Slot {
 pub(crate) type Slots = BTreeMap<Id, Slot>;
 
 impl Plan {
+    #[cfg(test)]
     pub fn new(
         project: &Project,
         patches: &PatchPaths,
         rate: u32,
         range: Option<(Time, Time)>,
     ) -> Result<Self, EngineError> {
+        Self::with_instruments(project, patches, &Instruments::new(), rate, range)
+    }
+
+    fn with_instruments(
+        project: &Project,
+        patches: &PatchPaths,
+        instruments: &Instruments,
+        rate: u32,
+        range: Option<(Time, Time)>,
+    ) -> Result<Self, EngineError> {
         project.validate()?;
         let recordings = Recordings::prepare(project, patches, |_| None)?;
-        Self::prepare(project, patches, rate, range, &Slots::new(), &recordings)
+        Self::prepare(
+            project,
+            patches,
+            instruments,
+            rate,
+            range,
+            &Slots::new(),
+            &recordings,
+        )
     }
 
     pub fn prepare(
         project: &Project,
         patches: &PatchPaths,
+        instruments: &Instruments,
         rate: u32,
         range: Option<(Time, Time)>,
         reusable: &Slots,
         recordings: &Recordings,
     ) -> Result<Self, EngineError> {
+        let mode = if range.is_some() {
+            Mode::Offline
+        } else {
+            Mode::Live
+        };
+        check_instruments(project, instruments, mode)?;
         for node in &project.nodes {
             if let Some(patch) = &node.patch
                 && !patches.contains_key(&node.id)
@@ -163,9 +197,20 @@ impl Plan {
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, |node| {
-            if node.patch.is_some() {
+            if node.vst_instrument.is_some() {
+                let plugin = hosted::Hosted::prepare(
+                    &instruments[&node.id],
+                    node,
+                    project
+                        .vst_requirement(node.id)
+                        .expect("validated instance"),
+                    mode,
+                    rate,
+                )?;
+                Ok(Some(Voice::Vst(Box::new(plugin))))
+            } else if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
-                Ok(Some(Box::new(sampler)))
+                Ok(Some(Voice::Sampler(Box::new(sampler))))
             } else {
                 Ok(None)
             }
@@ -188,13 +233,13 @@ impl Plan {
         rate: u32,
         range: Option<(Time, Time)>,
         reusable: &Slots,
-        factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
+        mut factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
     ) -> Result<Self, EngineError> {
         Self::build(
             project,
             Score::new(project, rate, range)?,
             reusable,
-            factory,
+            |node| factory(node).map(|voice| voice.map(Voice::Sampler)),
         )
     }
 
@@ -202,13 +247,15 @@ impl Plan {
         project: &Project,
         score: Score,
         reusable: &Slots,
-        mut factory: impl FnMut(&Node) -> Result<Option<Box<dyn Instrument>>, EngineError>,
+        mut factory: impl FnMut(&Node) -> Result<Option<Voice>, EngineError>,
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
         let mut states: Vec<Processing> = Vec::with_capacity(score.ops.len());
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
-            let stage = if let Some(&slot) = reusable.get(&node.id) {
+            let stage = if node.disabled {
+                Stage::Instrument(None)
+            } else if let Some(&slot) = reusable.get(&node.id) {
                 Stage::Transfer(slot)
             } else {
                 match node.kind {
@@ -303,7 +350,7 @@ impl Plan {
     fn release(&mut self) {
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             if let (Stage::Instrument(Some(synth)), Some(part)) = (&mut state.stage, &mut op.part) {
-                part.release(synth.as_mut());
+                part.release(synth);
             }
         }
     }
@@ -339,7 +386,7 @@ impl Plan {
             if let (Stage::Instrument(Some(voice)), Some(a), Some(b)) =
                 (&mut state.stage, &mut new.part, &old.part)
             {
-                a.adopt(b, window.start, voice.as_mut())?;
+                a.adopt(b, window.start, voice)?;
             }
         }
         next.activity.adopt(&self.score.activity, window.start)?;
@@ -355,10 +402,15 @@ impl Plan {
     ) -> Result<(), Fault> {
         debug_assert!(out.len() <= BLOCK);
         window.rendered = self.rendered;
+        let transport = Transport {
+            position: window.start,
+            playing: window.moving,
+            ..self.score.transport
+        };
         for (i, op) in self.score.ops.iter_mut().enumerate() {
             let (sources, current) = self.states.split_at_mut(i);
             let state = &mut current[0];
-            if let Err(fault) = state.render(op, sources, window, out.len(), observer) {
+            if let Err(fault) = state.render(op, sources, window, transport, out.len(), observer) {
                 self.reset();
                 out.fill([0.; 2]);
                 return Err(fault);
@@ -398,22 +450,31 @@ impl Processing {
         op: &mut Operation,
         sources: &[Self],
         window: Window,
+        transport: Transport,
         len: usize,
         observer: &mut impl Observer,
     ) -> Result<(), Fault> {
         self.main[..len].fill([0.; 2]);
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
             let source = &sources[route.source];
+            if route.disabled {
+                observer.cable(route.id, &source.main[..len]);
+                continue;
+            }
+            let (main, other) = match (route.bus, &source.stage) {
+                (Some(index), Stage::Instrument(Some(Voice::Vst(plugin)))) => {
+                    let output = plugin.outputs.get(index).ok_or(Fault::Topology)?;
+                    (&output.post, &output.pre)
+                }
+                (Some(_), _) => return Err(Fault::Topology),
+                (None, _) => (&source.main, &source.other),
+            };
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
                 let at = window.at(i);
-                let other = route.port == Port::B
+                let secondary = route.port == Port::B
                     || (route.tap && route.parameters.at(Param::Tap, at) == 1.);
-                let input = if other {
-                    source.other[i]
-                } else {
-                    source.main[i]
-                };
+                let input = if secondary { other[i] } else { main[i] };
                 let gain = route.parameters.gain(Param::Send, window, i);
                 *frame = input.map(|v| v * gain);
                 let aligned = delay.delay(*frame, delay.len());
@@ -430,9 +491,14 @@ impl Processing {
                 op.part
                     .as_mut()
                     .unwrap()
-                    .render(synth.as_mut(), controls, window, frames)?;
-                mix_source(op, synth.layout(), window, frames, &mut self.other);
-                observer.voices(op.id, synth.active_voices());
+                    .render(synth, controls, window, frames)?;
+                match synth {
+                    Voice::Sampler(sampler) => {
+                        mix_source(op, sampler.layout(), window, frames, &mut self.other);
+                        observer.voices(op.id, sampler.active_voices());
+                    }
+                    Voice::Vst(plugin) => plugin.process(op, window, len, transport)?,
+                }
             }
             Stage::AudioPlayer => {
                 recordings::render(&op.regions, window, frames);
@@ -465,4 +531,29 @@ impl Processing {
         }
         Ok(())
     }
+}
+
+pub(crate) fn check_instruments(
+    project: &Project,
+    instruments: &Instruments,
+    mode: Mode,
+) -> Result<(), EngineError> {
+    for req in &project.requirements {
+        let Some(node) = project.vst_node(req) else {
+            return Err(EngineError::Dependency(req.name.clone()));
+        };
+        if !node.disabled {
+            let installed = instruments
+                .get(&node.id)
+                .ok_or_else(|| EngineError::Dependency(req.name.clone()))?;
+            installed
+                .check_instrument(node, req, mode)
+                .map_err(|reason| EngineError::VstInstrument {
+                    id: node.id,
+                    name: node.name.clone(),
+                    reason,
+                })?;
+        }
+    }
+    Ok(())
 }

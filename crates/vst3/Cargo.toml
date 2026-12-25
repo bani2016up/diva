@@ -16,7 +16,7 @@ objc2 = "0.6.5"
 vst3 = "=0.3.0"
 
 [dev-dependencies]
-diva-engine = { path = "../engine" }
+diva-engine = { path = "../engine", features = ["vst3-test"] }
 diva-storage = { path = "../storage" }
 libloading = "0.9"
 tempfile = "3"
