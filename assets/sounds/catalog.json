@@ -371,5 +371,51 @@
     "sfz": "soft-piano/patch.sfz",
     "low": 21,
     "high": 108
+  },
+  {
+    "id": "hollow-bass",
+    "name": "Hollow Bass",
+    "aliases": [
+      "five-string bass",
+      "hollowbody",
+      "fingerstyle",
+      "Darkblack"
+    ],
+    "category": "Bass",
+    "version": "2026-12-25",
+    "sfz": "hollow-bass/patch.sfz",
+    "low": 23,
+    "high": 64
+  },
+  {
+    "id": "growl-bass",
+    "name": "Growl Bass",
+    "aliases": [
+      "electric bass",
+      "jazz bass",
+      "growlybass",
+      "rattle"
+    ],
+    "category": "Bass",
+    "version": "2026-12-25",
+    "sfz": "growl-bass/patch.sfz",
+    "low": 25,
+    "high": 63
+  },
+  {
+    "id": "upright-bass",
+    "name": "Upright Bass",
+    "aliases": [
+      "double bass",
+      "acoustic bass",
+      "contrabass",
+      "pizzicato",
+      "Meatbass"
+    ],
+    "category": "Bass",
+    "version": "2026-12-25",
+    "sfz": "upright-bass/patch.sfz",
+    "low": 21,
+    "high": 60
   }
 ]

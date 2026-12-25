@@ -1190,3 +1190,213 @@ fn automation_passage_duplicate_grows_the_final_range_and_undo_restores_the_song
     key(&mut rt, Key::Command('z'), Mods::CMD);
     assert_eq!(rt.state.project(), &old);
 }
+
+fn touch_clock(rt: &mut Runtime<Workspace>, frame: u64) {
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.set_capture_stamp(diva_engine::CaptureStamp {
+            frame,
+            elapsed: frame,
+            rate: 48000,
+            run: 1,
+        });
+        s.transport.cursor = Time::new(frame as i64, 96000);
+        tx.instant();
+    });
+    rt.frame(0.);
+}
+
+#[test]
+fn automation_write_node_then_lane_share_an_editable_curve_and_touch_release() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(120.));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let base = before.base(target).unwrap();
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 12000);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    touch_clock(&mut rt, 13200);
+    rt.pointer_move(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    assert_eq!(rt.state.session.project(), &before);
+    assert!(rt.state.value(target) > base);
+    touch_clock(&mut rt, 14400);
+    rt.pointer_up(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    let edited = rt.state.project().clone();
+    let lane = edited
+        .curve(target)
+        .expect("a new lane for the first touch");
+    assert!(lane.override_value.is_none());
+    assert!(lane.value(Time::new(14100, 96000)) > base);
+    assert_eq!(lane.value(Time::new(14400, 96000)), base);
+    assert_eq!(lane.value(Time::new(11999, 96000)), base);
+    touch_clock(&mut rt, 24000);
+    let [x, y, w, h] = rt.presented(&format!("curve-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w * 0.7, y + h / 2.);
+    touch_clock(&mut rt, 25200);
+    rt.pointer_move(x + w * 0.95, y + h / 2.);
+    rt.frame(0.);
+    touch_clock(&mut rt, 28800);
+    rt.pointer_up(x + w * 0.95, y + h / 2.);
+    rt.frame(0.);
+    let recorded = rt.state.project().clone();
+    assert_eq!(recorded.curves.len(), 1);
+    let result = recorded.curve(target).unwrap();
+    assert_eq!(lane.id, result.id);
+    assert!(result.value(Time::new(27000, 96000)) > 90.);
+    assert_eq!(result.value(Time::new(28800, 96000)), base);
+    rt.update(|s, _| s.history(false));
+    assert_eq!(rt.state.project(), &edited);
+    rt.update(|s, _| s.history(false));
+    assert_eq!(rt.state.project(), &before);
+    rt.update(|s, _| {
+        s.history(true);
+        s.history(true);
+    });
+    assert_eq!(rt.state.project(), &recorded);
+}
+
+#[test]
+fn automation_write_escape_or_interrupt_discards_the_take_and_disarm_restores_override() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(120.));
+        s.apply(Command::AddCurve(target));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let fader = format!("curve-{id}-ReverbMix");
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 12000);
+    at(&mut rt, &fader, (0.2, 0.5), (0.55, 0.), true);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.state.preview.is_none());
+    let [x, y, w, h] = rt.presented(&fader).unwrap().0;
+    rt.pointer_down(x + w * 0.7, y + h / 2.);
+    rt.frame(0.);
+    rt.update(|s, _| s.pause());
+    assert!(
+        rt.state.preview.is_none(),
+        "pausing must immediately end monitoring"
+    );
+    rt.pointer_up(x + w * 0.7, y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.state.preview.is_none());
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 14400);
+    at(&mut rt, &fader, (0.4, 0.5), (0.3, 0.), false);
+    let result = rt.state.project().curve(target).unwrap();
+    assert_eq!(result.points, before.curve(target).unwrap().points);
+    assert!(result.override_value.is_some());
+}
+
+#[test]
+fn automation_write_uses_the_rendered_dial_value_when_the_display_has_stalled() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::Compound(vec![
+            Command::SetTempo(120.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ZERO, 0.),
+            Command::SetPoint(target, Time::ONE, 100.),
+        ]));
+    });
+    rt.frame(0.);
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 48000);
+    rt.update(|s, _| {
+        s.transport.cursor = Time::ZERO;
+    });
+    rt.frame(0.);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    assert_eq!(rt.state.value(target), 0.);
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    rt.update(|s, _| {
+        s.set_capture_stamp(diva_engine::CaptureStamp {
+            frame: 49200,
+            elapsed: 49200,
+            rate: 48000,
+            run: 1,
+        })
+    });
+    rt.pointer_move(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    assert!(rt.state.value(target) > 60.);
+    touch_clock(&mut rt, 50400);
+    rt.pointer_up(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    let lane = rt.state.project().curve(target).unwrap();
+    assert_eq!(lane.value(Time::new(1, 2)), 50.);
+    assert!(lane.value(Time::new(50000, 96000)) > 60.);
+    assert!((lane.value(Time::new(50400, 96000)) - 52.5).abs() < 1e-8);
+}
+
+#[test]
+fn automation_write_stopped_edit_stays_manual_and_a_seek_cancels_the_entire_drag() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(120.));
+        s.apply(Command::AddCurve(target));
+    });
+    rt.frame(0.);
+    click(&mut rt, "automation-write");
+    let fader = format!("curve-{id}-ReverbMix");
+    let old = rt.state.project().curve(target).unwrap().points.clone();
+    at(&mut rt, &fader, (0.2, 0.5), (0.5, 0.), false);
+    let before = rt.state.project().clone();
+    assert!(before.curve(target).unwrap().override_value.is_some());
+    assert_eq!(before.curve(target).unwrap().points, old);
+    touch_clock(&mut rt, 12000);
+    let [x, y, w, h] = rt.presented(&fader).unwrap().0;
+    rt.pointer_down(x + w * 0.25, y + h / 2.);
+    rt.frame(0.);
+    assert!(rt.state.preview.is_some());
+    rt.update(|s, _| s.seek(Time::ONE));
+    assert!(rt.state.preview.is_none());
+    rt.pointer_move(x + w * 0.9, y + h / 2.);
+    rt.pointer_up(x + w * 0.9, y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn automation_write_monitors_a_held_dial_but_a_click_without_a_drag_leaves_no_take() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::Compound(vec![
+            Command::SetTempo(120.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ZERO, 0.),
+            Command::SetPoint(target, Time::ONE, 100.),
+        ]));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let revision = rt.state.session.revision();
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 24000);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    touch_clock(&mut rt, 48000);
+    assert_eq!(rt.state.value(target), 25.);
+    assert_eq!(rt.state.session.project(), &before);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.value(target), 50.);
+    assert_eq!(rt.state.project(), &before);
+    assert_eq!(rt.state.session.revision(), revision);
+    assert!(rt.state.preview.is_none());
+}
