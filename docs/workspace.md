@@ -254,6 +254,8 @@ Highlight sounding pitches and their note bars for the full gate. Keep simultane
 
 The roll shows one bar and octave at a time. Page through a pattern and choose any octave from C−1 through C9. Disable rows above G9. Absolute MIDI pitch never depends on the view.
 
+Start in **Draw** for the gestures below. Press **B** or click the pointer in the Oscillator header to [select and edit chords or phrases](phrase-editing.md).
+
 | Gesture | Result |
 | --- | --- |
 | Choose note grid | Snap to 1/8, 1/16 (default) or 1/32 notes. A 1/16 grid has 16 cells in 4/4, 12 in 3/4 and 14 in 7/8. Changing grids preserves existing notes. |
