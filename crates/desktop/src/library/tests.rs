@@ -354,6 +354,8 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     assert!(!rt.state.session.is_dirty());
 }
 
+mod grooves;
+
 #[test]
 fn explicit_vst_scan_is_available_without_leaving_the_library() {
     for size in [(1512., 982.), (960., 640.)] {

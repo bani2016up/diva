@@ -19,6 +19,8 @@ Each completed change takes one **⌘Z** to undo. The original chord and the uns
 [Shared placements](workspace.md#project-patterns) play the edited pattern wherever their source range includes the changes.
 Choose **Make independent** before editing a single placement.
 
+Use [Grooves](grooves.md) to compare rhythmic templates and apply exact timing and velocity changes to a selection or the whole pattern.
+
 ## Select and edit
 
 | Gesture with the Oscillator focused | Result |
