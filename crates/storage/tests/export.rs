@@ -1195,3 +1195,62 @@ mod compensated_registry {
         compare(&files, &a, &b, &[31, 128, 1024, 511]);
     }
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn modulation_survives_save_as_and_writes_the_live_mix_to_float_wav() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let node = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: true,
+        },
+        "Motion",
+        0.,
+        0.,
+    );
+    let level = Target::Node(node.id, Param::FixtureLevel);
+    let mut curve = Curve::new(level, node.controls[&Param::FixtureLevel]);
+    curve.points = vec![
+        Point::new(Time::ZERO, -1.),
+        Point::new(Time::new(1, 50), 1.),
+    ];
+    project.curves.push(curve);
+    project.connections.push(Connection::modulation(
+        &node,
+        project.node(instrument).unwrap(),
+        Target::Node(instrument, Param::Pan),
+        -0.5,
+    ));
+    project.nodes.push(node);
+    files.save_as(&project, dir.path(), "Motion").unwrap();
+    let (files, p) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(p.connections, project.connections);
+    let target = dir.path().join("Motion.wav");
+    let options = ExportOptions {
+        format: WaveFormat::Float32,
+        end: Time::new(1, 50),
+        ..two_bars(&p)
+    };
+    let report = files
+        .export(&p, &target, &options, ExportConsent::default(), |_| true)
+        .unwrap();
+    let raw = fs::read(target).unwrap();
+    let samples = payload(&raw);
+    let mut live =
+        diva_engine::Live::prepare(&p, &files.check(&p).paths, &Default::default(), 48000).unwrap();
+    live.play();
+    let mut out = vec![[0.; 2]; report.frames as usize];
+    for frames in out.chunks_mut(31) {
+        live.read(frames).unwrap();
+    }
+    assert!(out.iter().any(|frame| frame[1].abs() > 0.001));
+    for (sample, bytes) in out.iter().flatten().zip(samples.chunks_exact(4)) {
+        assert_eq!(*sample, f32::from_le_bytes(bytes.try_into().unwrap()));
+    }
+}

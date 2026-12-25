@@ -705,3 +705,90 @@ fn vst_kit_meters_ignore_sampler_voice_counts_from_a_previous_plan() {
         }));
     }
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn modulation_contacts_and_inspector_keep_each_parameter_separate_from_audio() {
+    use diva_domain::{Param, Target};
+    let mut p = Project::new("Movement");
+    let a = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: true,
+        },
+        "Motion",
+        0.,
+        0.,
+    );
+    let b = Node::new(
+        NodeKind::ModulationFixture {
+            audio: true,
+            bipolar: false,
+        },
+        "Pulse",
+        0.,
+        264.,
+    );
+    let filter = Node::new(NodeKind::Effect(Effect::Eq), "Filter", 540., 0.);
+    let mut rt = {
+        p.nodes[0].x = 984.;
+        p.nodes[0].y = 24.;
+        p.nodes.extend([a.clone(), b.clone(), filter.clone()]);
+        p.connections
+            .push(Connection::new(&filter, Port::Out, p.master(), 0));
+        project_window(p)
+    };
+    let cutoff = Target::Node(filter.id, Param::LowCut);
+    let mut rows = vec![];
+    for (source, key) in [
+        (&a, Param::LowCut),
+        (&a, Param::HighShelf),
+        (&b, Param::LowCut),
+    ] {
+        click(&mut rt, &format!("out-{}-Out", source.id));
+        assert!(rt.find(&format!("mod-in-{}-Bypass", filter.id)).is_none());
+        click(&mut rt, &format!("mod-in-{}-{key:?}", filter.id));
+        let cable = rt.state.project().connections.last().unwrap();
+        assert_eq!(cable.target, Some(Target::Node(filter.id, key)));
+        assert_eq!(cable.from, source.id);
+        let id = cable.id;
+        let title = rt.state.route_title(id);
+        assert!(
+            title.contains(&source.name) && title.contains(key.spec().name),
+            "{title}"
+        );
+        rows.push(id);
+        assert!(rt.find(&format!("wire-{id}")).is_some());
+        if rt.find("inspector").is_some() {
+            click(&mut rt, "close-inspector");
+        }
+    }
+    let mut centers = vec![];
+    for id in rows {
+        let row = format!("mod-cable-{id}");
+        let y = rt.find(&row).unwrap().1;
+        assert!(centers.iter().all(|other: &f32| (other - y).abs() > 10.));
+        centers.push(y);
+        click(&mut rt, &row);
+        assert!(rt.find("modulation-range").is_some());
+        assert!(rt.find("modulation-value").is_some());
+        assert!(rt.find("inspection-spectrum").is_none());
+        at(
+            &mut rt,
+            &format!("inspector-{id}-Depth"),
+            (0.5, 0.5),
+            (-0.3, 0.),
+            false,
+        );
+        assert!(rt.state.project().connection(id).unwrap().controls[&Param::Depth] < 0.);
+        click(&mut rt, "disconnect");
+        assert!(rt.state.project().connection(id).is_none());
+        click(&mut rt, "undo");
+        assert!(rt.state.project().connection(id).unwrap().controls[&Param::Depth] < 0.);
+    }
+    assert!(rt.find(&format!("in-{}-1", filter.id)).is_none());
+    assert_eq!(
+        rt.state.project().base(cutoff),
+        Some(Param::LowCut.spec().default)
+    );
+}
