@@ -149,6 +149,11 @@ An optional point field `bend` stores a finite number from −1 to 1 for the [ou
 Diva omits zero and reads a missing value as zero, preserving existing linear projects.
 Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
 Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
+
+An optional point field `source` preserves frame rounding on the untouched side of a [passage edit](signal-model.md#automation-passages).
+It records the original segment's song times `start` and `end`, values `from` and `to`, and `bend`.
+A valid source covers the remaining continuous span and agrees with both endpoint values and its normalized shape.
+Changing the segment discards the old anchors. A copied passage uses its own destination times.
 Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.

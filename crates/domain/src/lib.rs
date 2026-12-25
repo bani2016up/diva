@@ -13,7 +13,7 @@ mod topology;
 mod validation;
 
 pub use arrangement::*;
-pub use command::Command;
+pub use command::{Command, Passage};
 pub use effects::*;
 pub use graph::*;
 pub use history::{Prepared, Session};

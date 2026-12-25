@@ -1015,3 +1015,163 @@ fn bend_segment_outer_holds_are_not_part_of_the_adjacent_slope() {
         assert!(!rt.state.session.can_undo());
     }
 }
+
+fn select_passage(rt: &mut Runtime<Workspace>, plot: &str, a: f32, b: f32) {
+    modifiers(rt, rune::Mods::SHIFT);
+    at(rt, plot, (a / 32., 0.62), ((b - a) / 32., 0.), false);
+    modifiers(rt, rune::Mods::NONE);
+}
+
+#[test]
+fn automation_passage_duplicate_is_a_single_undo_with_both_sides_of_the_jump() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    let point = rt.state.project().curves[0].points[0].id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::BendSegment(t, point, 0.67)));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 18., 14.);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.find("passage-range").is_some());
+    key(&mut rt, Key::Command('d'), Mods::CMD);
+    let next = rt.state.project();
+    for i in 0..400 {
+        let t1 = Time::new(1400 + i, 100);
+        let t2 = Time::new(1800 + i, 100);
+        assert!((next.value(t, t2).unwrap() - before.value(t, t1).unwrap()).abs() < 1e-8);
+    }
+    assert_eq!(
+        next.curves[0]
+            .points
+            .iter()
+            .filter(|p| p.time == Time::bars(20))
+            .map(|p| p.value)
+            .collect::<Vec<_>>(),
+        vec![90., 70.]
+    );
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn automation_passage_paste_previews_the_new_boundaries_until_return_or_escape() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    let before = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 14., 18.);
+    key(&mut rt, Key::Command('c'), Mods::CMD);
+    select_passage(&mut rt, &plot, 24., 24.);
+    for confirm in [false, true] {
+        key(&mut rt, Key::Command('v'), Mods::CMD);
+        assert!(rt.find("passage-preview").is_some());
+        assert_eq!(rt.state.project(), &before);
+        assert!(!rt.state.session.can_undo());
+        key(
+            &mut rt,
+            if confirm { Key::Enter } else { Key::Escape },
+            Mods::NONE,
+        );
+        assert!(rt.find("passage-preview").is_none());
+        if !confirm {
+            assert_eq!(rt.state.project(), &before);
+        }
+    }
+    let next = rt.state.project();
+    assert_eq!(next.value(t, Time::bars(26)), Some(70.));
+    assert_eq!(
+        next.value(t, Time::bars(28)),
+        before.value(t, Time::bars(28))
+    );
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn automation_passage_drag_cancel_move_delete_and_preview_past_the_end() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    let before = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 14., 18.);
+    key(&mut rt, Key::Command('c'), Mods::CMD);
+    at(&mut rt, &plot, (15. / 32., 0.62), (6. / 32., 0.), true);
+    assert_eq!(rt.state.project(), &before);
+    select_passage(&mut rt, &plot, 14., 18.);
+    at(&mut rt, &plot, (15. / 32., 0.62), (6. / 32., 0.), false);
+    assert_eq!(rt.state.project().value(t, Time::bars(22)), Some(70.));
+    assert_ne!(rt.state.project().value(t, Time::bars(16)), Some(70.));
+    let moved = rt.state.project().clone();
+    key(&mut rt, Key::Backspace, Mods::NONE);
+    assert_ne!(rt.state.project().value(t, Time::bars(22)), Some(70.));
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &moved);
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    select_passage(&mut rt, &plot, 30., 30.);
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    assert!(rt.find("passage-preview").is_some());
+    assert_eq!(rt.state.project(), &before);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(rt.state.project(), &before);
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().length, Time::bars(34));
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn automation_passage_snaps_each_edge_from_its_own_pointer_position() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    // Two bars either side of the jump, each edge just inside its snap cell.
+    select_passage(&mut rt, &plot, 14.11, 17.89);
+    key(&mut rt, Key::Command('d'), Mods::CMD);
+    assert_eq!(rt.state.project().value(t, Time::bars(20)), Some(70.));
+    key(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(rt.state.project().value(t, Time::new(81, 4)), Some(70.));
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(rt.state.project().value(t, Time::bars(20)), Some(70.));
+}
+
+#[test]
+fn automation_passage_blur_dismisses_preview_and_cannot_paste_into_another_lane() {
+    use rune::{Key, Mods};
+    let (rt, _, plot) = bend_fixture();
+    let mut before = rt.state.project().clone();
+    let target = Target::Node(before.master().id, Param::Volume);
+    let next = diva_domain::Curve::new(target, before.base(target).unwrap());
+    let other = format!("curve-{}", next.id);
+    before.curves.push(next);
+    let mut rt = project_window(before.clone());
+    select_passage(&mut rt, &plot, 14., 18.);
+    key(&mut rt, Key::Command('c'), Mods::CMD);
+    select_passage(&mut rt, &plot, 24., 24.);
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    assert!(rt.find("passage-preview").is_some());
+    select_passage(&mut rt, &other, 8., 8.);
+    assert!(rt.find("passage-preview").is_none());
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|s| s.contains("original automation lane"))
+    );
+    assert_eq!(rt.state.project(), &before);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn automation_passage_duplicate_grows_the_final_range_and_undo_restores_the_song_end() {
+    use rune::{Key, Mods};
+    let (mut rt, _, plot) = bend_fixture();
+    let old = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 28., 31.9999);
+    key(&mut rt, Key::Command('d'), Mods::CMD);
+    assert_eq!(rt.state.project().length, Time::bars(36));
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &old);
+}
