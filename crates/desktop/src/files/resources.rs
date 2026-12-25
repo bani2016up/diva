@@ -32,7 +32,17 @@ fn bindings(p: &Project) -> impl Iterator<Item = (Id, Id)> + '_ {
 }
 
 fn same_bindings(before: &Project, after: &Project) -> bool {
-    before.requirements == after.requirements && bindings(before).eq(bindings(after))
+    fn instruments(
+        project: &Project,
+    ) -> impl Iterator<Item = (Id, &diva_domain::VstInstrument, bool)> {
+        project
+            .nodes
+            .iter()
+            .filter_map(|n| Some((n.id, n.vst_instrument.as_ref()?, n.disabled)))
+    }
+    before.requirements == after.requirements
+        && bindings(before).eq(bindings(after))
+        && instruments(before).eq(instruments(after))
 }
 
 impl Files {
@@ -47,7 +57,13 @@ impl Files {
 
     fn current(&self, project: &Project) -> bool {
         self.verified.as_ref().map_or_else(
-            || project.requirements.is_empty() && bindings(project).next().is_none(),
+            || {
+                project
+                    .requirements
+                    .iter()
+                    .all(|r| project.vst_node(r).is_some_and(|node| node.disabled))
+                    && bindings(project).next().is_none()
+            },
             |known| same_bindings(known, project),
         )
     }
