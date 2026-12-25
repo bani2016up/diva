@@ -2,7 +2,7 @@ use diva_domain::*;
 
 #[test]
 fn arpeggiator_controls_are_registered_automatable_and_recalled() {
-    use Param::*;
+    use Param::{ArpRate, ArpStyle};
     let mut p = Project::new("Clocked");
     let arp = Node::new(NodeKind::Arpeggiator, "Pattern", 0., 0.);
     let id = arp.id;
@@ -41,7 +41,7 @@ fn arpeggiator_controls_are_registered_automatable_and_recalled() {
 
 #[test]
 fn upgrading_a_saved_direction_lane_is_explicit_atomic_and_reversible() {
-    use Param::*;
+    use Param::{ArpRate, ArpStyle, Bypass, Direction};
     let mut p = Project::new("Old");
     let mut arp = Node::new(NodeKind::Arpeggiator, "Sequence", 100., 12.);
     let id = arp.id;

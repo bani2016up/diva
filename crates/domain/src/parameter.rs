@@ -133,7 +133,14 @@ impl Param {
                 ],
             ),
             Self::ArpOffset => Spec::range("Offset", "", 0., 127., 0., 0),
-            Self::ArpGroove => Spec::discrete("Groove", &["Straight", "Swing", "Push Pull"]),
+            Self::ArpGroove => {
+                const GROOVES: &[&str] = &[
+                    crate::Groove::Straight.label(),
+                    crate::Groove::Swing.label(),
+                    crate::Groove::PushPull.label(),
+                ];
+                Spec::discrete("Groove", GROOVES)
+            }
             Self::ArpGrooveAmount => Spec::range("Amount", "%", 0., 100., 100., 0),
             Self::ArpRetrigger => Spec::discrete("Retrigger", &["Off", "Note", "Beat"]),
             Self::ArpInterval => Spec::discrete(
