@@ -55,6 +55,10 @@ catalog! {
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Adds harmonics to the signal.", Some(Slot::Saved(4)), true, [Drive, SaturatorMix];
+    Bitcrusher, "bitcrusher", "Bitcrusher", "Distortion", "quantize digital sampler downsample alias lo-fi",
+        "Reduces bit depth and holds samples at a lower rate.", Some(Slot::Saved(5)), false,
+        [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
+            CrusherDrive, CrusherTrim, CrusherJitter];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",

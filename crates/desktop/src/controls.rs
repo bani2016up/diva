@@ -124,6 +124,9 @@ use rune::{Cursor, Drag, Key, LineCap, Phase, Shape, TextStyle, canvas, el};
 
 pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
+    if matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter) && value == 0. {
+        return "Off".into();
+    }
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
@@ -156,6 +159,7 @@ pub fn parameter_value(param: Param, value: f64) -> String {
 pub struct ControlScale {
     spec: Spec,
     synced: bool,
+    logarithmic: bool,
 }
 
 impl ControlScale {
@@ -163,6 +167,7 @@ impl ControlScale {
         Self {
             spec: key.spec(),
             synced,
+            logarithmic: false,
         }
     }
 
@@ -172,6 +177,10 @@ impl ControlScale {
             return i as f32 / (Division::ALL.len() - 1) as f32;
         }
         let spec = self.spec;
+        if self.logarithmic {
+            let value = value.clamp(spec.min, spec.max);
+            return ((value / spec.min).ln() / (spec.max / spec.min).ln()) as f32;
+        }
         ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
     }
 
@@ -182,7 +191,12 @@ impl ControlScale {
             return Division::ALL[index].fraction();
         }
         let spec = self.spec;
-        let raw = spec.min + f64::from(ratio) * (spec.max - spec.min);
+        let ratio = f64::from(ratio);
+        let raw = if self.logarithmic {
+            spec.min * (spec.max / spec.min).powf(ratio)
+        } else {
+            spec.min + ratio * (spec.max - spec.min)
+        };
         let scale = 10f64.powi(i32::from(spec.precision));
         (raw * scale).round() / scale
     }
@@ -243,7 +257,10 @@ impl Workspace {
     }
 
     fn control_scale(&self, target: Target) -> ControlScale {
-        ControlScale::new(target.param(), self.project().synced(target))
+        let key = target.param();
+        let mut scale = ControlScale::new(key, self.project().synced(target));
+        scale.logarithmic = key == Param::CrusherRate && !scale.synced;
+        scale
     }
 
     fn control_default(&self, target: Target) -> f64 {
@@ -277,8 +294,13 @@ impl Workspace {
         } else {
             parameter_value(key, step)
         };
+        let scale = if key == Param::CrusherRate {
+            "Logarithmic dial · Linear automation"
+        } else {
+            "Linear"
+        };
         format!(
-            "{} to {} · Default {default} · Step {precision} · Linear",
+            "{} to {} · Default {default} · Step {precision} · {scale}",
             parameter_value(key, spec.min),
             parameter_value(key, spec.max)
         )
