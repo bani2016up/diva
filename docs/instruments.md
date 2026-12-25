@@ -42,8 +42,8 @@ Both [canvas insertion](workspace.md#adding-and-moving-nodes) and [sound replace
 | --- | --- |
 | A bundled SFZ instrument | Put the definition and samples under `assets/sounds/`. Add one object to `catalog.json`. |
 | A new instrument family | Use a new `category` value on a bank. The filter appears automatically with a default icon. |
-| Another implementation of an existing effect family | Give the implemented node its own stable ID and `Builtin` entry in `BUILTINS`. Share the family name. |
-| Another built-in node | Register its supported `NodeKind`, section, optional category, aliases, icon and description in `BUILTINS`. |
+| Another implementation of an existing effect family | Give it a permanent ID in the [effect catalog](verification/effects.md). Reuse the family category. |
+| Another built-in node | Register its supported `NodeKind`, section, optional category, aliases, icon and description in `SOURCES` or `ROUTING`. |
 
 For example, the Nylon Guitar entry uses a path relative to the sound catalog.
 
