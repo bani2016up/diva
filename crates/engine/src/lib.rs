@@ -19,7 +19,7 @@ pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
     decode_verified_recording, inspect_patch, inspect_recording,
 };
-pub use schedule::{MidiGate, midi_preview};
+pub use schedule::{MidiGate, MidiPreview, midi_preview, midi_preview_with_restarts};
 
 /// Maximum working block. Hosts may request any number of frames.
 pub const BLOCK: usize = 128;
@@ -54,6 +54,10 @@ pub enum EngineError {
     InvalidRange,
     #[error("The schedule exceeds {limit} MIDI transitions in a processing block")]
     Density { limit: usize },
+    #[error(
+        "Arpeggiator generation exceeds {limit} steps or notes. Turn off Hold, reduce Repeats, or slow the Rate."
+    )]
+    ArpeggiatorLimit { limit: usize },
     #[error("{0}")]
     Definition(#[from] diva_sfz::SfzError),
     #[error("Cannot prepare {path}: {reason}")]

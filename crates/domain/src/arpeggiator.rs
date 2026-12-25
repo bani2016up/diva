@@ -34,6 +34,56 @@ styles! {
     RandomOnce => "Random Once",
 }
 
+impl ArpeggioStyle {
+    /// One cycle of pitch indices. Play Order expects arrival order. The
+    /// scheduler supplies the randomized order for the three Random styles.
+    pub fn order(self, count: usize) -> Vec<usize> {
+        use ArpeggioStyle::*;
+        if count < 2 {
+            return (0..count).collect();
+        }
+        let reverse = || (0..count).rev().collect::<Vec<_>>();
+        let mut order = match self {
+            Down | DownUp | DownAndUp => reverse(),
+            Converge | Diverge | ConAndDiverge => (0..count)
+                .map(|step| {
+                    if step % 2 == 0 {
+                        step / 2
+                    } else {
+                        count - 1 - step / 2
+                    }
+                })
+                .collect(),
+            PinkyUp => (0..count - 1).flat_map(|i| [i, count - 1]).collect(),
+            PinkyUpDown => (0..count - 1)
+                .chain((1..count - 2).rev())
+                .flat_map(|i| [i, count - 1])
+                .collect(),
+            ThumbUp => (1..count).flat_map(|i| [0, i]).collect(),
+            ThumbUpDown => (1..count)
+                .chain((2..count - 1).rev())
+                .flat_map(|i| [0, i])
+                .collect(),
+            _ => (0..count).collect(),
+        };
+        match self {
+            Diverge => order.reverse(),
+            UpAndDown | DownAndUp => {
+                let size = order.len();
+                order.extend_from_within(..);
+                order[size..].reverse();
+            }
+            UpDown | DownUp | ConAndDiverge => {
+                let size = order.len();
+                order.extend_from_within(1..size - 1);
+                order[size..].reverse();
+            }
+            _ => {}
+        }
+        order
+    }
+}
+
 pub(crate) const CONTROLS: &[Param] = &[
     Param::ArpStyle,
     Param::ArpRate,

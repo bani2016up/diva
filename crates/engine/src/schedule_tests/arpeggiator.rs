@@ -161,6 +161,7 @@ fn random_styles_recall_the_same_schedule_and_respect_their_draw_rules() {
         if style == "Random" {
             assert!(notes.windows(2).any(|pair| pair[0] == pair[1]));
         } else {
+            assert!(notes.windows(2).all(|pair| pair[0] != pair[1]));
             for group in notes.chunks_exact(4) {
                 let mut sorted = group.to_vec();
                 sorted.sort_unstable();
@@ -313,4 +314,112 @@ fn bypass_and_mute_flush_latched_gates_without_restarting_old_notes() {
     p.curves.clear();
     set(&mut p, id, Param::Bypass, 1.);
     assert_eq!(output(&p, id), output(&p, osc));
+}
+
+#[test]
+fn groove_uses_shared_timing_and_accents_for_each_generated_gate() {
+    let (mut p, _, id) = chord(&[60, 64]);
+    set(&mut p, id, Param::ArpGate, 50.);
+    let straight = Sequence::compile(&p).unwrap();
+    for (name, groove) in [("Swing", Groove::Swing), ("Push & Pull", Groove::PushPull)] {
+        choose(&mut p, id, Param::ArpGroove, name);
+        set(&mut p, id, Param::ArpGrooveAmount, 75.);
+        let shifted = Sequence::compile(&p).unwrap();
+        for (a, b) in straight.gates[&id].iter().zip(&shifted.gates[&id]) {
+            assert_eq!(b.start, groove.position(a.start, p.meter, 75).unwrap());
+            assert_eq!(b.end, groove.position(a.end, p.meter, 75).unwrap());
+            assert_eq!(
+                b.velocity,
+                groove.velocity(a.start, p.meter, 75, a.velocity)
+            );
+        }
+    }
+    set(&mut p, id, Param::ArpGrooveAmount, 0.);
+    assert_eq!(output(&p, id), straight.preview()[&id]);
+}
+
+#[test]
+fn beat_markers_follow_the_song_grid_after_an_off_grid_arrival() {
+    let (mut p, _, id) = phrase(vec![Note::new(
+        60,
+        Time::new(1, 16),
+        Time::new(15, 16),
+        100,
+    )]);
+    choose(&mut p, id, Param::ArpRetrigger, "Beat");
+    choose(&mut p, id, Param::ArpInterval, "1/2");
+    set(&mut p, id, Param::ArpRepeats, 1.);
+    let preview = crate::midi_preview_with_restarts(&p).unwrap();
+    assert_eq!(preview.restarts[&id], [Time::new(1, 16), Time::new(1, 2)]);
+    assert_eq!(
+        preview.gates[&id]
+            .iter()
+            .map(|gate| gate.start)
+            .collect::<Vec<_>>(),
+        [1. / 16., 0.5]
+    );
+}
+
+#[test]
+fn hold_and_repeats_rearm_for_a_new_chord_after_the_strum_is_finished() {
+    let (mut p, _, id) = phrase(vec![
+        Note::new(60, Time::ZERO, Time::new(1, 16), 100),
+        Note::new(62, Time::new(1, 2), Time::new(1, 8), 90),
+    ]);
+    set(&mut p, id, Param::ArpHold, 1.);
+    set(&mut p, id, Param::ArpRepeats, 1.);
+    let notes = output(&p, id);
+    assert_eq!(notes.len(), 2);
+    assert_eq!((notes[0].pitch, notes[0].start), (60, 0.));
+    assert_eq!((notes[1].pitch, notes[1].start), (62, 0.5));
+}
+
+#[test]
+fn silent_infinite_generation_is_bounded_even_on_an_extremely_long_project() {
+    let (mut p, _, id) = chord(&[60]);
+    p.length = Time::bars(1_000_000);
+    set(&mut p, id, Param::ArpHold, 1.);
+    set(&mut p, id, Param::ArpVelocity, 1.);
+    set(&mut p, id, Param::ArpTarget, 0.);
+    set(&mut p, id, Param::ArpDecay, 1.);
+    assert!(matches!(
+        midi_preview(&p),
+        Err(EngineError::ArpeggiatorLimit { .. })
+    ));
+    set(&mut p, id, Param::ArpRepeats, 1.);
+    assert_eq!(output(&p, id).len(), 1);
+}
+
+#[test]
+fn arpeggiator_keeps_a_combined_pitch_when_one_of_its_sources_is_muted() {
+    let (mut p, osc, id) = chord(&[60]);
+    let second = Node::new(NodeKind::Oscillator, "Unmuted source", 0., 0.);
+    let join = Node::new(NodeKind::MidiCombiner, "Combined input", 0., 0.);
+    let mut pattern = Pattern::new("Overlapping note", Time::ONE);
+    pattern
+        .notes
+        .push(Note::new(60, Time::new(1, 4), Time::new(3, 4), 90));
+    p.placements
+        .push(Placement::new(second.id, &pattern, Time::ZERO));
+    p.patterns.push(pattern);
+    p.connections[0].to = join.id;
+    p.connections.extend([
+        Connection::new(&second, Port::Out, &join, 1),
+        Connection::new(&join, Port::Out, p.node(id).unwrap(), 0),
+    ]);
+    let second_id = second.id;
+    p.nodes.extend([second, join]);
+    for (source, at) in [(osc, Time::new(1, 2)), (second_id, Time::new(3, 4))] {
+        automation(
+            &mut p,
+            Target::Node(source, Param::Mute),
+            &[(Time::ZERO, 0.), (at, 1.)],
+        );
+    }
+    let gates = output(&p, id);
+    assert_eq!(
+        gates.iter().map(|gate| gate.start).collect::<Vec<_>>(),
+        [0., 0.125, 0.25, 0.375, 0.5, 0.625]
+    );
+    assert_eq!(gates.last().unwrap().end, 0.75);
 }
