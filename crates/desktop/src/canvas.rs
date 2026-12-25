@@ -12,7 +12,7 @@ use crate::Workspace;
 use crate::layout::{Dock, Layout};
 use crate::ui::*;
 use geometry::{Geometry, Rect};
-pub(crate) use geometry::{align_positions, vst_row};
+pub(crate) use geometry::{MIDI_FIRST, MIDI_STEP, align_positions, vst_row};
 pub(crate) use insert::Insertion;
 pub use routing::source_title;
 use rune::{Cursor, El, Key, Phase, Shape, Tx, canvas};

@@ -2,7 +2,7 @@
 //! through a MIDI Combiner. The renderer never traverses the editable project.
 use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, NodeKind, Param, Project, Target, Time};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MidiGate {
@@ -13,7 +13,7 @@ pub struct MidiGate {
     pub end: f64,
 }
 
-/// Logical outputs of Oscillator, MIDI Combiner and Arpeggiator nodes.
+/// Logical MIDI outputs keyed by node ID or a named Splitter group's ID.
 pub fn midi_preview(project: &Project) -> Result<BTreeMap<Id, Vec<MidiGate>>, EngineError> {
     Ok(Sequence::compile(project)?.preview())
 }
@@ -22,16 +22,38 @@ pub fn midi_preview(project: &Project) -> Result<BTreeMap<Id, Vec<MidiGate>>, En
 pub(crate) struct NoteKey {
     pub placement: Id,
     pub note: Id,
-    // A fan-out may reach the same Combiner through two different arpeggiators.
-    via: Option<Id>,
 }
 
+/// One processor owns the pending attack from the input onset up to
+/// its retimed step. Multiple independent paths may converge on one gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(crate) struct Delay<T> {
+    pub source: Id,
+    pub input: T,
+    pub step: T,
+}
+
+#[derive(Clone, Debug)]
 struct Contribution {
+    delays: Vec<Delay<Time>>,
     key: NoteKey,
+    onset: Time,
     start: Time,
     end: Time,
     velocity: u8,
+}
+
+impl Contribution {
+    fn delay_until(&mut self, source: Id, step: Time) {
+        if self.start < step {
+            self.delays.push(Delay {
+                source,
+                input: self.start,
+                step,
+            });
+            self.start = step;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -79,11 +101,38 @@ impl Sequence {
         switches.dedup();
         for id in project.topological_order()? {
             let inputs = || project.connections.iter().filter(|c| c.to == id);
-            let mut notes = match project.node(id).unwrap().kind {
+            let node = project.node(id).unwrap();
+            let mut notes = match node.kind {
                 NodeKind::Oscillator => oscillator(project, id, &switches, rate)?,
+                NodeKind::Splitter if node.midi_split.enabled => {
+                    // Named and unconnected outputs need streams too. Partitioning
+                    // whole gates preserves order, held contributions and releases.
+                    let mut outputs = BTreeMap::from([(id, Vec::new())]);
+                    let mut destination = [id; 128];
+                    for group in &node.midi_split.groups {
+                        outputs.insert(group.id, Vec::new());
+                        for range in &group.ranges {
+                            destination[usize::from(range.first)..=usize::from(range.last)]
+                                .fill(group.id);
+                        }
+                    }
+                    if let Some(input) = inputs().next() {
+                        for gate in &gates[&input.midi_source()] {
+                            let output = destination[usize::from(gate.pitch)];
+                            outputs.get_mut(&output).unwrap().push(gate.clone());
+                        }
+                    }
+                    gates.extend(outputs);
+                    continue;
+                }
                 NodeKind::MidiCombiner => {
                     let mut feeds = inputs()
-                        .flat_map(|c| gates[&c.from].iter().cloned().map(move |g| (c.input, g)))
+                        .flat_map(|c| {
+                            gates[&c.midi_source()]
+                                .iter()
+                                .cloned()
+                                .map(move |g| (c.input, g))
+                        })
                         .collect::<Vec<_>>();
                     feeds.sort_by_key(|(slot, n)| (n.pitch, n.start, *slot, n.parts[0].key.note));
                     merge(feeds)
@@ -91,7 +140,7 @@ impl Sequence {
                 NodeKind::Arpeggiator => {
                     let mut source = inputs()
                         .next()
-                        .map(|c| gates[&c.from].clone())
+                        .map(|c| gates[&c.midi_source()].clone())
                         .unwrap_or_default();
                     arpeggiate(project, id, &mut source)?;
                     source
@@ -158,10 +207,11 @@ fn oscillator(
             let key = NoteKey {
                 placement: placement.id,
                 note: note.id,
-                via: None,
             };
             let part = Contribution {
+                delays: Vec::new(),
                 key,
+                onset: start,
                 start,
                 end,
                 velocity,
@@ -193,18 +243,37 @@ fn merge(feeds: Vec<(u8, Gate)>) -> Vec<Gate> {
     }
     // A MIDI fan-out can converge again. Do not duplicate the same contribution.
     for note in &mut out {
-        if note.parts.len() > 1 {
-            let mut seen = HashSet::new();
-            note.parts.retain(|p| seen.insert(*p));
-        }
+        deduplicate(note);
     }
     out
+}
+
+fn deduplicate(note: &mut Gate) {
+    if note.parts.len() > 1 {
+        let mut seen = HashMap::new();
+        let mut unique: Vec<Contribution> = Vec::new();
+        for part in note.parts.drain(..) {
+            let key = (part.key, part.onset, part.start, part.end, part.velocity);
+            let index = *seen.entry(key).or_insert(unique.len());
+            if index == unique.len() {
+                unique.push(part);
+            } else {
+                let paths = &mut unique[index].delays;
+                for delay in part.delays {
+                    if !paths.contains(&delay) {
+                        paths.push(delay);
+                    }
+                }
+            }
+        }
+        note.parts = unique;
+    }
 }
 
 fn arpeggiate(p: &Project, id: Id, notes: &mut [Gate]) -> Result<(), EngineError> {
     for group in notes.chunk_by_mut(|a, b| a.start == b.start) {
         let onset = group[0].start;
-        if group.len() < 2 || p.value(Target::Node(id, Param::Bypass), onset) == Some(1.) {
+        if group.len() == 1 || p.value(Target::Node(id, Param::Bypass), onset) == Some(1.) {
             continue;
         }
         let shortest = group
@@ -223,11 +292,11 @@ fn arpeggiate(p: &Project, id: Id, notes: &mut [Gate]) -> Result<(), EngineError
             note.start = start;
             note.end = end;
             note.parts.retain_mut(|part| {
-                part.key.via = Some(id);
-                part.start = part.start.max(start);
+                part.delay_until(id, start);
                 part.end = part.end.min(end);
                 part.start < part.end
             });
+            deduplicate(note);
             start = end;
         }
     }
@@ -286,6 +355,12 @@ pub(crate) struct Event {
     /// Zero marks Note Off.
     pub velocity: u8,
     pub key: NoteKey,
+    /// Original attack before any arpeggiator retiming.
+    pub onset: u64,
+    pub suppressed: u64,
+    pub delays: (usize, usize),
+    pub display_start: f64,
+    pub interval: usize,
     pub first: u64,
     pub end: u64,
 }
@@ -293,6 +368,9 @@ pub(crate) struct Event {
 #[derive(Clone, Default)]
 pub(crate) struct Track {
     pub events: Vec<Event>,
+    // Unrounded contribution spans distinguish converging paths across clock edits.
+    pub intervals: Vec<(std::cmp::Reverse<Time>, Time)>,
+    pub delays: Vec<Delay<u64>>,
     pub max_held: usize,
 }
 
@@ -311,12 +389,29 @@ impl Track {
                 } else {
                     contribution.velocity
                 };
+                let begin = track.delays.len();
+                for delay in &contribution.delays {
+                    track.delays.push(Delay {
+                        source: delay.source,
+                        input: clock.at(delay.input)?,
+                        step: clock.at(delay.step)?,
+                    });
+                }
+                let interval = track.intervals.len();
+                track
+                    .intervals
+                    .push((std::cmp::Reverse(contribution.end), contribution.start));
                 let on = Event {
+                    interval,
                     gate: index,
+                    display_start: gate.start.as_f64(),
+                    delays: (begin, track.delays.len()),
                     frame,
                     pitch: gate.pitch,
                     velocity,
                     key: contribution.key,
+                    onset: clock.at(contribution.onset)?,
+                    suppressed: 0,
                     first,
                     end,
                 };

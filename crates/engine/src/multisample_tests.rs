@@ -170,6 +170,51 @@ fn multisample_splits_at_key_60_and_velocity_64_with_exact_note_ends() {
 }
 
 #[test]
+fn multisample_uses_the_midi_splitters_pitch_filter_for_playback_and_oscillator_audition() {
+    let mut kit = Kit::new();
+    kit.add(1, RATE, [0, 127], [1, 63], 60);
+    kit.add(2, RATE, [0, 127], [64, 127], 60);
+    let mut splitter = Node::new(NodeKind::Splitter, "Pitch groups", 0., 0.);
+    let group = MidiGroup::new("Middle C", vec![PitchRange::one(60)]);
+    let port = Port::MidiGroup(group.id);
+    splitter.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![group],
+    };
+    kit.p.connections[0] = Connection::new(kit.p.node(kit.osc).unwrap(), Port::Out, &splitter, 0);
+    kit.p.connections.push(Connection::new(
+        &splitter,
+        port,
+        kit.p.node(kit.sampler).unwrap(),
+        0,
+    ));
+    kit.p.nodes.push(splitter);
+    kit.note(59, 127, 0, 4);
+    kit.note(60, 63, 4, 4);
+    kit.note(60, 64, 8, 4);
+    let frames = kit.render(16);
+    assert_eq!(frames[..4], [[0.; 2]; 4]);
+    check(frames[4], 63. / 127.);
+    check(frames[8], 2. * 64. / 127.);
+    assert_eq!(frames[12..], [[0.; 2]; 4]);
+
+    let mut player = Player::new(Plan::new(&kit.p, &kit.paths, RATE, None).unwrap());
+    for (source, pitch, velocity, expected) in [
+        (kit.osc, 59, 127, 0.),
+        (kit.osc, 60, 63, 63. / 127.),
+        (kit.osc, 60, 64, 2. * 64. / 127.),
+        (kit.sampler, 59, 127, 2.),
+    ] {
+        let mut frame = [[0.; 2]; 1];
+        no_heap(|| {
+            player.audition(source, pitch, velocity);
+            player.render(&mut frame, &mut ()).unwrap();
+        });
+        check(frame[0], expected);
+    }
+}
+
+#[test]
 fn multisample_transposes_from_root_interpolates_native_rate_and_obeys_region_end() {
     let mut kit = Kit::new();
     kit.add(1, 24_000, [0, 127], [1, 127], 60);

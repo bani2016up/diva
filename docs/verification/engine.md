@@ -484,7 +484,7 @@ No macOS 13 or Intel test machine was available.
 
 Run `scripts/package-macos.sh` from the checkout on macOS with Rust, Command Line Tools, CMake and Python 3.
 It builds the pinned sfizz source if needed and compiles the locked release for the local architecture.
-The app lives at `dist/Diva.app`. It includes a resolved sampler dylib, all 27 banks and dependency notices.
+This build of `dist/Diva.app` included a resolved sampler dylib, the original 27 banks and dependency notices. See [pianos](pianos.md) for the subsequent additions.
 The build creates a rounded icon from the six Signals strokes in the HTML mock using native Core Graphics.
 It signs the dylib and bundle ad hoc, verifies the result, then swaps a previous signed local build atomically.
 A symlink, an unmarked bundle or a modified application is preserved. The command leaves Applications and example projects untouched.

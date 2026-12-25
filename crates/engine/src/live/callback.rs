@@ -120,10 +120,16 @@ impl Callback {
                     // start a ramp, even if the next score also changes other controls.
                     if *edit == Edit::Gain && matches!(self.rx.peek(), Ok(Message::Score(..))) {
                         self.coalesced = self.coalesced.wrapping_add(1);
-                    } else if let Some(graph) = &mut self.graph
-                        && let Err(error) = graph.player.refresh(next)
-                    {
-                        fault = Some(error);
+                    } else if let Some(graph) = &mut self.graph {
+                        let active = graph.player.active();
+                        if let Err(error) = graph.player.refresh(next) {
+                            fault = Some(error);
+                        }
+                        // A MIDI group edit can end an audition before render
+                        // samples the transport state for this block.
+                        if active && !graph.player.active() {
+                            self.feed.invalidate();
+                        }
                     }
                 }
                 Message::Transport(action) => {

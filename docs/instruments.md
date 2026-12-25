@@ -93,6 +93,12 @@ The SFZ adapter samples them in milliseconds at scheduled note onset. Its two hi
 Release values from zero to 6 ms in Free keep [sfizz’s shortest exponential release](verification/engine.md).
 The pattern supplies note duration and velocity. Apply the [mixing rules](signal-model.md#stereo-mixing) to its output.
 
+### Acoustic pianos
+
+**Concert Grand** (`concert-grand`) and **Soft Piano** (`soft-piano`) appear in Keys alongside Upright Piano and FM Piano.
+Both cover MIDI 21–108 with local stereo samples. They use the existing Instrument, audition and portable collection paths.
+See the [comparison, provenance and playing limits](verification/pianos.md).
+
 ### Starter selection
 
 These six FreePats banks are published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The sizes refer to the listed archives. The sound names in Night Drive are design examples. The HTML mockup contains no samples.

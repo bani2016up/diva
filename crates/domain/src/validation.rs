@@ -105,6 +105,9 @@ impl Project {
             for layer in node.layers() {
                 add(layer.id)?;
             }
+            for group in &node.midi_split.groups {
+                add(group.id)?;
+            }
             if let Some(instrument) = &node.vst_instrument {
                 for output in &instrument.outputs {
                     add(output.id)?;
@@ -261,6 +264,7 @@ impl Project {
                     timing(&layer.controls, &layer.sync)?;
                 }
             }
+            node.midi_split.validate(node.kind)?;
             controls(&node.controls, node.expected_controls())?;
             timing(&node.controls, &node.sync)?;
             require(

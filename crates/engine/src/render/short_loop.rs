@@ -35,7 +35,7 @@ pub(super) fn check(
         cycle[cycle.len() - 1] += reset;
         for cable in project.connections.iter().filter(|c| c.to == id) {
             // A merged pitch can have several contributions but one attack.
-            for gate in &sequence.gates[&cable.from] {
+            for gate in &sequence.gates[&cable.midi_source()] {
                 let at = clock.at(gate.start)?;
                 if (start..end).contains(&at) {
                     let attack = if node.sampler.is_some() {

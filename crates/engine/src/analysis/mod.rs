@@ -183,7 +183,7 @@ impl Levels {
         for connection in &project.connections {
             if project
                 .node(connection.from)
-                .and_then(|n| n.kind.output(connection.port))
+                .and_then(|n| n.output(connection.port))
                 == Some(Signal::Audio)
             {
                 published.signals.insert(connection.id, Readout::default());

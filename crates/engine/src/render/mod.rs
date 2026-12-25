@@ -550,10 +550,11 @@ impl Plan {
             if let (Stage::Instrument(Some(voice)), Some(a), Some(b)) =
                 (&mut state.stage, &mut new.part, &old.part)
             {
-                a.adopt(b, window.start, voice)?;
+                a.adopt(b, &self.score.activity, from, window.start, voice)?;
             }
         }
-        next.activity.adopt(&self.score.activity, window.start)?;
+        next.activity
+            .adopt(&self.score.activity, from, window.start)?;
         std::mem::swap(&mut self.score, next);
         Ok(())
     }

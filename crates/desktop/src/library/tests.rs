@@ -634,3 +634,21 @@ fn registry_fixture_each_choice_reopens_in_its_original_slot_after_library_sorti
         }
     }
 }
+
+#[test]
+fn midi_splitter_appears_in_both_routing_filters_with_only_one_history_key() {
+    let registry = Registry::default();
+    for category in [None, Some("MIDI routing"), Some("Audio routing")] {
+        let filter = Filter {
+            section: Some(Section::Routing),
+            category: category.map(str::to_string),
+            ..Default::default()
+        };
+        let keys: Vec<_> = filter
+            .results(&registry, "midi split", &[])
+            .into_iter()
+            .map(|i| registry.entries[i].key.as_str())
+            .collect();
+        assert_eq!(keys, ["add-splitter"], "{category:?}");
+    }
+}

@@ -1016,6 +1016,21 @@ fn bend_segment_outer_holds_are_not_part_of_the_adjacent_slope() {
     }
 }
 
+#[test]
+fn midi_splitter_marks_all_dormant_audio_curves_unused_and_restores_them() {
+    for key in [Param::Effect, Param::Bypass, Param::LowCut] {
+        let (mut rt, id) = processor(NodeKind::Splitter);
+        let curve = add(&mut rt, id, key);
+        let label = format!("unused-{curve}");
+        assert!(rt.find(&label).is_none());
+        for midi in [true, false] {
+            rt.update(|s, _| assert!(s.apply(Command::SetSplitMidi(id, midi))));
+            rt.frame(0.);
+            assert_eq!(rt.find(&label).is_some(), midi, "{key:?}");
+        }
+    }
+}
+
 fn select_passage(rt: &mut Runtime<Workspace>, plot: &str, a: f32, b: f32) {
     modifiers(rt, rune::Mods::SHIFT);
     at(rt, plot, (a / 32., 0.62), ((b - a) / 32., 0.), false);

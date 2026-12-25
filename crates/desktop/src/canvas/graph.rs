@@ -199,7 +199,8 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
         NodeKind::Oscillator => 124.,
         NodeKind::Instrument if node.sampler.is_some() => rect.w - 220.,
         NodeKind::Instrument => 114.,
-        NodeKind::AudioPlayer => rect.w - 118.,
+        NodeKind::Splitter if !node.midi_split.enabled => 108.,
+        NodeKind::Splitter | NodeKind::AudioPlayer => rect.w - 118.,
         _ => rect.w - 2.,
     };
     let title = el()
@@ -211,7 +212,9 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 .color(color)
                 .absolute(28., (header - 15.) / 2.)
                 .w(
-                    if node.kind.is_audio_source() || node.kind == NodeKind::Oscillator {
+                    if node.kind.is_audio_source()
+                        || matches!(node.kind, NodeKind::Oscillator | NodeKind::Splitter)
+                    {
                         title_width - 30.
                     } else {
                         rect.w - 57.

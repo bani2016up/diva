@@ -55,7 +55,8 @@ The [file worker](verification/files.md) can finish saving an older revision whi
 ## Project and editor
 
 - **Identity.** Each entity receives an opaque UUID. Times store a reduced numerator and positive denominator in bars.
-  Incoming MIDI Combiner ports have indices 0 and 1. Ordered connections preserve tie breaking. Splitter ports use A and B.
+  Incoming MIDI Combiner ports have indices 0 and 1. Ordered connections preserve tie breaking. Audio Splitter ports use A and B.
+  [MIDI Splitter](midi-splitter.md) ports use stable group IDs and a permanent Remainder output.
 - **History.** One Command dispatcher validates the final candidate for each gesture. Inverse commands keep changed spans and previous settings.
   Canceled and stale previews leave both stacks alone. Nested edits cannot recycle retired IDs.
   An asynchronous manual save marks only the revision it actually published. [Autosaves](project.md#autosaves) leave the dirty revision unchanged. See [domain checks](verification/domain.md).
