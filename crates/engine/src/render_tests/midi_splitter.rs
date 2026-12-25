@@ -659,3 +659,21 @@ fn an_upstream_arpeggiator_can_still_send_a_pending_step_to_a_new_group() {
     assert_eq!(frames[48_000][0], 1.);
     assert_eq!(player.midi().snapshot()[&id][0].pitch, 64);
 }
+
+#[test]
+fn label_and_order_edits_keep_the_same_schedule_while_moving_a_pitch_changes_it() {
+    let (p, _, _, split, _, _) = drum_split();
+    let mut renamed = p.clone();
+    let groups = &mut node_mut(&mut renamed, split).midi_split.groups;
+    groups[0].name = "Low".into();
+    groups.reverse();
+    assert_eq!(
+        crate::midi_preview(&p).unwrap(),
+        crate::midi_preview(&renamed).unwrap()
+    );
+    assert!(crate::same_schedule(&p, &renamed));
+    node_mut(&mut renamed, split).midi_split.groups[0]
+        .ranges
+        .push(PitchRange::one(69));
+    assert!(!crate::same_schedule(&p, &renamed));
+}

@@ -592,8 +592,14 @@ fn midi_splitter_inspects_the_correct_note_for_every_output_cable() {
     let kick = MidiGroup::new("Kick", vec![PitchRange::one(61)]);
     let snare = MidiGroup::new("Snare", vec![PitchRange::new(64, 68), PitchRange::one(80)]);
     let outputs = [
-        (Port::MidiGroup(kick.id), "Kick", "C♯4", 61, 110),
-        (Port::MidiGroup(snare.id), "Snare", "E4", 64, 78),
+        (Port::MidiGroup(kick.id), "Kick", "Kick · C♯4", 61, 110),
+        (
+            Port::MidiGroup(snare.id),
+            "Snare",
+            "Snare · E4–G♯4, G♯5",
+            64,
+            78,
+        ),
         (Port::Remainder, "Remainder", "Remainder", 69, 115),
     ];
     let p = rt.state.project();
@@ -628,9 +634,10 @@ fn midi_splitter_inspects_the_correct_note_for_every_output_cable() {
         assert_eq!(p.midi_output_color(key), Some(p.node(dest).unwrap().color));
         let title = rt.state.route_title(edge);
         assert!(
-            title.contains(name) && title.contains(description),
-            "{title}"
+            rt.a11y_json()
+                .contains(&format!("Drums MIDI output {description}"))
         );
+        assert_eq!(title, format!("Drums · {description}  →  {name}"));
         click(&mut rt, &format!("in-{dest}-0"));
         assert!(rt.find("inspection-midi").is_some());
         assert!(
