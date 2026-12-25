@@ -225,6 +225,34 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 }),
         );
     }
+    if node.vst_instrument.is_some() {
+        frame = frame.child(
+            button(
+                format!("vst-toggle-{id}"),
+                if node.disabled {
+                    "Enable Instrument"
+                } else {
+                    "Disable Instrument"
+                },
+            )
+            .absolute(rect.w - 85., 2.)
+            .size(24., 24.)
+            .fill(rgb(RAISED))
+            .child(icon(
+                POWER,
+                16.,
+                if node.disabled {
+                    rgb(MUTED)
+                } else {
+                    tint(Some(node.color))
+                },
+            ))
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                tx.instant();
+                s.toggle_vst_instrument(id);
+            }),
+        );
+    }
     let body = ws.processor_view(node, rect.w - 2., rect.h - 2., geometry.incoming(id));
     frame = frame.child(if distant { body.inert() } else { body });
     // Keep the header switches reachable even when the piano roll is dormant.

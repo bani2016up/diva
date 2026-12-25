@@ -71,14 +71,16 @@ impl Workspace {
             Change::Demo(name) => self.load_demo(name),
             Change::New(..) | Change::Open(..) => {
                 let base = self.session.snapshot();
+                let scan = self.files.project.vst_scan().clone();
                 self.work(
                     Task::Load,
                     move |_| {
-                        let (files, project) = match next {
+                        let (mut files, project) = match next {
                             Change::New(parent, name) => ProjectFiles::create(&parent, &name),
                             Change::Open(path) => ProjectFiles::open(&path),
                             _ => unreachable!(),
                         }?;
+                        files.set_vst_scan(scan);
                         Ok::<_, StorageError>(Loaded::new(files, project, Time::ZERO))
                     },
                     move |s, result, _| match result {

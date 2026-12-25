@@ -106,13 +106,28 @@ impl Workspace {
     pub(super) fn verified(
         &mut self,
         snapshot: Arc<Project>,
-        report: DependencyReport,
+        mut report: DependencyReport,
         explicit: bool,
     ) {
         if !same_bindings(&snapshot, self.session.project()) {
             self.check_dependencies(explicit);
             return;
         }
+        if explicit
+            || !self.files.current(&snapshot)
+            || report.instruments != self.files.dependencies.instruments
+        {
+            report.verify_instruments(&snapshot, self.instrument_rate());
+        }
+        self.accept_report(snapshot, report, explicit);
+    }
+
+    pub(super) fn accept_report(
+        &mut self,
+        snapshot: Arc<Project>,
+        report: DependencyReport,
+        explicit: bool,
+    ) {
         self.files.verified = Some(snapshot);
         self.files.dependencies = report;
         self.files.pending_check = None;
@@ -240,7 +255,11 @@ impl Workspace {
             task,
             move |_| prepare(files, &before),
             move |s, result, tx| match result {
-                Ok(next) if s.matches_base(&base) => {
+                Ok(mut next) if s.matches_base(&base) => {
+                    if next.report.instruments != s.files.dependencies.instruments {
+                        next.report
+                            .verify_instruments(&next.project, s.instrument_rate());
+                    }
                     let previous = std::mem::replace(&mut s.files.project, next.files);
                     let old_report = std::mem::replace(&mut s.files.dependencies, next.report);
                     let old_bindings = s.files.verified.replace(next.project);

@@ -89,13 +89,12 @@ impl Workspace {
             .vst_requirement(id)
             .expect("validated instance");
         let title = format!(
-            "{} · {} · {}",
+            "VST3 · {} · {} · {}",
             product.name, product.vendor, product.version
         );
         body = body
             .child(self.flag("node", id, Param::Mute).absolute(115., 2.))
             .child(self.flag("node", id, Param::Solo).absolute(141., 2.))
-            .child(small("VST3").absolute(173., 7.).color(rgb(MUTED)))
             .child(
                 el().role("group")
                     .label(&title)
