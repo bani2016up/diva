@@ -19,7 +19,7 @@ fn recording(dir: &Path, frames: u32, signal: impl Fn(usize) -> i16) -> (Project
     let take = marked(dir, &mut p, &mut paths, "Phrase", 1, frames);
     let path = &paths[&take];
     let mut wav = fs::read(path).unwrap();
-    for (i, sample) in wav[44..].chunks_exact_mut(4).enumerate() {
+    for (i, sample) in wav[44..].as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let v = signal(i);
         sample[..2].copy_from_slice(&v.to_le_bytes());
         sample[2..].copy_from_slice(&(-v).to_le_bytes());
