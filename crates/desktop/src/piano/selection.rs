@@ -203,6 +203,14 @@ impl Workspace {
                     s.open_quantize(id, pattern, tx);
                 },
             );
+            menu = menu.item(
+                "note-action-humanize",
+                "Humanize…",
+                false,
+                move |s, tx| {
+                    s.open_humanize(id, pattern, tx);
+                },
+            );
         }
         if self
             .session
