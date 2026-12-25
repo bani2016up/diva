@@ -15,6 +15,10 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Keep the established Command::AddNode(Node) API"
+)]
 pub enum Command {
     Compound(Vec<Command>),
     RenameProject(String),
