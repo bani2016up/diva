@@ -193,6 +193,16 @@ impl Project {
                     "A VST3 Instrument needs one instance requirement",
                 )?;
             }
+            for (&take, region) in &node.audio_loops {
+                require(
+                    node.kind == NodeKind::AudioPlayer && node.recordings.contains(&take),
+                    "A loop belongs to a recording on this Audio Player",
+                )?;
+                require(
+                    region.start < region.end,
+                    "The loop end must follow the start",
+                )?;
+            }
             controls(&node.controls, node.expected_controls())?;
             require(
                 node.sync
