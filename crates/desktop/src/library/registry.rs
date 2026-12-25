@@ -66,6 +66,8 @@ impl Entry {
             _ => match (kind.input(), kind.output(Port::Out)) {
                 (None, Some(Signal::Midi)) => "MIDI out",
                 (None, Some(Signal::Audio)) => "Audio out",
+                (None, Some(Signal::Modulation)) => "Modulation out",
+                (Some(Signal::Audio), Some(Signal::Modulation)) => "Audio → Modulation",
                 (Some(Signal::Midi), Some(Signal::Midi)) => "MIDI → MIDI",
                 (Some(Signal::Midi), Some(Signal::Audio)) => "MIDI → Audio",
                 (Some(Signal::Audio), Some(Signal::Audio)) => "Audio → Audio",

@@ -125,6 +125,9 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
+    if param == Param::Depth {
+        return format!("{:+.0}%", value * 100.);
+    }
     if param == Param::Pan {
         let side = if value < 0. { "L" } else { "R" };
         return if value.abs() < 0.5 {
@@ -220,6 +223,9 @@ enum Motion {
 
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
+        if target.param() == Param::Depth {
+            return rgb(MODULATION);
+        }
         tint(match target {
             Target::Node(id, _) | Target::Band(id, _, _) => self.project().branch_color(id),
             Target::Connection(id, _) => self.project().connection_color(id),

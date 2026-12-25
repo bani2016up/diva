@@ -119,7 +119,8 @@ pub fn render(mut graph: El, ws: &Workspace, geometry: &Geometry, camera: Camera
             graph = graph.child(place(group_frame(group, rect), rect, camera));
         }
     }
-    let routes = super::routing::Routes::new(ws.project(), geometry, camera);
+    let routes =
+        super::routing::Routes::new(ws.project(), geometry, camera, ws.pending_modulator());
     graph = routes.lines(graph, ws, camera);
     for node in &ws.project().nodes {
         let rect = geometry.nodes[&node.id];
@@ -142,6 +143,8 @@ fn glyph(kind: NodeKind) -> &'static str {
         NodeKind::Oscillator => OSC,
         NodeKind::Instrument => INST,
         NodeKind::AudioPlayer => SIGNALS,
+        #[cfg(feature = "registry-fixtures")]
+        NodeKind::ModulationFixture { .. } => SIGNALS,
         NodeKind::MidiCombiner => COMBINER,
         NodeKind::Arpeggiator => ARP,
         NodeKind::Effect(_) => POWER,

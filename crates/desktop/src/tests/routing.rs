@@ -745,9 +745,18 @@ fn modulation_contacts_and_inspector_keep_each_parameter_separate_from_audio() {
         (&a, Param::HighShelf),
         (&b, Param::LowCut),
     ] {
-        click(&mut rt, &format!("out-{}-Out", source.id));
+        let output = format!("out-{}-Out", source.id);
+        let input = format!("mod-in-{}-{key:?}", filter.id);
+        click(&mut rt, &output);
         assert!(rt.find(&format!("mod-in-{}-Bypass", filter.id)).is_none());
-        click(&mut rt, &format!("mod-in-{}-{key:?}", filter.id));
+        if source.id == b.id {
+            let (x, y) = rt.find(&output).unwrap();
+            let (to_x, to_y) = rt.find(&input).unwrap();
+            click(&mut rt, &output);
+            drag(&mut rt, &output, to_x - x, to_y - y, false);
+        } else {
+            click(&mut rt, &input);
+        }
         let cable = rt.state.project().connections.last().unwrap();
         assert_eq!(cable.target, Some(Target::Node(filter.id, key)));
         assert_eq!(cable.from, source.id);
@@ -773,6 +782,36 @@ fn modulation_contacts_and_inspector_keep_each_parameter_separate_from_audio() {
         assert!(rt.find("modulation-range").is_some());
         assert!(rt.find("modulation-value").is_some());
         assert!(rt.find("inspection-spectrum").is_none());
+        rt.update(|s, tx| {
+            s.status.playing = true;
+            s.status.modulation.insert(
+                id,
+                diva_engine::ModulationReading {
+                    source: 0.75,
+                    range: diva_domain::ModulationRange::Unipolar,
+                    depth: 0.25,
+                    base: 100.,
+                    value: 123.,
+                },
+            );
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Source  +75%"))
+        );
+        rt.update(|s, tx| {
+            s.status.playing = false;
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Source  —"))
+        );
         at(
             &mut rt,
             &format!("inspector-{id}-Depth"),
