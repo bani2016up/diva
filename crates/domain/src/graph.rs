@@ -19,6 +19,7 @@ pub enum NodeKind {
     Arpeggiator,
     Instrument,
     Effect(Effect),
+    VstEffect,
     Blender,
     Splitter,
     Master,
@@ -57,6 +58,28 @@ pub struct VstInstrument {
     pub outputs: Vec<VstBus>,
 }
 
+/// The native main buses of an Effect. Diva routes a single audio mix in
+/// and a single audio mix out. Auxiliary buses remain separate.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VstEffect {
+    pub input: VstEffectBus,
+    pub output: VstEffectBus,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VstEffectBus {
+    pub index: u32,
+    pub name: String,
+    pub channels: u32,
+    pub arrangement: u64,
+}
+
+impl VstEffectBus {
+    pub(crate) fn valid(&self) -> bool {
+        self.index < 128 && matches!((self.channels, self.arrangement), (1, 0x80000) | (2, 3))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Signal {
     Midi,
@@ -89,9 +112,14 @@ impl NodeKind {
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
                 Some(Signal::Midi)
             }
-            (Self::Instrument | Self::AudioPlayer | Self::Effect(_) | Self::Blender, Port::Out) => {
-                Some(Signal::Audio)
-            }
+            (
+                Self::Instrument
+                | Self::AudioPlayer
+                | Self::Effect(_)
+                | Self::VstEffect
+                | Self::Blender,
+                Port::Out,
+            ) => Some(Signal::Audio),
             _ => None,
         }
     }
@@ -117,7 +145,7 @@ impl NodeKind {
                 Param::Mute,
                 Param::Solo,
             ],
-            Self::Effect(_) => &[Param::Bypass],
+            Self::Effect(_) | Self::VstEffect => &[Param::Bypass],
             Self::Splitter => &[Param::Effect, Param::Bypass],
             Self::Master => &[Param::Volume],
             Self::Blender | Self::MidiCombiner => &[],
@@ -231,6 +259,8 @@ pub struct Node {
         skip_serializing_if = "Option::is_none"
     )]
     pub vst_instrument: Option<VstInstrument>,
+    #[serde(default, rename = "vstEffect", skip_serializing_if = "Option::is_none")]
+    pub vst_effect: Option<VstEffect>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
@@ -255,6 +285,10 @@ pub struct Node {
 }
 
 impl Node {
+    pub fn is_vst_hosted(&self) -> bool {
+        self.vst_instrument.is_some() || self.vst_effect.is_some()
+    }
+
     pub fn vst_bus(&self, port: Port) -> Option<&VstBus> {
         let Port::VstBus(id) = port else { return None };
         self.vst_instrument
@@ -317,6 +351,7 @@ impl Node {
             kind,
             patch: None,
             vst_instrument: None,
+            vst_effect: None,
             disabled: false,
             recordings: Vec::new(),
             audio_loops: BTreeMap::new(),

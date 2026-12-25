@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use vst3::Steinberg::Vst::{BusDirections_, MediaTypes_};
 
 mod activation;
+mod effect;
 mod events;
 mod host;
 mod instrument;
 pub use instrument::Instruments;
 mod render;
-pub use render::{Fault, Instance, Mode, Note, Setup, Tail, Transport};
+pub use render::{Fault, Instance, LatencyChange, Mode, Note, Setup, Tail, Transport};
 mod bundle;
 mod module;
 mod scan;

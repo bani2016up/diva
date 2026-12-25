@@ -62,9 +62,15 @@ impl Controller {
             {
                 return kResultFalse;
             }
+            #[cfg(feature = "effect-latency")]
+            RESTARTS.with_borrow_mut(|handlers| handlers.push(handler.to_com_ptr()));
             self.handler.replace(Some(handler.to_com_ptr()));
             HANDLERS.fetch_add(1, Ordering::Relaxed);
-        } else if self.handler.take().is_some() {
+        } else if let Some(_handler) = self.handler.take() {
+            #[cfg(feature = "effect-latency")]
+            RESTARTS.with_borrow_mut(|handlers| {
+                handlers.retain(|candidate| candidate.as_ptr() != _handler.as_ptr())
+            });
             HANDLERS.fetch_sub(1, Ordering::Relaxed);
         }
         kResultOk

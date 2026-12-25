@@ -812,6 +812,7 @@ fn main() -> std::process::ExitCode {
     processing(&found);
     states(&found);
     effects::routed(&found);
+    effects::latency_change();
     instruments::bindings(&found);
     instruments::export(&found);
     instruments::playback(&found);

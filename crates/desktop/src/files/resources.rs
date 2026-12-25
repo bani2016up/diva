@@ -32,17 +32,28 @@ fn bindings(p: &Project) -> impl Iterator<Item = (Id, Id)> + '_ {
 }
 
 fn same_bindings(before: &Project, after: &Project) -> bool {
-    fn instruments(
+    fn plugins(
         project: &Project,
-    ) -> impl Iterator<Item = (Id, &diva_domain::VstInstrument, bool)> {
-        project
-            .nodes
-            .iter()
-            .filter_map(|n| Some((n.id, n.vst_instrument.as_ref()?, n.disabled)))
+    ) -> impl Iterator<
+        Item = (
+            Id,
+            Option<&diva_domain::VstInstrument>,
+            Option<&diva_domain::VstEffect>,
+            bool,
+        ),
+    > {
+        project.nodes.iter().filter(|n| n.is_vst_hosted()).map(|n| {
+            (
+                n.id,
+                n.vst_instrument.as_ref(),
+                n.vst_effect.as_ref(),
+                n.disabled,
+            )
+        })
     }
     before.requirements == after.requirements
         && bindings(before).eq(bindings(after))
-        && instruments(before).eq(instruments(after))
+        && plugins(before).eq(plugins(after))
 }
 
 impl Files {

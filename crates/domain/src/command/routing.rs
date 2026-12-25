@@ -127,6 +127,37 @@ impl Project {
         Ok(())
     }
 
+    pub(super) fn bind_vst_effect(
+        &mut self,
+        id: Id,
+        layout: crate::VstEffect,
+        requirement: crate::Requirement,
+    ) -> Result<(), Error> {
+        if requirement.kind != "VST3" || requirement.nodes != [id] {
+            return Err(Error::Invalid(
+                "The VST3 requirement belongs to a different instance",
+            ));
+        }
+        let node = self.node_mut(id)?;
+        if node.kind != NodeKind::VstEffect {
+            return Err(Error::Invalid("Choose a VST3 Effect"));
+        }
+        if let Some(previous) = &node.vst_effect
+            && (previous.input.arrangement != layout.input.arrangement
+                || previous.output.arrangement != layout.output.arrangement)
+        {
+            return Err(Error::Invalid(
+                "The replacement has a different main bus layout",
+            ));
+        }
+        node.vst_effect = Some(layout);
+        node.disabled = false;
+        self.requirements
+            .retain(|r| r.kind != "VST3" || r.nodes != [id]);
+        self.requirements.push(requirement);
+        Ok(())
+    }
+
     pub(super) fn set_patch(
         &mut self,
         id: Id,

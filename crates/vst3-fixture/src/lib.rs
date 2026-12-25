@@ -43,6 +43,30 @@ static PROCESSES: AtomicU32 = AtomicU32::new(0);
 static SETUPS: AtomicU32 = AtomicU32::new(0);
 static INITIALIZED: AtomicU32 = AtomicU32::new(0);
 static HANDLERS: AtomicU32 = AtomicU32::new(0);
+static ECHO_LATENCY: AtomicU32 = AtomicU32::new(3);
+
+#[cfg(feature = "effect-latency")]
+thread_local! {
+    static RESTARTS: std::cell::RefCell<Vec<vst3::ComPtr<IComponentHandler>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Exercise the notification from the native UI thread, before a plugin is
+/// reactivated. Existing active processors keep their original delay.
+#[cfg(feature = "effect-latency")]
+#[unsafe(no_mangle)]
+extern "system" fn DivaFixtureChangeLatency(frames: u32) -> u32 {
+    assert!((1..=3).contains(&frames));
+    ECHO_LATENCY.store(frames, Ordering::Relaxed);
+    RESTARTS.with_borrow(|handlers| {
+        handlers
+            .iter()
+            .filter(|handler| {
+                (unsafe { handler.restartComponent(RestartFlags_::kLatencyChanged) }) == kResultOk
+            })
+            .count() as u32
+    })
+}
 
 fn id(index: usize) -> TUID {
     // Exercise the same invalid identity through each factory revision.

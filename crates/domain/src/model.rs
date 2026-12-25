@@ -177,7 +177,7 @@ impl Project {
             return None;
         };
         self.node(*id)
-            .filter(|n| requirement.kind == "VST3" && n.vst_instrument.is_some())
+            .filter(|n| requirement.kind == "VST3" && n.is_vst_hosted())
     }
 
     pub fn vst_requirement(&self, node: Id) -> Option<&Requirement> {

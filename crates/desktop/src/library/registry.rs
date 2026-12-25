@@ -40,6 +40,7 @@ pub(crate) enum Action {
     Node(NodeKind),
     Sound(Box<Sound>),
     VstInstrument(String),
+    VstEffect(String),
 }
 
 pub(crate) struct Entry {
@@ -59,6 +60,7 @@ impl Entry {
         let kind = match self.action {
             Action::Node(kind) => kind,
             Action::Sound(_) | Action::VstInstrument(_) => NodeKind::Instrument,
+            Action::VstEffect(_) => NodeKind::VstEffect,
         };
         match kind {
             NodeKind::MidiCombiner => "2 MIDI → MIDI",
@@ -216,12 +218,16 @@ impl Registry {
         }
     }
 
-    /// Replace the installed suffix without moving built-ins or collected banks.
+    /// Rebuild the installed suffix without moving built-ins or collected banks.
     /// Ambiguous class IDs cannot become valid shortcuts by scan order.
-    pub fn set_vst_instruments(&mut self, scan: &diva_vst3::Scan) -> usize {
+    pub fn set_vst_plugins(&mut self, scan: &diva_vst3::Scan) -> usize {
         use diva_vst3::{Direction, Media, Role};
-        self.entries
-            .retain(|entry| !matches!(entry.action, Action::VstInstrument(_)));
+        self.entries.retain(|entry| {
+            !matches!(
+                entry.action,
+                Action::VstInstrument(_) | Action::VstEffect(_)
+            )
+        });
         let base = self.entries.len();
         self.by_key.retain(|_, index| *index < base);
         let mut counts = HashMap::<_, usize>::new();
@@ -230,46 +236,66 @@ impl Registry {
         }
         for plugin in &scan.classes {
             let class = &plugin.class;
-            if counts[&class.id] != 1 || class.supports(Role::Instrument).is_err() {
+            if counts[&class.id] != 1 {
                 continue;
             }
-            let key = format!("vst3-{}", class.id);
-            let outputs = class
-                .buses
-                .iter()
-                .filter(|bus| bus.media == Media::Audio && bus.direction == Direction::Output)
-                .count();
-            self.by_key.insert(key.clone(), self.entries.len());
-            self.entries.push(Entry {
-                key,
-                name: class.name.clone(),
-                section: Section::Instruments,
-                category: Some("VST3".into()),
-                description: format!(
-                    "{} · {} · {}",
-                    class.vendor,
-                    class.version,
-                    ui::count_label(outputs, "output", "outputs")
-                ),
-                glyph: KEYS,
-                action: Action::VstInstrument(class.id.clone()),
-                normalized: class.name.to_lowercase(),
-                keywords: format!(
-                    "vst3 instruments {} {}",
-                    class.vendor,
-                    class.subcategories.join(" ")
-                )
-                .to_lowercase(),
-            });
+            for role in [Role::Instrument, Role::Effect] {
+                if class.supports(role).is_err() {
+                    continue;
+                }
+                let (prefix, section, glyph, action, detail, search) = match role {
+                    Role::Instrument => {
+                        let outputs = class
+                            .buses
+                            .iter()
+                            .filter(|bus| {
+                                bus.media == Media::Audio && bus.direction == Direction::Output
+                            })
+                            .count();
+                        (
+                            "vst3",
+                            Section::Instruments,
+                            KEYS,
+                            Action::VstInstrument(class.id.clone()),
+                            ui::count_label(outputs, "output", "outputs"),
+                            "instrument",
+                        )
+                    }
+                    Role::Effect => (
+                        "vst3-effect",
+                        Section::AudioFx,
+                        ui::POWER,
+                        Action::VstEffect(class.id.clone()),
+                        "Audio effect".into(),
+                        "effect",
+                    ),
+                };
+                let key = format!("{prefix}-{}", class.id);
+                self.by_key.insert(key.clone(), self.entries.len());
+                self.entries.push(Entry {
+                    key,
+                    name: class.name.clone(),
+                    section,
+                    category: Some("VST3".into()),
+                    description: format!("{} · {} · {detail}", class.vendor, class.version),
+                    glyph,
+                    action,
+                    normalized: class.name.to_lowercase(),
+                    keywords: format!(
+                        "vst3 {search} {} {}",
+                        class.vendor,
+                        class.subcategories.join(" ")
+                    )
+                    .to_lowercase(),
+                });
+            }
         }
-        let categories = self.categories.entry(Section::Instruments).or_default();
-        categories.retain(|s| s != "VST3");
-        if self
-            .entries
-            .iter()
-            .any(|e| e.section == Section::Instruments && e.category.as_deref() == Some("VST3"))
-        {
-            categories.push("VST3".to_owned());
+        for section in [Section::Instruments, Section::AudioFx] {
+            let categories = self.categories.entry(section).or_default();
+            categories.retain(|s| s != "VST3");
+            if self.entries[base..].iter().any(|e| e.section == section) {
+                categories.push("VST3".into());
+            }
         }
         self.entries.len() - base
     }
@@ -278,7 +304,7 @@ impl Registry {
     pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
         self.entries
             .iter()
-            .filter(|e| !e.is_sound())
+            .filter(|e| matches!(e.action, Action::Node(_)))
             .map(|e| e.key.as_str())
     }
 
