@@ -1010,3 +1010,42 @@ fn multisample_shared_pcm_keeps_each_instruments_region_voices_and_mix_independe
         assert!((b[0] - l * (1 + i % 2) as f32).abs() < 1e-6 && (b[1] - r).abs() < 1e-6);
     }
 }
+
+#[test]
+fn multisample_reads_native_frames_when_the_same_recording_is_warped_in_audio_player() {
+    let mut kit = Kit::new();
+    kit.add_frames(1, RATE, 8192, [0, 127], [1, 127], 60);
+    kit.note(60, 127, 0, 8);
+    node_mut(&mut kit.p, kit.sampler)
+        .controls
+        .insert(Param::Pan, -100.);
+    let recording = kit.layers()[0].recording;
+    let mut audio_player = Node::new(NodeKind::AudioPlayer, "Warped layer source", 0., 0.);
+    audio_player.recordings.push(recording);
+    audio_player.controls.insert(Param::Pan, 100.);
+    audio_player.audio_warps.insert(
+        recording,
+        AudioWarp {
+            enabled: true,
+            source_bpm: 96.,
+            first_beat: 2,
+        },
+    );
+    kit.p.audio_placements.push(AudioPlacement::new(
+        audio_player.id,
+        recording,
+        Time::ZERO,
+        at(32),
+    ));
+    kit.p
+        .connections
+        .push(Connection::new(&audio_player, Port::Out, kit.p.master(), 0));
+    kit.p.nodes.push(audio_player);
+
+    let frames = kit.render(32);
+    for (i, frame) in frames[..8].iter().enumerate() {
+        assert!((frame[0] - LEVEL * (i + 1) as f32).abs() < 1e-6);
+    }
+    assert!(frames[8..].iter().all(|frame| frame[0] == 0.));
+    assert!(frames.iter().any(|frame| frame[1] != 0.));
+}

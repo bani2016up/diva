@@ -15,6 +15,10 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Keep the established Command::AddNode(Node) API"
+)]
 pub enum Command {
     Compound(Vec<Command>),
     RenameProject(String),
@@ -64,6 +68,7 @@ pub enum Command {
     ReplaceRecording(Id, Id),
     SetRecordingOffset(Id, u64),
     SetAudioLoop(Id, Id, crate::AudioLoop),
+    SetAudioWarp(Id, Id, crate::AudioWarp),
     PlaceRange(Id, Id, Time, Time),
     MovePlacements(Vec<Id>, Time),
     CopyPlacements(Vec<Id>, Time),
@@ -125,13 +130,13 @@ impl Command {
             Self::RenameProject(name) => p.name = name,
             Self::SetTempo(bpm) => {
                 if bpm != p.bpm {
-                    p.rebase_audio_trims();
+                    p.rebase_audio_trims(false);
                     p.bpm = bpm;
                 }
             }
             Self::SetMeter(meter) => {
                 if meter != p.meter {
-                    p.rebase_audio_trims();
+                    p.rebase_audio_trims(true);
                     p.meter = meter;
                 }
             }
@@ -229,6 +234,19 @@ impl Command {
             }
             Self::SetAudioLoop(id, take, region) => {
                 p.node_mut(id)?.audio_loops.insert(take, region);
+            }
+            Self::SetAudioWarp(id, take, warp) => {
+                let player = p.node_mut(id)?;
+                let previous = player.active_warp(take).map(|w| w.source_bpm);
+                player.audio_warps.insert(take, warp);
+                let next = player.active_warp(take).map(|w| w.source_bpm);
+                if previous.unwrap_or(p.bpm) != next.unwrap_or(p.bpm) {
+                    for clip in &mut p.audio_placements {
+                        if clip.player == id && clip.recording == take {
+                            clip.trim_delta = None;
+                        }
+                    }
+                }
             }
             Self::SetRecordingOffset(id, nanos) => {
                 let slice = p.audio_placement_mut(id)?;

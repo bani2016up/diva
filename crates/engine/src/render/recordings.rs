@@ -1,12 +1,16 @@
-//! Native-rate PCM is prepared off the audio thread. Every placement
-//! holds an immutable reference. The render thread only reads the selected span.
+//! Native-rate PCM and warped copies are prepared off the audio thread.
+//! Placements and Sampler layers read shared immutable buffers.
+mod warp;
+
 use super::{Frame, PatchPaths, Window};
 use crate::{EngineError, clock::Clock, sampler::read_recording, with_verified_asset};
-use diva_domain::{Asset, Id, Project, Time};
+use diva_domain::{Asset, AudioLoop, Id, Node, Project, Time};
 use std::collections::BTreeMap;
 use std::io::{self, Seek};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
+use warp::Stretch;
 
 pub(super) struct Recording {
     asset: Asset,
@@ -15,6 +19,33 @@ pub(super) struct Recording {
 }
 
 impl Recording {
+    fn cycle(&self, node: &Node) -> Result<Option<AudioLoop>, EngineError> {
+        let cycle = node.active_loop(self.asset.id);
+        if cycle.is_some_and(|r| r.end > self.samples.len() as u64) {
+            return Err(EngineError::Dependency(format!(
+                "The loop in {} exceeds the recording. Shorten it or disable Loop.",
+                node.name
+            )));
+        }
+        Ok(cycle)
+    }
+
+    fn stretch(&self, node: &Node, bpm: f64) -> Result<Option<Stretch>, EngineError> {
+        let take = self.asset.id;
+        let Some(warp) = node.active_warp(take) else {
+            return Ok(None);
+        };
+        let cycle = self.cycle(node)?;
+        let frames = self.samples.len() as u64;
+        if warp.first_beat >= frames {
+            return Err(EngineError::Dependency(format!(
+                "First beat in {} must be inside the recording. Move it or disable Warp.",
+                node.name
+            )));
+        }
+        Ok((warp.source_bpm != bpm).then(|| Stretch::new(take, frames, cycle, warp, bpm)))
+    }
+
     fn load(asset: &Asset, path: &Path) -> Result<Self, EngineError> {
         with_verified_asset(asset, path, |mut file| {
             let info = read_recording(path, file.try_clone()?, None)?;
@@ -53,16 +84,21 @@ impl Recording {
 /// Only placed or mapped files are resident. Reuse unchanged recordings when the score
 /// moves, a placement switches source or a graph edit replaces the plan.
 #[derive(Default)]
-pub(crate) struct Recordings(BTreeMap<Id, Arc<Recording>>);
+pub(crate) struct Recordings {
+    loaded: BTreeMap<Id, Arc<Recording>>,
+    stretched: BTreeMap<Stretch, Arc<Recording>>,
+}
 
 impl Recordings {
     #[cfg(test)]
     pub(crate) fn buffer(&self, id: Id) -> Option<*const Frame> {
-        self.0.get(&id).map(|recording| recording.samples.as_ptr())
+        self.loaded
+            .get(&id)
+            .map(|recording| recording.samples.as_ptr())
     }
 
     pub(super) fn source(&self, id: Id) -> Result<Arc<Recording>, EngineError> {
-        self.0
+        self.loaded
             .get(&id)
             .cloned()
             .ok_or_else(|| EngineError::Dependency(format!("Recording {id}")))
@@ -86,7 +122,7 @@ impl Recordings {
                 .find(|asset| asset.id == id)
                 .ok_or_else(|| EngineError::Dependency(format!("Recording {id}")))?;
             let data = if let Some(data) = previous(id)
-                .and_then(|cache| cache.0.get(&id))
+                .and_then(|cache| cache.loaded.get(&id))
                 .filter(|data| data.asset == *asset)
             {
                 Arc::clone(data)
@@ -106,7 +142,31 @@ impl Recordings {
                 )));
             }
         }
-        Ok(Self(loaded))
+        // The entire active region is prepared once. Trimming, moving,
+        // seeking and exporting a selection all read the same grain joins.
+        let mut stretched = BTreeMap::new();
+        for clip in &project.audio_placements {
+            let id = clip.recording;
+            let raw = &loaded[&id];
+            let node = project.node(clip.player).expect("validated Audio Player");
+            let Some(key) = raw.stretch(node, project.bpm)? else {
+                continue;
+            };
+            if let std::collections::btree_map::Entry::Vacant(slot) = stretched.entry(key) {
+                let cached = previous(id)
+                    .filter(|old| {
+                        old.loaded
+                            .get(&id)
+                            .is_some_and(|original| Arc::ptr_eq(raw, original))
+                    })
+                    .and_then(|old| old.stretched.get(&key));
+                slot.insert(match cached {
+                    Some(buffer) => Arc::clone(buffer),
+                    None => Arc::new(key.prepare(raw)?),
+                });
+            }
+        }
+        Ok(Self { loaded, stretched })
     }
 
     pub(super) fn schedule(
@@ -133,30 +193,46 @@ impl Recordings {
             if start == end {
                 continue;
             }
-            let source = self
-                .0
+            let raw = self
+                .loaded
                 .get(&clip.recording)
                 .ok_or_else(|| EngineError::Dependency(format!("Recording {}", clip.recording)))?;
-            let cycle = node
-                .audio_loops
-                .get(&clip.recording)
-                .filter(|r| r.enabled)
-                .copied();
-            if let Some(region) = cycle
-                && region.end > source.samples.len() as u64
-            {
-                return Err(EngineError::Dependency(format!(
-                    "The loop in {} exceeds the recording. Shorten it or disable Loop.",
-                    node.name
-                )));
-            }
+            let cycle = raw.cycle(node)?;
+            let first = node
+                .active_warp(clip.recording)
+                .map_or(0, |w| w.first_frame(cycle));
+            let mut range = cycle.map_or(first as usize..raw.samples.len(), |r| {
+                r.start as usize..r.end as usize
+            });
+            let phase = first.saturating_sub(range.start as u64);
+            let denominator = u64::from(rate) * 1_000_000_000;
+            let mut period = range.len() as u128 * u128::from(denominator);
+            let mut offset =
+                u128::from(clip.offset_nanos) * u128::from(raw.rate) * u128::from(rate)
+                    + u128::from(phase) * u128::from(denominator);
+            let source = if let Some(key) = raw.stretch(node, project.bpm)? {
+                period = key.scale(period);
+                offset = key.scale(offset);
+                range = 0..period.div_ceil(u128::from(denominator)) as usize;
+                &self.stretched[&key]
+            } else {
+                raw
+            };
+            let fade = if cycle.is_some_and(|r| r.smooth) {
+                (raw.rate as usize / 500).min((range.len() - 1) / 2)
+            } else {
+                0
+            };
             regions.push(Region {
-                cycle,
+                range,
+                looping: cycle.is_some(),
+                fade,
                 start,
                 end,
-                offset: u128::from(clip.offset_nanos) * u128::from(source.rate) * u128::from(rate),
+                offset,
+                period,
                 step: u64::from(source.rate) * 1_000_000_000,
-                denominator: u64::from(rate) * 1_000_000_000,
+                denominator,
                 source: Arc::clone(source),
             });
         }
@@ -170,9 +246,12 @@ pub(super) struct Region {
     end: u64,
     // Source position in native frames = (offset + elapsed * step) / denominator.
     offset: u128,
+    period: u128,
     step: u64,
     denominator: u64,
-    cycle: Option<diva_domain::AudioLoop>,
+    range: Range<usize>,
+    looping: bool,
+    fade: usize,
     source: Arc<Recording>,
 }
 
@@ -190,33 +269,25 @@ pub(super) fn render(regions: &[Region], window: Window, out: &mut [Frame]) {
         let first = clip.start.max(window.start);
         let last = clip.end.min(limit);
         let span = &mut out[(first - window.start) as usize..(last - window.start) as usize];
-        let samples = &clip.source.samples;
+        let samples = &clip.source.samples[clip.range.clone()];
         // Recompute the exact phase from the absolute output frame. Only
         // interpolation needs floating point. No rounding at file end or seek.
-        let position = clip.offset + u128::from(first - clip.start) * u128::from(clip.step);
+        let mut position = clip.offset + u128::from(first - clip.start) * u128::from(clip.step);
         let denominator = u128::from(clip.denominator);
         // Offset is elapsed time inside the chosen source window. It remains
         // meaningful after a left trim longer than one revolution.
-        let (samples, fade, position) = if let Some(cycle) = clip.cycle {
-            let samples = &samples[cycle.start as usize..cycle.end as usize];
-            let fade = if cycle.smooth {
-                (clip.source.rate as usize / 500).min((samples.len() - 1) / 2)
-            } else {
-                0
-            };
-            (
-                samples,
-                fade,
-                position % (samples.len() as u128 * denominator),
-            )
-        } else {
-            if position >= samples.len() as u128 * denominator {
-                continue;
-            }
-            (samples.as_slice(), 0, position)
-        };
+        if clip.looping {
+            position %= clip.period;
+        } else if position >= clip.period {
+            continue;
+        }
+        let fade = clip.fade;
         let mut index = (position / denominator) as usize;
         let mut phase = (position % denominator) as u64;
+        // A warped loop can end partway through its last native frame.
+        // Retain that remainder on every wrap, including after a seek.
+        let final_index = samples.len() - 1;
+        let final_width = (clip.period - final_index as u128 * denominator) as u64;
         // Optional short, linear fades reach zero at each joined edge.
         // Leave the original attacks and the exact loop period intact in Exact.
         let sample = |i: usize| {
@@ -232,21 +303,28 @@ pub(super) fn render(regions: &[Region], window: Window, out: &mut [Frame]) {
             }
         };
         for dest in span {
-            if index >= samples.len() {
-                if clip.cycle.is_none() {
+            if index > final_index || (index == final_index && phase >= final_width) {
+                if !clip.looping {
                     break;
                 }
-                index %= samples.len();
+                let wrapped = (index as u128 * denominator + u128::from(phase)) % clip.period;
+                index = (wrapped / denominator) as usize;
+                phase = (wrapped % denominator) as u64;
             }
             let a = sample(index);
             let b = if index + 1 < samples.len() {
                 sample(index + 1)
-            } else if clip.cycle.is_some() {
+            } else if clip.looping {
                 sample(0)
             } else {
                 a
             };
-            let f = phase as f32 / clip.denominator as f32;
+            let width = if index == final_index {
+                final_width
+            } else {
+                clip.denominator
+            };
+            let f = phase as f32 / width as f32;
             *dest = std::array::from_fn(|ch| a[ch] * (1. - f) + b[ch] * f);
             phase += clip.step;
             index += (phase / clip.denominator) as usize;

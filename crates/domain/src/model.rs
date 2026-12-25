@@ -237,13 +237,20 @@ impl Project {
     /// Exact seconds per bar for converting between musical and source time.
     /// The stored tempo uses a 53-bit significand and at most 48 fraction bits.
     pub fn seconds_per_bar_ratio(&self) -> Result<(u128, u128), Error> {
-        if !(40.0..=240.0).contains(&self.bpm)
-            || self.meter.beats == 0
-            || self.meter.denominator == 0
-        {
+        self.bar_ratio_at(self.bpm)
+    }
+
+    /// Source seconds consumed in one song bar. With Warp this depends
+    /// only on the source tempo and the meter, even after a tempo edit.
+    pub fn recording_bar_ratio(&self, player: &Node, take: Id) -> Result<(u128, u128), Error> {
+        self.bar_ratio_at(player.active_warp(take).map_or(self.bpm, |w| w.source_bpm))
+    }
+
+    fn bar_ratio_at(&self, bpm: f64) -> Result<(u128, u128), Error> {
+        if !(40.0..=240.0).contains(&bpm) || self.meter.beats == 0 || self.meter.denominator == 0 {
             return Err(Error::Invalid("Invalid tempo or meter"));
         }
-        let bits = self.bpm.to_bits();
+        let bits = bpm.to_bits();
         let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
         let exponent = 1075 - (bits >> 52);
         Ok((

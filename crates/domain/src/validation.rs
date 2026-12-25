@@ -264,6 +264,16 @@ impl Project {
                     timing(&layer.controls, &layer.sync)?;
                 }
             }
+            for (&take, warp) in &node.audio_warps {
+                require(
+                    node.kind == NodeKind::AudioPlayer && node.recordings.contains(&take),
+                    "Warp belongs to a recording on this Audio Player",
+                )?;
+                require(
+                    (40.0..=240.0).contains(&warp.source_bpm),
+                    "Set source tempo between 40 and 240 BPM",
+                )?;
+            }
             node.midi_split.validate(node.kind)?;
             controls(&node.controls, node.expected_controls())?;
             timing(&node.controls, &node.sync)?;
@@ -334,12 +344,11 @@ impl Project {
             disjoint(&mut gates, "Notes at the same pitch cannot overlap")?;
         }
         let mut slices = Vec::with_capacity(self.placements.len() + self.audio_placements.len());
-        let seconds = self.seconds_per_bar_ratio()?;
         for placement in &self.audio_placements {
-            placement.base_offset(seconds)?;
             let player = self
                 .node(placement.player)
                 .ok_or(Error::Missing("Audio Player", placement.player))?;
+            placement.base_offset(self.recording_bar_ratio(player, placement.recording)?)?;
             require(
                 player.kind == NodeKind::AudioPlayer
                     && player.recordings.contains(&placement.recording),

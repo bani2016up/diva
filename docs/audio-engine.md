@@ -128,6 +128,8 @@ With [Loop](workspace.md#loop-a-recording) on, reduce the rational source positi
 Interpolate the last frame toward the first. Exact leaves native frames intact.
 Smooth applies a linear fade at each edge, limited to 2 ms or half the available intervals.
 Both modes preserve the period and stop at the exclusive placement end. Silent gaps and frozen transport windows feed no recording audio.
+[Warp](audio-warp.md) prepares stretched buffers at the native rate on the worker. The scheduler scales the offset and period by Source BPM divided by song BPM.
+Fractional final frames retain their exact phase on repeated wraps. Playback uses the prepared frame at the scheduled song position with zero added processing latency.
 Mix pan, pre/post taps, mute, solo and volume through the same path as an Instrument.
 Effects can continue ringing after a window or during export tails. See [marked-waveform tests](verification/audio-player.md).
 

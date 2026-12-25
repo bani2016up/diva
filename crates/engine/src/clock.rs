@@ -1,6 +1,6 @@
 //! Musical positions become absolute sample boundaries once, at plan preparation.
 use crate::{EngineError, RecordingInfo};
-use diva_domain::{Division, LoopRange, Meter, Project, Time};
+use diva_domain::{Division, Id, LoopRange, Meter, Node, Project, Time};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Clock {
@@ -13,14 +13,6 @@ pub(crate) struct Clock {
 impl Clock {
     pub fn new(project: &Project, rate: u32) -> Result<Self, EngineError> {
         if !(8_000..=384_000).contains(&rate) {
-            return Err(EngineError::Timing);
-        }
-        Self::at_rate(project, rate)
-    }
-
-    // Recording rates can fall outside the supported output device range.
-    fn at_rate(project: &Project, rate: u32) -> Result<Self, EngineError> {
-        if rate == 0 {
             return Err(EngineError::Timing);
         }
         let (seconds, denominator) = project
@@ -127,16 +119,47 @@ impl RecordingInfo {
         project: &Project,
         steps_per_bar: i64,
     ) -> Result<Time, EngineError> {
+        let ratio = project
+            .seconds_per_bar_ratio()
+            .map_err(|_| EngineError::Timing)?;
+        self.snapped_at(ratio, steps_per_bar)
+    }
+
+    /// Click placement covers one warped phrase, or one complete source
+    /// cycle. Unwarped recordings retain the original file-length rule.
+    pub fn snapped_player_duration(
+        mut self,
+        project: &Project,
+        player: &Node,
+        take: Id,
+        steps_per_bar: i64,
+    ) -> Result<Time, EngineError> {
+        let Some(warp) = player.active_warp(take) else {
+            return self.snapped_duration(project, steps_per_bar);
+        };
+        if warp.first_beat >= self.frames {
+            return Err(EngineError::Dependency(
+                "First beat must be inside the recording".into(),
+            ));
+        }
+        self.frames = match player.active_loop(take) {
+            Some(r) if r.start < r.end && r.end <= self.frames => r.end - r.start,
+            Some(_) => return Err(EngineError::Dependency("Loop exceeds the recording".into())),
+            None => self.frames - warp.first_beat,
+        };
+        self.snapped_at(project.recording_bar_ratio(player, take)?, steps_per_bar)
+    }
+
+    fn snapped_at(self, (num, den): (u128, u128), steps_per_bar: i64) -> Result<Time, EngineError> {
         let grid = u128::try_from(steps_per_bar).map_err(|_| EngineError::Timing)?;
-        if grid == 0 || self.frames == 0 {
+        if grid == 0 || self.frames == 0 || self.sample_rate == 0 {
             return Err(EngineError::Timing);
         }
-        let clock = Clock::at_rate(project, self.sample_rate)?;
         let ticks = u128::from(self.frames)
-            .checked_mul(clock.denominator)
+            .checked_mul(den)
             .and_then(|n| n.checked_mul(grid))
             .ok_or(EngineError::Timing)?
-            .div_ceil(clock.numerator);
+            .div_ceil(u128::from(self.sample_rate) * num);
         Ok(Time::checked(
             ticks.try_into().map_err(|_| EngineError::Timing)?,
             steps_per_bar,
