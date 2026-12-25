@@ -5,47 +5,55 @@ use rune::{El, Shape, Tx, canvas, el};
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
 fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> f32 {
     let value = |p| values[&p] as f32;
-    match effect {
-        Effect::Eq => {
-            let hz = 20. * 1000_f32.powf(x);
-            let cut = value(Param::LowCut);
-            let highpass = hz / (hz * hz + cut * cut).sqrt();
-            let shelf = |freq: f32, gain: f32| gain / (1. + (freq / hz).powi(2));
-            let mut db = 20. * highpass.log10()
-                + shelf(value(Param::ShelfFrequency), value(Param::HighShelf));
-            for &(freq, gain) in bands {
-                db += shelf(freq, gain);
+    diva_domain::effect_catalog! {
+        match (effect) {
+            Effect::Eq => {
+                let hz = 20. * 1000_f32.powf(x);
+                let cut = value(Param::LowCut);
+                let highpass = hz / (hz * hz + cut * cut).sqrt();
+                let shelf = |freq: f32, gain: f32| gain / (1. + (freq / hz).powi(2));
+                let mut db = 20. * highpass.log10()
+                    + shelf(value(Param::ShelfFrequency), value(Param::HighShelf));
+                for &(freq, gain) in bands {
+                    db += shelf(freq, gain);
+                }
+                0.5 + db / 30.
             }
-            0.5 + db / 30.
-        }
-        Effect::Compressor => {
-            let threshold = value(Param::Threshold);
-            let db = -48. + 48. * x;
-            let out = if db > threshold {
-                threshold + (db - threshold) / value(Param::Ratio)
-            } else {
-                db
-            };
-            (out + 48.) / 48.
-        }
-        Effect::Saturator => {
-            let drive = 10_f32.powf(value(Param::Drive) / 20.);
-            let input = 2. * x - 1.;
-            let wet = (drive * input).tanh();
-            0.5 + 0.46 * (input + (wet - input) * value(Param::SaturatorMix) / 100.)
-        }
-        Effect::Delay => {
-            let t = x * 3. / (value(Param::Time) / 1000.);
-            let envelope =
-                (value(Param::Feedback) / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
-            0.5 + 0.45 * envelope * (2. * std::f32::consts::PI * t * 4.).cos()
-        }
-        Effect::Reverb => {
-            0.5 + 0.46
-                * (-6.91 * x * 4. / value(Param::Decay)).exp()
-                * (x * 180.).sin()
-                * value(Param::ReverbMix)
-                / 100.
+            Effect::Compressor => {
+                let threshold = value(Param::Threshold);
+                let db = -48. + 48. * x;
+                let out = if db > threshold {
+                    threshold + (db - threshold) / value(Param::Ratio)
+                } else {
+                    db
+                };
+                (out + 48.) / 48.
+            }
+            Effect::Saturator => {
+                let drive = 10_f32.powf(value(Param::Drive) / 20.);
+                let input = 2. * x - 1.;
+                let wet = (drive * input).tanh();
+                0.5 + 0.46 * (input + (wet - input) * value(Param::SaturatorMix) / 100.)
+            }
+            Effect::Delay => {
+                let t = x * 3. / (value(Param::Time) / 1000.);
+                let envelope =
+                    (value(Param::Feedback) / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
+                0.5 + 0.45 * envelope * (2. * std::f32::consts::PI * t * 4.).cos()
+            }
+            Effect::Reverb => {
+                0.5 + 0.46
+                    * (-6.91 * x * 4. / value(Param::Decay)).exp()
+                    * (x * 180.).sin()
+                    * value(Param::ReverbMix)
+                    / 100.
+            }
+        } fixtures {
+            Effect::Jet | Effect::Hollow => {
+                let depth = value(effect.params()[0]) / 100.;
+                let sign = if effect == Effect::Jet { 1. } else { -1. };
+                0.5 + sign * 0.4 * depth * (x * std::f32::consts::TAU * 6.).cos()
+            }
         }
     }
     .clamp(0.03, 0.97)

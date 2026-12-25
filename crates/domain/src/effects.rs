@@ -1,0 +1,169 @@
+//! Stable project identities and control ownership. Library order can change
+//! independently of the append-only Splitter selector stored in automation.
+use crate::{EqBand, Param, Target};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy)]
+enum Slot {
+    Saved(usize),
+    // Fixture slots never consume a permanent ID as the catalog grows.
+    #[cfg(feature = "registry-fixtures")]
+    Fixture(usize),
+}
+
+pub struct EffectInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub category: &'static str,
+    pub aliases: &'static str,
+    pub description: &'static str,
+    pub params: &'static [Param],
+    /// None means standalone only, e.g. a processor requiring multiple inputs.
+    selector: Option<Slot>,
+    /// Reserve inexpensive processors in each Splitter. Prepare others on demand.
+    pub warm: bool,
+}
+
+macro_rules! catalog {
+    ($($(#[$attr:meta])* $kind:ident, $id:literal, $name:literal, $category:literal,
+        $aliases:literal, $description:literal, $slot:expr, $warm:literal,
+        [$($param:ident),+ $(,)?];)*) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+        pub enum Effect {
+            $($(#[$attr])* #[serde(rename=$id)] $kind,)*
+        }
+        impl Effect {
+            pub const ALL: [Self; Self::COUNT] = [$($(#[$attr])* Self::$kind,)*];
+            const COUNT: usize = [$($(#[$attr])* Self::$kind,)*].len();
+            pub const fn info(self) -> &'static EffectInfo {
+                match self {
+                    $($(#[$attr])* Self::$kind => &EffectInfo{
+                        id:$id, name:$name, category:$category, aliases:$aliases,
+                        description:$description, selector:$slot, warm:$warm,
+                        params:&[$(Param::$param),+],
+                    },)*
+                }
+            }
+        }
+    };
+}
+
+catalog! {
+    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
+        "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
+    Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
+        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
+    Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
+        "Adds harmonics to the signal.", Some(Slot::Saved(4)), true, [Drive, SaturatorMix];
+    Delay, "delay", "Delay", "Time & Space", "echo",
+        "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
+    Reverb, "reverb", "Reverb", "Time & Space", "room hall",
+        "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    #[cfg(feature="registry-fixtures")]
+    Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
+        "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
+    #[cfg(feature="registry-fixtures")]
+    Jet, "jet", "Jet", "Flanger", "flanger positive",
+        "Positive moving comb.", Some(Slot::Fixture(2)), false, [JetDepth];
+}
+
+impl Effect {
+    pub const fn params(self) -> &'static [Param] {
+        self.info().params
+    }
+
+    pub const fn selector(self) -> Option<usize> {
+        match self.info().selector {
+            Some(Slot::Saved(index)) => Some(index),
+            #[cfg(feature = "registry-fixtures")]
+            Some(Slot::Fixture(from_end)) => Some(Self::SLOTS - from_end),
+            None => None,
+        }
+    }
+
+    pub fn owns(self, target: Target) -> bool {
+        match target {
+            Target::Node(_, key) => self.params().contains(&key),
+            Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
+            Target::Connection(..) => false,
+        }
+    }
+
+    /// The catalog may interleave standalone effects. Every saved selector
+    /// must occur exactly once, with no gaps or duplicate numbers.
+    const SLOTS: usize = {
+        let (mut count, mut i) = (0, 0);
+        while i < Self::ALL.len() {
+            if Self::ALL[i].info().selector.is_some() {
+                count += 1;
+            }
+            i += 1;
+        }
+        count
+    };
+    /// Persistent selector order, independent of Library display order.
+    pub const SPLITTER: [Self; Self::SLOTS] = {
+        let mut table = [Self::Eq; Self::SLOTS];
+        let mut used = [false; Self::SLOTS];
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let effect = Self::ALL[i];
+            if let Some(slot) = effect.selector() {
+                assert!(
+                    slot < Self::SLOTS && !used[slot],
+                    "invalid Splitter selector"
+                );
+                table[slot] = effect;
+                used[slot] = true;
+            }
+            i += 1;
+        }
+        table
+    };
+    pub(crate) const CHOICES: [&'static str; Self::SLOTS] = {
+        let mut choices = [""; Self::SLOTS];
+        let mut i = 0;
+        while i < Self::SLOTS {
+            choices[i] = Self::SPLITTER[i].info().name;
+            i += 1;
+        }
+        choices
+    };
+    pub fn from_selector(index: usize) -> Option<Self> {
+        Self::SPLITTER.get(index).copied()
+    }
+
+    /// Reject malformed unvalidated values before Rust can truncate a float to a slot.
+    pub fn from_value(value: f64) -> Option<Self> {
+        if !Param::Effect.spec().accepts(value) {
+            return None;
+        }
+        Self::from_selector(value as usize)
+    }
+}
+
+// Cargo can enable this domain feature through a sibling crate. Select extra
+// arms here, alongside the enum, so mixed-feature builds remain exhaustive.
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "registry-fixtures")]
+macro_rules! effect_catalog {
+    ($consumer:ident { $($base:tt)* } fixtures { $($extra:tt)* }) => {
+        $consumer! { $($base)* $($extra)* }
+    };
+    (match ($value:expr) { $($base:tt)* } fixtures { $($extra:tt)* }) => {
+        match $value { $($base)* $($extra)* }
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "registry-fixtures"))]
+macro_rules! effect_catalog {
+    ($consumer:ident { $($base:tt)* } fixtures { $($extra:tt)* }) => {
+        $consumer! { $($base)* }
+    };
+    (match ($value:expr) { $($base:tt)* } fixtures { $($extra:tt)* }) => {
+        match $value { $($base)* }
+    };
+}

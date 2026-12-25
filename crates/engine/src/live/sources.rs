@@ -133,6 +133,7 @@ impl Sources {
                 || prior.patch != node.patch
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
+                || crate::dsp::split_choices(project, node) != crate::dsp::split_choices(old, prior)
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;

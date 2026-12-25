@@ -59,7 +59,7 @@ A changed recording binding invalidates that node's processor even when another 
 The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
 The source view and timeline combine bins when drawing compressed waveforms.
 Each visible column uses one rectangle spanning both extrema of all bins that overlap that column.
-At higher zoom, each bin keeps its projected position and width. A window beyond the file ends in silence.
+At higher zoom, each bin keeps its projected position and width. Without Loop, a window beyond the file ends in silence.
 `DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
 The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
 All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
@@ -95,8 +95,12 @@ elapsed frames = output frame − placement start frame
 source frames  = source rate × (offset seconds + elapsed frames / output rate)
 ```
 
-Compute phase with integers and linearly interpolate adjacent native frames. Hold the final sample through its last source-frame interval.
-Stop reading at the first exclusive end, either the file or the placement. Silent gaps and frozen transport windows feed no recording audio.
+Compute phase with integers and linearly interpolate adjacent native frames. With Loop off, hold the final sample through its last source-frame interval.
+Stop reading at the first exclusive end, either the file or the placement.
+With [Loop](workspace.md#loop-a-recording) on, reduce the rational source position modulo the frame count of the region and add its start.
+Interpolate the last frame toward the first. Exact leaves native frames intact.
+Smooth applies a linear fade at each edge, limited to 2 ms or half the available intervals.
+Both modes preserve the period and stop at the exclusive placement end. Silent gaps and frozen transport windows feed no recording audio.
 Mix pan, pre/post taps, mute, solo and volume through the same path as an Instrument.
 Effects can continue ringing after a window or during export tails. See [marked-waveform tests](verification/audio-player.md).
 
@@ -131,7 +135,7 @@ Changing the block size must preserve each scheduled event's absolute frame. Dur
 | Explicit seek | Set the start marker and jump immediately. Flush pending events, voices and tails. Evaluate controls at the destination. Trigger onsets there and later. No beat quantization or recreation of earlier held notes. |
 | Loop [start, end) | Split blocks at the boundary. Release all held contributions, clear old voices and tails, reset event cursors, then play loop start exactly once. Never schedule an onset at the excluded end. |
 | Placement end | Release remaining notes from the slice. Keep downstream processing active through gaps. |
-| Song end | Stop at the exclusive end and silence remaining output. Tail extension belongs to [WAV export](project.md#stereo-wav). |
+| Song end | Stop scheduling at the exclusive end. Drain frames queued by technical latency, then silence the output. Tail extension belongs to [WAV export](project.md#stereo-wav). |
 | Tempo or meter edit | Apply at the next block boundary, retaining fractional bar position. Recompute future boundaries and pending releases. One global tempo and meter per song. |
 
 The editor holds the start marker in musical time. Both timeline rulers snap pointer input to the selected fraction of a bar before seeking.
@@ -171,7 +175,8 @@ Choosing Free keeps that tap even when the change lands on the first echo.
 At a half-frame boundary the [millisecond conversion](../crates/domain/src/timing.rs) preserves the clock’s rounding direction across supported output rates.
 Existing Free values still use their original millisecond calculation.
 Delay reads the new tap from the existing ring. Moving the tap can skip or repeat part of the stored signal.
-Each Delay and Splitter reserves six seconds per stereo line before processing, enough for a whole note at 40 BPM.
+Each prepared Delay reserves six seconds per stereo line, enough for a whole note at 40 BPM.
+A Splitter prepares Delay only when needed by its stored choice or automation.
 At 48 kHz this is 288,000 stereo frames. The echo still contributes zero technical latency.
 
 Reverb updates its feedback coefficients from Decay in seconds. Each Instrument samples Attack and Release at scheduled note onset.
@@ -263,6 +268,9 @@ Step 4 must preserve S for step 6. The compiler can reuse a buffer only after it
 ### Keeping parallel paths aligned
 
 Each processor reports its technical latency in frames. At a merge, the compiler adds delay to shorter paths until their accumulated latencies match. Musical echoes remain part of the sound.
+
+Each Splitter uses the [longest delay among its prepared choices](verification/effects.md#switching-and-latency).
+Frame history keeps downstream controls aligned through switches and loops. WAV export compensates the complete path to Master.
 
 For example, a [Splitter](signal-model.md#splitter) effect with 5 ms of lookahead at 48 kHz reports 240 frames. The subtraction needs the input from 240 frames earlier.
 
