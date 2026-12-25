@@ -39,10 +39,14 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                     | Request::Clear
             );
             match request {
-                Request::Update(project, paths) => {
+                Request::Update(project, resources) => {
                     #[cfg(test)]
                     let start = Instant::now();
-                    let result = engine.update(&project, &paths);
+                    let result = engine.update_with_instruments(
+                        &project,
+                        &resources.paths,
+                        &resources.instruments,
+                    );
                     mail.lock().expect("audio mailbox").prepared(result);
                     #[cfg(test)]
                     mail.lock()

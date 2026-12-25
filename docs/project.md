@@ -67,7 +67,8 @@ Set `kind` to `VST3`, `productId` to the stable nonzero class ID and `nodes` to 
 Record the product name, vendor and version. The `state` string contains a versioned JSON object.
 It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.
 A missing `control_voltage` field defaults to false for an older bus record. The host rechecks the installed layout before activation.
-Preserve unresolved data unchanged. The V1 graph still blocks unresolved hosted requirements.
+Preserve unresolved data unchanged. Each [hosted Instrument](vst3-instruments.md#save-reopen-and-disable) stores persistent output IDs alongside the native layout.
+Disabled Instruments keep their requirements and connections without blocking playback.
 Never package plugin binaries, activation data, external content libraries or machine-specific paths.
 
 **Import** copies the entire referenced SFZ tree, nested includes and sample files into Assets. Resolve paths from their definition context. Preserve or rewrite references so moving the root works. Validate the copied patch with the original library unavailable. Distinct banks with equal filenames must coexist. Reject missing or uncollectable files before activating a patch. Keep the previous patch and graph on failure.
@@ -149,6 +150,11 @@ An optional point field `bend` stores a finite number from −1 to 1 for the [ou
 Diva omits zero and reads a missing value as zero, preserving existing linear projects.
 Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
 Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
+
+An optional point field `source` preserves frame rounding on the untouched side of a [passage edit](signal-model.md#automation-passages).
+It records the original segment's song times `start` and `end`, values `from` and `to`, and `bend`.
+A valid source covers the remaining continuous span and agrees with both endpoint values and its normalized shape.
+Changing the segment discards the old anchors. A copied passage uses its own destination times.
 Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
@@ -239,7 +245,7 @@ flowchart LR
 The example abbreviates UUIDs. The manifest keeps `schemaVersion = 1`.
 A standalone asset has `kind: "recording"`, an empty `patches` list, `id`, `path`, `bytes` and `checksum`.
 Each consuming node lists its loaded asset IDs once in `recordings`. Playback settings belong to that consumer.
-Audio Players and Instruments without an SFZ patch accept this list. Loading an SFZ patch clears the Instrument list.
+Audio Players and Instruments without an SFZ patch or VST3 binding accept this list. Loading an SFZ patch clears the Instrument list.
 An empty list is omitted, preserving the [SFZ-only fixture](../crates/storage/tests/fixtures/sfz-v1.json).
 Older applications reject the new asset kind. Missing IDs, duplicate bindings and unreferenced recordings are structural errors.
 

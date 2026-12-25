@@ -127,6 +127,7 @@ impl MasterMeter {
     }
 
     pub(super) fn push_with_reduction(&mut self, frames: &[Frame], reduction: Option<&[f32]>) {
+        debug_assert!(reduction.is_none_or(|db| db.len() == frames.len()));
         for (i, &frame) in frames.iter().enumerate() {
             if self.status.frames == (self.reduction_bucket * self.rate + 10) / 20 {
                 self.reduction_bucket += 1;

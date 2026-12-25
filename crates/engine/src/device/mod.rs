@@ -12,6 +12,7 @@ use crate::{
 #[cfg(test)]
 use cpal::{ErrorKind, SampleFormat};
 use diva_domain::{Project, Time};
+use diva_vst3::Instruments;
 use format::{Endpoint, Format, Selection};
 pub use output::CallbackTiming;
 use output::{CHANGED, Events, LOST, Output};
@@ -52,7 +53,7 @@ struct Host<B: Backend> {
     active: Option<Active<B::Stream>>,
     settings: DeviceSettings,
     analysis: Analysis,
-    current: Option<(Project, PatchPaths)>,
+    current: Option<(Project, PatchPaths, Instruments)>,
     status: AudioStatus,
     next_probe: Instant,
 }
@@ -92,8 +93,8 @@ impl<B: Backend> Host<B> {
         let endpoint = self.backend.resolve(settings.id.as_deref())?;
         let selected = endpoint.select(&settings)?;
         let (mut control, callback) = Controller::channel(selected.info.rate)?;
-        if let Some((project, paths)) = &self.current {
-            control.update(project, paths)?;
+        if let Some((project, paths, instruments)) = &self.current {
+            control.update_with_instruments(project, paths, instruments)?;
         }
         control.action(Action::Analysis(self.analysis));
         if let Some(active) = &mut self.active {
@@ -124,13 +125,22 @@ impl<B: Backend> Host<B> {
     }
 
     fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<(), EngineError> {
+        self.update_with_instruments(project, patches, &Instruments::new())
+    }
+
+    fn update_with_instruments(
+        &mut self,
+        project: &Project,
+        patches: &PatchPaths,
+        instruments: &Instruments,
+    ) -> Result<(), EngineError> {
         if let Some(active) = &mut self.active {
-            active.control.update(project, patches)?;
+            active
+                .control
+                .update_with_instruments(project, patches, instruments)?;
         } else {
             project.validate()?;
-            if let Some(req) = project.requirements.first() {
-                return Err(EngineError::Dependency(req.name.clone()));
-            }
+            crate::render::check_instruments(project, instruments, diva_vst3::Mode::Live)?;
             require_recording_paths(project, patches)?;
             for node in &project.nodes {
                 if let Some(patch) = &node.patch
@@ -143,11 +153,11 @@ impl<B: Backend> Host<B> {
         if self
             .current
             .as_ref()
-            .is_none_or(|(p, _)| p.id != project.id)
+            .is_none_or(|(p, ..)| p.id != project.id)
         {
             self.status.position = 0.
         }
-        self.current = Some((project.clone(), patches.clone()));
+        self.current = Some((project.clone(), patches.clone(), instruments.clone()));
         Ok(())
     }
 
@@ -160,7 +170,7 @@ impl<B: Backend> Host<B> {
         } else {
             match action {
                 Action::Seek(time) | Action::PlayFrom(time) => {
-                    if let Some((p, _)) = &self.current {
+                    if let Some((p, ..)) = &self.current {
                         self.status.position = time.clamp(Time::ZERO, p.length).as_f64();
                     }
                 }
@@ -240,6 +250,16 @@ impl AudioEngine {
     }
     pub fn update(&mut self, project: &Project, patches: &PatchPaths) -> Result<(), EngineError> {
         self.host.update(project, patches)
+    }
+    /// Supply trusted module locations separately from portable project state.
+    pub fn update_with_instruments(
+        &mut self,
+        project: &Project,
+        patches: &PatchPaths,
+        instruments: &Instruments,
+    ) -> Result<(), EngineError> {
+        self.host
+            .update_with_instruments(project, patches, instruments)
     }
     pub fn clear(&mut self) {
         self.host.clear()

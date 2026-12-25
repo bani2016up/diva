@@ -171,6 +171,21 @@ impl Project {
         self.nodes.iter().find(|node| node.id == id)
     }
 
+    /// A legacy requirement without a hosted node still needs resolution.
+    pub fn vst_node(&self, requirement: &Requirement) -> Option<&Node> {
+        let [id] = requirement.nodes.as_slice() else {
+            return None;
+        };
+        self.node(*id)
+            .filter(|n| requirement.kind == "VST3" && n.vst_instrument.is_some())
+    }
+
+    pub fn vst_requirement(&self, node: Id) -> Option<&Requirement> {
+        self.requirements
+            .iter()
+            .find(|r| r.kind == "VST3" && r.nodes == [node])
+    }
+
     pub fn connection(&self, id: Id) -> Option<&Connection> {
         self.connections
             .iter()

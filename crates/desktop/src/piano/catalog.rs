@@ -31,6 +31,7 @@ impl Piano {
 
     pub fn reconcile(&mut self, project: &Project, time: Time) {
         self.views.retain(|id, _| project.node(*id).is_some());
+        self.selection.reconcile(project);
         for node in project
             .nodes
             .iter()

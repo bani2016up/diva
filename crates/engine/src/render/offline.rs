@@ -25,12 +25,34 @@ impl Offline {
         end: Time,
         tail_seconds: f64,
     ) -> Result<Self, EngineError> {
+        Self::with_instruments(
+            project,
+            patches,
+            &diva_vst3::Instruments::new(),
+            rate,
+            start,
+            end,
+            tail_seconds,
+        )
+    }
+
+    /// Build a separate offline instance for each audible VST3 Instrument.
+    /// Use the macOS main thread or a worker with a running main queue.
+    pub fn with_instruments(
+        project: &Project,
+        patches: &PatchPaths,
+        instruments: &diva_vst3::Instruments,
+        rate: u32,
+        start: Time,
+        end: Time,
+        tail_seconds: f64,
+    ) -> Result<Self, EngineError> {
         let total = frames_for_range(project, rate, start, end, tail_seconds)?;
         let main = frames_for_range(project, rate, start, end, 0.)?;
         if total == 0 {
             return Err(EngineError::InvalidRange);
         }
-        let plan = Plan::new(project, patches, rate, Some((start, end)))?;
+        let plan = Plan::with_instruments(project, patches, instruments, rate, Some((start, end)))?;
         let first = plan.score.clock.at(start)?;
         first.checked_add(main).ok_or(EngineError::Timing)?;
         let latency = plan.history.latency() as u64;

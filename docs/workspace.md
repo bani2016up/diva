@@ -66,6 +66,7 @@ Pinned items and recent choices stay on this Mac across projects. They leave the
 Choosing a [bundled sound](playing-sounds.md) creates an Instrument with its collected patch in one edit.
 Choose **Empty Instrument** to select a sound later or import an SFZ file.
 Click the sound on an existing Instrument to change its patch while keeping the node and its connections.
+Use **Scan VST3** for [installed Instruments](vst3-instruments.md). Each numbered bus has its own output socket.
 
 In the Select tool, drag a node by the title, an edge or a corner.
 A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.
@@ -136,7 +137,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
-| Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
+| Splitter | [MIDI note groups and Remainder](midi-splitter.md), or an audio effect selector, bypass, controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum, [Master meters](#master-meters) and incoming connections |
 
@@ -260,6 +261,8 @@ Highlight sounding pitches and their note bars for the full gate. Keep simultane
 ### Piano roll
 
 The roll shows one bar and octave at a time. Page through a pattern and choose any octave from C−1 through C9. Disable rows above G9. Absolute MIDI pitch never depends on the view.
+
+Start in **Draw** for the gestures below. Press **B** or click the pointer in the Oscillator header to [select and edit chords or phrases](phrase-editing.md).
 
 | Gesture | Result |
 | --- | --- |
@@ -385,6 +388,27 @@ At the start of the song, clicking the first grid line sets the initial value di
 Only continuous parameters support pairs. Diva rejects a third point at the same time.
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+
+### Reuse an automation range
+
+Shift-drag across a lane to select a time range. Start on a point for its precise time.
+The highlighted range starts at the left line and ends just before the right line.
+
+| Action | Result |
+| --- | --- |
+| **⌘C** | Copy the selected automation into the editor clipboard. |
+| **Shift-click** | Set the paste cursor. Use Left and Right for one grid step. |
+| **⌘V** | Show the proposed curve over a dimmed original. Check the joins before replacing existing points. |
+| **Return** or **Escape** | Confirm or cancel the paste. Sound and project files stay unchanged during preview. |
+| **⌘D** | Duplicate the range directly after its end. The duplicate becomes the selection. |
+| Drag the highlighted background or press Left or Right | Move the range by grid steps. Escape cancels a drag. |
+| **Delete** | Clear the range. Leave the automation row in place. |
+| **⌘Z** | Undo the last completed edit in one step. |
+
+Use the same target and timing mode. Start inside the song or at its end.
+A paste, move or duplicate extending past the last bar grows the song. Undo restores the previous length.
+A copied bend keeps its shape. A vertical drop inside the selection keeps both endpoints.
+See [boundary behavior](signal-model.md#automation-passages) for adjoining and overlapping ranges.
 
 ### Sync and Free
 

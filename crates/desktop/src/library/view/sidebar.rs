@@ -55,7 +55,7 @@ impl Browser {
         match pin {
             Pin::Entry(key) => {
                 let item = registry.get(key)?;
-                (!self.filter.sounds_only || item.sound().is_some()).then(|| entry_link(item, true))
+                (!self.filter.sounds_only || item.is_sound()).then(|| entry_link(item, true))
             }
             Pin::Category(section, name) => {
                 if (self.filter.sounds_only && *section != Section::Instruments)
@@ -160,7 +160,7 @@ impl Browser {
                     .any(|pin| matches!(pin, Pin::Entry(id) if id == *key))
             })
             .filter_map(|key| registry.get(key))
-            .filter(|entry| !self.filter.sounds_only || entry.sound().is_some())
+            .filter(|entry| !self.filter.sounds_only || entry.is_sound())
             .take(4)
             .peekable();
         if recent.peek().is_some() {

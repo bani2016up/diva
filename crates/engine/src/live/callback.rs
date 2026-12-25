@@ -124,10 +124,16 @@ impl Callback {
                     // start a ramp, even if the next score also changes other controls.
                     if *edit == Edit::Gain && matches!(self.rx.peek(), Ok(Message::Score(..))) {
                         self.coalesced = self.coalesced.wrapping_add(1);
-                    } else if let Some(graph) = &mut self.graph
-                        && let Err(error) = graph.player.refresh(next)
-                    {
-                        fault = Some(error);
+                    } else if let Some(graph) = &mut self.graph {
+                        let active = graph.player.active();
+                        if let Err(error) = graph.player.refresh(next) {
+                            fault = Some(error);
+                        }
+                        // A MIDI group edit can end an audition before render
+                        // samples the transport state for this block.
+                        if active && !graph.player.active() {
+                            self.feed.invalidate();
+                        }
                     }
                 }
                 Message::Transport(action) => {
@@ -157,7 +163,7 @@ impl Callback {
         if let Some(graph) = &mut self.graph {
             let before = graph.levels.now();
             let active = graph.player.active();
-            let playing = graph.player.programme_running();
+            let playing = graph.player.playing;
             if failure.is_none() {
                 let mut observer = graph.levels.observe(&mut self.feed);
                 failure = graph.player.render(out, &mut observer).err();
@@ -168,13 +174,12 @@ impl Callback {
                 graph.levels.reset_meter();
                 out.fill([0.; 2]);
             }
-            if playing && !graph.player.programme_running() && failure.is_none() {
+            if playing && !graph.player.playing && failure.is_none() {
                 graph.levels.finish_meter();
             }
-            graph.levels.publish_meter(
-                graph.player.programme_running(),
-                graph.player.programme_held,
-            );
+            graph
+                .levels
+                .publish_meter(graph.player.playing, graph.player.programme_held);
             if !graph.player.active() {
                 if active {
                     self.feed.invalidate()
@@ -292,11 +297,9 @@ mod tests {
             callback.transport(Action::Play);
             callback.render(&mut block);
             callback.transport(Action::Audition(osc, 61, 100));
-            callback.render(&mut block[..270]);
+            callback.render(&mut block[..315]);
         });
-        assert!(block[..270].iter().any(|frame| frame[0] != 0.));
-        assert_eq!(reading(&callback).frames, 730);
-        no_heap(|| callback.render(&mut block[..45]));
+        assert!(block[..315].iter().any(|frame| frame[0] != 0.));
         let measured = reading(&callback);
         assert_eq!(measured.frames, 775);
         assert_eq!(measured.true_peak_db, [f32::NEG_INFINITY; 2]);

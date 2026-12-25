@@ -39,6 +39,7 @@ const NAMES: &[&str] = &[
     "Stream",
     "Monitor",
 ];
+static PROCESSES: AtomicU32 = AtomicU32::new(0);
 static SETUPS: AtomicU32 = AtomicU32::new(0);
 static INITIALIZED: AtomicU32 = AtomicU32::new(0);
 static HANDLERS: AtomicU32 = AtomicU32::new(0);
@@ -264,4 +265,9 @@ extern "system" fn DivaFixtureHandlers() -> u32 {
 #[unsafe(no_mangle)]
 extern "system" fn DivaFixtureSetups() -> u32 {
     SETUPS.load(Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn DivaFixtureProcesses() -> u32 {
+    PROCESSES.load(Ordering::Relaxed)
 }

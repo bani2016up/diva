@@ -73,6 +73,7 @@ impl Workspace {
                 Task::Save => "Saving project…",
                 Task::CollectInstrument => "Preparing instrument…",
                 Task::CollectRecording => "Preparing recording…",
+                Task::Scan => "Scanning VST3 plugins…",
                 Task::Check => "Checking project resources…",
             };
             let view = panel(
