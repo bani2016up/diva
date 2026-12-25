@@ -1,6 +1,7 @@
 //! Peak holds and clip latches are independent from the lossy spectrum feed.
 //! The audio callback is the sole writer. Desktop snapshots are read-only.
 mod master;
+mod modulation;
 mod spectrum;
 use crate::{dsp::Frame, render::Observer};
 use diva_domain::{Id, NodeKind, Project, Signal};
@@ -67,6 +68,7 @@ pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
+    modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
 }
 
@@ -86,6 +88,11 @@ impl Published {
     }
     pub fn signals(&self) -> impl Iterator<Item = Id> + '_ {
         self.signals.keys().copied()
+    }
+    pub fn modulation(&self) -> impl Iterator<Item = (Id, crate::ModulationReading)> + '_ {
+        self.modulation
+            .iter()
+            .filter_map(|(&id, s)| Some((id, s.read()?)))
     }
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
@@ -152,7 +159,11 @@ impl Levels {
         }
         let mut signals = BTreeMap::new();
         for connection in &project.connections {
-            if project
+            if connection.target.is_some() {
+                published
+                    .modulation
+                    .insert(connection.id, modulation::Snapshot::default());
+            } else if project
                 .node(connection.from)
                 .and_then(|n| n.kind.output(connection.port))
                 == Some(Signal::Audio)
@@ -268,6 +279,9 @@ impl Observer for Taps<'_> {
             .unwrap()
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
+    }
+    fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
+        self.levels.published.modulation[&id].publish(reading);
     }
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);

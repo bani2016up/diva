@@ -25,7 +25,11 @@ pub(super) fn check(
         }
         // Even a silent assigned Instrument renders and resets at every wrap.
         cycle[cycle.len() - 1] += RENDER_AND_RESET_NS;
-        for cable in project.connections.iter().filter(|c| c.to == id) {
+        for cable in project
+            .connections
+            .iter()
+            .filter(|c| c.to == id && c.target.is_none())
+        {
             // A merged pitch can have several contributions but one attack.
             for gate in &sequence.gates[&cable.from] {
                 let at = clock.at(gate.start)?;

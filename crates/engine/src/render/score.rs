@@ -9,11 +9,13 @@ use crate::{
 use diva_domain::{Id, NodeKind, Param, Port, Project, Signal, Target, Time};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+type CableTopology = (Id, Id, Port, Id, u8, Option<Target>);
+
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
     pub(super) project: Id,
     nodes: Vec<(Id, NodeKind, Option<Id>, bool)>,
-    cables: Vec<(Id, Id, Port, Id, u8)>,
+    cables: Vec<CableTopology>,
     bands: Vec<(Id, Id)>,
     splitters: Vec<(Id, Option<usize>)>,
 }
@@ -77,7 +79,7 @@ impl Topology {
             cables: p
                 .connections
                 .iter()
-                .map(|c| (c.id, c.from, c.port, c.to, c.input))
+                .map(|c| (c.id, c.from, c.port, c.to, c.input, c.target))
                 .collect(),
         }
     }
@@ -117,6 +119,7 @@ pub(super) struct Route {
 pub(super) struct Operation {
     pub id: Id,
     pub incoming: Vec<Route>,
+    pub modulation: Vec<super::modulation::Destination>,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
     pub regions: Vec<super::recordings::Region>,
@@ -217,7 +220,7 @@ impl RoutedMidi {
             let instrument = node.kind == NodeKind::Instrument;
             for cable in project.connections.iter().filter(|c| c.to == id) {
                 live.insert(cable.from);
-                if instrument {
+                if instrument && cable.target.is_none() {
                     *consumers.entry(cable.from).or_default() += 1;
                 }
             }
@@ -353,7 +356,10 @@ impl Score {
         let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
         for id in midi.order {
             let node = project.node(id).unwrap();
-            let mut feeds = project.connections.iter().filter(|c| c.to == id);
+            let mut feeds = project
+                .connections
+                .iter()
+                .filter(|c| c.to == id && c.target.is_none());
             if node.kind.output(Port::Out) == Some(Signal::Midi) {
                 let sources = if node.kind == NodeKind::Oscillator {
                     audition.insert(
@@ -414,14 +420,24 @@ impl Score {
                     });
                 }
             }
+            let mut controls = Parameters::node(project, node, clock)?;
+            let modulation = super::modulation::Destination::compile(
+                project,
+                node,
+                &slots,
+                &mut controls,
+                &mut incoming,
+                clock,
+            )?;
             slots.insert(id, ops.len());
             ops.push(Operation {
                 id,
                 incoming,
+                modulation,
                 part,
                 regions,
                 audible,
-                controls: Parameters::node(project, node, clock)?,
+                controls,
             });
         }
         let activity = if range.is_none() {

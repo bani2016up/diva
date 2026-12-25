@@ -196,6 +196,7 @@ impl Controller {
         status.error = progress.failure().map(|fault| fault.to_string());
         status.master = Default::default();
         status.signals.clear();
+        status.modulation.clear();
         status.midi.clear();
         status.voices.clear();
         let Some(current) = &self.current else {
@@ -221,6 +222,7 @@ impl Controller {
             status.programme_held = held;
         }
         status.master = levels.master();
+        status.modulation.extend(levels.modulation());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));

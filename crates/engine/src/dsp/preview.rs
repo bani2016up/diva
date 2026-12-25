@@ -125,7 +125,12 @@ impl SplitPreviewSettings {
         let bypass = value(Param::Bypass)? == 1.;
         let gains = if let Some(id) = blender {
             if project.node(id).map(|n| n.kind) != Some(NodeKind::Blender)
-                || project.connections.iter().filter(|c| c.to == id).count() != 2
+                || project
+                    .connections
+                    .iter()
+                    .filter(|c| c.to == id && c.target.is_none())
+                    .count()
+                    != 2
             {
                 return Err(invalid());
             }
