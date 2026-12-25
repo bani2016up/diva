@@ -1,5 +1,5 @@
 //! Transport owns discontinuities. The same plan renders playing and auditioned audio.
-use super::{Fault, Observer, Plan, Score, Stage, Window};
+use super::{EffectListen, Fault, Monitor, Observer, Plan, Score, Stage, Window};
 use crate::{BLOCK, dsp::Frame, schedule::scale_velocity};
 use diva_domain::{Id, Param, Time};
 
@@ -21,7 +21,8 @@ pub(crate) struct Player {
 }
 
 impl Player {
-    pub fn new(plan: Plan) -> Self {
+    pub fn new(mut plan: Plan) -> Self {
+        plan.monitor = Some(Box::new(Monitor::new(plan.history.latency())));
         Self {
             plan,
             cursor: 0,
@@ -31,6 +32,14 @@ impl Player {
             drain: 0,
             programme_held: false,
         }
+    }
+
+    pub fn listen_effect(&mut self, target: Option<EffectListen>) {
+        self.plan
+            .monitor
+            .as_mut()
+            .expect("live monitor")
+            .select(target);
     }
 
     pub fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
@@ -84,6 +93,7 @@ impl Player {
     }
 
     fn jump(&mut self, frame: u64) {
+        self.listen_effect(None);
         self.drain = 0;
         self.plan.release();
         self.plan.reset();
@@ -250,6 +260,9 @@ impl Player {
                     window,
                     output,
                 );
+            }
+            if let Some(monitor) = &self.plan.monitor {
+                monitor.apply(&mut out[offset..offset + size]);
             }
             if self.playing
                 && let Err(fault) = self.plan.score.activity.observe(window, size)
