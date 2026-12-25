@@ -136,7 +136,6 @@ pub(super) fn compile(
         };
         if fresh || retrigger == 1 && restart_on_note || on_beat {
             clock.restart(at, fresh || controls.on(Param::ArpVelocityReset, at));
-            pattern.shuffled_cycle = None;
             output.restarts.push(at);
         }
         if clock.step == Some(at) {
@@ -267,7 +266,8 @@ struct Pattern {
     input_seed: u64,
     draw_seed: u64,
     last_draw: Option<usize>,
-    shuffled_cycle: Option<usize>,
+    shuffle_cursor: usize,
+    shuffle_offset: usize,
 }
 
 impl Pattern {
@@ -287,7 +287,8 @@ impl Pattern {
             input_seed: seed,
             draw_seed: mix(seed),
             last_draw: None,
-            shuffled_cycle: None,
+            shuffle_cursor: 0,
+            shuffle_offset: 0,
         }
     }
 
@@ -309,7 +310,7 @@ impl Pattern {
             self.order
                 .sort_unstable_by_key(|&index| self.keys[index].input);
         }
-        self.shuffled_cycle = None;
+        self.shuffle_cursor = self.order.len();
         self.last_draw = None;
         if style == ArpeggioStyle::RandomOnce {
             shuffle(&mut self.order, self.input_seed);
@@ -334,19 +335,21 @@ impl Pattern {
                 mix(self.draw_seed.wrapping_add(offset as u64)) as usize % size
             }
             Some(ArpeggioStyle::RandomOther) => {
-                let cycle = step / size;
-                if self.shuffled_cycle != Some(cycle) {
-                    self.shuffled_cycle = Some(cycle);
+                if self.shuffle_cursor == size {
+                    self.shuffle_cursor = 0;
+                    self.shuffle_offset = offset % size;
                     for (i, slot) in self.order.iter_mut().enumerate() {
                         *slot = i;
                     }
                     self.draw_seed = mix(self.draw_seed);
                     shuffle(&mut self.order, self.draw_seed);
-                    if size > 1 && Some(self.order[position]) == self.last_draw {
-                        self.order.swap(position, (position + 1) % size);
+                    let first = self.shuffle_offset;
+                    if size > 1 && Some(self.order[first]) == self.last_draw {
+                        self.order.swap(first, (first + 1) % size);
                     }
                 }
-                let index = self.order[position];
+                let index = self.order[(self.shuffle_cursor + self.shuffle_offset) % size];
+                self.shuffle_cursor += 1;
                 self.last_draw = Some(index);
                 index
             }

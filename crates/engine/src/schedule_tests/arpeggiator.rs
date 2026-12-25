@@ -244,6 +244,13 @@ fn distance_steps_scale_sources_and_pitch_bounds() {
     choose(&mut p, id, Param::ArpUnit, "Octaves");
     p.patterns[0].notes[0].pitch = 125;
     assert_eq!(pitches(&p, id), [125, 125, 125]);
+    p.patterns[0].notes[0].pitch = 2;
+    set(&mut p, id, Param::ArpDistance, -1.);
+    assert_eq!(pitches(&p, id), [2, 2, 2]);
+    p.patterns[0].notes[0].pitch = 48;
+    p.scale.enabled = false;
+    choose(&mut p, id, Param::ArpUnit, "Scale degrees");
+    assert_eq!(&pitches(&p, id)[..4], [48, 46, 44, 48]);
 }
 
 #[test]
@@ -422,4 +429,20 @@ fn arpeggiator_keeps_a_combined_pitch_when_one_of_its_sources_is_muted() {
         [0., 0.125, 0.25, 0.375, 0.5, 0.625]
     );
     assert_eq!(gates.last().unwrap().end, 0.75);
+}
+
+#[test]
+fn random_other_finishes_each_shuffle_across_beat_retriggers_and_chord_changes() {
+    let (mut p, _, id) = chord(&[60, 62, 64, 65]);
+    p.patterns[0]
+        .notes
+        .push(Note::new(67, Time::new(3, 16), Time::new(13, 16), 100));
+    choose(&mut p, id, Param::ArpStyle, "Random Other");
+    choose(&mut p, id, Param::ArpRetrigger, "Beat");
+    choose(&mut p, id, Param::ArpInterval, "1/4");
+    set(&mut p, id, Param::ArpOffset, 2.);
+    let notes = pitches(&p, id);
+    let mut new_chord = notes[2..7].to_vec();
+    new_chord.sort_unstable();
+    assert_eq!(new_chord, [60, 62, 64, 65, 67]);
 }
