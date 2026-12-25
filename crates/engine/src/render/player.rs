@@ -15,6 +15,7 @@ pub struct Player {
     pub(crate) since: u64,
     pub(crate) playing: bool,
     preview: Option<Preview>,
+    drain: usize,
     /// Audition and playback share instruments and nonlinear effect state.
     /// Ignore the contaminated pass until that state is reset.
     pub(crate) programme_held: bool,
@@ -42,6 +43,7 @@ impl Player {
             since: 0,
             playing: false,
             preview: None,
+            drain: 0,
             programme_held: false,
         }
     }
@@ -51,7 +53,7 @@ impl Player {
     }
 
     pub fn active(&self) -> bool {
-        self.playing || self.preview.is_some()
+        self.playing || self.preview.is_some() || self.drain != 0
     }
 
     pub fn position(&self) -> f64 {
@@ -97,6 +99,7 @@ impl Player {
     }
 
     fn jump(&mut self, frame: u64) {
+        self.drain = 0;
         self.plan.release();
         self.plan.reset();
         self.preview = None;
@@ -174,6 +177,9 @@ impl Player {
 
     pub fn audition(&mut self, id: Id, pitch: u8, velocity: u8) {
         self.release();
+        if self.drain != 0 {
+            self.pause();
+        }
         let Some(source) = self.plan.score.audition.get(&id) else {
             return;
         };
@@ -239,7 +245,10 @@ impl Player {
                 .loop_range
                 .filter(|&(_, end)| self.cursor < end);
             let limit = cycle.map_or(self.plan.score.end, |(_, end)| end);
-            let window = if self.playing {
+            let window = if self.drain != 0 {
+                size = size.min(self.drain);
+                Window::frozen(self.cursor.saturating_sub(1))
+            } else if self.playing {
                 size = size.min((limit - self.cursor) as usize);
                 Window::running(self.cursor, self.since)
             } else {
@@ -266,16 +275,16 @@ impl Player {
                 out.fill([0.; 2]);
                 return Err(fault);
             }
-            if self.playing && !self.programme_held {
-                observer.programme(&out[offset..offset + size]);
-            }
-            if self.playing
-                && let Some(click) = &self.plan.score.click
-            {
-                click.mix(
+            if self.playing || self.drain != 0 {
+                let output = &mut out[offset..offset + size];
+                if !self.programme_held {
+                    observer.programme(output);
+                }
+                self.plan.history.monitor(
+                    self.plan.score.click.as_ref(),
                     self.plan.score.clock,
                     window,
-                    &mut out[offset..offset + size],
+                    output,
                 );
             }
             if self.playing
@@ -292,11 +301,24 @@ impl Player {
                     self.release();
                 }
             }
-            if self.playing {
+            if self.drain != 0 {
+                self.drain -= size;
+                if self.drain == 0 {
+                    self.pause();
+                }
+            } else if self.playing {
                 self.cursor += size as u64;
                 if self.cursor == limit {
+                    self.preview = None;
                     if let Some((start, _)) = cycle {
-                        self.jump(start);
+                        self.plan.wrap();
+                        self.programme_held = false;
+                        self.cursor = start;
+                        self.since = start;
+                    } else if self.plan.history.latency() != 0 {
+                        self.plan.release();
+                        self.playing = false;
+                        self.drain = self.plan.history.latency();
                     } else {
                         self.pause();
                     }

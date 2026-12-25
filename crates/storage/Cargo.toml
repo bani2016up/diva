@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+registry-fixtures = ["diva-domain/registry-fixtures", "diva-engine/registry-fixtures"]
+
 [dependencies]
 diva-domain.workspace = true
 diva-vst3 = { path = "../vst3" }

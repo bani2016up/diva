@@ -108,7 +108,13 @@ impl Controller {
             if old.sources != sources || old.instruments != *instruments {
                 Edit::Plan
             } else {
-                Edit::classify(&old.project, project, &old.patches, patches)
+                Edit::classify(
+                    &old.project,
+                    project,
+                    &old.patches,
+                    patches,
+                    Some(self.rate),
+                )
             }
         });
         if edit == Edit::Visual {
@@ -151,7 +157,8 @@ impl Controller {
                 (published, midi, slots)
             }
             Edit::Gain | Edit::Score => {
-                let score = Box::new(Score::with_audio(project, self.rate, None, &recordings)?);
+                let previous = &self.current.as_ref().expect("score revision").project;
+                let score = Box::new(Score::revision(previous, project, self.rate, &recordings)?);
                 let midi = score.midi();
                 self.send(Message::Score(score, edit))?;
                 let published = Arc::clone(&self.current.as_ref().unwrap().levels);

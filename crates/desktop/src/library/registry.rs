@@ -131,8 +131,11 @@ impl Default for Registry {
 
 impl From<Library> for Registry {
     fn from(library: Library) -> Self {
-        let mut entries: Vec<_> = BUILTINS
+        let mut entries: Vec<_> = SOURCES
             .iter()
+            .copied()
+            .chain(Effect::ALL.map(Builtin::effect))
+            .chain(ROUTING.iter().copied())
             .map(|b| Entry {
                 key: format!("add-{}", b.id),
                 name: b.name.into(),
@@ -380,6 +383,7 @@ fn instrument_family(category: &str) -> (&'static str, &'static str) {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Builtin {
     id: &'static str,
     name: &'static str,
@@ -393,7 +397,29 @@ struct Builtin {
 
 // Stable IDs are persisted locally. Order defines the default view, independent
 // of search history and the numeric effect order in project files.
-const BUILTINS: &[Builtin] = &[
+impl Builtin {
+    fn effect(effect: Effect) -> Self {
+        let info = effect.info();
+        let glyph = match effect {
+            Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
+            Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
+            Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
+            Effect::Delay => "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
+            _ => ui::SIGNALS,
+        };
+        Self {
+            id: info.id,
+            name: info.name,
+            kind: NodeKind::Effect(effect),
+            section: Section::AudioFx,
+            category: Some(info.category),
+            aliases: info.aliases,
+            description: info.description,
+            glyph,
+        }
+    }
+}
+const SOURCES: &[Builtin] = &[
     Builtin {
         id: "osc",
         name: "Oscillator",
@@ -424,56 +450,9 @@ const BUILTINS: &[Builtin] = &[
         description: "Choose a sound later or import SFZ.",
         glyph: KEYS,
     },
-    Builtin {
-        id: "eq",
-        name: "EQ",
-        kind: NodeKind::Effect(Effect::Eq),
-        section: Section::AudioFx,
-        category: Some("EQ & Filters"),
-        aliases: "equalizer equaliser tone",
-        description: "Boosts or cuts frequency bands.",
-        glyph: "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
-    },
-    Builtin {
-        id: "compressor",
-        name: "Compressor",
-        kind: NodeKind::Effect(Effect::Compressor),
-        section: Section::AudioFx,
-        category: Some("Dynamics"),
-        aliases: "comp compress",
-        description: "Reduces the level above a threshold.",
-        glyph: "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
-    },
-    Builtin {
-        id: "saturator",
-        name: "Saturator",
-        kind: NodeKind::Effect(Effect::Saturator),
-        section: Section::AudioFx,
-        category: Some("Distortion"),
-        aliases: "drive saturation dirt",
-        description: "Adds harmonics to the signal.",
-        glyph: "M2 17L6 6h4l4 12h4l4-11",
-    },
-    Builtin {
-        id: "delay",
-        name: "Delay",
-        kind: NodeKind::Effect(Effect::Delay),
-        section: Section::AudioFx,
-        category: Some("Time & Space"),
-        aliases: "echo",
-        description: "Repeats the signal as echoes.",
-        glyph: "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
-    },
-    Builtin {
-        id: "reverb",
-        name: "Reverb",
-        kind: NodeKind::Effect(Effect::Reverb),
-        section: Section::AudioFx,
-        category: Some("Time & Space"),
-        aliases: "room hall",
-        description: "Adds reflections and a decay tail.",
-        glyph: ui::SIGNALS,
-    },
+];
+
+const ROUTING: &[Builtin] = &[
     Builtin {
         id: "combiner",
         name: "MIDI Combiner",

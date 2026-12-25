@@ -136,6 +136,7 @@ impl Sources {
                 || old.vst_requirement(id) != project.vst_requirement(id)
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
+                || crate::dsp::split_choices(project, node) != crate::dsp::split_choices(old, prior)
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;

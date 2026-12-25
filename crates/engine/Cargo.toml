@@ -6,6 +6,7 @@ publish.workspace = true
 
 [features]
 vst3-test = []
+registry-fixtures = ["diva-domain/registry-fixtures"]
 
 [dependencies]
 diva-domain.workspace = true

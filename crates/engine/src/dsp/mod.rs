@@ -1,12 +1,12 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
-mod delay;
 mod eq;
 mod preview;
-mod reverb;
+mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 
 pub(crate) type Frame = [f32; 2];
 
@@ -61,21 +61,64 @@ impl RenderRate {
     }
 }
 
-enum Processor {
-    Eq(eq::Eq),
-    Delay(DelayLine<Frame>),
-    Reverb(Box<reverb::Room>),
-    Compressor {
-        envelope: f32,
-        attack: f32,
-        release: f32,
-    },
-    Saturator,
+// Generate exhaustive, statically dispatched processors from one entry per
+// module. EQ also needs the render mode and the ordered count of shelf bands.
+macro_rules! processors {
+    ($($kind:ident => $module:ident,)*) => {
+        $(mod $module;)*
+
+        enum Processor {
+            Eq(eq::Eq),
+            $($kind(Box<$module::Processor>),)*
+        }
+
+        pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
+            match effect {
+                Effect::Eq => 0,
+                $(Effect::$kind => $module::Processor::latency(rate),)*
+            }
+        }
+
+        impl Processor {
+            fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
+                match effect {
+                    Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
+                }
+            }
+
+            fn reset(&mut self) {
+                match self {
+                    Self::Eq(eq) => eq.reset(),
+                    $(Self::$kind(unit) => unit.reset(),)*
+                }
+            }
+
+            fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
+                match self {
+                    Self::Eq(eq) => eq.process(input, controls),
+                    $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
+                }
+            }
+        }
+    };
+}
+
+diva_domain::effect_catalog! {
+    processors {
+        Delay => delay,
+        Reverb => reverb,
+        Compressor => compressor,
+        Saturator => saturator,
+    } fixtures {
+        Jet => jet,
+        Hollow => hollow,
+    }
 }
 
 pub(crate) struct EffectUnit {
     processor: Processor,
-    rate: f64,
+    dry: DelayLine<Frame>,
     bypass: bool,
 }
 
@@ -85,147 +128,45 @@ impl EffectUnit {
     }
 
     fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
-        let rate = output.hz();
-        let time_constant = |seconds: f32| 1. - (-1. / (rate as f32 * seconds)).exp();
-        let processor = match effect {
-            Effect::Eq => Processor::Eq(eq::Eq::new(output, bands)),
-            Effect::Reverb => Processor::Reverb(Box::new(reverb::Room::new(rate))),
-            Effect::Delay => {
-                // A whole note at 40 BPM needs six seconds even on an inactive Splitter.
-                let frames = (f64::from(rate) * Param::Time.spec().max / 1000.).ceil();
-                Processor::Delay(DelayLine::new(frames as usize))
-            }
-            Effect::Compressor => Processor::Compressor {
-                envelope: 0.,
-                attack: time_constant(0.002),
-                release: time_constant(0.080),
-            },
-            Effect::Saturator => Processor::Saturator,
-        };
         Self {
-            processor,
-            rate: rate.into(),
+            processor: Processor::prepare(effect, output, bands),
+            dry: DelayLine::new(technical_latency(effect, output.hz())),
             bypass: false,
         }
     }
 
     pub fn latency(&self) -> usize {
-        0
+        self.dry.len()
     }
 
     pub fn reset(&mut self) {
-        match &mut self.processor {
-            Processor::Eq(eq) => eq.reset(),
-            Processor::Delay(line) => line.reset(),
-            Processor::Reverb(room) => room.reset(),
-            Processor::Compressor { envelope, .. } => *envelope = 0.,
-            Processor::Saturator => (),
-        }
+        self.dry.reset();
+        self.reset_wet();
+    }
+
+    pub(crate) fn reset_wet(&mut self) {
+        self.processor.reset();
     }
 
     pub fn process(&mut self, input: Frame, controls: impl EffectValues, bypass: bool) -> Frame {
+        let aligned = self.dry.delay(input, self.latency());
+        self.process_aligned(input, aligned, controls, bypass)
+    }
+
+    fn process_aligned(
+        &mut self,
+        input: Frame,
+        aligned: Frame,
+        controls: impl EffectValues,
+        bypass: bool,
+    ) -> Frame {
         if bypass != self.bypass {
-            self.reset();
+            self.reset_wet();
             self.bypass = bypass;
         }
         if bypass {
-            return input;
+            return aligned;
         }
-        match &mut self.processor {
-            Processor::Eq(eq) => eq.process(input, controls),
-            Processor::Reverb(room) => room.process(
-                input,
-                [
-                    controls.value(Param::Decay),
-                    controls.value(Param::ReverbMix),
-                ],
-            ),
-            Processor::Delay(line) => {
-                let ms = controls.value(Param::Time);
-                let feedback = controls.value(Param::Feedback);
-                let delay = (self.rate * ms / 1000.).round() as usize;
-                let echo = line.tap(delay);
-                let coeff = (feedback / 100.) as f32;
-                line.push([input[0] + coeff * echo[0], input[1] + coeff * echo[1]]);
-                echo
-            }
-            Processor::Compressor {
-                envelope,
-                attack,
-                release,
-            } => {
-                let db = controls.value(Param::Threshold);
-                let ratio = controls.value(Param::Ratio);
-                let peak = input[0].abs().max(input[1].abs());
-                let coefficient = if peak > *envelope { *attack } else { *release };
-                *envelope += coefficient * (peak - *envelope);
-                let threshold = amplitude(db);
-                if *envelope <= threshold {
-                    return input;
-                }
-                let gain = (*envelope / threshold).powf(1. / ratio as f32 - 1.);
-                input.map(|v| v * gain)
-            }
-            Processor::Saturator => {
-                let drive = controls.value(Param::Drive);
-                let amount = controls.value(Param::SaturatorMix);
-                let gain = amplitude(drive);
-                mix(
-                    input,
-                    input.map(|v| (v * gain).tanh()),
-                    (amount / 100.) as f32,
-                )
-            }
-        }
-    }
-}
-
-pub(crate) struct Splitter {
-    effects: [EffectUnit; 5],
-    current: Option<Effect>,
-    alignment: DelayLine<Frame>,
-}
-
-impl Splitter {
-    pub fn new(rate: u32, bands: usize) -> Self {
-        Self::prepare(RenderRate::Audio(rate), bands)
-    }
-
-    fn prepare(output: RenderRate, bands: usize) -> Self {
-        let effects = Effect::ALL.map(|kind| EffectUnit::prepare(kind, output, bands));
-        let latency = effects
-            .iter()
-            .map(EffectUnit::latency)
-            .max()
-            .unwrap_or_default();
-        Self {
-            effects,
-            current: None,
-            alignment: DelayLine::new(latency),
-        }
-    }
-    pub fn latency(&self) -> usize {
-        self.alignment.len()
-    }
-    pub fn reset(&mut self) {
-        self.current = None;
-        self.alignment.reset();
-    }
-    pub fn process(
-        &mut self,
-        input: Frame,
-        kind: Effect,
-        controls: impl EffectValues,
-        bypass: bool,
-    ) -> (Frame, Frame) {
-        let fx = &mut self.effects[kind as usize];
-        if self.current != Some(kind) {
-            fx.reset();
-            self.alignment.reset();
-            self.current = Some(kind);
-        }
-        let a = fx.process(input, controls, bypass);
-        let x = self.alignment.delay(input, fx.latency());
-        (a, [x[0] - a[0], x[1] - a[1]])
+        self.processor.process(input, aligned, controls)
     }
 }
