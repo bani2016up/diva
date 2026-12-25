@@ -26,6 +26,16 @@ The original Low cut, High shelf and Shelf frequency are available along the bot
 
 Bell and shelf bands accept a threshold and a signed gain range. A negative range cuts and a positive range boosts. The detector listens to the original EQ input around the band's frequency. For a shelf it listens to the corresponding side. The larger channel peak feeds one envelope, so both stereo channels receive the same gain change.
 
+```mermaid
+flowchart LR
+    I["Summed stereo input"] --> E["EQ filters"]
+    I --> D["Band detector"]
+    D -->|Dynamic gain| E
+    T["Song-time controls"] --> E
+    D -.->|While Solo is held| M["Live monitor"]
+    E --> O["Normal output / Splitter A"]
+```
+
 The envelope follows peaks with a 4 ms attack and a 140 ms recovery. Movement starts at the threshold and reaches the signed range 12 dB above it. The inspector reports the current gain change separately from the base Gain control. The response includes that movement when measurements are available. Automation still supplies Gain, Frequency, Q, Threshold, and Range on the song timeline.
 
 Hold **Solo** on a selected band to hear the frequency region that drives its detector. Bell and notch solo a centered band-pass. Shelf solo monitors its side of the spectrum. Cut solo monitors the side it removes. Sweeping during the hold changes the temporary frequency. Release or cancel restores the mix and the preceding frequency without adding an Undo entry. Solo affects the live audio device after Master gain. The mix, Splitter reconstruction, and WAV export continue through their regular paths.

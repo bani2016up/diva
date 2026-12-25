@@ -62,6 +62,7 @@ impl Default for Workspace {
 impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
         let display = self.default_display;
+        let reset_eq_analysis = self.eq_open();
         let snap_to_nodes = self.snap_to_nodes;
         let history = std::mem::take(&mut self.library_history);
         let menu_handle = self.menu_handle.take();
@@ -80,7 +81,9 @@ impl Workspace {
             );
         }
         self.send_audio(audio::Request::Clear);
-        self.send_audio(audio::Request::Analysis(diva_engine::Analysis::All));
+        if reset_eq_analysis {
+            self.send_audio(audio::Request::Analysis(diva_engine::Analysis::All));
+        }
         self.refresh_audio();
         self.default_display = display;
         self.snap_to_nodes = snap_to_nodes;
@@ -220,9 +223,15 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     let before = s.session.revision();
+    let sweeping_eq = s
+        .effect_listen
+        .is_some_and(|target| target.effect == diva_domain::Effect::Eq && target.band.is_some());
     let handled = dispatch_shortcut(s, event, tx);
-    if s.session.revision() != before || event.is_command('z') {
-        // A captured drag must never commit a delta against a different command revision.
+    if s.session.revision() != before
+        || event.is_command('z')
+        || (sweeping_eq && s.effect_listen.is_none())
+    {
+        // Release temporary pointer edits when a command changes their context.
         tx.cancel_pointer();
     }
     handled

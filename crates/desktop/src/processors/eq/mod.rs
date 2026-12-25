@@ -376,7 +376,6 @@ impl Workspace {
         let target = move |param| Target::Band(id, band, param);
         let value = |param| self.value(target(param));
         let shape = EqShape::from_value(value(Param::EqShape)).expect("validated EQ");
-        let count = self.eq.selected.len();
         let bypassed = value(Param::Bypass) == 1.;
         let listening = self
             .effect_listen
@@ -473,13 +472,6 @@ impl Workspace {
                 }),
             );
         }
-        if count > 1 {
-            pane = pane.child(
-                super::small(format!("{count} selected"))
-                    .absolute(0., 124.)
-                    .color(rgb(MUTED)),
-            );
-        }
         pane
     }
 
@@ -496,6 +488,10 @@ impl Workspace {
         let x = (layout.width - w) * 0.5;
         let y = crate::layout::TOOLBAR + (layout.canvas_height() - h) * 0.5;
         let count = node.bands.len();
+        let band_label = match self.eq.selected.len() {
+            selected if selected > 1 => format!("{selected} selected"),
+            _ => count_label(count, "band", "bands"),
+        };
         let mut panel = el()
             .key("eq-editor")
             .role("group")
@@ -512,15 +508,10 @@ impl Workspace {
             .child(self.eq_legend(id).absolute(376., 10.))
             .child(self.eq_inspector(id, pw).absolute(w - INSPECTOR - 11., 37.))
             .child(
-                dropdown(
-                    "eq-band-menu",
-                    "Select band",
-                    &format!("{count} bands"),
-                    100.,
-                )
-                .absolute(w - 148., 5.)
-                .disabled(count == 0)
-                .on_press(move |s: &mut Workspace, tx: &mut Tx| s.eq_band_menu(id, tx)),
+                dropdown("eq-band-menu", "Select band", &band_label, 100.)
+                    .absolute(w - 148., 5.)
+                    .disabled(count == 0)
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| s.eq_band_menu(id, tx)),
             )
             .child(
                 tool("eq-close", "Close equalizer", CLOSE, false)

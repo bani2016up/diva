@@ -98,6 +98,17 @@ fn shape_menu_draw_and_temporary_solo_use_the_same_band_editor() {
     rt.frame(0.);
     assert_eq!(rt.state.effect_listen, None);
     assert_eq!(rt.state.project(), &before);
+
+    rt.state.status.playing = true;
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 65., y);
+    rt.frame(0.);
+    assert_ne!(rt.state.project(), &before);
+    key(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    assert!(!rt.state.status.playing);
+    assert_eq!(rt.state.effect_listen, None);
+    assert_eq!(rt.state.project(), &before);
+
     click(&mut rt, "eq-shape");
     click(&mut rt, "eq-shape-Notch");
     assert_eq!(
