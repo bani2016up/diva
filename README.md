@@ -114,6 +114,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
 | Fixed controls, EQ band automation, Splitter reconstruction and preview | [Effect parameter checks](docs/verification/engine.md#effect-parameters) |
+| Effect IDs, Library variants and Splitter latency | [Effect registry](docs/verification/effects.md) |
 | Musical timing, tempo changes and sample positions in playback and WAV export | [Tempo Sync](docs/verification/engine.md#tempo-sync) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves, autosaves and export | [Storage](docs/verification/storage.md) |

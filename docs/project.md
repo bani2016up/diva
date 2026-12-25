@@ -158,6 +158,9 @@ Missing mode flags default to false. Reject unsupported fractions, mismatched ba
 ### Effect controls
 
 Schema version 1 keeps the existing node keys and numeric Splitter selector values.
+The [effect catalog](verification/effects.md#availability-and-identity) fixes each standalone ID and the meaning of every saved Splitter value.
+Older Splitters receive defaults for missing controls of newly registered choices. Existing values and automation stay intact.
+
 An EQ or Splitter node may store an ordered `bands` array. Each entry has a unique `id` and a `controls` map.
 Each band curve uses the `band` target with the owning node ID, band ID and parameter key in that order.
 A missing or empty array means no additional bands.
