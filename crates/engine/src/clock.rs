@@ -94,6 +94,29 @@ impl Clock {
     pub fn bars(self, frame: u64) -> f64 {
         frame as f64 / self.frames_per_bar()
     }
+
+    /// Keep a recorded point on an existing musical boundary when the
+    /// audio clock has a simple ratio, e.g. frame 128 at 120 BPM is 1/750 bar.
+    pub fn frame_time(self, frame: u64) -> Result<Time, EngineError> {
+        let (mut a, mut b) = (self.numerator, self.denominator);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        let ticks = self.numerator / a;
+        let step = self.denominator / a;
+        if ticks <= 1_000_000_000
+            && let Ok(num) = i64::try_from(u128::from(frame) * step)
+        {
+            return Ok(Time::new(num, ticks as i64));
+        }
+        // Fractional BPM can require more bits than Time allows. Use one
+        // common grid for the passage and check the inverse before recording.
+        let time = Time::new((self.bars(frame) * 1e9).round() as i64, 1_000_000_000);
+        if self.at(time)? != frame {
+            return Err(EngineError::Timing);
+        }
+        Ok(time)
+    }
 }
 
 impl RecordingInfo {
