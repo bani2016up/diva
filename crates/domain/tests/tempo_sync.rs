@@ -42,7 +42,13 @@ fn new_musical_controls_follow_tempo_independently_of_meter_and_eq_does_not() {
 
 #[test]
 fn free_range_can_hold_every_sync_choice_at_the_slowest_and_fastest_tempos() {
-    for key in [Param::Time, Param::Attack, Param::Release, Param::Decay] {
+    for key in [
+        Param::Time,
+        Param::Attack,
+        Param::Release,
+        Param::Decay,
+        Param::AmpDecay,
+    ] {
         let scale = if key == Param::Decay { 1. } else { 1000. };
         assert!(
             key.spec().accepts(scale * 6.),
@@ -68,7 +74,13 @@ fn sync_fractions_cover_the_full_transport_range_and_one_lfo_cycle_per_period() 
         assert_eq!(serde_json::from_str::<Division>(&json).unwrap(), d);
         assert_eq!(Division::from_fraction(d.fraction()), Some(d));
         for bpm in [40., 73.37, 128., 240.] {
-            for key in [Param::Time, Param::Attack, Param::Release, Param::Decay] {
+            for key in [
+                Param::Time,
+                Param::Attack,
+                Param::Release,
+                Param::Decay,
+                Param::AmpDecay,
+            ] {
                 let physical = key.physical(d.fraction(), true, bpm).unwrap();
                 assert!(key.spec().accepts(physical), "{key:?} {d:?} at {bpm} BPM");
             }

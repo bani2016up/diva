@@ -222,3 +222,35 @@ impl Workspace {
         bar.child(resume)
     }
 }
+
+#[test]
+fn sampler_layer_automation_labels_follow_order_but_targets_follow_identity() {
+    use diva_domain::{Asset, AssetKind, Node, Project, SampleLayer};
+    let mut project = Project::new("Layers");
+    let file = Id::new();
+    project.assets.push(Asset {
+        id: file,
+        kind: AssetKind::Recording,
+        path: format!("Assets/{file}/hit.wav"),
+        bytes: 48,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    });
+    let mut node = Node::sampler("Kit", 0., 0.);
+    let first = SampleLayer::new(file, 2);
+    let next = SampleLayer::new(file, 2);
+    let (a, b) = (first.id, next.id);
+    let id = node.id;
+    node.sampler.as_mut().unwrap().layers.extend([first, next]);
+    project.nodes.push(node);
+    let mut ws = Workspace::for_project(project);
+    let first = Target::Layer(id, a, Param::Tune);
+    let second = Target::Layer(id, b, Param::Tune);
+    let key = control_id("add", second);
+    assert_ne!(control_id("add", first), key);
+    assert_eq!(ws.target_name(second), "Kit");
+    assert_eq!(ws.full_parameter_name(second), "Layer 2 · Tune");
+    assert!(ws.apply(Command::DeleteSampleLayer(id, a)));
+    assert_eq!(ws.full_parameter_name(second), "Layer 1 · Tune");
+    assert_eq!(control_id("add", second), key);
+}
