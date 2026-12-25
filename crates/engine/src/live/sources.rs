@@ -126,12 +126,14 @@ impl Sources {
         let mut reusable = Slots::new();
         for node in &project.nodes {
             let id = node.id;
-            let (Some(prior), Some(&slot)) = (old.node(id), slots.get(&id)) else {
+            let (Some(prior), Some(slot)) = (old.node(id), slots.get(&id)) else {
                 continue;
             };
-            if prior.kind != node.kind
+            if slot.latency_changed()
+                || prior.kind != node.kind
                 || prior.patch != node.patch
                 || prior.vst_instrument != node.vst_instrument
+                || prior.vst_effect != node.vst_effect
                 || prior.disabled != node.disabled
                 || old.vst_requirement(id) != project.vst_requirement(id)
                 || prior.bands.len() != node.bands.len()
@@ -152,7 +154,7 @@ impl Sources {
                     continue;
                 }
             }
-            reusable.insert(id, slot);
+            reusable.insert(id, slot.clone());
         }
         reusable
     }

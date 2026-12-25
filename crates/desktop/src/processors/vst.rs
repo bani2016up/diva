@@ -1,6 +1,6 @@
 use crate::{Workspace, layout::Layout, ui::*};
 use diva_domain::{Command, Id, Project, Requirement, Target, VstParameter};
-use diva_vst3::{Editor, Mode, Role, Setup};
+use diva_vst3::{Editor, Mode};
 use rune::{El, ScrollSpec, Tx, col, el};
 use std::collections::BTreeMap;
 
@@ -22,14 +22,13 @@ impl HostedEditor {
             return Err("Enable the VST3 node first".into());
         }
         let installed = workspace.files.vst_scan().resolve(state)?;
-        let setup = Setup {
-            role: Role::Instrument,
-            mode: Mode::Live,
-            sample_rate: workspace.instrument_rate(),
-            max_frames: diva_engine::BLOCK,
-        };
-        installed.check_instrument(node, state, Mode::Live)?;
-        let instance = installed.restore(id, setup, state)?;
+        let instance = installed.restore_node(
+            node,
+            state,
+            Mode::Live,
+            workspace.instrument_rate(),
+            diva_engine::BLOCK,
+        )?;
         let inventory = instance.parameters()?;
         let applied = inventory
             .iter()

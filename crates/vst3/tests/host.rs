@@ -1,3 +1,5 @@
+#[path = "host/effects.rs"]
+mod effects;
 #[path = "host/instruments.rs"]
 mod instruments;
 #[path = "host/parameters.rs"]
@@ -814,6 +816,8 @@ fn main() -> std::process::ExitCode {
     parameters::parameters(&found);
     parameters::editors(&found);
     instruments::parameter_project(&found);
+    effects::routed(&found);
+    effects::latency_change();
     instruments::bindings(&found);
     instruments::export(&found);
     instruments::playback(&found);

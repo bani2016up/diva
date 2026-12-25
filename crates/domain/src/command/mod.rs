@@ -27,6 +27,7 @@ pub enum Command {
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
     BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
+    BindVstEffect(Id, crate::VstEffect, Box<crate::Requirement>),
     SetDisabled(Id, bool),
     ConfigureVstParameters(Id, std::collections::BTreeMap<u32, crate::VstParameter>),
     SetVstState(Id, Box<crate::Requirement>),
@@ -161,6 +162,9 @@ impl Command {
                     ));
                 }
                 requirement.state = replacement.state;
+            }
+            Self::BindVstEffect(id, layout, requirement) => {
+                p.bind_vst_effect(id, layout, *requirement)?
             }
             Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,

@@ -4,7 +4,7 @@ Diva uses one [Rust adapter](../crates/vst3/src/lib.rs) for both Instrument and 
 The adapter discovers installed classes, prepares instances and processes audio independently of a window or device.
 The [host checks](verification/vst3.md) cover native test plugins on Apple Silicon.
 
-The [#13 adapter](https://github.com/bani2016up/diva/issues/13) powers [VST3 Instruments in the Library and render plan](vst3-instruments.md).
+The [#13 adapter](https://github.com/bani2016up/diva/issues/13) powers [VST3 Instruments](vst3-instruments.md) and [VST3 Effects](vst3-effects.md) in the Library and render plan.
 Opening a project never loads an executable named by its manifest.
 
 ## Decision
@@ -97,8 +97,8 @@ A class can support both roles.
 | Capability | Current contract |
 | --- | --- |
 | Instrument | Require a main event input and a main audio output. Send notes to the first main event input. Any audio inputs receive silence. |
-| Effect | Require exactly one main audio input and at least one main audio output. Supply one mixed input block. A class with an event input can also receive notes. |
-| Audio buses | Preserve names, indices, default activation, main or auxiliary status, channel counts and speaker masks. Activate every supported audio output. Leave sidechain inputs inactive with zeroed storage. |
+| Effect | Require exactly one main audio input and one main audio output. Supply one mixed input block. A class with an event input can also receive notes. |
+| Audio buses | Preserve names, indices, default activation, main or auxiliary status, channel counts and speaker masks. Activate all Instrument audio outputs or the single main Effect output. Keep auxiliary inputs inactive with zeroed storage. |
 | Control voltage | Preserve the [control voltage flag](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstcomponent.h#L95-L105) as `control_voltage`. Reject the entire class if any bus carries control signals, including auxiliary inputs and outputs. |
 | Layout | Use the plugin's reported mono or stereo layouts. Request those arrangements and verify the result. A mono input receives the mean of left and right. Duplicate a mono output into both channels. |
 | Other configurations | Reject unsupported counts, speaker masks and sample formats. Report the reason for each role. Skip controller classes in the product list. Event outputs remain inactive. |
@@ -145,6 +145,8 @@ The adapter accepts that response for start and stop notifications. A refusal su
 The plugin owns voice and delay history. Verify its reset behavior before relying on it for loop transitions.
 
 Preparation reads technical latency and finite or infinite tail length in frames.
+A controller's [latency change notification](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivsteditcontroller.h) invalidates the prepared alignment.
+The renderer stops at a block boundary. The control worker restores the instance and rechecks latency before the next start.
 Processing errors and nonfinite samples invalidate every output of the failed block.
 The caller applies the [renderer fault policy](audio-engine.md#changes-during-playback).
 The adapter provides no automatic recovery from native crashes. Third-party code can allocate, block or miss a deadline inside a callback.
@@ -181,6 +183,6 @@ A successful load cannot prove the plugin found all of its own samples.
 | --- | --- |
 | [#14](https://github.com/bani2016up/diva/issues/14) | General dependency replacement and recovery. VST3 Instruments already support explicit rescans, disable and re-enable. |
 | [#15](https://github.com/bani2016up/diva/issues/15) | Parameter IDs, host edits, controller notifications, automation and windows. Use [IPlugView](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/gui/iplugview.h) with an NSView on the main thread. |
-| [#17](https://github.com/bani2016up/diva/issues/17) | Effect node integration, bypass, latency compensation, runtime changes and export trimming. |
+| [#17](https://github.com/bani2016up/diva/issues/17) | [Effect nodes, bypass and compensated export](vst3-effects.md). |
 
 The current host does not implement parameter queues, editor windows or dynamic topology changes.

@@ -42,6 +42,7 @@ impl HostedParameters {
         &mut self,
         controls: &Parameters,
         window: Window,
+        start: usize,
         frames: usize,
     ) -> &[ParameterPoint] {
         self.points.clear();
@@ -60,7 +61,7 @@ impl HostedParameters {
             // SDK queues interpolate between points. If an unchanged span
             // precedes a jump, send its last sample as an interpolation anchor.
             for offset in 0..frames {
-                let value = VstParameter::snap(lane.at(window.at(offset)), binding.steps);
+                let value = VstParameter::snap(lane.at(window.at(start + offset)), binding.steps);
                 if binding.previous == Some(value) {
                     continue;
                 }

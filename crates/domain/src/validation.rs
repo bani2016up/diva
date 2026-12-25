@@ -95,7 +95,7 @@ impl Project {
         for node in &self.nodes {
             add(node.id)?;
             require(
-                node.vst_parameters.is_empty() || node.vst_instrument.is_some(),
+                node.vst_parameters.is_empty() || node.is_vst_hosted(),
                 "VST3 bindings require a hosted node",
             )?;
             require(
@@ -178,7 +178,7 @@ impl Project {
                 "Only Instruments can load patches",
             )?;
             require(
-                !node.disabled || node.vst_instrument.is_some(),
+                !node.disabled || node.is_vst_hosted(),
                 "Only hosted nodes can be disabled",
             )?;
             if let Some(instrument) = &node.vst_instrument {
@@ -197,6 +197,18 @@ impl Project {
                         }),
                     "Invalid VST3 output indices or channel layout",
                 )?;
+            }
+            require(
+                (node.kind == NodeKind::VstEffect) == node.vst_effect.is_some(),
+                "A VST3 Effect needs a dedicated main input and output",
+            )?;
+            if let Some(effect) = &node.vst_effect {
+                require(
+                    effect.input.valid() && effect.output.valid(),
+                    "Invalid VST3 Effect main bus layout",
+                )?;
+            }
+            if node.is_vst_hosted() {
                 let mut requirements = self
                     .requirements
                     .iter()
@@ -204,7 +216,7 @@ impl Project {
                 require(
                     requirements.next().is_some_and(|r| r.nodes == [node.id])
                         && requirements.next().is_none(),
-                    "A VST3 Instrument needs one instance requirement",
+                    "A hosted VST3 needs one instance requirement",
                 )?;
             }
             for (&take, region) in &node.audio_loops {

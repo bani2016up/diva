@@ -230,6 +230,7 @@ pub(super) struct Component {
     pub audio: ComPtr<IAudioProcessor>,
     pub component: ComPtr<IComponent>,
     controller_id: (tresult, TUID),
+    pub latency_change: crate::LatencyChange,
     editor: Option<Controller>,
     module: Rc<Module>,
 }
@@ -255,6 +256,7 @@ impl Component {
             audio,
             component,
             controller_id: (result, cid),
+            latency_change: crate::LatencyChange::default(),
             editor: None,
             module,
         })
@@ -285,9 +287,12 @@ impl Component {
             editor,
             separate,
             links: None,
-            handler: ComWrapper::new(Handler(inbox.clone()))
-                .to_com_ptr::<IComponentHandler>()
-                .unwrap(),
+            handler: ComWrapper::new(Handler {
+                inbox: inbox.clone(),
+                latency_change: self.latency_change.clone(),
+            })
+            .to_com_ptr::<IComponentHandler>()
+            .unwrap(),
             inbox,
         };
         check(
@@ -509,6 +514,9 @@ impl Class {
         }
         if role == Role::Effect && mains(Media::Audio, Direction::Input).count() != 1 {
             return Err("A VST3 Effect needs exactly one main audio input".into());
+        }
+        if role == Role::Effect && mains(Media::Audio, Direction::Output).count() != 1 {
+            return Err("A VST3 Effect needs exactly one main audio output".into());
         }
         Ok(())
     }

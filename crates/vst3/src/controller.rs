@@ -46,7 +46,10 @@ impl Inbox {
     }
 }
 
-pub(super) struct Handler(pub Rc<Inbox>);
+pub(super) struct Handler {
+    pub inbox: Rc<Inbox>,
+    pub latency_change: crate::LatencyChange,
+}
 
 impl vst3::Class for Handler {
     type Interfaces = (IComponentHandler, IComponentHandler2);
@@ -57,8 +60,8 @@ impl Handler {
         if MainThreadMarker::new().is_none() {
             return kResultFalse;
         }
-        if !self.0.suppress.get() {
-            action(&mut self.0.changes.borrow_mut());
+        if !self.inbox.suppress.get() {
+            action(&mut self.inbox.changes.borrow_mut());
         }
         kResultOk
     }
@@ -94,16 +97,20 @@ impl IComponentHandlerTrait for Handler {
 
     unsafe fn restartComponent(&self, flags: i32) -> tresult {
         use RestartFlags_::*;
-        let supported = kParamTitlesChanged | kParamValuesChanged;
-        let result = self.on_main(|edits| {
+        if flags & kLatencyChanged != 0 {
+            self.latency_change.invalidate();
+        }
+        let ui_flags = kParamTitlesChanged | kParamValuesChanged;
+        if flags & !(ui_flags | kLatencyChanged) != 0 {
+            return kNotImplemented;
+        }
+        if flags & ui_flags == 0 {
+            return kResultOk;
+        }
+        self.on_main(|edits| {
             edits.refresh_parameters |= flags & kParamTitlesChanged != 0;
             edits.refresh_values |= flags & kParamValuesChanged != 0;
-        });
-        if result == kResultOk && flags & !supported != 0 {
-            kNotImplemented
-        } else {
-            result
-        }
+        })
     }
 }
 

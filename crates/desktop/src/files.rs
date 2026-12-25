@@ -123,7 +123,7 @@ impl Workspace {
         match result {
             Ok((mut registry, mut loaded)) => {
                 let scan = self.files.project.vst_scan().clone();
-                registry.set_vst_instruments(&scan);
+                registry.set_vst_plugins(&scan);
                 loaded.files.set_vst_scan(scan);
                 self.files.registry = registry;
                 self.install_project(loaded);
