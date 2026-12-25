@@ -7,7 +7,10 @@ fn each_starter_sound_has_a_unique_local_patch_and_bank_version() {
     let manifest = std::fs::read(root.join("catalog.json")).expect("starter sound catalog");
     let catalog: Vec<serde_json::Value> = serde_json::from_slice(&manifest).unwrap();
     let categories = [
-        ("Keys", "upright-piano fm-piano drawbar-organ glass-keys"),
+        (
+            "Keys",
+            "upright-piano fm-piano drawbar-organ glass-keys concert-grand soft-piano",
+        ),
         (
             "Mallets",
             "concert-harp kalimba xylophone tubular-bells hang",

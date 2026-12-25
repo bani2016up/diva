@@ -8,7 +8,7 @@ Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback an
 
 ## Open Diva
 
-Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starter sounds](docs/playing-sounds.md).
+Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [the starter sounds](docs/playing-sounds.md).
 The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
 Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
 Choose **Autosave…** in the same window to change the [snapshot interval and retention](docs/project.md#autosaves). Diva checks every five minutes and keeps 100 copies by default.
