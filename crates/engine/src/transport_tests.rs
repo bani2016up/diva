@@ -786,3 +786,70 @@ fn master_meter_holds_after_resume_and_immediate_release_with_delayed_preview_ta
     player.seek(Time::ZERO);
     assert!(!player.programme_held);
 }
+
+#[test]
+fn disabled_vst_instruments_do_not_consume_the_live_midi_budget() {
+    let (mut project, source, _) = reference();
+    project.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(1, 96000),
+    };
+    project.patterns[0].notes = (60..68)
+        .map(|p| Note::new(p, Time::ZERO, Time::new(1, 8), 127))
+        .collect();
+    crate::validate_schedule(&project, 48000).unwrap();
+    let extra = Node::new(NodeKind::Instrument, "Drums", 0., 0.);
+    let id = extra.id;
+    project.connections.extend([
+        Connection::new(project.node(source).unwrap(), Port::Out, &extra, 0),
+        Connection::new(&extra, Port::Out, project.master(), 0),
+    ]);
+    project.nodes.push(extra);
+    let mut session = Session::new(project).unwrap();
+    let layout = VstInstrument {
+        outputs: vec![VstBus {
+            id: Id::new(),
+            index: 0,
+            channels: 2,
+            name: "Kick".into(),
+            arrangement: 3,
+        }],
+    };
+    let requirement = Requirement {
+        kind: "VST3".into(),
+        product_id: "44495641565354335445535400000002".into(),
+        name: "Drums".into(),
+        vendor: "Diva".into(),
+        version: "1".into(),
+        nodes: vec![id],
+        state: Some("unavailable".into()),
+    };
+    session
+        .execute(Command::BindVstInstrument(
+            id,
+            layout,
+            Box::new(requirement),
+        ))
+        .unwrap();
+    assert!(matches!(
+        crate::validate_schedule(session.project(), 48000),
+        Err(crate::EngineError::Density { .. })
+    ));
+    session.execute(Command::SetDisabled(id, true)).unwrap();
+    crate::validate_schedule(session.project(), 48000).unwrap();
+    let mut player = Player::prepare(
+        session.project(),
+        &Default::default(),
+        &Default::default(),
+        48000,
+    )
+    .unwrap();
+    player.play();
+    assert_eq!(frames(&mut player, 128), [[0.; 2]; 128]);
+    assert!(session.undo());
+    assert!(matches!(
+        crate::validate_schedule(session.project(), 48000),
+        Err(crate::EngineError::Density { .. })
+    ));
+}

@@ -424,3 +424,61 @@ fn recording_references_refresh_after_history_and_locate_rechecks_every_consumer
     drain(&mut rt);
     assert_eq!(rt.state.files.dependencies.issues[0].nodes, [first]);
 }
+
+#[test]
+fn missing_vst_instruments_offer_an_explicit_scan_and_disabled_ones_do_not_block() {
+    use diva_domain::{VstBus, VstInstrument};
+    let (mut rt, id) = draft();
+    rt.update(|s, _| {
+        assert!(s.apply(Command::BindVstInstrument(
+            id,
+            VstInstrument {
+                outputs: vec![VstBus {
+                    id: Id::new(),
+                    index: 0,
+                    name: "Stereo".into(),
+                    channels: 2,
+                    arrangement: 3,
+                }],
+            },
+            Box::new(Requirement {
+                kind: "VST3".into(),
+                name: "Missing".into(),
+                vendor: "Example".into(),
+                version: "3".into(),
+                product_id: "11223344556677889900112233445566".into(),
+                nodes: vec![id],
+                state: Some("saved".into()),
+            }),
+        )));
+    });
+    drain(&mut rt);
+    assert!(!rt.state.files.ready());
+    assert!(rt.find("file-scan-vst3").is_some());
+    assert_eq!(rt.state.files.dependencies.issues[0].nodes, [id]);
+    click(&mut rt, "file-close");
+    click(&mut rt, &format!("vst-toggle-{id}"));
+    drain(&mut rt);
+    assert!(rt.state.files.ready());
+    assert!(rt.state.files.dependencies.instruments.is_empty());
+    assert!(rt.state.project().node(id).unwrap().disabled);
+    let disabled = rt.state.session.snapshot();
+    click(&mut rt, &format!("vst-toggle-{id}"));
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), disabled);
+    assert!(rt.state.files.ready());
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.contains("not installed"))
+    );
+    click(&mut rt, "undo");
+    drain(&mut rt);
+    assert!(!rt.state.files.ready());
+    assert!(rt.find("file-scan-vst3").is_some());
+    assert_eq!(
+        rt.state.project().requirements[0].state.as_deref(),
+        Some("saved")
+    );
+}
