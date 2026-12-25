@@ -907,3 +907,57 @@ fn audio_warp_belongs_to_one_take_and_maps_trims_in_source_seconds() {
         assert!(wrong.validate().is_err());
     }
 }
+
+#[test]
+fn audio_warp_edits_restore_exact_trims_and_drop_only_the_removed_binding() {
+    let (mut s, id, a, b) = player();
+    let warp = AudioWarp {
+        enabled: true,
+        source_bpm: 123.45,
+        first_beat: 12,
+    };
+    let clip = AudioPlacement::new(id, a, Time::ONE, Time::bars(2));
+    s.execute(Compound(vec![
+        SetAudioWarp(id, a, warp),
+        SetAudioWarp(id, b, warp),
+        AddAudioPlacement(clip.clone()),
+        Trim(clip.id, Time::new(5, 4), Time::bars(3)),
+        SetTempo(100.),
+    ]))
+    .unwrap();
+    let before = s.snapshot();
+    let trimmed = &before.audio_placements[0];
+    assert_eq!(trimmed.trim_delta, Some(Time::new(1, 4)));
+    assert_eq!(before.audio_start_limit(trimmed), Time::ONE);
+    s.execute(SetAudioWarp(
+        id,
+        a,
+        AudioWarp {
+            enabled: false,
+            ..warp
+        },
+    ))
+    .unwrap();
+    let now = &s.project().audio_placements[0];
+    assert_eq!(now.offset_nanos, trimmed.offset_nanos);
+    assert_eq!(now.trim_delta, None);
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    s.execute(SetRecordings(id, vec![a], vec![])).unwrap();
+    assert_eq!(s.project().node(id).unwrap().active_warp(a), Some(warp));
+    assert_eq!(s.project().node(id).unwrap().active_warp(b), None);
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    assert!(
+        s.execute(SetAudioWarp(
+            id,
+            a,
+            AudioWarp {
+                source_bpm: f64::NAN,
+                ..warp
+            }
+        ))
+        .is_err()
+    );
+    assert_eq!(s.snapshot(), before);
+}
