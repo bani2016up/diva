@@ -488,7 +488,6 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
         if kind == NodeKind::Splitter {
             click(&mut rt, &format!("split-effect-{id}"));
             click(&mut rt, "split-Bitcrusher");
-            click(&mut rt, &format!("split-tab-dials-{id}"));
         }
         click(&mut rt, &format!("fx-page-{id}"));
         click(&mut rt, &format!("fx-choose-{id}-CrusherHold"));
