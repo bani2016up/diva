@@ -4,6 +4,9 @@ use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
+#[path = "export/grooves.rs"]
+mod grooves;
+
 struct Phrase {
     files: ProjectFiles,
     project: Project,

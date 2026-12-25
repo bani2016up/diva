@@ -353,3 +353,5 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     key(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.session.is_dirty());
 }
+
+mod grooves;
