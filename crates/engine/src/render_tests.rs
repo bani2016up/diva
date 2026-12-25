@@ -1676,6 +1676,8 @@ fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attac
     }
 }
 
+mod midi_splitter;
+
 #[test]
 fn automation_passage_live_duplicate_keeps_the_bend_and_the_drop_on_the_same_relative_samples() {
     let (mut p, _, _) = reference();

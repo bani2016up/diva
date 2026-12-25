@@ -1,7 +1,8 @@
 //! One shared clock ring covers the longest technical delay. A sample can
 //! belong to an earlier loop pass or to the input of an export being drained.
-use super::{Frame, Window, metronome::Click};
+use super::{Frame, Score, Window, metronome::Click};
 use crate::{BLOCK, clock::Clock, dsp::DelayLine};
+use diva_domain::Time;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Stamp {
@@ -12,16 +13,34 @@ pub(super) struct Stamp {
 
 pub(super) struct History {
     stamps: Box<[Stamp]>,
+    attacks: Vec<Attacks>,
     cursor: usize,
     filled: usize,
     pub wrapping: bool,
     monitor: DelayLine<f32>,
 }
 
+// Exact attacks need only survive until the last single-origin branch
+// consumes them. Time::ZERO also represents an unmodified frame because
+// a bar-zero attack maps to frame zero at any tempo.
+struct Attacks {
+    source: usize,
+    times: Box<[Time]>,
+    cursor: usize,
+}
+
 impl History {
-    pub fn new(latency: usize) -> Self {
+    pub fn new(latency: usize, origins: &[(usize, usize)]) -> Self {
         Self {
             stamps: vec![Stamp::default(); latency].into_boxed_slice(),
+            attacks: origins
+                .iter()
+                .map(|&(source, len)| Attacks {
+                    source,
+                    times: vec![Time::ZERO; len].into_boxed_slice(),
+                    cursor: 0,
+                })
+                .collect(),
             cursor: 0,
             filled: 0,
             wrapping: false,
@@ -45,12 +64,23 @@ impl History {
 
     /// Keep exact integer frames unless a tempo or meter edit changed the clock.
     /// Before the line fills, the earliest queued level is the gain ramp origin.
-    pub fn position(&self, distance: usize, frames_per_bar: f64) -> Option<u64> {
-        let stamp = self.prior(distance.min(self.filled))?;
-        Some(if stamp.frames_per_bar == frames_per_bar {
+    pub fn position(&self, distance: usize, origin: Option<usize>, clock: Clock) -> Option<u64> {
+        let distance = distance.min(self.filled);
+        let stamp = self.prior(distance)?;
+        Some(if stamp.frames_per_bar == clock.frames_per_bar() {
             stamp.frame
         } else {
-            (stamp.frame as f64 / stamp.frames_per_bar * frames_per_bar).round() as u64
+            if let Some(origin) = origin {
+                let attacks = &self.attacks[origin];
+                let len = attacks.times.len();
+                let onset = attacks.times[(attacks.cursor + len - distance) % len];
+                if onset != Time::ZERO
+                    && let Ok(frame) = clock.at(onset)
+                {
+                    return Some(frame);
+                }
+            }
+            (stamp.frame as f64 / stamp.frames_per_bar * clock.frames_per_bar()).round() as u64
         })
     }
 
@@ -66,10 +96,29 @@ impl History {
         Some(self.stamps[index])
     }
 
-    pub fn finish(&mut self, input: Window, frames_per_bar: f64, len: usize) {
+    pub fn finish(&mut self, input: Window, score: &Score, len: usize) {
         if self.stamps.is_empty() {
             return;
         }
+        for line in &mut self.attacks {
+            if line.times.is_empty() {
+                continue;
+            }
+            let attacks = score.ops[line.source]
+                .part
+                .as_ref()
+                .unwrap()
+                .attacks
+                .as_deref();
+            for i in 0..len {
+                line.times[line.cursor] = attacks.map_or(Time::ZERO, |a| a[i]);
+                line.cursor += 1;
+                if line.cursor == line.times.len() {
+                    line.cursor = 0;
+                }
+            }
+        }
+        let frames_per_bar = score.clock.frames_per_bar();
         for i in 0..len {
             self.stamps[self.cursor] = Stamp {
                 frame: input.at(i),

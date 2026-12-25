@@ -9,6 +9,7 @@ registry-fixtures = ["diva-domain/registry-fixtures", "diva-engine/registry-fixt
 
 [dependencies]
 diva-domain.workspace = true
+diva-vst3 = { path = "../vst3" }
 diva-sfz = { path = "../sfz" }
 diva-engine = { path = "../engine" }
 serde.workspace = true

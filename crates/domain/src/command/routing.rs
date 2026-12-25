@@ -87,6 +87,46 @@ impl Project {
         Ok(())
     }
 
+    pub(super) fn bind_vst_instrument(
+        &mut self,
+        id: Id,
+        layout: crate::VstInstrument,
+        requirement: crate::Requirement,
+    ) -> Result<(), Error> {
+        let node = self.node_mut(id)?;
+        if node.kind != NodeKind::Instrument
+            || node.vst_instrument.is_some()
+            || !node.recordings.is_empty()
+        {
+            return Err(Error::Invalid("Choose an empty or SFZ Instrument"));
+        }
+        if requirement.kind != "VST3" || requirement.nodes != [id] {
+            return Err(Error::Invalid(
+                "The VST3 requirement belongs to a different instance",
+            ));
+        }
+        if self.curves.iter().any(|curve| matches!(curve.target, crate::Target::Node(owner, crate::Param::Attack | crate::Param::Release) if owner == id)) {
+            return Err(Error::Invalid("VST3 cannot map SFZ Attack or Release automation. Remove these curves first."));
+        }
+        for cable in self.connections.iter_mut().filter(|c| c.from == id) {
+            let [only] = layout.outputs.as_slice() else {
+                return Err(Error::Invalid(
+                    "Disconnect the old audio output before choosing a multi-output Instrument.",
+                ));
+            };
+            cable.port = crate::Port::VstBus(only.id);
+        }
+        let node = self.node_mut(id)?;
+        node.patch = None;
+        node.vst_instrument = Some(layout);
+        for key in [crate::Param::Attack, crate::Param::Release] {
+            node.controls.remove(&key);
+            node.sync.remove(&key);
+        }
+        self.requirements.push(requirement);
+        Ok(())
+    }
+
     pub(super) fn set_patch(
         &mut self,
         id: Id,

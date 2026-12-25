@@ -66,6 +66,7 @@ Pinned items and recent choices stay on this Mac across projects. They leave the
 Choosing a [bundled sound](playing-sounds.md) creates an Instrument with its collected patch in one edit.
 Choose **Empty Instrument** to select a sound later or import an SFZ file.
 Click the sound on an existing Instrument to change its patch while keeping the node and its connections.
+Use **Scan VST3** for [installed Instruments](vst3-instruments.md). Each numbered bus has its own output socket.
 
 In the Select tool, drag a node by the title, an edge or a corner.
 A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.
@@ -136,7 +137,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
-| Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
+| Splitter | [MIDI note groups and Remainder](midi-splitter.md), or an audio effect selector, bypass, controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum, [Master meters](#master-meters) and incoming connections |
 

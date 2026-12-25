@@ -588,3 +588,120 @@ fn master_meter_notice_shows_the_normalization_flag_without_hovering() {
         .unwrap();
     assert!(!line.text_cut, "{:?}", line.text);
 }
+
+fn vst_kit() -> (Runtime<Workspace>, Id, Id, Vec<diva_domain::VstBus>) {
+    use diva_domain::{Command, Requirement, VstBus, VstInstrument};
+    let mut project = Project::new("Studio");
+    let drums = Node::new(NodeKind::Instrument, "Drums", 960., 140.);
+    let blend = Node::new(NodeKind::Blender, "Mix", 1512., 120.);
+    let (source, mixer) = (drums.id, blend.id);
+    project.nodes.extend([drums, blend]);
+    let outputs = ["Kick", "Snare", "Overheads"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| VstBus {
+            id: Id::new(),
+            index: i as u32,
+            name: name.into(),
+            channels: 2,
+            arrangement: 3,
+        })
+        .collect::<Vec<_>>();
+    let mut editor = Session::new(project).unwrap();
+    editor
+        .execute(Command::BindVstInstrument(
+            source,
+            VstInstrument {
+                outputs: outputs.clone(),
+            },
+            Box::new(Requirement {
+                kind: "VST3".into(),
+                name: "Drums".into(),
+                vendor: "Diva".into(),
+                version: "1".into(),
+                product_id: "11223344556677889900112233445566".into(),
+                state: Some("opaque".into()),
+                nodes: vec![source],
+            }),
+        ))
+        .unwrap();
+    editor.execute(Command::SetDisabled(source, true)).unwrap();
+    (
+        project_window(editor.project().clone()),
+        source,
+        mixer,
+        outputs,
+    )
+}
+
+#[test]
+fn vst_kit_has_independent_named_sockets_routes_and_undo() {
+    let (mut rt, source, mixer, outputs) = vst_kit();
+    assert!(rt.find(&format!("out-{source}-Out")).is_none());
+    assert!(rt.find(&format!("vst-disabled-{source}")).is_some());
+    let mut previous = None;
+    for output in &outputs {
+        let port = Port::VstBus(output.id);
+        let socket = format!("out-{source}-{port:?}");
+        let y = rt.find(&socket).unwrap().1;
+        if let Some(top) = previous {
+            assert!(y > top + 12.);
+        }
+        let label = rt.find(&format!("vst-bus-{}", output.id)).unwrap();
+        assert!((y - label.1).abs() < 2.);
+        previous = Some(y);
+        connect(&mut rt, source, port, mixer, 0);
+        let cable = rt.state.project().connections.last().unwrap();
+        assert_eq!(cable.port, port);
+        assert!(rt.state.route_title(cable.id).contains(&output.name));
+    }
+    assert_eq!(rt.state.project().connections.len(), 3);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().connections.len(), 2);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.project().connections.len(), 3);
+}
+
+#[test]
+fn vst_kit_meters_ignore_sampler_voice_counts_from_a_previous_plan() {
+    use diva_engine::MeterReading;
+    let (mut rt, source, mixer, outputs) = vst_kit();
+    for bus in &outputs {
+        connect(&mut rt, source, Port::VstBus(bus.id), mixer, 0);
+    }
+    let kick = rt.state.project().connections[0].id;
+    let overheads = rt.state.project().connections[2].id;
+    rt.update(|s, tx| {
+        // The previous sampler can report a count for the same node ID
+        // while the new plan is being installed.
+        s.status.voices.insert(source, 2);
+        s.status.signals.insert(
+            kick,
+            MeterReading {
+                peak_db: [-6.; 2],
+                ..Default::default()
+            },
+        );
+        s.status.signals.insert(overheads, MeterReading::default());
+        tx.instant();
+    });
+    rt.frame(0.);
+    for (id, key_name, text) in [
+        (overheads, "analysis-silent", "Silence"),
+        (kick, "analysis-ready", "Signal"),
+    ] {
+        key(&mut rt, Key::Escape, Mods::NONE);
+        click(&mut rt, &format!("wire-{id}"));
+        assert!(rt.find(key_name).is_some(), "{text}");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(text))
+        );
+        assert!(!rt.elements().iter().any(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|s| s.contains("active voice"))
+        }));
+    }
+}

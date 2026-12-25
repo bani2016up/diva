@@ -29,6 +29,35 @@ pub enum Port {
     Out,
     A,
     B,
+    /// Project identity of one native audio output on an Instrument.
+    VstBus(Id),
+    /// A named MIDI Splitter output is independent of its row position.
+    MidiGroup(Id),
+    Remainder,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VstBus {
+    pub id: Id,
+    pub index: u32,
+    pub name: String,
+    pub channels: u32,
+    pub arrangement: u64,
+}
+
+impl VstBus {
+    pub fn label(&self) -> String {
+        if self.name.trim().is_empty() {
+            format!("Output {}", self.index + 1)
+        } else {
+            format!("{} · {}", self.index + 1, self.name)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VstInstrument {
+    pub outputs: Vec<VstBus>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,6 +87,7 @@ impl NodeKind {
 
     pub const fn output(self, port: Port) -> Option<Signal> {
         match (self, port) {
+            (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
                 Some(Signal::Midi)
@@ -219,6 +249,14 @@ pub struct Node {
     pub name: String,
     pub kind: NodeKind,
     pub patch: Option<Patch>,
+    #[serde(
+        default,
+        rename = "vstInstrument",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub vst_instrument: Option<VstInstrument>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
@@ -244,6 +282,12 @@ pub struct Node {
     pub x: f64,
     pub y: f64,
     pub color: u8,
+    #[serde(
+        default,
+        rename = "midiSplit",
+        skip_serializing_if = "crate::MidiSplit::is_default"
+    )]
+    pub midi_split: crate::MidiSplit,
 }
 
 impl Node {
@@ -259,6 +303,75 @@ impl Node {
             .get(&recording)
             .copied()
             .filter(|r| r.enabled)
+    }
+
+    pub fn vst_bus(&self, port: Port) -> Option<&VstBus> {
+        let Port::VstBus(id) = port else { return None };
+        self.vst_instrument
+            .as_ref()?
+            .outputs
+            .iter()
+            .find(|output| output.id == id)
+    }
+
+    pub fn input(&self) -> Option<Signal> {
+        if self.midi_split.enabled {
+            Some(Signal::Midi)
+        } else {
+            self.kind.input()
+        }
+    }
+
+    pub fn emits_midi(&self) -> bool {
+        self.midi_split.enabled || self.output(Port::Out) == Some(Signal::Midi)
+    }
+
+    /// Check membership on the actual node, including disconnected outputs.
+    pub fn output(&self, port: Port) -> Option<Signal> {
+        if self.midi_split.enabled {
+            return match port {
+                Port::Remainder => Some(Signal::Midi),
+                Port::MidiGroup(id) if self.midi_split.groups.iter().any(|g| g.id == id) => {
+                    Some(Signal::Midi)
+                }
+                _ => None,
+            };
+        }
+        if self.vst_instrument.is_some() {
+            return self.vst_bus(port).map(|_| Signal::Audio);
+        }
+        if matches!(port, Port::VstBus(_)) {
+            return None;
+        }
+        self.kind.output(port)
+    }
+
+    pub fn output_ports(&self) -> impl Iterator<Item = Port> + '_ {
+        [Port::Out, Port::A, Port::B]
+            .into_iter()
+            .filter(|&port| self.output(port).is_some())
+            .chain(
+                self.midi_split
+                    .groups
+                    .iter()
+                    .filter(|_| self.midi_split.enabled)
+                    .map(|g| Port::MidiGroup(g.id)),
+            )
+            .chain(self.midi_split.enabled.then_some(Port::Remainder))
+            .chain(
+                self.vst_instrument
+                    .iter()
+                    .flat_map(|v| v.outputs.iter().map(|bus| Port::VstBus(bus.id))),
+            )
+    }
+
+    pub(crate) fn expected_controls(&self) -> Controls {
+        let mut controls = self.kind.controls();
+        if self.vst_instrument.is_some() {
+            controls.remove(&Param::Attack);
+            controls.remove(&Param::Release);
+        }
+        controls
     }
 
     /// Discover every automatable target, including inactive Splitter settings.
@@ -282,6 +395,8 @@ impl Node {
             name: name.into(),
             kind,
             patch: None,
+            vst_instrument: None,
+            disabled: false,
             recordings: Vec::new(),
             audio_loops: BTreeMap::new(),
             audio_warps: BTreeMap::new(),
@@ -291,6 +406,7 @@ impl Node {
             x,
             y,
             color: 0,
+            midi_split: Default::default(),
         }
     }
 }
