@@ -8,6 +8,9 @@ publish.workspace = true
 name = "diva"
 path = "src/main.rs"
 
+[features]
+registry-fixtures = ["diva-domain/registry-fixtures", "diva-engine/registry-fixtures"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

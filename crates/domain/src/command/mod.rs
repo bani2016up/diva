@@ -50,6 +50,7 @@ pub enum Command {
     AddAudioPlacement(AudioPlacement),
     ReplaceRecording(Id, Id),
     SetRecordingOffset(Id, u64),
+    SetAudioLoop(Id, Id, crate::AudioLoop),
     PlaceRange(Id, Id, Time, Time),
     MovePlacements(Vec<Id>, Time),
     CopyPlacements(Vec<Id>, Time),
@@ -187,6 +188,9 @@ impl Command {
                     slice.offset_nanos = 0;
                     slice.trim_delta = None;
                 }
+            }
+            Self::SetAudioLoop(id, take, region) => {
+                p.node_mut(id)?.audio_loops.insert(take, region);
             }
             Self::SetRecordingOffset(id, nanos) => {
                 let slice = p.audio_placement_mut(id)?;

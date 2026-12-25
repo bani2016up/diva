@@ -830,3 +830,27 @@ fn synced_delay_tracks_bpm_while_audio_placement_keeps_its_source_time() {
     assert!(reopened.undo());
     check(reopened.project(), 500., Time::ZERO);
 }
+
+#[test]
+fn audio_loop_is_local_to_the_node_and_the_selected_binding() {
+    let (s, id, a, _) = player();
+    let mut raw = serde_json::to_value(s.project()).unwrap();
+    let node = raw["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|n| n["id"] == json!(id))
+        .unwrap();
+    assert!(raw["nodes"][node].get("audioLoops").is_none());
+    raw["nodes"][node]["audioLoops"] =
+        json!({a.to_string():{"enabled":true,"start":23,"end":431,"smooth":false}});
+    let project: Project = serde_json::from_value(raw.clone()).unwrap();
+    project.validate().unwrap();
+    assert_eq!(serde_json::to_value(project).unwrap(), raw);
+    for (take, start, end) in [(Id::new(), 0, 1), (a, 0, 0), (a, 88, 7)] {
+        raw["nodes"][node]["audioLoops"] =
+            json!({take.to_string():{"enabled":true,"start":start,"end":end,"smooth":false}});
+        let invalid: Project = serde_json::from_value(raw.clone()).unwrap();
+        assert!(invalid.validate().is_err());
+    }
+}

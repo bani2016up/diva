@@ -76,17 +76,14 @@ impl SplitPreviewSettings {
             .filter(|n| n.kind == NodeKind::Splitter)
             .ok_or_else(invalid)?;
         let value = |param| {
-            project
-                .value(Target::Node(splitter, param), time)
+            control_value_at(project, Target::Node(splitter, param), time, playback_rate)
                 .ok_or_else(invalid)
         };
-        let kind = *Effect::ALL
-            .get(value(Param::Effect)? as usize)
-            .ok_or_else(invalid)?;
+        let kind = Effect::from_value(value(Param::Effect)?).ok_or_else(invalid)?;
         let mut controls = Controls::new();
         for &key in kind.params() {
             let target = Target::Node(splitter, key);
-            let raw = control_value_at(project, target, time, playback_rate).ok_or_else(invalid)?;
+            let raw = value(key)?;
             let synced = project.synced(target);
             let mut v = key.physical(raw, synced, project.bpm).ok_or_else(invalid)?;
             if key == Param::Time {
@@ -158,7 +155,8 @@ impl SplitPreviewSettings {
         } else {
             12_000
         };
-        let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len());
+        let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len(), &[self.kind]);
+        let mut reference_delay = super::DelayLine::<f32>::new(fx.latency());
         let [gain_a, gain_b] = self.gains.map(|gain| gain as f32);
         let mut plot = SplitPreview {
             input: Vec::with_capacity(frames),
@@ -179,6 +177,7 @@ impl SplitPreviewSettings {
                 + 0.09 * (phase * 15.).sin();
             let input = 0.45 * wave * (seconds / 0.008).min(1.) * (-seconds / 0.16).exp();
             let (a, b) = fx.process([input; 2], self.kind, self, self.bypass);
+            let input = reference_delay.delay(input, fx.latency());
             // Keep the double-precision reference, but plot the renderer's two
             // f32 sends. Recomputing B in f64 can hide cancellation in the pair.
             let remainder = f64::from(input) - f64::from(a[0]);

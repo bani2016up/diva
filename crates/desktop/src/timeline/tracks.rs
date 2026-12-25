@@ -180,14 +180,32 @@ impl Workspace {
             Clip::Audio(audio) => {
                 let offset = audio.offset_seconds();
                 let end = offset + duration.as_f64() * self.project().seconds_per_bar();
-                let glyphs = self.waveform(
-                    format!("clip-wave-{id}"),
-                    audio.recording,
-                    color,
-                    [w, height],
-                    offset..end,
-                );
-                (glyphs, self.recording_title(audio.recording))
+                let name = self.recording_title(audio.recording);
+                if let Some(cycle) = self
+                    .project()
+                    .node(audio.player)
+                    .and_then(|n| n.audio_loops.get(&audio.recording))
+                    .filter(|r| r.enabled)
+                {
+                    let glyphs = self.loop_waveform(
+                        format!("clip-loop-{id}"),
+                        audio.recording,
+                        color,
+                        [w, height],
+                        offset..end,
+                        *cycle,
+                    );
+                    (glyphs, format!("↻ {name}"))
+                } else {
+                    let glyphs = self.waveform(
+                        format!("clip-wave-{id}"),
+                        audio.recording,
+                        color,
+                        [w, height],
+                        offset..end,
+                    );
+                    (glyphs, name)
+                }
             }
             Clip::Midi(midi) => {
                 let name = self
