@@ -68,6 +68,8 @@ mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod graphical_eq_tests;
+#[cfg(test)]
 mod live_tests;
 #[cfg(test)]
 mod loop_tests;
