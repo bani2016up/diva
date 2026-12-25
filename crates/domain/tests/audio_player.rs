@@ -854,3 +854,56 @@ fn audio_loop_is_local_to_the_node_and_the_selected_binding() {
         assert!(invalid.validate().is_err());
     }
 }
+
+#[test]
+fn audio_warp_belongs_to_one_take_and_maps_trims_in_source_seconds() {
+    let (mut session, id, a, b) = player();
+    let clip = AudioPlacement::new(id, a, Time::ZERO, Time::bars(2));
+    session
+        .execute(Compound(vec![
+            SetTempo(100.),
+            AddAudioPlacement(clip.clone()),
+            AddAudioPlacement(AudioPlacement::new(id, b, Time::bars(2), Time::ONE)),
+        ]))
+        .unwrap();
+    let mut raw = serde_json::to_value(session.project()).unwrap();
+    let index = session
+        .project()
+        .nodes
+        .iter()
+        .position(|node| node.id == id)
+        .unwrap();
+    assert!(raw["nodes"][index].get("audioWarps").is_none());
+    let setting = |take: Id, bpm: f64| {
+        json!({ take.to_string(): {
+            "enabled": true, "sourceBpm": bpm, "firstBeat": 480
+        }})
+    };
+    raw["nodes"][index]["audioWarps"] = setting(a, 120.);
+    let project: Project = serde_json::from_value(raw.clone()).unwrap();
+    let mut s = Session::new(project).unwrap();
+    let other = s.project().audio_placements[1].id;
+    let original = s.snapshot();
+    s.execute(Compound(vec![
+        Trim(clip.id, Time::new(1, 4), Time::bars(2)),
+        Trim(other, Time::new(9, 4), Time::bars(3)),
+    ]))
+    .unwrap();
+    assert_eq!(s.project().audio_placements[0].offset_nanos, 500_000_000);
+    assert_eq!(s.project().audio_placements[1].offset_nanos, 600_000_000);
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), original);
+    assert!(s.redo());
+    s.execute(SetTempo(150.)).unwrap();
+    s.execute(Trim(clip.id, Time::new(1, 2), Time::bars(2)))
+        .unwrap();
+    let slice = &s.project().audio_placements[0];
+    assert_eq!(slice.offset_nanos, 1_000_000_000);
+    assert_eq!(s.project().audio_start_limit(slice), Time::ZERO);
+    assert_eq!(serde_json::to_value(&*original).unwrap(), raw);
+    for invalid in [setting(a, 0.), setting(a, 241.), setting(Id::new(), 120.)] {
+        raw["nodes"][index]["audioWarps"] = invalid;
+        let wrong: Project = serde_json::from_value(raw.clone()).unwrap();
+        assert!(wrong.validate().is_err());
+    }
+}
