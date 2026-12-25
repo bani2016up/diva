@@ -366,3 +366,137 @@ fn audio_player_uses_the_native_frame_count_to_snap_a_recording_window() {
     assert_eq!(info.snapped_duration(&project, 4).unwrap(), Time::bars(2));
     assert!(info.snapped_duration(&project, 0).is_err());
 }
+
+fn loop_source(mut p: Project, take: Id, start: u64, end: u64, smooth: bool) -> Project {
+    let id = p.audio_placements[0].player;
+    let node = p.nodes.iter_mut().find(|n| n.id == id).unwrap();
+    let mut raw = serde_json::to_value(&*node).unwrap();
+    raw["audioLoops"] = serde_json::json!({take.to_string():{"enabled":true,"start":start,"end":end,"smooth":smooth}});
+    *node = serde_json::from_value(raw).unwrap();
+    p
+}
+
+#[test]
+fn audio_loop_fills_two_and_a_half_bars_without_drifting_on_seek_or_export() {
+    let dir = tempdir().unwrap();
+    let (mut original, mut paths) = song(dir.path());
+    let a = marked(dir.path(), &mut original, &mut paths, "One bar", 1, 48000);
+    original.audio_placements.truncate(1);
+    let id = original.audio_placements[0].player;
+    original
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == id)
+        .unwrap()
+        .recordings
+        .push(a);
+    original.audio_placements[0].recording = a;
+    original.audio_placements[0].duration = Time::new(5, 2);
+    let p = loop_source(original.clone(), a, 0, 48000, false);
+    for rate in [44_100, 48_000] {
+        let n = rate as usize;
+        let mut once =
+            Offline::new(&original, &paths, rate, Time::ZERO, Time::bars(3), 0.).unwrap();
+        let mut data = vec![[0.; 2]; 6 * n];
+        once.read(&mut data).unwrap();
+        assert!(data[2 * n..].iter().all(|s| *s == [0.; 2]));
+        let mut live = Player::new(Plan::new(&p, &paths, rate, None).unwrap());
+        live.play();
+        let mut audio = vec![[0.; 2]; 6 * n];
+        for block in audio.chunks_mut(511) {
+            no_heap(|| live.render(block, &mut ()).unwrap());
+        }
+        assert_eq!(audio[2 * n], expected(1));
+        assert!(audio[..2 * n] == audio[2 * n..4 * n]);
+        assert!(audio[..n] == audio[4 * n..5 * n]);
+        assert!(audio[5 * n..].iter().all(|s| *s == [0.; 2]));
+        let mut offline = Offline::new(&p, &paths, rate, Time::ZERO, Time::bars(3), 0.).unwrap();
+        for block in data.chunks_mut(73) {
+            assert_eq!(offline.read(block).unwrap(), block.len());
+        }
+        assert!(audio == data);
+        live.seek(Time::new(7, 4));
+        let mut section = [[0.; 2]; 301];
+        live.render(&mut section, &mut ()).unwrap();
+        assert_eq!(section, data[7 * n / 2..][..301]);
+    }
+}
+
+#[test]
+fn audio_loop_nonzero_start_wraps_interpolation_and_offset_but_only_on_one_recording() {
+    let dir = tempdir().unwrap();
+    let (p, paths) = song(dir.path());
+    let take = p.audio_placements[0].recording;
+    let cycle = loop_source(p.clone(), take, 7, 10, false);
+    let mut offline = Offline::new(&cycle, &paths, 48000, Time::ZERO, Time::ONE, 0.).unwrap();
+    let mut data = vec![[0.; 2]; 96000];
+    offline.read(&mut data).unwrap();
+    assert_eq!(
+        data[..7],
+        [
+            expected(8),
+            [8.5 / 32768., -8.5 / 32768.],
+            expected(9),
+            [9.5 / 32768., -9.5 / 32768.],
+            expected(10),
+            expected(9),
+            expected(8)
+        ]
+    );
+    assert_eq!(data[12000], expected(-2));
+    assert_eq!(data[24000], expected(8));
+    let invalid = loop_source(p, take, 7, 7681, false);
+    assert!(Offline::new(&invalid, &paths, 48000, Time::ZERO, Time::ONE, 0.).is_err());
+}
+
+#[test]
+fn audio_loop_trims_keep_phase_and_transport_wraps_restart_inside_the_cycle() {
+    let dir = tempdir().unwrap();
+    let (mut original, paths) = song(dir.path());
+    original.audio_placements.truncate(1);
+    let clip = original.audio_placements[0].clone();
+    let mut s = Session::new(loop_source(original, clip.recording, 100, 337, false)).unwrap();
+    s.execute(Command::Trim(clip.id, Time::new(1, 20), Time::new(1, 10)))
+        .unwrap();
+    let mut trimmed = s.project().clone();
+    let mut frames = vec![[f32::NAN; 2]; 12000];
+    let mut player = Player::new(Plan::new(&trimmed, &paths, 48000, None).unwrap());
+    player.play();
+    no_heap(|| player.render(&mut frames, &mut ()).unwrap());
+    assert_eq!(frames[4799], [0.; 2]);
+    assert_eq!(frames[4800], expected(101 + 2400 % 237));
+    assert_ne!(frames[9599], [0.; 2]);
+    assert_eq!(frames[9600], [0.; 2]);
+    trimmed.loop_range = LoopRange {
+        enabled: true,
+        start: Time::new(3, 40),
+        end: Time::new(1, 10),
+    };
+    let mut wrap = Player::new(Plan::new(&trimmed, &paths, 48000, None).unwrap());
+    wrap.play();
+    let mut repeated = vec![[0.; 2]; 4999];
+    no_heap(|| wrap.render(&mut repeated, &mut ()).unwrap());
+    assert!(
+        repeated
+            .iter()
+            .enumerate()
+            .all(|(i, &s)| s == frames[7200 + i % 2400])
+    );
+}
+
+#[test]
+fn audio_loop_optional_smoothing_preserves_period_and_the_body_of_a_sustained_signal() {
+    let dir = tempdir().unwrap();
+    let (p, paths) = song(dir.path());
+    let take = p.audio_placements[0].recording;
+    let mut samples = [[0.; 2]; 600];
+    for smooth in [false, true] {
+        let project = loop_source(p.clone(), take, 7000, 7280, smooth);
+        let mut offline = Offline::new(&project, &paths, 48000, Time::ZERO, Time::ONE, 0.).unwrap();
+        offline.read(&mut samples).unwrap();
+        assert_eq!(samples[0], if smooth { [0.; 2] } else { expected(7001) });
+        assert_eq!(samples[200], expected(7101));
+        assert_eq!(samples[558], if smooth { [0.; 2] } else { expected(7280) });
+        assert_eq!(samples[..40], samples[560..]);
+    }
+}

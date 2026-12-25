@@ -66,7 +66,7 @@ impl Rect {
                     .as_ref()
                     .map_or(180., |v| vst_row(v.outputs.len() as u32)),
             ),
-            NodeKind::AudioPlayer => (384., 240.),
+            NodeKind::AudioPlayer => (384., 274.),
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator => (198., 162.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),

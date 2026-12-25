@@ -156,7 +156,11 @@ impl Autosave {
 
 impl Workspace {
     pub(super) fn check_autosave(&mut self, now: f64, tx: &mut Tx) -> bool {
-        if self.files.project.root().is_none() {
+        if self.files.recovery.directory.is_some() {
+            if self.files.recovery.active.is_none() {
+                return false;
+            }
+        } else if self.files.project.root().is_none() {
             return false;
         }
         let state = &mut self.files.autosave;
@@ -181,7 +185,10 @@ impl Workspace {
                 let changed = self.session.is_dirty() && state.last_revision != Some(revision);
                 if changed || state.cleanup_due {
                     let snapshot = changed.then(|| self.session.snapshot());
-                    let files = self.files.project.clone();
+                    let files = match &self.files.recovery.active {
+                        Some(session) => session.autosave_files(&self.files.project),
+                        None => Ok(self.files.project.clone()),
+                    };
                     let keep = state.settings.keep;
                     let cleanup_due = state.cleanup_due;
                     let (send, reply) = mpsc::channel();
@@ -190,24 +197,28 @@ impl Workspace {
                     let worker = std::thread::Builder::new()
                         .name("Diva autosave".into())
                         .spawn(move || {
-                            let result = if let Some(snapshot) = snapshot {
-                                files
-                                    .autosave(&snapshot, keep, || progress.cancelled())
-                                    .and_then(|saved| {
-                                        if saved.is_none() && cleanup_due && files.opened_snapshot()
-                                        {
-                                            files.retry_retention_cancellable(keep, || {
-                                                progress.cancelled()
-                                            })
-                                        } else {
-                                            Ok(())
-                                        }
-                                    })
-                            } else if progress.cancelled() {
-                                Err(StorageError::Cancelled)
-                            } else {
-                                files.retry_retention_cancellable(keep, || progress.cancelled())
-                            };
+                            let result = files.and_then(|files| {
+                                if let Some(snapshot) = snapshot {
+                                    files
+                                        .autosave(&snapshot, keep, || progress.cancelled())
+                                        .and_then(|saved| {
+                                            if saved.is_none()
+                                                && cleanup_due
+                                                && files.opened_snapshot()
+                                            {
+                                                files.retry_retention_cancellable(keep, || {
+                                                    progress.cancelled()
+                                                })
+                                            } else {
+                                                Ok(())
+                                            }
+                                        })
+                                } else if progress.cancelled() {
+                                    Err(StorageError::Cancelled)
+                                } else {
+                                    files.retry_retention_cancellable(keep, || progress.cancelled())
+                                }
+                            });
                             let _ = send.send(result);
                         });
                     match worker {

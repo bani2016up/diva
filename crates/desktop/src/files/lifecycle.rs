@@ -20,7 +20,7 @@ pub(super) enum Folder {
 }
 
 pub(super) fn close_request(s: &mut Workspace, tx: &mut Tx) -> CloseResponse {
-    if s.guard(Change::Close, tx) {
+    if s.guard(Change::Close, tx) || !s.end_document() {
         CloseResponse::Defer
     } else {
         CloseResponse::Close
@@ -30,8 +30,11 @@ pub(super) fn close_request(s: &mut Workspace, tx: &mut Tx) -> CloseResponse {
 pub(super) fn quit_request(s: &mut Workspace, tx: &mut Tx) -> QuitResponse {
     if s.guard(Change::Quit, tx) {
         QuitResponse::Defer
-    } else {
+    } else if s.end_document() {
         QuitResponse::Quit
+    } else {
+        tx.cancel_quit();
+        QuitResponse::Defer
     }
 }
 
@@ -66,18 +69,37 @@ impl Workspace {
 
     pub(super) fn replace_document(&mut self, next: Change, tx: &mut Tx) {
         match next {
-            Change::Close => tx.close_window(),
-            Change::Quit => tx.quit(),
+            Change::Close => {
+                if self.end_document() {
+                    tx.close_window()
+                }
+            }
+            Change::Quit => {
+                if self.end_document() {
+                    tx.quit()
+                } else {
+                    tx.cancel_quit()
+                }
+            }
             Change::Demo(name) => self.load_demo(name),
             Change::New(..) | Change::Open(..) => {
                 let base = self.session.snapshot();
                 let scan = self.files.project.vst_scan().clone();
+                let directory = self.files.recovery.directory.clone();
                 self.work(
                     Task::Load,
                     move |_| {
                         let (mut files, project) = match next {
                             Change::New(parent, name) => ProjectFiles::create(&parent, &name),
-                            Change::Open(path) => ProjectFiles::open(&path),
+                            Change::Open(path) => {
+                                if let Some(directory) = directory
+                                    && let Ok(Some(recovered)) =
+                                        diva_storage::Recovery::resume_at(&directory, &path)
+                                {
+                                    return Ok(Loaded::recovered(recovered, scan));
+                                }
+                                ProjectFiles::open(&path)
+                            }
                             _ => unreachable!(),
                         }?;
                         files.set_vst_scan(scan);
@@ -150,7 +172,7 @@ impl Workspace {
     }
 
     pub(super) fn save_project(&mut self, next: Option<Change>, tx: &mut Tx) {
-        if self.files.project.needs_save_as() {
+        if self.files.project.needs_save_as() || self.files.recovery.needs_save_as() {
             self.choose_parent(Folder::Save(next), tx);
         } else {
             self.save_snapshot(None, next);
@@ -166,6 +188,7 @@ impl Workspace {
         let mut files = self.files.project.clone();
         let snapshot = self.session.snapshot();
         let revision = self.session.revision();
+        let destination = target.as_ref().and(self.files.recovery.directory.clone());
         self.work(
             Task::Save,
             move |progress| {
@@ -176,12 +199,37 @@ impl Workspace {
                     files.save_cancellable(&snapshot, cancelled)?;
                 }
                 let dependencies = files.check(&snapshot);
-                Ok::<_, StorageError>((files, snapshot, dependencies))
+                let tracker =
+                    destination.map(|dir| diva_storage::Recovery::start(&dir, &files, snapshot.id));
+                Ok::<_, StorageError>((files, snapshot, dependencies, tracker))
             },
             move |s, result, tx| {
                 let quitting = matches!(next, Some(Change::Quit));
                 match result {
-                    Ok((files, snapshot, dependencies)) => {
+                    Ok((files, snapshot, dependencies, tracker)) => {
+                        let mut warning = None;
+                        if let Some(active) = tracker {
+                            if let Err(error) = s.files.recovery.retire() {
+                                // The copy is complete, but keep the current document and
+                                // its lease together until the prior marker can be retired.
+                                if let Ok(token) = active {
+                                    let _ = token.finish();
+                                }
+                                s.notice = Some(format!(
+                                    "Saved a copy. The current recovery session is still open. {error}"
+                                ));
+                                if quitting {
+                                    tx.cancel_quit();
+                                }
+                                return;
+                            }
+                            match active {
+                                Ok(token) => s.files.recovery.active = Some(token),
+                                Err(error) => {
+                                    warning = Some(format!("Saved. Recovery unavailable. {error}"))
+                                }
+                            }
+                        }
                         if s.files.project.root() == files.root() {
                             s.files.autosave.manual_save();
                         } else {
@@ -200,7 +248,8 @@ impl Workspace {
                         } else if let Some(next) = next {
                             s.replace_document(next, tx);
                         } else {
-                            s.notice = Some(format!("Saved {}", s.session.project().name));
+                            s.notice = warning
+                                .or_else(|| Some(format!("Saved {}", s.session.project().name)));
                         }
                     }
                     Err(error) => {
