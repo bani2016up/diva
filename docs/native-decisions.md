@@ -22,7 +22,7 @@ The [release report](verification/release.md) records the final app, example che
 | Is the metronome audible? | Enabling it sends an accented click to the live monitor alongside the visual pulse. It stays out of Master exports. | The mock has a visual pulse. Native [Stop](audio-engine.md#transport-boundaries) cuts the metronome and [WAV](project.md#stereo-wav) excludes it. |
 | How do I mix Delay? | Delay returns the wet signal. Keep a direct route and adjust the delayed cable's Send to mix dry and wet. | The mock synth uses a fixed 40% blend. The [signed impulse example](signal-model.md#splitter) needs the echo alone at output A. |
 | What happens when I rewire? | Playback continues during preparation. A successful structural change clears voices and pauses at the cursor. Use Shift+Space to continue there. | The browser can restart a preview. The [native plan contract](audio-engine.md#replacing-a-plan) protects playback if preparation fails. |
-| What does Release 0 mean? | On ordinary note-off, values from 0 to 6 ms use sfizz's shortest controlled decay. Stop and seek reset the voices immediately. | A literal zero triggered a longer native anti-click fade. [Release measurements](verification/engine.md) include a short kick and a sustained tone. |
+| What does Release 0 mean? | Sampler ends the voice at note-off. SFZ Instruments use sfizz's shortest controlled decay for 0 to 6 ms. Stop and seek reset the voices immediately. | A literal zero triggered a longer native anti-click fade. [Release measurements](verification/engine.md) include a short kick and a sustained tone. |
 
 ## From an edit to sound
 

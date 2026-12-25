@@ -1,6 +1,6 @@
 # Diva
 
-Diva is a native macOS digital audio workstation for writing music with MIDI patterns, local SFZ Instruments and audio recordings.
+Diva is a native macOS digital audio workstation for writing music with MIDI patterns, SFZ Instruments, editable Samplers and audio recordings.
 Connect nodes on a dotted canvas, arrange patterns and recordings on a timeline and follow the signal to Master.
 Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback and stereo WAV export use the same Diva renderer.
 
@@ -21,6 +21,11 @@ Choose **Autosave…** in the same window to change the [snapshot interval and r
 
 Extend a MIDI placement into a gap to [add empty bars](docs/signal-model.md#song-time) beyond its pattern. Other placements keep their lengths.
 
+To [play your own recordings from MIDI](docs/workspace.md#map-recordings-in-sampler), press **Shift+A**, type **Sampler** and press **Return**.
+Connect an Oscillator to its input and its output to Master. Use **Import…** for one or more files, or **Add…** for a project recording.
+Set the root, key range and velocity range per layer. Choose **Note** and **Velocity**, then click **Audition** to hear every matching layer.
+Drag on the waveform to select the region. Shift-drag to loop part of it.
+
 To [arrange a recording](docs/workspace.md#place-a-recording), press **Shift+A**, type **Audio Player** and press **Return**.
 Connect its stereo output to Master or an effect. Use **Import…** in the node for mono or stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings).
 Drag on its timeline row and choose a recording. Select the placement to set its source offset on the waveform or resize its window.
@@ -40,7 +45,7 @@ Right-click empty canvas space or press **Shift+A** to [open the node library](d
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
 
-New Instrument Attack and Release, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
+New Instrument Attack and Release, Sampler layer Decay, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
 Delay starts at **1/6**, a quarter-note triplet. During playback choose **1/2** for a half note. At 128 BPM the menu shows 937.5 ms.
 Choose **Free · Keep current value** to hold the duration at the playhead, or enter an exact physical value. Existing projects and starter songs keep their original timing.
 

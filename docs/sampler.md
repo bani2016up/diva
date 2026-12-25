@@ -1,6 +1,6 @@
 # Sampler design
 
-**Decision for [#5](https://github.com/bani2016up/diva/issues/5)** · Sampler is an authorable implementation of the existing [Instrument](instruments.md) contract.
+**Decision for [#5](https://github.com/bani2016up/diva/issues/5)** · Sampler lets musicians map project recordings to the existing [Instrument](instruments.md) contract.
 Insert it from **Library → Instruments**. Its layers use the same project-owned recordings as an Audio Player.
 The Audio Player still owns arrangement windows and direct recording playback.
 
@@ -32,7 +32,7 @@ The mapping below follows Diva's graph and existing controls.
 
 The [sfizz adapter](../crates/engine/src/sampler/mod.rs) already provides SFZ mapping, looping and voice management.
 Generating SFZ would add another mapping representation and file resolution step.
-Its current interface supplies a voice count and two envelope controllers. It does not report the IDs of sounding authored layers.
+The current adapter supplies a voice count and two envelope controllers. It cannot identify which layers are sounding.
 The native implementation instead shares verified PCM with the [recording renderer](../crates/engine/src/render/recordings.rs) and reports actual activations.
 Keep sfizz for existing patches. Both implementations receive the same MIDI events, automation clock, balance, sends, mute and solo.
 
@@ -53,9 +53,17 @@ Save, move, Locate and Recheck follow the [recording contract](project.md#standa
 | Region | Native frames from Start inclusive to End exclusive. Initial region covers the entire file. |
 | Loop | A positive subrange of the region. Fade length is in frames, at most half the loop. Zero gives a direct wrap. |
 | Tune and Gain | Pitch offset in cents and gain in dB. Both belong to the layer. |
-| Envelope | Instrument Attack and Release and each layer’s Decay support Sync and Free. Sustain is a percentage per layer. |
+| Envelope | Attack and Release are shared. Each layer has Decay and Sustain. Time controls accept Sync or Free. Sustain uses percent. |
 
-For a four-way split, use keys 0–59 and 60–127 with velocity 1–63 and 64–127 in each range.
+The [native editor](workspace.md#map-recordings-in-sampler) can build the following four-way split.
+
+| Layer | Recording | Root | Keys | Velocity |
+| --- | --- | --- | --- | --- |
+| 1 | Lower soft | 48 | 0–59 | 1–63 |
+| 2 | Lower hard | 48 | 0–59 | 64–127 |
+| 3 | Upper soft | 72 | 60–127 | 1–63 |
+| 4 | Upper hard | 72 | 60–127 | 64–127 |
+
 Key 60 at velocity 63 plays only the upper soft layer. The same key at 64 plays only the upper hard layer.
 Leave a hole for silence. Overlap ranges for intentional layering and lower their gains to preserve headroom.
 Selecting a layer changes the editor. Audition sends the chosen pitch and velocity through the real mapping and audio path.

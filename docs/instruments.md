@@ -9,7 +9,8 @@ flowchart LR
     O[Oscillator] -->|MIDI| I[Instrument]
     I -->|Audio| E[Effect] --> M[Master]
     T[Timeline] -.->|Node ID and parameter ID| I
-    S[Sampler with local SFZ] -.->|Implements| I
+    S[sfizz with a local SFZ] -.->|Implements| I
+    L[Sampler with editable layers] -.->|Implements| I
     B[Built-in synth] -.->|Implements| I
     P[Hosted plugin · later] -.->|Implements| I
 ```
@@ -33,7 +34,9 @@ The host exposes individual output buses for later routing. Graph integration an
 ## Adding to the node library
 
 **Audio Player** appears in Sources. It plays [arranged recordings](signal-model.md#audio-placements) directly, without an Instrument or MIDI input.
-The Instrument sound selector continues to show SFZ banks.
+**Sampler** appears in Instruments. Its [inline editor](workspace.md#map-recordings-in-sampler) maps project recordings to key and velocity ranges.
+It uses a [dedicated player](sampler.md#why-a-dedicated-voice-processor) with its own voices and the shared Instrument mix.
+The SFZ sound selector continues to show banks. **Empty Instrument** lets the musician choose an SFZ later.
 
 The [registry](../crates/desktop/src/library/registry.rs) combines built-in node definitions with the [SFZ catalog](../assets/sounds/catalog.json).
 Both [canvas insertion](workspace.md#adding-and-moving-nodes) and [sound replacement](playing-sounds.md) use this index.
@@ -63,7 +66,7 @@ For example, the Nylon Guitar entry uses a path relative to the sound catalog.
 Keep IDs stable for pins and recent choices. Existing projects identify collected patches by bank name and version.
 Use MIDI note numbers for the inclusive range. Supply `keys` for sparse mappings and `hits` for named notes.
 Search includes the display name, section, category and optional aliases. Family filters follow the first appearance of each category.
-The default list preserves registration order. The Instruments section puts playable sounds before Empty Instrument.
+The default list preserves registration order. The Instruments section lists playable sounds before Empty Instrument and Sampler.
 
 The registry describes available implementations. Adding a new processor still requires its ports, editor and sound engine.
 The library has no preset or external plugin scanner. The [standalone VST3 scan](verification/vst3.md#reproduce) runs independently of the library.
@@ -110,7 +113,7 @@ The first version uses files already available on the creator's Mac. In-app down
 
 1. Run the same MIDI phrase through two local SFZ Instruments. Check pitch coverage, velocity layers, repeated hits and release behavior against each patch.
 2. Move an Instrument and close its editor during playback. Its ports, parameter bindings and audible result stay unchanged.
-3. Use a second test implementation with the same ports. Check that the graph, parameter editor and scheduler need no implementation-specific branches.
+3. Connect a [Sampler](verification/sampler.md) to the same MIDI and stereo paths. Check layer activation, the shared mix and separate voice state.
 4. Try replacing a patch with one missing a sample. Identify the file and keep the last valid processor running.
 5. Move a saved project, remove access to the original library and render again. Remove one collected sample. Reopen, verify the dependency list and repair the sample before playback.
 

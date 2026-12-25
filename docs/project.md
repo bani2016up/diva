@@ -221,6 +221,9 @@ Several layers may use the same asset. Deleting the last layer leaves an empty I
 
 `AddSampleLayer`, `EditSampleLayer` and `DeleteSampleLayer` operate on a single Instrument. New imports travel in the same command as their binding.
 A layer target includes the Instrument ID, layer ID and parameter. Removing a layer removes its curves. Undo restores those identities.
+Use `ProjectFiles::collect_recording_with_info` to initialize a layer from the frame count of the staged copy.
+A missing recording lists each affected Instrument once. A region outside a verified file blocks playback and export but keeps the waveform available.
+Repair the region in the Sampler. Locate is for missing or damaged files.
 Replacing a recording keeps that layer’s mode, physical values, curves and overrides. Only `ampDecay` accepts a layer division.
 
 ### Audio Player data
