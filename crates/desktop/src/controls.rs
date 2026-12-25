@@ -207,7 +207,9 @@ impl ControlScale {
 
 pub fn control_id(scope: &str, target: Target) -> String {
     match target {
-        Target::Band(id, band, key) => format!("{scope}-{id}-{band}-{key:?}"),
+        Target::Band(id, part, key) | Target::Layer(id, part, key) => {
+            format!("{scope}-{id}-{part}-{key:?}")
+        }
         _ => format!("{scope}-{}-{:?}", target.owner(), target.param()),
     }
 }

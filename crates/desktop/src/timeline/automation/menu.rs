@@ -82,6 +82,11 @@ impl Workspace {
     pub fn full_parameter_name(&self, target: Target) -> String {
         let mut name = target.param().spec().name.to_owned();
         if let Some(node) = self.project().node(target.owner()) {
+            if let Target::Layer(_, layer, _) = target
+                && let Some(index) = node.layers().iter().position(|l| l.id == layer)
+            {
+                name = format!("Layer {} · {name}", index + 1);
+            }
             if let Target::Band(_, band, _) = target
                 && let Some(index) = node.bands.iter().position(|b| b.id == band)
             {

@@ -28,6 +28,9 @@ pub enum Command {
     SetPatch(Id, Patch, Vec<Asset>),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
+    AddSampleLayer(Id, crate::SampleLayer, Option<Asset>),
+    EditSampleLayer(Id, crate::SampleLayer, Option<Asset>),
+    DeleteSampleLayer(Id, Id),
     Connect(Connection),
     Disconnect(Id),
     SetDisplay(Id, Option<SignalDisplay>),
@@ -132,6 +135,11 @@ impl Command {
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
             }
+            Self::AddSampleLayer(id, layer, asset) => p.set_sample_layer(id, layer, asset, true)?,
+            Self::EditSampleLayer(id, layer, asset) => {
+                p.set_sample_layer(id, layer, asset, false)?
+            }
+            Self::DeleteSampleLayer(id, layer) => p.delete_sample_layer(id, layer)?,
             Self::Connect(cable) => p.connections.push(cable),
             Self::Disconnect(id) => p.disconnect(id)?,
             Self::SetDisplay(id, display) => p.connection_mut(id)?.display = display,

@@ -2,7 +2,7 @@ use crate::{
     AssetKind, Controls, Division, Effect, EqBand, Id, NodeKind, PALETTE, Project, Signal, Time,
     TimeError,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -39,6 +39,14 @@ fn controls(actual: &Controls, expected: Controls) -> Check {
             .iter()
             .all(|(param, &value)| param.spec().accepts(value)),
         "A musical control is outside its registered range",
+    )
+}
+
+fn timing(controls: &Controls, sync: &BTreeMap<crate::Param, Division>) -> Check {
+    require(
+        sync.keys()
+            .all(|key| controls.contains_key(key) && key.timing().is_some()),
+        "Unexpected tempo-synced parameter",
     )
 }
 
@@ -94,6 +102,9 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            for layer in node.layers() {
+                add(layer.id)?;
+            }
             for band in &node.bands {
                 add(band.id)?;
             }
@@ -168,13 +179,38 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            if node.sampler.is_some() {
+                require(
+                    node.kind == NodeKind::Instrument
+                        && node.patch.is_none()
+                        && node.recordings.is_empty(),
+                    "A Sampler owns its recordings through layers only",
+                )?;
+                require(
+                    node.layers().len() <= crate::MAX_SAMPLE_LAYERS,
+                    "A Sampler can play up to 64 layers",
+                )?;
+                for layer in node.layers() {
+                    let [low, high] = layer.keys;
+                    let [soft, hard] = layer.velocity;
+                    require(
+                        layer.root <= 127 && low <= high && high <= 127,
+                        "Use a root and ordered key range between 0 and 127",
+                    )?;
+                    require(
+                        1 <= soft && soft <= hard && hard <= 127,
+                        "Use an ordered velocity range between 1 and 127",
+                    )?;
+                    require(
+                        layer.valid_region(u64::MAX),
+                        "Keep a positive region and loop, with a fade up to half the loop",
+                    )?;
+                    controls(&layer.controls, crate::SampleLayer::defaults())?;
+                    timing(&layer.controls, &layer.sync)?;
+                }
+            }
             controls(&node.controls, node.kind.controls())?;
-            require(
-                node.sync
-                    .keys()
-                    .all(|key| node.controls.contains_key(key) && key.timing().is_some()),
-                "Unexpected tempo-synced parameter",
-            )?;
+            timing(&node.controls, &node.sync)?;
             require(
                 node.bands.is_empty()
                     || matches!(node.kind, NodeKind::Effect(Effect::Eq) | NodeKind::Splitter),
@@ -376,7 +412,11 @@ impl Project {
             )?;
         }
         let mut recordings = HashSet::new();
-        for node in self.nodes.iter().filter(|node| !node.recordings.is_empty()) {
+        for node in self
+            .nodes
+            .iter()
+            .filter(|node| !node.recordings.is_empty() || node.sampler.is_some())
+        {
             require(
                 node.kind.is_audio_source() && node.patch.is_none(),
                 "Choose a recording consumer without an SFZ patch",
@@ -385,7 +425,7 @@ impl Project {
                 unique(&node.recordings),
                 "A node can load each recording only once",
             )?;
-            recordings.extend(node.recordings.iter().copied());
+            recordings.extend(node.recording_ids());
         }
         let mut paths = HashSet::new();
         for asset in &self.assets {

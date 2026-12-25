@@ -53,7 +53,7 @@ Save, move, Locate and Recheck follow the [recording contract](project.md#standa
 | Region | Native frames from Start inclusive to End exclusive. Initial region covers the entire file. |
 | Loop | A positive subrange of the region. Fade length is in frames, at most half the loop. Zero gives a direct wrap. |
 | Tune and Gain | Pitch offset in cents and gain in dB. Both belong to the layer. |
-| Envelope | Instrument Attack and Release support Sync and Free. Layer Decay (Sync or Free) and Sustain in percent complete the amplitude envelope. |
+| Envelope | Instrument Attack and Release and each layer’s Decay support Sync and Free. Sustain is a percentage per layer. |
 
 For a four-way split, use keys 0–59 and 60–127 with velocity 1–63 and 64–127 in each range.
 Key 60 at velocity 63 plays only the upper soft layer. The same key at 64 plays only the upper hard layer.
@@ -63,7 +63,9 @@ Selecting a layer changes the editor. Audition sends the chosen pitch and veloci
 ## Voice and automation rules
 
 At onset, each matching layer starts at its first frame. Sample layer controls and the Instrument envelope using the same clock as the note.
-Layer automation targets use stable Instrument and layer IDs. Timing and mix controls keep their existing Instrument identities.
+Layer automation targets use stable Instrument and layer IDs. Shared envelope and mix controls keep their Instrument identities.
+New layers start with [Sync](workspace.md#sync-and-free) Decay at 3/64. This is the closest supported duration to 100 ms at the initial 124 BPM.
+Choose Free to hold the current duration or type exact milliseconds. Changing tempo or a division leaves existing voices unchanged.
 Frame markers and zone boundaries edit the mapping. They do not create automation lanes.
 
 ```text

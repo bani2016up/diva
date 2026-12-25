@@ -4,7 +4,7 @@ V1 lets a musician save a song manually, move its folder and deliver a stereo WA
 
 ## Identity and commands
 
-Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, EQ bands, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A fixed node parameter uses `(node_id, parameter_key)`. An EQ band parameter uses `(node_id, band_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
+Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, EQ bands, Sampler layers, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A fixed node parameter uses `(node_id, parameter_key)`. An EQ band parameter uses `(node_id, band_id, parameter_key)`. A Sampler layer uses `(node_id, layer_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
 
 | Edit | Identity and consequences |
 | --- | --- |
@@ -136,7 +136,7 @@ Use **Save As** to keep both versions. With a healthy manual manifest, **Save** 
 
 ### Musical timing
 
-Schema version 1 keeps the original parameter keys. Each node stores its physical values in `controls`.
+Schema version 1 keeps the original parameter keys. Each node and Sampler layer stores its physical values in `controls`.
 An optional `sync` map selects [musical durations](signal-model.md#musical-durations-and-repetition-rates) by key.
 For example, `"sync": {"time": [1, 12]}` selects an eighth-note triplet.
 Absent entries select Free. Older projects and the authored Night Drive and First Light arrangements keep their physical settings and curves.
@@ -148,7 +148,7 @@ An optional point field `bend` stores a finite number from −1 to 1 for the [ou
 Diva omits zero and reads a missing value as zero, preserving existing linear projects.
 Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
 Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
-Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
+Sync curves require strictly increasing point times. The original mode and base on the node or layer remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
 Re-enabling automation clears both override fields and resumes the original mode at the playhead.
@@ -180,14 +180,14 @@ flowchart LR
 
 The example abbreviates UUIDs. The manifest keeps `schemaVersion = 1`.
 A standalone asset has `kind: "recording"`, an empty `patches` list, `id`, `path`, `bytes` and `checksum`.
-Each consuming node lists its loaded asset IDs once in `recordings`. Playback settings belong to that consumer.
-Audio Players and Instruments without an SFZ patch accept this list. Loading an SFZ patch clears the Instrument list.
+Audio Players and unassigned Instruments list their loaded asset IDs once in `recordings`. Loading an SFZ patch clears that Instrument list.
+[Sampler layers](#sampler-data) refer to the same asset type directly. Playback settings belong to each consumer.
 An empty list is omitted, preserving the [SFZ-only fixture](../crates/storage/tests/fixtures/sfz-v1.json).
 Older applications reject the new asset kind. Missing IDs, duplicate bindings and unreferenced recordings are structural errors.
 
 1. On a file worker, use `ProjectFiles::collect_recording` on a candidate copy of the active file state.
    Check the source size and SHA-256 against the staged copy. [Validate the audio](audio-engine.md#preparing-recordings) there.
-2. Use `SetRecordings(node_id, recording_ids, new_assets)` to replace the node's list.
+2. Use `SetRecordings(node_id, recording_ids, new_assets)` to replace the node's list, or a layer command for a Sampler.
    Combine new imports and consumer edits into one command. Discard failed or stale candidates.
    Check the new recording by asset ID. Retain the complete report, including unresolved files on the same node.
 3. Resolve recordings through `ProjectFiles::check` and `DependencyReport.recordings[asset_id]` from the first read.
@@ -197,6 +197,31 @@ Older applications reject the new asset kind. Missing IDs, duplicate bindings an
    Recheck withholds both recording and SFZ paths while any dependency remains unresolved.
 
 [Portable recording checks](verification/storage.md#standalone-recordings) cover offline relocation and a separate handoff procedure for a second Mac.
+
+### Sampler data
+
+**Use a Diva build with Sampler support to open and save these projects.**
+Older schema 1 builds can silently ignore `sampler` and show an empty Instrument.
+This can happen when an Audio Player also uses every recording and the project has no layer automation.
+Saving from such a build can erase the mappings. Keep a separate copy before trying an older build.
+
+An Instrument with a `sampler` object stores its recording references in `sampler.layers`. This form excludes an SFZ patch and the separate `recordings` list.
+Other Instruments omit `sampler`. An empty Sampler has an empty layer array.
+Each [layer](sampler.md#editing-and-persistence) has a project-unique ID and refers to one Recording asset ID.
+Several layers may use the same asset. Deleting the last layer leaves an empty Instrument and releases any unshared recording.
+
+| Key | Stored value |
+| --- | --- |
+| `id`, `recording` | Layer and asset IDs |
+| `root`, `keys`, `velocity` | MIDI root, two inclusive key bounds and two inclusive velocity bounds |
+| `start`, `end` | Nonnegative native frame positions, end exclusive |
+| `loopRange` | Optional forward loop containing `start`, `end` and `crossfade` in frames |
+| `controls` | `tune` in cents, `layerGain` in dB, `ampDecay` in milliseconds and `sustain` in percent |
+| `sync` | Optional [timing map](#musical-timing). New layers store `{"ampDecay": [3, 64]}`. A missing entry preserves Free milliseconds and existing Free curves. |
+
+`AddSampleLayer`, `EditSampleLayer` and `DeleteSampleLayer` operate on a single Instrument. New imports travel in the same command as their binding.
+A layer target includes the Instrument ID, layer ID and parameter. Removing a layer removes its curves. Undo restores those identities.
+Replacing a recording keeps that layer’s mode, physical values, curves and overrides. Only `ampDecay` accepts a layer division.
 
 ### Audio Player data
 
