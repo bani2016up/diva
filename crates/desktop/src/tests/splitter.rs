@@ -32,7 +32,7 @@ fn direct_pair_with_bands(count: usize) -> (Runtime<Workspace>, Id, Id, Id, Id) 
 fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
     let (mut rt, split, blend, _, _) = direct_pair();
     let selector = format!("split-effect-{split}");
-    for effect in Effect::ALL {
+    for effect in Effect::SPLITTER {
         click(&mut rt, &selector);
         click(&mut rt, &format!("split-{effect:?}"));
         for page in effect.params().chunks(2).rev() {
@@ -364,7 +364,7 @@ fn a_quiet_instrument_gets_a_labeled_display_scale_without_changing_samples_or_m
 #[test]
 fn the_three_direct_comparison_plots_cover_the_same_interval_for_each_effect() {
     let (mut rt, split, _, _, _) = direct_pair();
-    for effect in Effect::ALL {
+    for effect in Effect::SPLITTER {
         click(&mut rt, &format!("split-effect-{split}"));
         click(&mut rt, &format!("split-{effect:?}"));
         let millis = match effect {

@@ -174,6 +174,16 @@ impl Project {
                 node.kind == NodeKind::Instrument || node.patch.is_none(),
                 "Only Instruments can load patches",
             )?;
+            for (&take, region) in &node.audio_loops {
+                require(
+                    node.kind == NodeKind::AudioPlayer && node.recordings.contains(&take),
+                    "A loop belongs to a recording on this Audio Player",
+                )?;
+                require(
+                    region.start < region.end,
+                    "The loop end must follow the start",
+                )?;
+            }
             controls(&node.controls, node.kind.controls())?;
             require(
                 node.sync

@@ -140,7 +140,8 @@ fn stepped_points_switch_at_the_boundary_and_deselected_splitter_settings_show_u
     at(&mut rt, &plot, (0.25, 0.5), (0., 0.), false);
     let p = rt.state.project().curve(effect).unwrap();
     assert_eq!(p.value(Time::new(127, 16)), 0.);
-    assert_eq!(p.value(Time::bars(8)), 2.);
+    let middle = (Param::Effect.spec().max * 0.5).round();
+    assert_eq!(p.value(Time::bars(8)), middle);
     rt.update(|s, tx| {
         s.seek(Time::bars(8));
         tx.instant();

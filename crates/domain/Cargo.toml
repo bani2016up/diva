@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+registry-fixtures = []
 # Enabled by the desktop test harness to check row drawing without timing thresholds.
 test-placement-comparisons = []
 

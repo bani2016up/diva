@@ -114,16 +114,22 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
         }
     }
     let splitter = Node::new(NodeKind::Splitter, "Split", 0., 0.);
-    assert_eq!(splitter.controls.len(), 13);
+    assert_eq!(
+        splitter.controls.len(),
+        2 + diva_domain::Effect::SPLITTER
+            .iter()
+            .map(|fx| fx.params().len())
+            .sum::<usize>()
+    );
     assert_eq!(splitter.controls[&LowCut], 90.);
     assert_eq!(splitter.controls[&HighShelf], 0.);
-    for effect in diva_domain::Effect::ALL {
+    for effect in diva_domain::Effect::SPLITTER {
         for key in effect.params() {
             assert!(splitter.controls.contains_key(key));
         }
     }
     assert_eq!(
-        Effect.spec().choices,
+        &Effect.spec().choices[..5],
         ["EQ", "Reverb", "Delay", "Compressor", "Saturator"]
     );
     assert!(Tap.stepped() && !Tap.spec().accepts(0.5));

@@ -12,6 +12,7 @@ Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starte
 The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
 Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
 Choose **Autosave…** in the same window to change the [snapshot interval and retention](docs/project.md#autosaves). Diva checks every five minutes and keeps 100 copies by default.
+After an unexpected exit, Diva [recovers the latest complete save](docs/project.md#recovering-an-interrupted-session) before loading Night Drive.
 
 1. Press **Space** to hear Night Drive. Click **Fit** in the **Chords** header to open the piano roll at editing scale. Click a key to audition it.
 2. Select the **Bridge** placement at bar 28. Press **⌘L** to loop it. **Follow playback** advances the piano roll through the four source bars.
@@ -24,6 +25,7 @@ Extend a MIDI placement into a gap to [add empty bars](docs/signal-model.md#song
 To [arrange a recording](docs/workspace.md#place-a-recording), press **Shift+A**, type **Audio Player** and press **Return**.
 Connect its stereo output to Master or an effect. Use **Import…** in the node for mono or stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings).
 Drag on its timeline row and choose a recording. Select the placement to set its source offset on the waveform or resize its window.
+Enable [Loop](docs/workspace.md#loop-a-recording) to repeat a region within those windows.
 The project keeps [verified copies](docs/project.md#standalone-recordings), so the originals can stay behind when you move it.
 
 Open **Signals → Master meters** to see [loudness, true peak and phase](docs/workspace.md#master-meters) during playback.
@@ -113,6 +115,7 @@ Generated files under `target` are disposable build outputs. Save your changes o
 | Note entry, continuous editing and 32 bars of real-time playback | [Performance](docs/verification/desktop-performance.md) |
 | Project menus, sample replacement and rendered output | [Native dialogs](docs/verification/files.md) |
 | Fixed controls, EQ band automation, Splitter reconstruction and preview | [Effect parameter checks](docs/verification/engine.md#effect-parameters) |
+| Effect IDs, Library variants and Splitter latency | [Effect registry](docs/verification/effects.md) |
 | Musical timing, tempo changes and sample positions in playback and WAV export | [Tempo Sync](docs/verification/engine.md#tempo-sync) |
 | Scheduling, real-time playback, native sfizz and Core Audio | [Engine](docs/verification/engine.md) |
 | Collection, dependency repair, manual saves, autosaves and export | [Storage](docs/verification/storage.md) |
