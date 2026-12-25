@@ -3,6 +3,7 @@
 mod arrangement;
 mod command;
 mod graph;
+mod groove;
 mod history;
 mod model;
 mod parameter;
@@ -14,6 +15,7 @@ mod validation;
 pub use arrangement::*;
 pub use command::Command;
 pub use graph::*;
+pub use groove::Groove;
 pub use history::{Prepared, Session};
 pub use model::*;
 pub use parameter::*;
