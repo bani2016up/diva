@@ -567,9 +567,7 @@ fn sampler_audition_at_both_window_sizes_uses_the_graph_and_indicates_all_matchi
     project.nodes.push(node);
     project.assets.push(asset);
     for (size, scale) in [((960., 520.), 1.), ((1512., 982.), 2.)] {
-        let mut ws = Workspace::for_project(project.clone());
-        ws.files.project = files.clone();
-        ws.files.dependencies = files.check(&project);
+        let mut ws = Workspace::with_project_files(project.clone(), files.clone());
         ws.audio = Some(Bridge::default());
         let mut rt = crate::application_for(ws).headless_runtime(size, rune::Env::new(true, scale));
         rt.frame(0.);
@@ -591,7 +589,7 @@ fn sampler_audition_at_both_window_sizes_uses_the_graph_and_indicates_all_matchi
         assert!(rt.presented(&format!("sampler-fade-{id}")).unwrap().1 > 0.95);
         click(&mut rt, &format!("sampler-audition-{id}"));
         assert!(matches!(pending(&rt.state).as_slice(),[Request::Audition(n,60,100)] if *n==id));
-        for (field, value) in [("note", "61"), ("strength", "63")] {
+        for (field, value) in [("audition-note", "61"), ("audition-velocity", "63")] {
             click(&mut rt, &format!("sampler-{field}-{id}"));
             enter(&mut rt, value);
         }
@@ -623,7 +621,7 @@ fn sampler_audition_at_both_window_sizes_uses_the_graph_and_indicates_all_matchi
         assert!(!rt.state.session.can_undo());
         for key in [
             "sampler-wave",
-            "sampler-note",
+            "sampler-audition-note",
             "sampler-audition",
             "sampler-import",
         ] {

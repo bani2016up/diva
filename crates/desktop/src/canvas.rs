@@ -9,7 +9,7 @@ mod nodes;
 mod palette;
 mod routing;
 use crate::Workspace;
-use crate::layout::Layout;
+use crate::layout::{Dock, Layout};
 use crate::ui::*;
 pub(crate) use geometry::align_positions;
 use geometry::{Geometry, Rect};
@@ -63,6 +63,10 @@ impl Default for Camera {
 #[derive(Default)]
 pub struct Canvas {
     size: Cell<[f32; 2]>,
+    window_height: Cell<f32>,
+    // Only explicit Sampler Fit can temporarily use the timeline space.
+    // The user's actual dock size and fold preference remain untouched.
+    sampler_fit: Option<diva_domain::Id>,
     fitted: Cell<Camera>,
     focused: bool,
     pub pan_tool: bool,
@@ -78,7 +82,21 @@ pub struct Canvas {
     routing: routing::Routing,
 }
 
+impl Workspace {
+    pub(crate) fn visible_dock(&self) -> Dock {
+        let mut dock = self.dock;
+        dock.folded |= self.canvas.sampler_fit.is_some();
+        dock
+    }
+}
+
 impl Canvas {
+    pub(crate) fn leave_sampler_fit(&mut self) {
+        if self.sampler_fit.is_some() {
+            self.back();
+        }
+    }
+
     pub(crate) fn shows_master(&self, layout: Layout) -> bool {
         self.meter_open
             && !self.routing.connecting()
@@ -97,12 +115,14 @@ impl Canvas {
         }
         if self.previous.is_some_and(|p| p.zoom >= next.zoom) {
             self.previous = None;
+            self.sampler_fit = None;
         }
         self.manual = Some(next);
         self.focused = false;
     }
 
     fn back(&mut self) -> bool {
+        self.sampler_fit = None;
         if let Some(camera) = self.previous.take() {
             self.manual = (self.fitted.get() != camera).then_some(camera);
             self.focused = false;
@@ -112,6 +132,7 @@ impl Canvas {
     }
 
     fn fit(&mut self) {
+        self.sampler_fit = None;
         self.manual = None;
         self.focused = false;
         self.previous = None;
@@ -205,7 +226,8 @@ impl Canvas {
         let geometry = Geometry::new(ws.project());
         let size = [layout.width, layout.canvas_height()];
         self.size.set(size);
-        if ws.preview.is_none() {
+        self.window_height.set(layout.height);
+        if ws.preview.is_none() && self.sampler_fit.is_none() {
             self.fitted.set(geometry.overview(size));
         }
         let pointer = if self.pan_tool {

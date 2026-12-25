@@ -36,7 +36,9 @@ impl Section {
     }
 }
 
+#[derive(Clone)]
 pub(crate) enum Action {
+    Sampler,
     Node(NodeKind),
     Sound(Box<Sound>),
 }
@@ -57,7 +59,7 @@ impl Entry {
     pub fn signal(&self) -> &'static str {
         let kind = match self.action {
             Action::Node(kind) => kind,
-            Action::Sound(_) => NodeKind::Instrument,
+            Action::Sampler | Action::Sound(_) => NodeKind::Instrument,
         };
         match kind {
             NodeKind::MidiCombiner => "2 MIDI → MIDI",
@@ -135,7 +137,7 @@ impl From<Library> for Registry {
                 category: b.category.map(String::from),
                 description: b.description.into(),
                 glyph: b.glyph,
-                action: Action::Node(b.kind),
+                action: b.action.clone(),
                 normalized: b.name.to_lowercase(),
                 keywords: b.aliases.into(),
             })
@@ -320,7 +322,7 @@ fn instrument_family(category: &str) -> (&'static str, &'static str) {
 struct Builtin {
     id: &'static str,
     name: &'static str,
-    kind: NodeKind,
+    action: Action,
     section: Section,
     category: Option<&'static str>,
     aliases: &'static str,
@@ -334,7 +336,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "osc",
         name: "Oscillator",
-        kind: NodeKind::Oscillator,
+        action: Action::Node(NodeKind::Oscillator),
         section: Section::Sources,
         category: None,
         aliases: "pattern midi sequencer piano roll",
@@ -344,7 +346,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "arp",
         name: "Arpeggiator",
-        kind: NodeKind::Arpeggiator,
+        action: Action::Node(NodeKind::Arpeggiator),
         section: Section::MidiFx,
         category: None,
         aliases: "arp arpeggio note processor",
@@ -354,17 +356,17 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "inst",
         name: "Empty Instrument",
-        kind: NodeKind::Instrument,
+        action: Action::Node(NodeKind::Instrument),
         section: Section::Instruments,
         category: None,
-        aliases: "blank sampler sfz",
+        aliases: "blank sfz",
         description: "Choose a sound later or import SFZ.",
         glyph: KEYS,
     },
     Builtin {
         id: "eq",
         name: "EQ",
-        kind: NodeKind::Effect(Effect::Eq),
+        action: Action::Node(NodeKind::Effect(Effect::Eq)),
         section: Section::AudioFx,
         category: Some("EQ & Filters"),
         aliases: "equalizer equaliser tone",
@@ -374,7 +376,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "compressor",
         name: "Compressor",
-        kind: NodeKind::Effect(Effect::Compressor),
+        action: Action::Node(NodeKind::Effect(Effect::Compressor)),
         section: Section::AudioFx,
         category: Some("Dynamics"),
         aliases: "comp compress",
@@ -384,7 +386,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "saturator",
         name: "Saturator",
-        kind: NodeKind::Effect(Effect::Saturator),
+        action: Action::Node(NodeKind::Effect(Effect::Saturator)),
         section: Section::AudioFx,
         category: Some("Distortion"),
         aliases: "drive saturation dirt",
@@ -394,7 +396,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "delay",
         name: "Delay",
-        kind: NodeKind::Effect(Effect::Delay),
+        action: Action::Node(NodeKind::Effect(Effect::Delay)),
         section: Section::AudioFx,
         category: Some("Time & Space"),
         aliases: "echo",
@@ -404,7 +406,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "reverb",
         name: "Reverb",
-        kind: NodeKind::Effect(Effect::Reverb),
+        action: Action::Node(NodeKind::Effect(Effect::Reverb)),
         section: Section::AudioFx,
         category: Some("Time & Space"),
         aliases: "room hall",
@@ -414,7 +416,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "combiner",
         name: "MIDI Combiner",
-        kind: NodeKind::MidiCombiner,
+        action: Action::Node(NodeKind::MidiCombiner),
         section: Section::Routing,
         category: Some("MIDI routing"),
         aliases: "merge join",
@@ -424,7 +426,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "splitter",
         name: "Splitter",
-        kind: NodeKind::Splitter,
+        action: Action::Node(NodeKind::Splitter),
         section: Section::Routing,
         category: Some("Audio routing"),
         aliases: "split",
@@ -434,7 +436,7 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "blender",
         name: "Blender",
-        kind: NodeKind::Blender,
+        action: Action::Node(NodeKind::Blender),
         section: Section::Routing,
         category: Some("Audio routing"),
         aliases: "mix mixer sum",
@@ -444,11 +446,21 @@ const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "audio-player",
         name: "Audio Player",
-        kind: NodeKind::AudioPlayer,
+        action: Action::Node(NodeKind::AudioPlayer),
         section: Section::Sources,
         category: None,
         aliases: "wav flac waveform recording playback",
         description: "Plays recordings from its timeline row.",
         glyph: ui::SIGNALS,
+    },
+    Builtin {
+        id: "sampler",
+        name: "Sampler",
+        action: Action::Sampler,
+        section: Section::Instruments,
+        category: None,
+        aliases: "multisample sample keys velocity layers zones",
+        description: "Map recordings across keys and velocities.",
+        glyph: KEYS,
     },
 ];

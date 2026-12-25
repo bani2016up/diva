@@ -87,6 +87,7 @@ impl Workspace {
 
     pub fn flush_activity(&mut self) {
         self.status.voices.clear();
+        self.status.triggered_layers.clear();
         self.status.midi.clear();
         for reading in
             std::iter::once(&mut self.status.master).chain(self.status.signals.values_mut())

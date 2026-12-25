@@ -266,7 +266,16 @@ fn wheel_and_arrow_navigation_scroll_the_results_without_moving_the_canvas() {
     key(&mut rt, Key::Text("piano".into()), Mods::NONE);
     assert!(visible(&rt, "bank-upright-piano"));
     click(&mut rt, "library-clear");
-    for _ in 0..count - 2 {
+    let index = rt
+        .state
+        .browser
+        .as_ref()
+        .unwrap()
+        .results
+        .iter()
+        .position(|&i| rt.state.files.registry.entries[i].key == last_sound)
+        .unwrap();
+    for _ in 0..index {
         key(&mut rt, Key::Down, Mods::NONE);
     }
     let last = active(&rt).to_owned();

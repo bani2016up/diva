@@ -232,6 +232,7 @@ impl Workspace {
 
     pub fn add_curve(&mut self, target: Target, tx: &mut Tx) {
         tx.instant();
+        self.canvas.leave_sampler_fit();
         self.dock.folded = false;
         self.apply(Command::AddCurve(target));
         if let Some(curve) = self.project().curve(target) {

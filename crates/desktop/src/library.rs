@@ -217,6 +217,11 @@ impl Workspace {
                     self.record_recent(key.to_owned());
                 }
             }
+            (Action::Sampler, Mode::Add(at)) => {
+                if self.insert_node(self.sampler_at(at), tx) {
+                    self.record_recent(key.to_owned());
+                }
+            }
             (Action::Sound(sound), mode) => {
                 let target = match mode {
                     Mode::Add(at) => PatchTarget::New(Box::new(self.node_at(
@@ -229,7 +234,7 @@ impl Workspace {
                 let sound_id = sound.id.clone();
                 self.assign_sound(target, &sound_id);
             }
-            (Action::Node(_), Mode::Replace(_)) => (),
+            (Action::Node(_) | Action::Sampler, Mode::Replace(_)) => (),
         }
     }
 
