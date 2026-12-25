@@ -20,6 +20,7 @@ pub(crate) use player::Player;
 pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};
 
+use crate::dsp::master_limiter::MasterLimiter;
 use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Instrument, Sampler};
 use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
@@ -45,7 +46,7 @@ pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn master(&mut self, _frames: &[Frame]) {}
-    fn programme(&mut self, _frames: &[Frame]) {}
+    fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
 }
 impl Observer for () {}
 
@@ -59,6 +60,8 @@ pub(crate) struct Window<'a> {
     start: u64,
     since: u64,
     moving: bool,
+    // Output frames left before the exclusive end, including any pending delay.
+    output_remaining: u64,
     // Audio frames advance during audition, independently of song time.
     rendered: u64,
 }
@@ -71,6 +74,7 @@ impl Window<'_> {
             start,
             since,
             moving: true,
+            output_remaining: u64::MAX,
             rendered: start.saturating_sub(since),
         }
     }
@@ -82,9 +86,17 @@ impl Window<'_> {
             start: at,
             since: at,
             moving: false,
+            output_remaining: u64::MAX,
             rendered: 0,
         }
     }
+    fn ending_in(self, output_remaining: u64) -> Self {
+        Self {
+            output_remaining,
+            ..self
+        }
+    }
+
     fn delayed(self, delay: usize) -> Self {
         Self { delay, ..self }
     }
@@ -173,6 +185,8 @@ pub(crate) struct Plan {
     pub score: Score,
     states: Vec<Processing>,
     history: history::History,
+    limiter: Option<Box<MasterLimiter>>,
+    reduction: [f32; BLOCK],
     rendered: u64,
 }
 
@@ -289,10 +303,17 @@ impl Plan {
                 other: [[0.; 2]; BLOCK],
             });
         }
-        let latency = states.last().expect("Master").latency;
+        let limiter = score
+            .topology
+            .master_limiter
+            .then(|| Box::new(MasterLimiter::new(rate)));
+        let latency = states.last().expect("Master").latency
+            + limiter.as_ref().map_or(0, |limiter| limiter.latency());
         Ok(Self {
             score,
             history: history::History::new(latency),
+            limiter,
+            reduction: [0.; BLOCK],
             states,
             rendered: 0,
         })
@@ -327,6 +348,9 @@ impl Plan {
     pub fn reset(&mut self) {
         self.rendered = 0;
         self.history.reset();
+        if let Some(limiter) = &mut self.limiter {
+            limiter.reset();
+        }
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             state.stage.reset();
@@ -485,6 +509,36 @@ impl Plan {
         let master = self.states.last().expect("a validated plan ends at Master");
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
+        if let Some(limiter) = &mut self.limiter {
+            let time = timed.delayed(master.latency);
+            let controls = &self.score.ops.last().expect("Master").controls;
+            // Do not let unrequested synth or wet tail influence the last
+            // exported or played samples that are still inside the lookahead.
+            let input_len = window
+                .output_remaining
+                .saturating_sub(limiter.latency() as u64);
+            for (i, sample) in out.iter_mut().enumerate() {
+                let at = time.at(i);
+                let input = if (i as u64) < input_len {
+                    *sample
+                } else {
+                    [0.; 2]
+                };
+                let Some((frame, reduction)) = limiter.process(
+                    input,
+                    controls.at(Param::Limiter, at) == 1.,
+                    controls.gain(Param::LimiterDrive, time, i),
+                    controls.at(Param::LimiterCeiling, at),
+                    controls.at(Param::LimiterRelease, at),
+                ) else {
+                    self.reset();
+                    out.fill([0.; 2]);
+                    return Err(Fault::NonFinite);
+                };
+                *sample = frame;
+                self.reduction[i] = reduction;
+            }
+        }
         observer.master(out);
         self.history.finish(window, frames_per_bar, out.len());
         Ok(())

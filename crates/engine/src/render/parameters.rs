@@ -9,7 +9,10 @@ use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Projec
 
 /// Use the same keys for pending edit coalescing and audible gain ramps.
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
-    matches!(key, Param::Volume | Param::Send | Param::Gain)
+    matches!(
+        key,
+        Param::Volume | Param::Send | Param::Gain | Param::LimiterDrive
+    )
 }
 
 /// Return the editor value in whole-note fractions or the control's physical units.

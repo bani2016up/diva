@@ -1,7 +1,9 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
 mod eq;
+pub(crate) mod master_limiter;
 mod preview;
 mod splitter;
+pub(crate) mod true_peak;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};

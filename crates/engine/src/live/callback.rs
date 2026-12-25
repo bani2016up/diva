@@ -157,7 +157,7 @@ impl Callback {
         if let Some(graph) = &mut self.graph {
             let before = graph.levels.now();
             let active = graph.player.active();
-            let playing = graph.player.playing;
+            let playing = graph.player.programme_running();
             if failure.is_none() {
                 let mut observer = graph.levels.observe(&mut self.feed);
                 failure = graph.player.render(out, &mut observer).err();
@@ -168,12 +168,13 @@ impl Callback {
                 graph.levels.reset_meter();
                 out.fill([0.; 2]);
             }
-            if playing && !graph.player.playing && failure.is_none() {
+            if playing && !graph.player.programme_running() && failure.is_none() {
                 graph.levels.finish_meter();
             }
-            graph
-                .levels
-                .publish_meter(graph.player.playing, graph.player.programme_held);
+            graph.levels.publish_meter(
+                graph.player.programme_running(),
+                graph.player.programme_held,
+            );
             if !graph.player.active() {
                 if active {
                     self.feed.invalidate()

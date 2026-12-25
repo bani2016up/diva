@@ -1,6 +1,6 @@
 //! One audio writer. The control thread accepts a complete snapshot or
 //! keeps its last reading until the next poll. All payload words are atomic.
-use super::{DOTS, MasterReading};
+use super::{DOTS, MasterReading, REDUCTION_BUCKETS};
 use std::sync::atomic::{
     AtomicBool, AtomicU32, AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed, Release},
@@ -13,6 +13,7 @@ pub(in crate::analysis) struct Snapshot {
     held: AtomicBool,
     values: [AtomicU32; 9],
     scope: [AtomicU64; DOTS],
+    reduction: [AtomicU32; REDUCTION_BUCKETS],
 }
 
 impl Default for Snapshot {
@@ -23,6 +24,7 @@ impl Default for Snapshot {
             held: AtomicBool::new(false),
             values: std::array::from_fn(|_| AtomicU32::new(0)),
             scope: std::array::from_fn(|_| AtomicU64::new(0)),
+            reduction: std::array::from_fn(|_| AtomicU32::new(0)),
         }
     }
 }
@@ -52,6 +54,9 @@ impl Snapshot {
                 Relaxed,
             );
         }
+        for (dest, db) in self.reduction.iter().zip(m.reduction_db) {
+            dest.store(db.to_bits(), Relaxed);
+        }
         self.revision.fetch_add(1, Release);
     }
     pub fn read(&self) -> Option<(MasterReading, bool)> {
@@ -77,6 +82,7 @@ impl Snapshot {
             correlation: optional(4),
             sample_peak_db: [get(5), get(6)],
             true_peak_db: [get(7), get(8)],
+            reduction_db: std::array::from_fn(|i| f32::from_bits(self.reduction[i].load(Relaxed))),
             scope: std::array::from_fn(|i| {
                 let word = self.scope[i].load(Relaxed);
                 [

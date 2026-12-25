@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
     pub(super) project: Id,
+    pub(super) master_limiter: bool,
     nodes: Vec<(Id, NodeKind, Option<Id>)>,
     cables: Vec<(Id, Id, Port, Id, u8)>,
     bands: Vec<(Id, Id)>,
@@ -57,6 +58,7 @@ impl Topology {
                 })
                 .collect(),
             project: p.id,
+            master_limiter: prepares_master_limiter(p),
             nodes: p
                 .nodes
                 .iter()
@@ -74,6 +76,25 @@ impl Topology {
                 .collect(),
         }
     }
+}
+
+// Keep latency stable through automation and On/Bypass changes.
+fn prepares_master_limiter(p: &Project) -> bool {
+    let Some(master) = p.nodes.iter().find(|n| n.kind == NodeKind::Master) else {
+        return false;
+    };
+    let active = |value| matches!(value, 1. | 2.);
+    master
+        .controls
+        .get(&Param::Limiter)
+        .copied()
+        .is_some_and(active)
+        || p.curve(Target::Node(master.id, Param::Limiter))
+            .is_some_and(|curve| {
+                active(curve.base)
+                    || curve.override_value.is_some_and(active)
+                    || curve.points.iter().any(|point| active(point.value))
+            })
 }
 
 fn master_inputs(p: &Project) -> HashSet<Id> {

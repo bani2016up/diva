@@ -281,3 +281,69 @@ fn limiter_adds_lookahead_once_after_aligned_feeds_and_drains_a_short_last_note(
     assert!(!live.active());
     assert_eq!(live.position(), 2.);
 }
+
+#[test]
+#[ignore = "writes synthetic listening examples to DIVA_LIMITER_EXAMPLES"]
+fn loudness_matched_master_examples() {
+    let dir = std::path::PathBuf::from(std::env::var_os("DIVA_LIMITER_EXAMPLES").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut project, _, _) = reference();
+    set(&mut project, Param::LimiterDrive, 10.);
+    set(&mut project, Param::LimiterCeiling, -6.);
+    for rate in [44_100, 48_000] {
+        let signal: Vec<Frame> = (0..rate * 3)
+            .map(|index| {
+                let t = f64::from(index) / f64::from(rate);
+                let burst = t % 0.43;
+                let low = 0.16 * (TAU * 58. * t).sin();
+                let tone = |hz: f64| 0.045 * (TAU * hz * t).cos();
+                let hit = 0.72 * (TAU * 78. * burst).sin() * (-24. * burst).exp();
+                let edge = (t / 0.015).min((3. - t) / 0.015).min(1.);
+                [
+                    ((low + hit + tone(438.) + tone(3120.) + tone(13741.)) * edge) as f32,
+                    ((low + 0.88 * hit + tone(527.) + tone(2451.) - tone(12087.)) * edge) as f32,
+                ]
+            })
+            .collect();
+        let measure = |frames: &[Frame]| {
+            let mut meter = MasterMeter::new(rate);
+            meter.push(frames);
+            meter.finish()
+        };
+        let mut takes = [(2., "bypass"), (1., "limited")].map(|(mode, name)| {
+            set(&mut project, Param::Limiter, mode);
+            let frames = process(&project, rate, &signal, 257);
+            let reading = measure(&frames);
+            (name, frames, reading)
+        });
+        // Use attenuation only. Keep at least 1 dBTP of playback headroom.
+        let target = takes
+            .iter()
+            .map(|(_, _, meter)| {
+                let tp = meter.true_peak_db[0].max(meter.true_peak_db[1]);
+                meter.integrated.unwrap() - (tp + 1.).max(0.)
+            })
+            .fold(f32::INFINITY, f32::min);
+        for (name, frames, raw) in &mut takes {
+            let gain = crate::dsp::amplitude(f64::from(target - raw.integrated.unwrap()));
+            for frame in frames.iter_mut() {
+                *frame = frame.map(|v| v * gain);
+            }
+            let matched = measure(frames);
+            let tp = |m: &crate::MasterReading| m.true_peak_db[0].max(m.true_peak_db[1]);
+            assert!((matched.integrated.unwrap() - target).abs() <= 0.05);
+            eprintln!(
+                "{name} @ {rate}: raw {:.2} LUFS, {:.2} dBTP, matched {:.2} LUFS, {:.2} dBTP",
+                raw.integrated.unwrap(),
+                tp(raw),
+                matched.integrated.unwrap(),
+                tp(&matched)
+            );
+            let mut pcm = Vec::with_capacity(frames.len() * 8);
+            for sample in frames.iter().flatten() {
+                pcm.extend_from_slice(&sample.to_le_bytes());
+            }
+            std::fs::write(dir.join(format!("master-{name}-{rate}.f32le")), pcm).unwrap();
+        }
+    }
+}

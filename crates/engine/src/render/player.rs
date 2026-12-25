@@ -41,6 +41,10 @@ impl Player {
         self.playing || self.preview.is_some() || self.drain != 0
     }
 
+    pub fn programme_running(&self) -> bool {
+        self.playing || self.drain != 0
+    }
+
     pub fn position(&self) -> f64 {
         self.plan.score.clock.bars(self.cursor)
     }
@@ -211,7 +215,7 @@ impl Player {
             let limit = cycle.map_or(self.plan.score.end, |(_, end)| end);
             let window = if self.drain != 0 {
                 size = size.min(self.drain);
-                Window::frozen(self.cursor.saturating_sub(1))
+                Window::frozen(self.cursor.saturating_sub(1)).ending_in(self.drain as u64)
             } else if self.playing {
                 size = size.min((limit - self.cursor) as usize);
                 Window::running(self.cursor, self.since)
@@ -231,6 +235,12 @@ impl Player {
                     size = size.min((boundary - self.cursor) as usize);
                 }
             }
+            let reduction_start = self.plan.limiter.as_ref().map(|_| {
+                self.plan
+                    .history
+                    .preroll(self.plan.history.latency())
+                    .min(size)
+            });
             if let Err(fault) = self
                 .plan
                 .process(window, &mut out[offset..offset + size], observer)
@@ -239,10 +249,16 @@ impl Player {
                 out.fill([0.; 2]);
                 return Err(fault);
             }
-            if self.playing || self.drain != 0 {
+            if self.programme_running() {
                 let output = &mut out[offset..offset + size];
                 if !self.programme_held {
-                    observer.programme(output);
+                    let start = reduction_start.unwrap_or(0);
+                    if start < size {
+                        observer.programme(
+                            &output[start..],
+                            reduction_start.map(|start| &self.plan.reduction[start..size]),
+                        );
+                    }
                 }
                 self.plan.history.monitor(
                     self.plan.score.click.as_ref(),
