@@ -22,7 +22,7 @@ The MIDI plots show the actual upstream and generated notes. The Restart light f
 | Bypass | Default off. When enabled, pass through source attacks and releases. An automated change cuts gates from the previous state. |
 
 Play Order follows note arrival order. Chord Trigger sounds the whole set at each step.
-Random draws independently on every step. Random Other shuffles a complete cycle before reusing notes.
+Random draws independently on every step. Random Other completes a shuffled cycle before reusing notes, even when the clock retriggers.
 Random Once retains its shuffled order until the input changes.
 Reopening the same project, previewing, and exporting reproduce the same random patterns.
 
@@ -48,7 +48,7 @@ Changes and overrides go through the project history and support Undo and Redo.
 The source pattern remains editable in its Oscillator.
 
 The scheduler reads the saved note arrivals, releases and automation in song time before converting gates to frames.
-The resulting events feed MIDI Combiner, named MIDI Splitter streams, Instruments and WAV export.
+The resulting events feed MIDI Combiner, named MIDI Splitter streams, Instruments and WAV export. A combined pitch can keep ringing while another contribution survives a route edit.
 Stop clears active notes. Seeks and loop wraps admit attacks from the new playback boundary onward.
 Muted sources stop feeding the Arpeggiator. Hold and continuous Repeats run at most to project end.
 A safety limit of 262,144 generated steps or notes per Arpeggiator guards against extreme lengths and rates.

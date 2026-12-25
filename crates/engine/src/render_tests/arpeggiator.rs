@@ -204,3 +204,35 @@ fn narrowing_a_midi_splitter_group_releases_only_the_removed_arpeggio_pitch() {
         assert_eq!(buffer[36_000], [1., -0.5]);
     }
 }
+
+#[test]
+fn arpeggiator_keeps_a_sounding_pitch_when_a_duplicate_combiner_route_is_removed() {
+    let (mut p, osc, _, arp) = arpeggiated_phrase(150.);
+    let second = Node::new(NodeKind::Oscillator, "Unchanged route", 0., 0.);
+    let join = Node::new(NodeKind::MidiCombiner, "Combined input", 0., 0.);
+    p.patterns[0].notes.truncate(1);
+    p.placements
+        .push(Placement::new(second.id, &p.patterns[0], Time::ZERO));
+    p.connections[0].to = join.id;
+    p.connections.extend([
+        Connection::new(&second, Port::Out, &join, 1),
+        Connection::new(&join, Port::Out, p.node(arp).unwrap(), 0),
+    ]);
+    p.nodes.extend([second, join]);
+    let mut next = p.clone();
+    next.connections.retain(|edge| edge.from != osc);
+    for frames in [64, 12_064] {
+        let mut player = Player::new(plan(&p));
+        let mut score = Score::new(&next, 48_000, None).unwrap();
+        let mut before = vec![[0.; 2]; frames];
+        let mut after = [[0.; 2]; 64];
+        player.play();
+        no_heap(|| player.render(&mut before, &mut ()).unwrap());
+        assert!(before.iter().all(|sample| *sample == [1., -0.5]));
+        no_heap(|| {
+            player.refresh(&mut score).unwrap();
+            player.render(&mut after, &mut ()).unwrap();
+        });
+        assert!(after.iter().all(|sample| *sample == [1., -0.5]));
+    }
+}

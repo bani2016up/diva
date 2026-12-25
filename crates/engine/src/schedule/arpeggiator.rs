@@ -1,6 +1,6 @@
 //! Sweep MIDI input and automation boundaries against the Arpeggiator clock.
 //! Build absolute, sample-rate-independent gates for every downstream consumer.
-use super::{Contribution, Gate, NoteKey};
+use super::{Contribution, Gate, NoteKey, deduplicate};
 use crate::EngineError;
 use diva_domain::{ArpeggioStyle, Groove, Id, Meter, Mode, Param, Project, Target, Time};
 use std::collections::{BTreeMap, HashMap};
@@ -78,6 +78,13 @@ pub(super) fn compile(
     let mut pattern = Pattern::new(id);
     let mut clock = PatternClock::default();
     let mut output = Output::default();
+    let mut feed = Feed {
+        project,
+        gates: input,
+        switches: source_switches,
+        sources: HashMap::new(),
+        muted: HashMap::new(),
+    };
     while let Some(at) = [boundaries.peek().map(|(at, _)| *at), clock.step, clock.beat]
         .into_iter()
         .flatten()
@@ -111,13 +118,7 @@ pub(super) fn compile(
                 continue;
             }
             restart_on_note = !boundary.arrivals.is_empty();
-            replacement = chord.apply(
-                project,
-                input,
-                boundary,
-                controls.on(Param::ArpHold, at),
-                at,
-            );
+            replacement = chord.apply(&mut feed, boundary, controls.on(Param::ArpHold, at), at);
             pattern.update_keys(chord.keys());
         }
         if pattern.keys.is_empty() {
@@ -143,7 +144,7 @@ pub(super) fn compile(
                 controls,
                 &mut pattern,
                 &mut clock,
-                source_switches,
+                &mut feed,
                 at,
                 (phase_start, phase_end),
             )?;
@@ -153,47 +154,57 @@ pub(super) fn compile(
     Ok((output.finish(id), output.restarts))
 }
 
+/// Independent contributions from a Combiner can sustain one logical input
+/// pitch. Keep their source identities through generated gates and score swaps.
+struct Feed<'a> {
+    project: &'a Project,
+    gates: &'a [Gate],
+    switches: &'a [Time],
+    sources: HashMap<Id, Id>,
+    muted: HashMap<Id, Vec<Time>>,
+}
+
+impl Feed<'_> {
+    fn contributions_at(
+        &mut self,
+        index: usize,
+        at: Time,
+    ) -> impl Iterator<Item = (NoteKey, Time)> + '_ {
+        let gates = self.gates;
+        let gate = &gates[index];
+        gate.parts.iter().filter_map(move |part| {
+            // Once a gate releases, Hold retains its last sounding contributions.
+            let eligible = part.start <= at && (at < part.end || part.end == gate.end);
+            if !eligible {
+                return None;
+            }
+            let end = self.cutoff(part.key.placement, part.start);
+            (end > at).then_some((part.key, end))
+        })
+    }
+
+    fn cutoff(&mut self, placement: Id, onset: Time) -> Time {
+        let source = *self
+            .sources
+            .entry(placement)
+            .or_insert_with(|| self.project.placement(placement).unwrap().oscillator);
+        let times = self.muted.entry(source).or_insert_with(|| {
+            self.switches
+                .iter()
+                .copied()
+                .filter(|&time| !self.project.audible(source, time))
+                .collect()
+        });
+        let next = times.partition_point(|&time| time <= onset);
+        times.get(next).copied().unwrap_or(self.project.length)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Key {
     pitch: u8,
     input: usize,
     velocity: u8,
-    origin: NoteKey,
-    source: Id,
-}
-
-impl Key {
-    fn new(project: &Project, index: usize, gate: &Gate) -> Self {
-        let origin = gate.parts[0].key;
-        Self {
-            pitch: gate.pitch,
-            input: index,
-            velocity: gate.velocity,
-            origin,
-            source: project.placement(origin.placement).unwrap().oscillator,
-        }
-    }
-
-    fn retain_audible(&mut self, project: &Project, gate: &Gate, at: Time) -> bool {
-        if project.audible(self.source, at) {
-            return true;
-        }
-        // A Combiner gate can continue through another source after one of
-        // its contributions is muted. Only an attack in the past can sustain it.
-        for part in gate
-            .parts
-            .iter()
-            .filter(|part| part.start <= at && at < part.end)
-        {
-            let source = project.placement(part.key.placement).unwrap().oscillator;
-            if project.audible(source, at) {
-                self.origin = part.key;
-                self.source = source;
-                return true;
-            }
-        }
-        false
-    }
 }
 
 #[derive(Default)]
@@ -204,22 +215,15 @@ struct Chord {
 }
 
 impl Chord {
-    fn apply(
-        &mut self,
-        project: &Project,
-        input: &[Gate],
-        changes: Boundary,
-        hold: bool,
-        at: Time,
-    ) -> bool {
+    fn apply(&mut self, feed: &mut Feed<'_>, changes: Boundary, hold: bool, at: Time) -> bool {
         for index in changes.releases {
             self.pressed.remove(&index);
         }
         if changes.source_switch {
             self.pressed
-                .retain(|_, key| key.retain_audible(project, &input[key.input], at));
+                .retain(|_, key| feed.contributions_at(key.input, at).next().is_some());
             self.latched
-                .retain(|_, key| key.retain_audible(project, &input[key.input], at));
+                .retain(|_, key| feed.contributions_at(key.input, at).next().is_some());
         }
         if self.hold != hold {
             self.hold = hold;
@@ -235,7 +239,12 @@ impl Chord {
         }
         let mut attacked = [false; 128];
         for index in changes.arrivals {
-            let key = Key::new(project, index, &input[index]);
+            let gate = &feed.gates[index];
+            let key = Key {
+                pitch: gate.pitch,
+                input: index,
+                velocity: gate.velocity,
+            };
             if hold
                 && !std::mem::replace(&mut attacked[usize::from(key.pitch)], true)
                 && self.latched.remove(&key.pitch).is_none()
@@ -527,7 +536,6 @@ struct Output {
     restarts: Vec<Time>,
     steps: usize,
     generated: usize,
-    source_ends: HashMap<Id, Time>,
 }
 
 impl Output {
@@ -540,17 +548,43 @@ impl Output {
         self.gates.push(gate);
     }
 
-    fn source_end(&mut self, project: &Project, switches: &[Time], source: Id, at: Time) -> Time {
-        let end = self.source_ends.entry(source).or_insert(Time::ZERO);
-        if *end <= at {
-            let first = switches.partition_point(|&time| time <= at);
-            *end = switches[first..]
-                .iter()
-                .copied()
-                .find(|&time| !project.audible(source, time))
-                .unwrap_or(project.length);
+    fn emit(
+        &mut self,
+        feed: &mut Feed<'_>,
+        mut gate: Gate,
+        input: usize,
+        producer: Id,
+        at: Time,
+    ) -> Result<(), EngineError> {
+        for (key, cutoff) in feed.contributions_at(input, at) {
+            let end = gate.end.min(cutoff);
+            if gate.start < end {
+                gate.parts.push(Contribution {
+                    key: NoteKey {
+                        generated: Some((producer, at, gate.pitch)),
+                        ..key
+                    },
+                    onset: gate.start,
+                    start: gate.start,
+                    end,
+                    velocity: gate.velocity,
+                    delays: Vec::new(),
+                });
+            }
         }
-        *end
+        let Some(end) = gate.parts.iter().map(|part| part.end).max() else {
+            return Ok(());
+        };
+        gate.end = end;
+        deduplicate(&mut gate);
+        self.generated += gate.parts.len();
+        if self.generated > GENERATION_LIMIT {
+            return Err(EngineError::ArpeggiatorLimit {
+                limit: GENERATION_LIMIT,
+            });
+        }
+        self.gates.push(gate);
+        Ok(())
     }
 
     fn tick(
@@ -558,7 +592,7 @@ impl Output {
         controls: Controls<'_>,
         pattern: &mut Pattern,
         clock: &mut PatternClock,
-        source_switches: &[Time],
+        feed: &mut Feed<'_>,
         at: Time,
         phase: (Time, Time),
     ) -> Result<(), EngineError> {
@@ -592,34 +626,20 @@ impl Output {
             if velocity == 0 {
                 continue;
             }
-            let end = end.min(self.source_end(controls.project, source_switches, key.source, at));
-            if start >= end {
-                continue;
-            }
-            self.generated += 1;
-            if self.generated > GENERATION_LIMIT {
-                return Err(EngineError::ArpeggiatorLimit {
-                    limit: GENERATION_LIMIT,
-                });
-            }
             let velocity = groove.velocity(at, meter, amount, velocity);
-            self.gates.push(Gate {
-                pitch,
-                velocity,
-                start,
-                end,
-                parts: vec![Contribution {
-                    key: NoteKey {
-                        generated: Some((controls.id, at, pitch)),
-                        ..key.origin
-                    },
-                    onset: start,
+            self.emit(
+                feed,
+                Gate {
+                    pitch,
+                    velocity,
                     start,
                     end,
-                    velocity,
-                    delays: Vec::new(),
-                }],
-            });
+                    parts: Vec::new(),
+                },
+                key.input,
+                controls.id,
+                at,
+            )?;
         }
         clock.advance(
             at.checked_add(period)?,
@@ -646,7 +666,9 @@ impl Output {
                     .is_some_and(|(source, ..)| source == id)
             {
                 previous.end = current.start;
-                previous.parts[0].end = current.start;
+                for part in &mut previous.parts {
+                    part.end = part.end.min(current.start);
+                }
             }
         }
         self.gates.retain(|gate| gate.start < gate.end);
