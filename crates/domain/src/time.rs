@@ -18,6 +18,13 @@ pub enum TimeError {
     Overflow,
 }
 
+fn gcd(mut a: i128, mut b: i128) -> i128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
 impl Time {
     pub const ZERO: Self = Self::bars(0);
     pub const ONE: Self = Self::bars(1);
@@ -40,11 +47,8 @@ impl Time {
         if den == 0 {
             return Err(TimeError::ZeroDenominator);
         }
-        let (mut a, mut b) = (num.abs(), den.abs());
-        while b != 0 {
-            (a, b) = (b, a % b);
-        }
-        let divisor = a * den.signum();
+        let magnitude = num.checked_abs().ok_or(TimeError::Overflow)?;
+        let divisor = gcd(magnitude, den.abs()) * den.signum();
         Ok(Self {
             num: (num / divisor)
                 .try_into()
@@ -87,6 +91,30 @@ impl Time {
             self.num as i128 * rhs.den as i128 - rhs.num as i128 * self.den as i128,
             self.den as i128 * rhs.den as i128,
         )
+    }
+
+    /// Translate a musical position without rounding the offset between two origins.
+    pub fn checked_rebase(self, origin: Self, destination: Self) -> Result<Self, TimeError> {
+        // The intermediate offset may require a larger denominator than Time permits.
+        // Reduce all three terms together before narrowing to i64.
+        let mut den = i128::from(self.den);
+        for next in [origin.den, destination.den].map(i128::from) {
+            den = (den / gcd(den, next))
+                .checked_mul(next)
+                .ok_or(TimeError::Overflow)?;
+        }
+        let ticks = |time: Self| {
+            i128::from(time.num)
+                .checked_mul(den / i128::from(time.den))
+                .ok_or(TimeError::Overflow)
+        };
+        let offset = ticks(self)?
+            .checked_sub(ticks(origin)?)
+            .ok_or(TimeError::Overflow)?;
+        let num = offset
+            .checked_add(ticks(destination)?)
+            .ok_or(TimeError::Overflow)?;
+        Self::reduce(num, den)
     }
 
     pub fn checked_mul(self, rhs: Self) -> Result<Self, TimeError> {

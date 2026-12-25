@@ -815,3 +815,5 @@ fn midi_splitter_closing_the_audition_path_clears_the_scope_and_spectrum() {
     assert!(buf.iter().all(|s| *s == [0., 0.]));
     assert!(status.master.spectrum_db.is_empty() && status.master.waveform.is_empty());
 }
+
+mod phrase;

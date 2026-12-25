@@ -271,3 +271,40 @@ fn replacing_an_independent_slice_preserves_a_valid_offset_into_an_extended_frac
     assert_eq!(s.project().placement(b_id), Some(&b));
     round_trip(&mut s);
 }
+
+#[test]
+fn phrase_edits_validate_the_complete_chord_before_publishing_one_revision() {
+    let (mut s, _, pattern, _) = setup();
+    let next = Note::new(60, Time::new(1, 2), Time::new(1, 2), 94);
+    s.execute(AddNote(pattern, next.clone())).unwrap();
+    let before = s.snapshot();
+    let mut notes = before.pattern(pattern).unwrap().notes.clone();
+    for note in &mut notes {
+        note.start = note.start + Time::new(1, 2);
+    }
+    s.execute(EditNotes(pattern, notes.clone())).unwrap();
+    assert_eq!(s.project().pattern(pattern).unwrap().notes, notes);
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+    for invalid in [
+        vec![notes[0].clone()],
+        vec![next.clone(), next.clone()],
+        vec![Note::new(60, Time::ONE, Time::ONE, 90)],
+    ] {
+        assert!(s.execute(EditNotes(pattern, invalid)).is_err());
+    }
+    assert!(
+        s.execute(DeleteNotes(pattern, vec![Id::new(), next.id]))
+            .is_err()
+    );
+    assert!(
+        s.execute(DeleteNotes(pattern, vec![next.id, next.id]))
+            .is_err()
+    );
+    assert_eq!(s.snapshot(), before);
+    s.execute(DeleteNotes(pattern, notes.iter().map(|n| n.id).collect()))
+        .unwrap();
+    assert!(s.project().pattern(pattern).unwrap().notes.is_empty());
+    assert!(s.undo());
+    assert_eq!(s.snapshot(), before);
+}

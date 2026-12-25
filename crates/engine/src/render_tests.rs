@@ -1677,3 +1677,130 @@ fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attac
 }
 
 mod midi_splitter;
+
+#[test]
+fn automation_passage_live_duplicate_keeps_the_bend_and_the_drop_on_the_same_relative_samples() {
+    let (mut p, _, _) = reference();
+    let target = Target::Node(p.master().id, Param::Volume);
+    let step = Time::new(1, 32);
+    automation(
+        &mut p,
+        target,
+        &[
+            (Time::ZERO, 0.),
+            (step, -12.),
+            (step, -24.),
+            (Time::new(1, 16), -6.),
+        ],
+    );
+    p.curves[0].points[0].bend = -0.9;
+    p.curves[0].points[2].bend = 0.25;
+    let clip = p.curves[0]
+        .copy_passage(Time::ZERO, Time::new(1, 16))
+        .unwrap();
+    let mut s = Session::new(p).unwrap();
+    s.execute(Command::PastePassage(target, Time::new(1, 16), clip))
+        .unwrap();
+    for size in [63, 256, 1024] {
+        let mut player = crate::render::Player::new(plan(s.project()));
+        player.play();
+        let mut out = vec![[0.; 2]; 12001];
+        for block in out.chunks_mut(size) {
+            crate::live_tests::no_heap(|| player.render(block, &mut ()).unwrap());
+        }
+        assert!(out[2999][0] > out[3000][0] * 3.);
+        assert!((out[3000][0] - amplitude(-24.)).abs() < 1e-6);
+        assert!(out[..6000] == out[6000..12000]);
+        assert!((out[12000][0] - amplitude(-6.)).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn automation_passage_clipping_preserves_untouched_fractional_frames_on_both_sides() {
+    for bend in [0., 1., -0.8] {
+        let (mut p, _, _) = reference();
+        let target = Target::Node(p.master().id, Param::Volume);
+        let t = |n| Time::new(n, 192000);
+        automation(
+            &mut p,
+            target,
+            &[
+                (t(191996), -30.),
+                (t(192001), 6.),
+                (t(192195), -12.),
+                (t(192202), -3.),
+            ],
+        );
+        p.curves[0].points[0].bend = bend;
+        p.curves[0].points[2].bend = bend;
+        let old = p.clone();
+        let span = p.curves[0].copy_passage(Time::ZERO, t(196)).unwrap();
+        let mut s = Session::new(p).unwrap();
+        s.execute(Command::PastePassage(target, Time::ONE, span))
+            .unwrap();
+        let data = serde_json::to_vec(s.project()).unwrap();
+        let new: Project = serde_json::from_slice(&data).unwrap();
+        new.validate().unwrap();
+        for rate in [44100, 48000] {
+            let clock = Clock::new(&old, rate).unwrap();
+            let original = Parameters::node(&old, old.master(), clock).unwrap();
+            let pasted = Parameters::node(&new, new.master(), clock).unwrap();
+            let left = clock.at(Time::ONE).unwrap();
+            let right = clock.at(t(192196)).unwrap();
+            for frame in (left - 4..left).chain(right..right + 5) {
+                let expected = original.at(Param::Volume, frame);
+                assert_eq!(
+                    pasted.at(Param::Volume, frame),
+                    expected,
+                    "rate {rate} frame {frame} bend {bend}"
+                );
+                let tick = Time::new((clock.bars(frame) * 1e9).round() as i64, 1_000_000_000);
+                assert_eq!(
+                    crate::control_value_at(&new, target, tick, Some(rate)),
+                    Some(expected)
+                );
+            }
+        }
+        assert!(s.undo());
+        assert_eq!(s.project(), &old);
+    }
+}
+
+#[test]
+fn automation_passage_four_bar_duplicate_renders_both_transitions_after_reopen() {
+    let (mut p, osc, _) = reference();
+    p.length = Time::bars(8);
+    p.loop_range.end = p.length;
+    for bar in 2..8 {
+        p.placements
+            .push(Placement::new(osc, &p.patterns[0], Time::bars(bar)));
+    }
+    let target = Target::Node(p.master().id, Param::Volume);
+    let step = Time::new(1, 8);
+    let four = Time::bars(4);
+    automation(
+        &mut p,
+        target,
+        &[(Time::ZERO, 0.), (step, -12.), (step, -24.), (four, -6.)],
+    );
+    p.curves[0].points[0].bend = -0.9;
+    p.curves[0].points[2].bend = 0.25;
+    let clip = p.curves[0].copy_passage(Time::ZERO, four).unwrap();
+    let mut s = Session::new(p).unwrap();
+    s.execute(Command::PastePassage(target, four, clip))
+        .unwrap();
+    let reopened: Project =
+        serde_json::from_slice(&serde_json::to_vec(s.project()).unwrap()).unwrap();
+    reopened.validate().unwrap();
+    for size in [63, 256, 1024] {
+        let mut player = crate::render::Player::new(plan(&reopened));
+        player.play();
+        let mut out = vec![[0.; 2]; 768000];
+        for block in out.chunks_mut(size) {
+            crate::live_tests::no_heap(|| player.render(block, &mut ()).unwrap());
+        }
+        assert!(out[11999][0] > out[12000][0] * 3.);
+        assert!((out[12000][0] - amplitude(-24.)).abs() < 1e-6);
+        assert!(out[..384000] == out[384000..]);
+    }
+}
