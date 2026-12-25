@@ -102,13 +102,7 @@ impl Workspace {
         self.notice = None;
         self.piano
             .reconcile(self.session.project(), self.transport.cursor);
-        self.scheduled = match diva_engine::midi_preview_with_restarts(self.session.project()) {
-            Ok(preview) => preview,
-            Err(error) => {
-                self.notice = Some(error.to_string());
-                Default::default()
-            }
-        };
+        self.refresh_midi_preview();
         self.comparisons.reconcile(self.session.project());
         self.effect_pages
             .retain(|id, _| self.session.project().node(*id).is_some());
@@ -125,6 +119,16 @@ impl Workspace {
         } else if cursor != self.transport.cursor {
             self.seek_cursor(cursor);
         }
+    }
+
+    pub(crate) fn refresh_midi_preview(&mut self) {
+        self.scheduled = match diva_engine::midi_preview_with_restarts(self.project()) {
+            Ok(preview) => preview,
+            Err(error) => {
+                self.notice = Some(error.to_string());
+                Default::default()
+            }
+        };
     }
 
     pub fn history_controls(&self, mut bar: El) -> El {
