@@ -82,7 +82,7 @@ fn bitcrusher_wav_reopens_with_automation_and_repeats_sample_exactly() {
             end: Time::new(1, 4),
             ..ExportOptions::defaults(p, &[])
         };
-        let path = dir.path().join(name);
+        let path = dir.path().join(format!("{rate}-{name}"));
         let report = files
             .export(p, &path, &options, ExportConsent::default(), |_| true)
             .unwrap();
