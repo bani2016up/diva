@@ -53,9 +53,16 @@ impl Part {
         }
     }
 
-    pub fn adopt(&mut self, old: &Self, at: u64, synth: &mut Voice) -> Result<(), Fault> {
+    pub fn adopt(
+        &mut self,
+        old: &Self,
+        previous: &super::activity::Activity,
+        from: u64,
+        at: u64,
+        synth: &mut Voice,
+    ) -> Result<(), Fault> {
         self.preview = old.preview;
-        self.notes.adopt(&old.notes, at)?;
+        self.notes.adopt(Some(&old.notes), previous, from, at)?;
         for pitch in old.notes.pitches() {
             if !self.notes.contains(pitch) {
                 synth.note_off(0, pitch);

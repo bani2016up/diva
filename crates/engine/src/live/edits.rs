@@ -76,7 +76,14 @@ impl Edit {
             }
         }
         for (a, b) in old.nodes.iter().zip(&new.nodes) {
-            if a.sync != b.sync {
+            // Output identity and pitch membership matter, row order and labels do not.
+            let (left, right) = (&a.midi_split, &b.midi_split);
+            if a.sync != b.sync
+                || left.enabled != right.enabled
+                || (left.enabled
+                    && left != right
+                    && (0..=127).any(|pitch| left.route(pitch) != right.route(pitch)))
+            {
                 return Self::Score;
             }
             edit.controls(&a.controls, &b.controls);

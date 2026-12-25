@@ -5,6 +5,7 @@ use diva_domain::{Id, Param, Time};
 
 struct Preview {
     source: Id,
+    pitch: u8,
     remaining: u64,
 }
 
@@ -135,6 +136,22 @@ impl Player {
 
     /// Keep the musical position, including the boundary that rejects late attacks.
     pub(crate) fn refresh(&mut self, next: &mut Score) -> Result<(), Fault> {
+        // A pitch edit can close a path while a preview note is held.
+        // Release the old audition without attacking in the new destination.
+        if let Some(preview) = &self.preview {
+            let bit = 1u128 << preview.pitch;
+            let source = preview.source;
+            let active = |(index, mask): &(usize, u128)| (*mask & bit != 0).then_some(*index);
+            let previous = &self.plan.score.audition[&source].destinations;
+            if next.audition.get(&source).is_none_or(|new| {
+                previous
+                    .iter()
+                    .filter_map(active)
+                    .ne(new.destinations.iter().filter_map(active))
+            }) {
+                self.release();
+            }
+        }
         let old = &self.plan.score;
         let convert = |frame| (old.clock.bars(frame) * next.clock.frames_per_bar()).round() as u64;
         let at = convert(self.cursor).min(next.end);
@@ -190,7 +207,10 @@ impl Player {
             velocity,
             source.controls.at(Param::VelocityScale, self.cursor),
         );
-        for &index in &source.destinations {
+        for &(index, mask) in &source.destinations {
+            if (mask & (1u128 << pitch)) == 0 {
+                continue;
+            }
             let op = &mut self.plan.score.ops[index];
             if op.audible(self.cursor)
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
@@ -207,6 +227,7 @@ impl Player {
                 self.programme_held |= self.playing;
                 self.preview = Some(Preview {
                     source: id,
+                    pitch,
                     remaining: (u64::from(self.plan.score.rate) * 380 + 500) / 1000,
                 });
             }

@@ -6,8 +6,8 @@ use crate::{
     clock::Clock,
     schedule::{Sequence, Track, check_density, check_loop_density},
 };
-use diva_domain::{Id, NodeKind, Param, Port, Project, Signal, Target, Time};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
@@ -158,7 +158,8 @@ impl Audibility {
 }
 
 pub(super) struct Audition {
-    pub destinations: Vec<usize>,
+    /// Instrument operation index and pitches reachable from this Oscillator.
+    pub destinations: Vec<(usize, u128)>,
     pub controls: Parameters,
     pub audible: Audibility,
 }
@@ -218,7 +219,7 @@ impl RoutedMidi {
             for cable in project.connections.iter().filter(|c| c.to == id) {
                 live.insert(cable.from);
                 if instrument {
-                    *consumers.entry(cable.from).or_default() += 1;
+                    *consumers.entry(cable.midi_source()).or_default() += 1;
                 }
             }
         }
@@ -350,12 +351,15 @@ impl Score {
         let mut slots = BTreeMap::new();
         let mut ops = Vec::new();
         let mut audition = BTreeMap::new();
-        let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
+        // For each output, compile which Oscillator pitches can reach it. A
+        // Combiner merges masks to avoid auditioning a converging route twice.
+        let mut ancestors: BTreeMap<Id, BTreeMap<Id, u128>> = BTreeMap::new();
         for id in midi.order {
             let node = project.node(id).unwrap();
             let mut feeds = project.connections.iter().filter(|c| c.to == id);
-            if node.kind.output(Port::Out) == Some(Signal::Midi) {
-                let sources = if node.kind == NodeKind::Oscillator {
+            if node.emits_midi() {
+                let mut sources = BTreeMap::new();
+                if node.kind == NodeKind::Oscillator {
                     audition.insert(
                         id,
                         Audition {
@@ -364,12 +368,29 @@ impl Score {
                             audible: Audibility::new(project, id, &switches, clock)?,
                         },
                     );
-                    BTreeSet::from([id])
+                    sources.insert(id, u128::MAX);
                 } else {
-                    feeds
-                        .flat_map(|c| ancestors[&c.from].iter().copied())
-                        .collect()
-                };
+                    for edge in feeds {
+                        for (&source, &mask) in &ancestors[&edge.midi_source()] {
+                            *sources.entry(source).or_default() |= mask;
+                        }
+                    }
+                }
+                if node.midi_split.enabled {
+                    for group in &node.midi_split.groups {
+                        let group_mask = group.mask();
+                        ancestors.insert(
+                            group.id,
+                            sources
+                                .iter()
+                                .map(|(&source, &mask)| (source, mask & group_mask))
+                                .collect(),
+                        );
+                        for mask in sources.values_mut() {
+                            *mask &= !group_mask;
+                        }
+                    }
+                }
                 ancestors.insert(id, sources);
                 continue;
             }
@@ -386,14 +407,14 @@ impl Score {
                     let track = feeds
                         .next()
                         .map(|c| {
-                            for source in &ancestors[&c.from] {
+                            for (source, &mask) in &ancestors[&c.midi_source()] {
                                 audition
                                     .get_mut(source)
                                     .unwrap()
                                     .destinations
-                                    .push(ops.len());
+                                    .push((ops.len(), mask));
                             }
-                            midi.tracks[&c.from].clone()
+                            midi.tracks[&c.midi_source()].clone()
                         })
                         .unwrap_or_default();
                     part = Some(Box::new(Part::new(track)));
