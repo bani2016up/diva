@@ -248,7 +248,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/6 by default, Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
-| Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
+| [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
 

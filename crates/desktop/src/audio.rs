@@ -256,6 +256,7 @@ impl Workspace {
             || old.programme_held != status.programme_held
             || old.master.clip != status.master.clip
             || old.master.peak_db != status.master.peak_db
+            || old.saturators != status.saturators
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()

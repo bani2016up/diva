@@ -54,7 +54,9 @@ catalog! {
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
-        "Adds harmonics to the signal.", Some(Slot::Saved(4)), true, [Drive, SaturatorMix];
+        "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
+        [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
+            SaturatorBand, SaturatorCrossover, SaturatorLowDrive, SaturatorQuality];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",

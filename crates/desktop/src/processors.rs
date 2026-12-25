@@ -3,6 +3,7 @@
 mod audio_player;
 mod effects;
 mod midi;
+mod saturator;
 mod sounds;
 mod split;
 use crate::{Workspace, ui::*};

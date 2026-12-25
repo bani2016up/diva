@@ -55,6 +55,7 @@ pub struct AudioStatus {
     pub programme: crate::MasterReading,
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
+    pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     pub voices: BTreeMap<Id, u32>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,

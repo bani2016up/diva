@@ -62,7 +62,7 @@ fn curves_survive_silence_extreme_drive_bypass_reset_and_zero_mix() {
                     (Param::SaturatorBass, -9.),
                 ]);
                 for _ in 0..128 {
-                    assert_eq!(fx.process([0.; 2], &c, false), [0.; 2]);
+                    assert_eq!(fx.process([0.; 2], &c, false), [0.; 2], "{curve}/{quality}");
                 }
                 let x = [0.02, -0.02];
                 let first = fx.process(x, &c, false);
@@ -72,7 +72,7 @@ fn curves_survive_silence_extreme_drive_bypass_reset_and_zero_mix() {
                     assert!(y.iter().all(|v| v.is_finite() && v.abs() < 40.));
                 }
                 assert_eq!(fx.process(x, &c, true), x);
-                assert_eq!(fx.process(x, &c, false), first);
+                assert_eq!(fx.process(x, &c, false), first, "{curve}/{quality}");
                 c.insert(Param::SaturatorMix, 0.);
                 assert_eq!(fx.process(x, &c, false), x);
                 fx.reset();
@@ -168,7 +168,7 @@ fn measure_harmonics_dc_peak_and_folded_energy_over_a_stepped_sweep() {
 fn bands_tone_output_and_tape_history_change_the_audio_independently() {
     for rate in RATES {
         let mut c = controls(2);
-        let response = |controls: &Controls, hz| {
+        let response = |controls: &Controls, hz: f64| {
             let signal = render(rate, controls, 4096, |i| {
                 0.04 * (TAU * hz * i as f64 / f64::from(rate)).sin()
             });

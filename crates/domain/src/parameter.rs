@@ -34,6 +34,14 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    SaturatorCurve,
+    SaturatorOutput,
+    SaturatorBass,
+    SaturatorTreble,
+    SaturatorBand,
+    SaturatorCrossover,
+    SaturatorLowDrive,
+    SaturatorQuality,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,6 +114,16 @@ impl Param {
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
+            Self::SaturatorCurve => {
+                Spec::discrete("Curve", &["Tanh", "Soft", "Hard", "Tube", "Tape", "Fold"])
+            }
+            Self::SaturatorOutput => Spec::range("Output", "dB", -36., 12., 0., 1),
+            Self::SaturatorBass => Spec::range("Bass", "dB", -9., 9., 0., 1),
+            Self::SaturatorTreble => Spec::range("Treble", "dB", -9., 9., 0., 1),
+            Self::SaturatorBand => Spec::discrete("Band", &["Full", "Low", "High", "Split"]),
+            Self::SaturatorCrossover => Spec::range("Crossover", "Hz", 60., 4000., 300., 0),
+            Self::SaturatorLowDrive => Spec::range("Low drive", "dB", -24., 24., 0., 1),
+            Self::SaturatorQuality => Spec::discrete("Quality", &["Direct", "AA"]),
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
