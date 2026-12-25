@@ -72,7 +72,16 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
                 (Solo, 0.),
             ],
         ),
-        (NodeKind::Master, &[(Volume, 0.)]),
+        (
+            NodeKind::Master,
+            &[
+                (Volume, 0.),
+                (Limiter, 0.),
+                (LimiterDrive, 0.),
+                (LimiterCeiling, -1.),
+                (LimiterRelease, 125.),
+            ],
+        ),
         (
             NodeKind::Effect(diva_domain::Effect::Eq),
             &[
