@@ -11,7 +11,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
 | Instrument | One MIDI connection | Stereo audio | Render notes with a local patch |
-| Effect | Any number of audio connections | Stereo audio | Sum inputs, then run EQ, Reverb, Delay, Compressor or Saturator once |
+| Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
@@ -102,7 +102,9 @@ Input x ──┬──▶ Effect F ──┬────────▶ A = F(x
 
 To build three paths, feed B from the first Splitter to the second. The three leaves are A1, A2 and B2. At unity gain their sum is A1 + (A2 + B2) = A1 + B1 = x. Further stages follow the same rule. A single node with more outputs is deferred.
 
-The preview uses a short mono test signal and simplified effects. The native engine must align channels and account for processing latency before subtraction. An intentional echo stays part of the effect. See [latency compensation](audio-engine.md#keeping-parallel-paths-aligned) and [WAV tails](project.md#stereo-wav).
+The native preview runs a short test signal through the selected processor at 8 kHz.
+The engine aligns the dry signal before subtraction. An intentional echo stays part of the effect.
+See [latency compensation](audio-engine.md#keeping-parallel-paths-aligned) and [WAV tails](project.md#stereo-wav).
 
 ## Visual groups
 
@@ -250,7 +252,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
 
-The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
+The [effect registry](../crates/domain/src/effects.rs) lists fixed keys in `Effect::params`.
+[EQ bands](../crates/domain/src/graph.rs) declare repeated keys in `EqBand::PARAMS`.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
 EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate in parameter units before display rounding.
 The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
