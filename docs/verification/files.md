@@ -15,7 +15,7 @@ cargo clippy --locked -p diva-desktop --all-targets --no-deps -- -D warnings
 
 | Path | Observed behavior |
 | --- | --- |
-| Startup | A worker collects Night Drive's three banks. Rune wakes without input. A late result cannot overwrite another revision. |
+| Startup | The worker first [checks interrupted sessions](storage.md#crash-recovery). Otherwise it collects Night Drive's three banks. Rune wakes without input. A late result cannot overwrite another revision. |
 | File and Project menus | New, Open, Save, Save As, Rename Project, Dependencies, Export WAV and three starting points share one action table. |
 | Templates | Night Drive, First Light and Blank canvas use temporary storage. Saving asks for a parent and a new or empty child folder. |
 | History | Saving a revision leaves Undo and Redo intact. Editing during Save leaves the newer revision dirty. A failed operation preserves the working project. |

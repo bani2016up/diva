@@ -138,8 +138,8 @@ Changing a recording resets that placement's offset to zero and preserves its mu
 A left trim advances the offset by the removed time at the current tempo and meter. Dragging back restores material up to source time zero.
 The right edge changes only the window. Both edges leave the original file intact.
 Tempo or meter edits move the musical boundaries while playback keeps its natural pitch and speed.
-Stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
-There is no automatic stretch, repeat or wrap at file end. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
+With Loop off, stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
+With [Loop](workspace.md#loop-a-recording) on, the source cycles within its selected frames until the window ends. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
 
 For example, take a two-bar recording window at 124 BPM in 4/4. These positions count bars from zero.
 

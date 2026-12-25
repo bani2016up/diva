@@ -1242,3 +1242,50 @@ fn audio_player_clip_waveform_stays_within_the_file_when_frame_conversion_rounds
     let (mut rt, clip) = last_peak_clip(24_000, 7);
     assert!(clip_has_waveform_pixels(&mut rt, clip));
 }
+
+#[test]
+fn audio_loop_selects_a_region_in_native_frames_for_one_recording_and_survives_undo() {
+    let (mut rt, player) = draft();
+    let (a, b) = pair(&mut rt, player);
+    let first = draw(&mut rt, player, a, 0., 2.);
+    click(&mut rt, &format!("source-loop-{player}"));
+    click(&mut rt, &format!("loop-in-{player}"));
+    enter(&mut rt, "200");
+    click(&mut rt, &format!("loop-out-{player}"));
+    enter(&mut rt, "3000");
+    assert!(rt.find(&format!("loop-region-{player}")).is_some());
+    let before = rt.state.session.snapshot();
+    click(&mut rt, &format!("loop-out-{player}"));
+    enter(&mut rt, "199");
+    assert_eq!(rt.state.session.snapshot(), before);
+    draw(&mut rt, player, b, 3., 1.);
+    assert!(rt.find(&format!("loop-region-{player}")).is_none());
+    click(&mut rt, &format!("clip-{first}"));
+    assert!(rt.find(&format!("loop-region-{player}")).is_some());
+    click(&mut rt, &format!("source-loop-{player}"));
+    assert!(rt.find(&format!("loop-region-{player}")).is_none());
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert!(rt.find(&format!("loop-region-{player}")).is_some());
+}
+
+#[test]
+fn audio_loop_keeps_the_chosen_frames_when_the_project_moves() {
+    let (mut rt, player) = draft();
+    let (take, _) = pair(&mut rt, player);
+    let id = draw(&mut rt, player, take, 1., 2.);
+    click(&mut rt, &format!("source-loop-{player}"));
+    click(&mut rt, &format!("loop-out-{player}"));
+    enter(&mut rt, "301");
+    click(&mut rt, &format!("loop-seam-{player}"));
+    assert!(rt.find(&format!("clip-loop-{id}")).is_some());
+    let dir = tempdir().unwrap();
+    let mut files = rt.state.files.project.clone();
+    files
+        .save_as(rt.state.project(), dir.path(), "Portable")
+        .unwrap();
+    let moved = dir.path().join("Moved");
+    fs::rename(files.root().unwrap(), &moved).unwrap();
+    let (files, song) = diva_storage::ProjectFiles::open(&moved).unwrap();
+    assert!(files.check(&song).is_ready());
+    assert_eq!(song.node(player), rt.state.project().node(player));
+}
