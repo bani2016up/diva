@@ -29,7 +29,7 @@ fn quantize_previews_the_selected_chord_across_bars_from_the_original_each_time(
     let source = vec![
         Note::new(60, Time::new(3, 32), Time::new(5, 64), 74),
         Note::new(64, Time::new(3, 32), Time::new(1, 8), 108),
-        Note::new(68, Time::new(7, 16), Time::new(1, 8), 61),
+        Note::new(68, Time::new(43, 100), Time::new(1, 8), 61),
         Note::new(60, Time::new(65, 64), Time::new(1, 16), 94),
     ];
     let (mut rt, osc, pid) = keyboard(source.clone(), 2);
@@ -264,4 +264,47 @@ fn quantize_requires_a_selection_and_keeps_the_roll_visible_at_minimum_size() {
     rt.frame(0.);
     assert!(rt.find("note-preview").is_none());
     assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn quantize_keeps_a_preview_that_crosses_the_downbeat_in_view() {
+    let n = Note::new(60, Time::new(63, 64), Time::new(1, 128), 72);
+    let note = n.id;
+    let (mut rt, osc, _) = keyboard(vec![n], 2);
+    select_all(&mut rt, osc);
+    open(&mut rt, osc);
+    let visible = |rt: &Runtime<Workspace>, page| {
+        assert_eq!(rt.state.roll(osc).page, page);
+        assert!(rt.find(&format!("selected-{osc}-{note}")).is_some());
+    };
+    visible(&rt, 1);
+    click(&mut rt, "note-preview-original");
+    visible(&rt, 0);
+    click(&mut rt, "note-preview-result");
+    visible(&rt, 1);
+    click(&mut rt, "note-preview-cancel");
+    visible(&rt, 0);
+    open(&mut rt, osc);
+    click(&mut rt, "note-preview-apply");
+    visible(&rt, 1);
+}
+
+#[test]
+fn quantize_strength_keyboard_edit_respects_the_slider_and_preserves_timeline_snap() {
+    let n = Note::new(60, Time::new(1, 100), Time::new(1, 8), 90);
+    let (mut rt, osc, pid) = keyboard(vec![n], 1);
+    click(&mut rt, "snap");
+    click(&mut rt, "snap-2");
+    select_all(&mut rt, osc);
+    open(&mut rt, osc);
+    click(&mut rt, "quantize-strength");
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(notes(&rt, pid)[0].start, Time::new(51, 10_000));
+    key(&mut rt, Key::Home, Mods::NONE);
+    assert_eq!(notes(&rt, pid)[0].start, Time::new(1, 100));
+    key(&mut rt, Key::End, Mods::NONE);
+    assert_eq!(notes(&rt, pid)[0].start, Time::ZERO);
+    click(&mut rt, "note-preview-apply");
+    at(&mut rt, "ruler", (6.37 / 32., 0.7), (0., 0.), false);
+    assert_eq!(rt.state.playback_start(), Time::new(13, 2));
 }

@@ -76,6 +76,13 @@ fn quantize_preview_apply_independence_and_reopen_render_the_expected_attacks() 
     };
     open(&mut rt);
     click(&mut rt, "quantize-grid-12");
+    rt.update(|s, tx| {
+        s.open_output(tx);
+        assert!(!s.output.active_modal());
+        assert_eq!(close_request(s, tx), rune::CloseResponse::Defer);
+        assert_eq!(quit_request(s, tx), rune::QuitResponse::Defer);
+        assert!(!s.files.active_modal());
+    });
     let preview = render(rt.state.project(), &rt.state.files.project);
     let triplet = original[0] - 1600;
     assert_eq!(onsets(&preview), [triplet; 2]);
