@@ -3,6 +3,7 @@
 mod arrangement;
 mod automation;
 mod identities;
+mod notes;
 mod routing;
 
 use crate::{
@@ -42,6 +43,8 @@ pub enum Command {
     RenamePattern(Id, String),
     AddNote(Id, Note),
     EditNote(Id, Note),
+    EditNotes(Id, Vec<Note>),
+    DeleteNotes(Id, Vec<Id>),
     DeleteNote(Id, Id),
     AddPlacement(Placement),
     AddAudioPlacement(AudioPlacement),
@@ -165,6 +168,8 @@ impl Command {
                     .ok_or(Error::Missing("note", id))?;
                 *original = note;
             }
+            Self::EditNotes(pattern, notes) => p.pattern_mut(pattern)?.edit_notes(notes)?,
+            Self::DeleteNotes(pattern, ids) => p.pattern_mut(pattern)?.delete_notes(ids)?,
             Self::DeleteNote(pattern, id) => {
                 let notes = &mut p.pattern_mut(pattern)?.notes;
                 let index = notes
