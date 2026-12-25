@@ -77,8 +77,10 @@ fn grooves_export_the_previewed_drum_attacks_across_shared_placements_and_reopen
         assert_eq!(session.project(), &reopened);
         let actual = wav(&files, &reopened, "reopened.wav");
         assert!(actual == audible);
-        let attacks: Vec<_> = actual
-            .chunks_exact(8)
+        let (frames, trailing) = actual.as_chunks::<8>();
+        assert!(trailing.is_empty());
+        let attacks: Vec<_> = frames
+            .iter()
             .enumerate()
             .filter_map(|(i, frame)| {
                 let left = f32::from_le_bytes(frame[..4].try_into().unwrap());
