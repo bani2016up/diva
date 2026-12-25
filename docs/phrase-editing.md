@@ -27,6 +27,7 @@ Choose **Make independent** before editing a single placement.
 | Drag from empty space in Select | Select the visible notes the rectangle touches, including sustained notes. |
 | Shift-click or Shift-drag | Toggle a note or add a rectangle. Both gestures also enter Select from Draw. |
 | ⌘A | Select the entire pattern. Page, octave and grid changes keep the selection. |
+| [Notes → Quantize…](quantize.md) | Preview selected starts, ends or both on a straight or triplet grid. |
 | Click an empty cell in Select | Clear the selection and place the paste cursor at that column. |
 | ← or → | Move by a grid step. Drag a right edge or use Shift+← or Shift+→ to resize instead. |
 | ⌥ with a horizontal arrow, or ⌘ held when starting a drag | Move or resize by sixteenths of the current grid step. |
