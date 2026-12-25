@@ -246,3 +246,76 @@ fn modulation_survives_save_as_and_writes_the_live_mix_to_float_wav() {
         assert_eq!(exported, output, "block size {block}");
     }
 }
+
+#[test]
+fn envelope_follower_survives_save_reopen_and_writes_the_ducked_tone_to_float_wav() {
+    let dir = tempdir().unwrap();
+    let mut files = ProjectFiles::scratch();
+    let signal = take(&mut files, 8192);
+    let trigger = take(&mut files, 16384);
+    let mut project = Project::new("Ducking");
+    project.bpm = 120.;
+    let mut tone = Node::new(NodeKind::AudioPlayer, "Tone", 0., 0.);
+    let mut kick = Node::new(NodeKind::AudioPlayer, "Kick", 0., 0.);
+    let mut follower = Node::new(NodeKind::EnvelopeFollower, "Envelope Follower", 0., 0.);
+    tone.recordings.push(signal.id);
+    kick.recordings.push(trigger.id);
+    follower.sync.remove(&Param::FollowerAttack);
+    follower.controls.insert(Param::FollowerAttack, 0.);
+    let end = Time::new(1, 25);
+    let pan = Target::Node(tone.id, Param::Pan);
+    project.connections.extend([
+        Connection::new(&tone, Port::Out, project.master(), 0),
+        Connection::new(&kick, Port::Out, &follower, 0),
+        Connection::modulation(&follower, &tone, pan, -0.5),
+    ]);
+    project.audio_placements.extend([
+        AudioPlacement::new(tone.id, signal.id, Time::ZERO, end),
+        AudioPlacement::new(kick.id, trigger.id, Time::new(1, 100), Time::new(1, 100)),
+    ]);
+    project.nodes.extend([tone, kick, follower]);
+    project.assets.extend([signal, trigger]);
+    files.save_as(&project, dir.path(), "Ducking").unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened, project);
+    let target = dir.path().join("Ducking.wav");
+    let paths = files.check(&reopened).render_paths();
+    for rate in [44_100, 48_000] {
+        let options = ExportOptions {
+            start: Time::ZERO,
+            end,
+            rate,
+            format: WaveFormat::Float32,
+            ..ExportOptions::defaults(&reopened, &[])
+        };
+        let report = files
+            .export(
+                &reopened,
+                &target,
+                &options,
+                ExportConsent {
+                    replace: true,
+                    ..Default::default()
+                },
+                |_| true,
+            )
+            .unwrap();
+        let mut exported = Vec::new();
+        diva_engine::decode_recording(&target, |frames| exported.extend_from_slice(frames))
+            .unwrap();
+        assert_eq!(exported[0], [0.25, 0.25]);
+        let kick_at = rate as usize / 50;
+        assert_eq!(exported[kick_at][0], 0.25);
+        assert!(exported[kick_at][1] > 0.1 && exported[kick_at][1] < 0.2);
+        for size in [1, 61, 511] {
+            let mut live =
+                diva_engine::Live::prepare(&reopened, &paths, &Default::default(), rate).unwrap();
+            live.play();
+            let mut output = vec![[0.; 2]; report.frames as usize];
+            for block in output.chunks_mut(size) {
+                live.read(block).unwrap();
+            }
+            assert_eq!(exported, output);
+        }
+    }
+}

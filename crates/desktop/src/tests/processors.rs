@@ -471,3 +471,52 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
         assert_eq!(checked(&rt), ["division-1-4"]);
     }
 }
+
+#[test]
+fn envelope_follower_exposes_audio_and_modulation_ports_and_native_timing_controls() {
+    let (mut rt, id) = processor(NodeKind::EnvelopeFollower);
+    let node = rt.state.project().node(id).unwrap();
+    assert_eq!(
+        rt.state
+            .files
+            .registry
+            .get("add-envelope-follower")
+            .unwrap()
+            .signal(),
+        "Audio → Modulation"
+    );
+    let a11y = rt.a11y_json();
+    for label in [
+        "Audio input",
+        "Modulation output",
+        "Live envelope trace",
+        "Sensitivity",
+        "Attack",
+        "Release",
+        "Output range",
+    ] {
+        assert!(a11y.contains(label), "missing {label}");
+    }
+    let attack = Target::Node(id, Param::FollowerAttack);
+    let existing = node.sync[&Param::FollowerAttack];
+    click(&mut rt, &format!("node-timing-{id}-FollowerAttack"));
+    click(&mut rt, "division-3-64");
+    assert_eq!(
+        rt.state
+            .project()
+            .division(attack, Time::ZERO)
+            .unwrap()
+            .parts(),
+        (3, 64)
+    );
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().division(attack, Time::ZERO),
+        Some(existing)
+    );
+    let range = Target::Node(id, Param::FollowerPolarity);
+    click(&mut rt, &format!("node-{id}-FollowerPolarity"));
+    assert_eq!(rt.state.value(range), 1.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.value(range), 0.);
+}
