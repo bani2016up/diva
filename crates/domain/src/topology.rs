@@ -23,7 +23,7 @@ impl Project {
             if from.id == to.id {
                 return Err(invalid("Choose a different node to avoid a self-link."));
             }
-            let Some(output) = from.kind.output(cable.port) else {
+            let Some(output) = from.output(cable.port) else {
                 return Err(invalid("Start at a valid MIDI or audio output."));
             };
             if to.kind.input() != Some(output) {
@@ -115,11 +115,13 @@ impl Project {
             return true;
         }
         let on = |owner, key| self.value(Target::Node(owner, key), time) == Some(1.);
-        !on(id, Param::Mute)
+        !node.disabled
+            && !on(id, Param::Mute)
             && (on(id, Param::Solo)
                 || !self.nodes.iter().any(|other| {
                     (other.kind == node.kind
                         || (node.kind.is_audio_source() && other.kind.is_audio_source()))
+                        && !other.disabled
                         && on(other.id, Param::Solo)
                 }))
     }
@@ -169,7 +171,7 @@ impl Project {
 
     pub fn connection_color(&self, id: Id) -> Option<u8> {
         let cable = self.connection(id)?;
-        match self.node(cable.from)?.kind.output(cable.port)? {
+        match self.node(cable.from)?.output(cable.port)? {
             Signal::Midi => self.branch_color(cable.to),
             Signal::Audio => self.branch_color(cable.from),
         }
@@ -177,10 +179,15 @@ impl Project {
 }
 
 fn port_error(from: &Node, to: &Node, cable: &Connection, reason: &'static str) -> Error {
+    let output = match cable.port {
+        Port::VstBus(_) => from
+            .vst_bus(cable.port)
+            .map_or_else(|| "Missing output".to_owned(), crate::VstBus::label),
+        port => format!("{port:?}"),
+    };
     Error::Routing(format!(
-        "{} {:?} → {} input {}. {reason}",
+        "{} {output} → {} input {}. {reason}",
         from.name,
-        cable.port,
         to.name,
         u16::from(cable.input) + 1
     ))
