@@ -80,9 +80,14 @@ impl SplitPreviewSettings {
                 .value(Target::Node(splitter, param), time)
                 .ok_or_else(invalid)
         };
-        let kind = *Effect::ALL
-            .get(value(Param::Effect)? as usize)
-            .ok_or_else(invalid)?;
+        let selected = control_value_at(
+            project,
+            Target::Node(splitter, Param::Effect),
+            time,
+            playback_rate,
+        )
+        .ok_or_else(invalid)?;
+        let kind = Effect::from_value(selected).ok_or_else(invalid)?;
         let mut controls = Controls::new();
         for &key in kind.params() {
             let target = Target::Node(splitter, key);
@@ -158,7 +163,8 @@ impl SplitPreviewSettings {
         } else {
             12_000
         };
-        let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len());
+        let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len(), &[self.kind]);
+        let mut reference_delay = super::DelayLine::<f32>::new(fx.latency());
         let [gain_a, gain_b] = self.gains.map(|gain| gain as f32);
         let mut plot = SplitPreview {
             input: Vec::with_capacity(frames),
@@ -179,6 +185,7 @@ impl SplitPreviewSettings {
                 + 0.09 * (phase * 15.).sin();
             let input = 0.45 * wave * (seconds / 0.008).min(1.) * (-seconds / 0.16).exp();
             let (a, b) = fx.process([input; 2], self.kind, self, self.bypass);
+            let input = reference_delay.delay(input, fx.latency());
             // Keep the double-precision reference, but plot the renderer's two
             // f32 sends. Recomputing B in f64 can hide cancellation in the pair.
             let remainder = f64::from(input) - f64::from(a[0]);

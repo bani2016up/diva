@@ -38,7 +38,14 @@ fn mono_pan_and_stereo_balance_keep_unity_headroom() {
 
 #[test]
 fn wet_delay_and_signed_remainder_cancel_at_unity_with_reset_on_switch() {
-    let mut split = Splitter::new(RATE, 0);
+    let project = Project::new("Time");
+    let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let ordinary = Splitter::for_node(&project, &node, RATE);
+    assert!(!ordinary.prepared(Effect::Delay) && !ordinary.prepared(Effect::Reverb));
+    node.controls
+        .insert(Param::Effect, Effect::Delay.selector().unwrap() as f64);
+    let mut split = Splitter::for_node(&project, &node, RATE);
+    assert!(split.prepared(Effect::Delay));
     let delay = Controls::from([(Param::Time, 40.), (Param::Feedback, 50.)]);
     for i in 0..6000 {
         let x = impulse(i);
@@ -70,15 +77,23 @@ fn wet_delay_and_signed_remainder_cancel_at_unity_with_reset_on_switch() {
 
 #[test]
 fn each_splitter_preset_and_a_two_stage_chain_recover_the_input() {
-    let mut s1 = Splitter::new(RATE, 0);
-    let mut s2 = Splitter::new(RATE, 0);
+    let project = Project::new("Cascade");
+    let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    node.controls
+        .insert(Param::Effect, Effect::Saturator.selector().unwrap() as f64);
+    let mut s2 = Splitter::for_node(&project, &node, RATE);
     let saturation = Controls::from([(Param::Drive, 9.), (Param::SaturatorMix, 88.)]);
-    for kind in Effect::ALL {
+    for kind in Effect::SPLITTER {
+        node.controls
+            .insert(Param::Effect, kind.selector().unwrap() as f64);
+        let mut s1 = Splitter::for_node(&project, &node, RATE);
+        let mut delay = DelayLine::new(s1.latency());
         let parameters = Node::new(NodeKind::Effect(kind), "Effect", 0., 0.).controls;
         for i in 0..32_000 {
             let x = [(i as f32 * 0.05).cos(), -(i as f32 * 0.017).sin()];
             let (a, b) = s1.process(x, kind, &parameters, false);
             let (c, d) = s2.process(b, Effect::Saturator, &saturation, false);
+            let x = delay.delay(x, s1.latency());
             for channel in 0..2 {
                 let recovered = a[channel] + (c[channel] + d[channel]);
                 assert!((recovered - x[channel]).abs() < 5e-7, "{kind:?} {i}");

@@ -218,7 +218,7 @@ impl Plan {
                         Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
                     }
                     NodeKind::Splitter => {
-                        Stage::Splitter(Box::new(Splitter::new(rate, node.bands.len())))
+                        Stage::Splitter(Box::new(Splitter::for_node(project, node, rate)))
                     }
                     NodeKind::Blender => Stage::Blender,
                     NodeKind::Master => Stage::Master,
@@ -318,6 +318,14 @@ impl Plan {
         if self.score.topology != next.topology || self.score.rate != next.rate {
             return Err(Fault::Topology);
         }
+        for (index, changes) in &mut next.split_updates {
+            let Stage::Splitter(split) = &mut self.states[*index].stage else {
+                return Err(Fault::Topology);
+            };
+            split.update(changes);
+        }
+        // After the score swap, the retired score owns all displaced units.
+        std::mem::swap(&mut self.score.split_updates, &mut next.split_updates);
         // An idle plan has no active notes or gains to transition from.
         let Some(mut window) = target else {
             std::mem::swap(&mut self.score, next);
@@ -447,7 +455,7 @@ impl Processing {
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
                     let values = controls.effect_values(window, i);
-                    let kind = Effect::ALL[values.value(Param::Effect) as usize];
+                    let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
