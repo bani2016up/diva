@@ -1353,3 +1353,34 @@ fn automation_write_stopped_edit_stays_manual_and_a_seek_cancels_the_entire_drag
     rt.frame(0.);
     assert_eq!(rt.state.project(), &before);
 }
+
+#[test]
+fn automation_write_monitors_a_held_dial_but_a_click_without_a_drag_leaves_no_take() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::Compound(vec![
+            Command::SetTempo(120.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ZERO, 0.),
+            Command::SetPoint(target, Time::ONE, 100.),
+        ]));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let revision = rt.state.session.revision();
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 24000);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    touch_clock(&mut rt, 48000);
+    assert_eq!(rt.state.value(target), 25.);
+    assert_eq!(rt.state.session.project(), &before);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.value(target), 50.);
+    assert_eq!(rt.state.project(), &before);
+    assert_eq!(rt.state.session.revision(), revision);
+    assert!(rt.state.preview.is_none());
+}
