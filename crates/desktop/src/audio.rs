@@ -18,8 +18,13 @@ use std::sync::{Arc, Mutex};
 
 const QUEUE_FULL: &str = "Playback paused. The audio control queue was full.";
 
+pub(crate) struct Resources {
+    paths: PatchPaths,
+    instruments: diva_vst3::Instruments,
+}
+
 pub(crate) enum Request {
-    Update(Arc<Project>, PatchPaths),
+    Update(Arc<Project>, Resources),
     Clear,
     Play,
     PlayFrom(Time),
@@ -227,7 +232,10 @@ impl Workspace {
         let needs_position = std::mem::take(&mut bridge.detached);
         self.send_audio(Request::Update(
             self.active_snapshot(),
-            self.files.dependencies.render_paths(),
+            Resources {
+                paths: self.files.dependencies.render_paths(),
+                instruments: self.files.dependencies.instruments.clone(),
+            },
         ));
         if needs_position {
             self.send_audio(Request::Seek(self.transport.cursor))

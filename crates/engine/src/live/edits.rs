@@ -36,11 +36,12 @@ impl Edit {
             || old.assets != new.assets
             || old.requirements != new.requirements
             || !Topology::same(old, new, rate)
-            || old
-                .nodes
-                .iter()
-                .zip(&new.nodes)
-                .any(|(a, b)| a.patch != b.patch || a.recordings != b.recordings)
+            || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
+                a.patch != b.patch
+                    || a.recordings != b.recordings
+                    || a.disabled != b.disabled
+                    || a.vst_instrument != b.vst_instrument
+            })
         {
             return Self::Plan;
         }
@@ -51,6 +52,11 @@ impl Edit {
             || old.metronome != new.metronome
             || old.placements != new.placements
             || old.audio_placements != new.audio_placements
+            || old
+                .nodes
+                .iter()
+                .zip(&new.nodes)
+                .any(|(a, b)| a.audio_loops != b.audio_loops)
             || old.patterns.len() != new.patterns.len()
             || old
                 .patterns
@@ -75,7 +81,13 @@ impl Edit {
             }
         }
         for (a, b) in old.nodes.iter().zip(&new.nodes) {
+            // Output identity and pitch membership matter, row order and labels do not.
+            let (left, right) = (&a.midi_split, &b.midi_split);
             if a.sync != b.sync
+                || left.enabled != right.enabled
+                || (left.enabled
+                    && left != right
+                    && (0..=127).any(|pitch| left.route(pitch) != right.route(pitch)))
                 || !a
                     .bands
                     .iter()

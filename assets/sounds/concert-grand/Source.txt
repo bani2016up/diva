@@ -1,0 +1,11 @@
+Concert Grand
+Recordings from the Versilian Community Sample Library by Versilian Studios.
+https://github.com/sgossner/VCSL/tree/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B
+https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/LICENSE
+CC0 1.0 Universal. See ../CC0.txt.
+
+Diva uses selected NoSus and NoSusRel close microphone recordings, layers 2–4.
+The original stereo 44.1 kHz PCM was converted to 16-bit FLAC with dither.
+Both channels on root 102, layer 2, have inverted polarity to reduce
+cancellation during velocity transitions. Long tails fade before the end. The SFZ map, level trim, treble tuning,
+release behavior and velocity transitions are new. No external preset is needed.

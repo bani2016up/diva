@@ -102,6 +102,7 @@ impl Recordings {
         range: Option<(Time, Time)>,
     ) -> Result<Vec<Region>, EngineError> {
         let mut regions = Vec::new();
+        let node = project.node(player).expect("scheduled Audio Player");
         for clip in project
             .audio_placements
             .iter()
@@ -120,7 +121,21 @@ impl Recordings {
                 .0
                 .get(&clip.recording)
                 .ok_or_else(|| EngineError::Dependency(format!("Recording {}", clip.recording)))?;
+            let cycle = node
+                .audio_loops
+                .get(&clip.recording)
+                .filter(|r| r.enabled)
+                .copied();
+            if let Some(region) = cycle
+                && region.end > source.samples.len() as u64
+            {
+                return Err(EngineError::Dependency(format!(
+                    "The loop in {} exceeds the recording. Shorten it or disable Loop.",
+                    node.name
+                )));
+            }
             regions.push(Region {
+                cycle,
                 start,
                 end,
                 offset: u128::from(clip.offset_nanos) * u128::from(source.rate) * u128::from(rate),
@@ -141,6 +156,7 @@ pub(super) struct Region {
     offset: u128,
     step: u64,
     denominator: u64,
+    cycle: Option<diva_domain::AudioLoop>,
     source: Arc<Recording>,
 }
 
@@ -163,16 +179,57 @@ pub(super) fn render(regions: &[Region], window: Window, out: &mut [Frame]) {
         // interpolation needs floating point. No rounding at file end or seek.
         let position = clip.offset + u128::from(first - clip.start) * u128::from(clip.step);
         let denominator = u128::from(clip.denominator);
-        if position >= samples.len() as u128 * denominator {
-            continue;
-        }
+        // Offset is elapsed time inside the chosen source window. It remains
+        // meaningful after a left trim longer than one revolution.
+        let (samples, fade, position) = if let Some(cycle) = clip.cycle {
+            let samples = &samples[cycle.start as usize..cycle.end as usize];
+            let fade = if cycle.smooth {
+                (clip.source.rate as usize / 500).min((samples.len() - 1) / 2)
+            } else {
+                0
+            };
+            (
+                samples,
+                fade,
+                position % (samples.len() as u128 * denominator),
+            )
+        } else {
+            if position >= samples.len() as u128 * denominator {
+                continue;
+            }
+            (samples.as_slice(), 0, position)
+        };
         let mut index = (position / denominator) as usize;
         let mut phase = (position % denominator) as u64;
+        // Optional short, linear fades reach zero at each joined edge.
+        // Leave the original attacks and the exact loop period intact in Exact.
+        let sample = |i: usize| {
+            let value = samples[i];
+            if fade == 0 {
+                return value;
+            }
+            let edge = i.min(samples.len() - 1 - i);
+            if edge >= fade {
+                value
+            } else {
+                value.map(|v| v * edge as f32 / fade as f32)
+            }
+        };
         for dest in span {
-            let Some(&a) = samples.get(index) else {
-                break;
+            if index >= samples.len() {
+                if clip.cycle.is_none() {
+                    break;
+                }
+                index %= samples.len();
+            }
+            let a = sample(index);
+            let b = if index + 1 < samples.len() {
+                sample(index + 1)
+            } else if clip.cycle.is_some() {
+                sample(0)
+            } else {
+                a
             };
-            let b = samples.get(index + 1).copied().unwrap_or(a);
             let f = phase as f32 / clip.denominator as f32;
             *dest = std::array::from_fn(|ch| a[ch] * (1. - f) + b[ch] * f);
             phase += clip.step;

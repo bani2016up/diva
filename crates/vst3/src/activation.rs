@@ -1,5 +1,5 @@
 use crate::{
-    Bus, Class, Direction, Fault, Installed, Media, Setup, Tail,
+    Bus, Class, Direction, Fault, Installed, Media, Role, Setup, Tail,
     module::{Component, Module, check},
     state::Decoded,
 };
@@ -144,6 +144,12 @@ impl Active {
             "setupProcessing",
         )?;
         let latency = unsafe { plugin.audio.getLatencySamples() };
+        // One aligned stereo signal at the limit needs 8 MiB of delay storage.
+        if setup.role == Role::Instrument && latency > 1_048_576 {
+            return Err(format!(
+                "Unsupported VST3 Instrument latency of {latency} frames. Maximum 1,048,576 frames."
+            ));
+        }
         let samples = unsafe { plugin.audio.getTailSamples() };
         let tail = if samples == kInfiniteTail {
             Tail::Infinite

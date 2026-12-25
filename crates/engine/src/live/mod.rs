@@ -56,10 +56,31 @@ pub struct AudioStatus {
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
     pub equalizer: Option<crate::EqReading>,
+    /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,
     pub xruns: u64,
+}
+
+/// Exercise the live callback and its published meters without an audio device.
+#[cfg(feature = "vst3-test")]
+impl AudioStatus {
+    #[doc(hidden)]
+    pub fn render_fixture(
+        project: &diva_domain::Project,
+        instruments: &diva_vst3::Instruments,
+        rate: u32,
+        samples: &mut [[f32; 2]],
+    ) -> Result<Self, crate::EngineError> {
+        let (mut control, mut callback) = Controller::channel(rate)?;
+        control.update_with_instruments(project, &crate::PatchPaths::new(), instruments)?;
+        control.action(Action::Play);
+        callback.render(samples);
+        let mut status = Self::default();
+        control.poll(&mut status);
+        Ok(status)
+    }
 }
 
 #[derive(Copy, Clone)]
@@ -112,6 +133,7 @@ impl Progress {
                 Some(Fault::Overflow) => 1,
                 Some(Fault::NonFinite) => 2,
                 Some(Fault::Topology) => 3,
+                Some(Fault::Vst) => 4,
             },
             Relaxed,
         );
@@ -122,6 +144,7 @@ impl Progress {
             1 => Some(Fault::Overflow),
             2 => Some(Fault::NonFinite),
             3 => Some(Fault::Topology),
+            4 => Some(Fault::Vst),
             _ => None,
         }
     }

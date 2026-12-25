@@ -14,7 +14,9 @@ mod render;
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
-pub use render::{EffectListen, Fault, Offline, PatchPaths, control_value_at, validate_schedule};
+pub use render::{
+    EffectListen, Fault, Offline, PatchPaths, Player as Live, control_value_at, validate_schedule,
+};
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
     decode_verified_recording, inspect_patch, inspect_recording,
@@ -30,6 +32,12 @@ pub enum EngineError {
     Device(String),
     #[error("Missing or unsupported dependency: {0}")]
     Dependency(String),
+    #[error("Cannot prepare {name}. {reason}")]
+    VstInstrument {
+        id: diva_domain::Id,
+        name: String,
+        reason: String,
+    },
     #[error(transparent)]
     Render(#[from] Fault),
     #[error("The Splitter preview contains nonfinite samples")]

@@ -9,7 +9,7 @@ use crate::{
     transport::{decimal, positive_bars},
     ui::*,
 };
-use diva_domain::{AudioPlacement, Command, Node, Param, Target};
+use diva_domain::{AudioLoop, AudioPlacement, Command, Id, Node, Param, Target};
 use diva_engine::RecordingInfo;
 use rune::{El, Tx, col, el};
 use std::time::Duration;
@@ -110,14 +110,110 @@ impl Workspace {
                     .absolute(8., 156.),
             );
         }
+        if let Some((take, info)) = info {
+            let cycle = node
+                .audio_loops
+                .get(&take)
+                .copied()
+                .unwrap_or(AudioLoop::whole(info.frames));
+            body = body.child(
+                Self::source_loop_controls(id, take, cycle, info.frames, width).absolute(8., 190.),
+            );
+        }
         let half = (width - 12.) / 2.;
         body.child(
             self.compact_range(Target::Node(id, Param::Volume), half)
-                .absolute(8., 195.),
+                .absolute(8., 229.),
         )
         .child(
             self.compact_range(Target::Node(id, Param::Pan), half)
-                .absolute(20. + half, 195.),
+                .absolute(20. + half, 229.),
+        )
+    }
+
+    fn source_loop_controls(player: Id, take: Id, cycle: AudioLoop, frames: u64, width: f32) -> El {
+        let active = cycle.enabled;
+        let mut row = el()
+            .key(format!("source-loop-controls-{player}"))
+            .size(width, 28.)
+            .child(
+                button(
+                    format!("source-loop-{player}"),
+                    "Repeat the selected recording region across this row",
+                )
+                .size(56., 28.)
+                .fill(rgb(if active { ACTIVE } else { RAISED }))
+                .child(label("Loop").color(rgb(if active { ACCENT } else { TEXT })))
+                .on_press(move |s: &mut Workspace, _: &mut Tx| {
+                    let mut next = cycle;
+                    next.enabled = !active;
+                    if next.end > frames {
+                        next = AudioLoop {
+                            enabled: !active,
+                            ..AudioLoop::whole(frames)
+                        };
+                    }
+                    s.apply(Command::SetAudioLoop(player, take, next));
+                }),
+            );
+        let field = (width - 56. - 78. - 3. * 6.) / 2.;
+        for (start, name, value, x) in [
+            (true, "In", cycle.start, 62.),
+            (false, "Out", cycle.end, 68. + field),
+        ] {
+            let key = if start { "in" } else { "out" };
+            let prompt = if start {
+                "Loop start frame (included)"
+            } else {
+                "Loop end frame (excluded)"
+            };
+            row = row.child(
+                button(
+                    format!("loop-{key}-{player}"),
+                    format!("{prompt} · {value} of {frames}"),
+                )
+                .absolute(x, 0.)
+                .size(field, 28.)
+                .fill(rgb(RAISED))
+                .child(label(format!("{name} {value}")).w(field - 12.))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    s.edit_placement_field(prompt, value.to_string(), tx, move |s, input| {
+                        if let Ok(frame) = input.trim().parse::<u64>() {
+                            let mut next = cycle;
+                            if start {
+                                next.start = frame;
+                            } else {
+                                next.end = frame;
+                            }
+                            if next.start < next.end && next.end <= frames {
+                                s.apply(Command::SetAudioLoop(player, take, next));
+                                return;
+                            }
+                        }
+                        s.notice = Some(format!("Use whole frames. Keep 0 ≤ In < Out ≤ {frames}."));
+                    });
+                }),
+            );
+        }
+        row.child(
+            button(
+                format!("loop-seam-{player}"),
+                "Exact keeps transients. Smooth fades both edges by up to 2 ms.",
+            )
+            .absolute(width - 78., 0.)
+            .size(78., 28.)
+            .fill(rgb(RAISED))
+            .child(label(if cycle.smooth { "Smooth" } else { "Exact" }))
+            .on_press(move |s: &mut Workspace, _: &mut Tx| {
+                s.apply(Command::SetAudioLoop(
+                    player,
+                    take,
+                    AudioLoop {
+                        smooth: !cycle.smooth,
+                        ..cycle
+                    },
+                ));
+            }),
         )
     }
 

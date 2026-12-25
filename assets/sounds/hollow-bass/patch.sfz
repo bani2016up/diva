@@ -1,0 +1,214 @@
+// Diva Hollow Bass
+<global>
+amp_veltrack=88
+xf_velcurve=gain
+loop_mode=no_loop
+polyphony=24
+
+<group>
+seq_length=2 seq_position=1
+hivel=93 xfout_lovel=66 xfout_hivel=93
+<region>
+lokey=23 hikey=24 pitch_keycenter=23 volume=3.42 tune=0
+sample=samples/key-023-1-1.flac
+<region>
+lokey=25 hikey=26 pitch_keycenter=25 volume=3.70 tune=-2
+sample=samples/key-025-1-1.flac
+<region>
+lokey=27 hikey=29 pitch_keycenter=28 volume=3.87 tune=-3
+sample=samples/key-028-1-1.flac
+<region>
+lokey=30 hikey=31 pitch_keycenter=30 volume=3.43 tune=1
+sample=samples/key-030-1-1.flac
+<region>
+lokey=32 hikey=34 pitch_keycenter=33 volume=2.90 tune=4
+sample=samples/key-033-1-1.flac
+<region>
+lokey=35 hikey=37 pitch_keycenter=36 volume=3.10 tune=2
+sample=samples/key-036-1-1.flac
+<region>
+lokey=38 hikey=40 pitch_keycenter=39 volume=5.78 tune=2
+sample=samples/key-039-1-1.flac
+<region>
+lokey=41 hikey=43 pitch_keycenter=42 volume=3.87 tune=6
+sample=samples/key-042-1-1.flac
+<region>
+lokey=44 hikey=46 pitch_keycenter=45 volume=6.05 tune=3
+sample=samples/key-045-1-1.flac
+<region>
+lokey=47 hikey=48 pitch_keycenter=47 volume=4.77 tune=4
+sample=samples/key-047-1-1.flac
+<region>
+lokey=49 hikey=50 pitch_keycenter=49 volume=6.29 tune=5
+sample=samples/key-049-1-1.flac
+<region>
+lokey=51 hikey=53 pitch_keycenter=52 volume=7.00 tune=7
+sample=samples/key-052-1-1.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=6.56 tune=8
+sample=samples/key-055-1-1.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=58 volume=6.22 tune=12
+sample=samples/key-058-1-1.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=6.47 tune=15
+sample=samples/key-061-1-1.flac
+<region>
+lokey=63 hikey=64 pitch_keycenter=64 volume=5.52 tune=16
+sample=samples/key-064-1-1.flac
+
+<group>
+seq_length=2 seq_position=2
+hivel=93 xfout_lovel=66 xfout_hivel=93
+<region>
+lokey=23 hikey=24 pitch_keycenter=23 volume=3.46 tune=-2
+sample=samples/key-023-1-2.flac
+<region>
+lokey=25 hikey=26 pitch_keycenter=25 volume=3.53 tune=0
+sample=samples/key-025-1-2.flac
+<region>
+lokey=27 hikey=29 pitch_keycenter=28 volume=4.03 tune=-1
+sample=samples/key-028-1-2.flac
+<region>
+lokey=30 hikey=31 pitch_keycenter=30 volume=3.77 tune=1
+sample=samples/key-030-1-2.flac
+<region>
+lokey=32 hikey=34 pitch_keycenter=33 volume=2.40 tune=4
+sample=samples/key-033-1-2.flac
+<region>
+lokey=35 hikey=37 pitch_keycenter=36 volume=3.22 tune=3
+sample=samples/key-036-1-2.flac
+<region>
+lokey=38 hikey=40 pitch_keycenter=39 volume=5.97 tune=2
+sample=samples/key-039-1-2.flac
+<region>
+lokey=41 hikey=43 pitch_keycenter=42 volume=4.03 tune=5
+sample=samples/key-042-1-2.flac
+<region>
+lokey=44 hikey=46 pitch_keycenter=45 volume=5.46 tune=3
+sample=samples/key-045-1-2.flac
+<region>
+lokey=47 hikey=48 pitch_keycenter=47 volume=5.37 tune=4
+sample=samples/key-047-1-2.flac
+<region>
+lokey=49 hikey=50 pitch_keycenter=49 volume=6.04 tune=6
+sample=samples/key-049-1-2.flac
+<region>
+lokey=51 hikey=53 pitch_keycenter=52 volume=6.81 tune=7
+sample=samples/key-052-1-2.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=5.81 tune=9
+sample=samples/key-055-1-2.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=58 volume=6.03 tune=13
+sample=samples/key-058-1-2.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=6.44 tune=15
+sample=samples/key-061-1-2.flac
+<region>
+lokey=63 hikey=64 pitch_keycenter=64 volume=7.00 tune=16
+sample=samples/key-064-1-2.flac
+
+<group>
+seq_length=2 seq_position=1
+lovel=66 xfin_lovel=66 xfin_hivel=93
+<region>
+lokey=23 hikey=24 pitch_keycenter=23 volume=-2.68 tune=-5
+sample=samples/key-023-2-1.flac
+<region>
+lokey=25 hikey=26 pitch_keycenter=25 volume=-2.63 tune=-4
+sample=samples/key-025-2-1.flac
+<region>
+lokey=27 hikey=29 pitch_keycenter=28 volume=-0.51 tune=-14
+sample=samples/key-028-2-1.flac
+<region>
+lokey=30 hikey=31 pitch_keycenter=30 volume=0.62 tune=-8
+sample=samples/key-030-2-1.flac
+<region>
+lokey=32 hikey=34 pitch_keycenter=33 volume=1.23 tune=0
+sample=samples/key-033-2-1.flac
+<region>
+lokey=35 hikey=37 pitch_keycenter=36 volume=2.04 tune=1
+sample=samples/key-036-2-1.flac
+<region>
+lokey=38 hikey=40 pitch_keycenter=39 volume=2.20 tune=1
+sample=samples/key-039-2-1.flac
+<region>
+lokey=41 hikey=43 pitch_keycenter=42 volume=3.25 tune=4
+sample=samples/key-042-2-1.flac
+<region>
+lokey=44 hikey=46 pitch_keycenter=45 volume=2.96 tune=1
+sample=samples/key-045-2-1.flac
+<region>
+lokey=47 hikey=48 pitch_keycenter=47 volume=3.02 tune=3
+sample=samples/key-047-2-1.flac
+<region>
+lokey=49 hikey=50 pitch_keycenter=49 volume=1.83 tune=3
+sample=samples/key-049-2-1.flac
+<region>
+lokey=51 hikey=53 pitch_keycenter=52 volume=4.05 tune=7
+sample=samples/key-052-2-1.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=1.72 tune=7
+sample=samples/key-055-2-1.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=58 volume=0.37 tune=12
+sample=samples/key-058-2-1.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=-3.01 tune=15
+sample=samples/key-061-2-1.flac
+<region>
+lokey=63 hikey=64 pitch_keycenter=64 volume=-3.36 tune=18
+sample=samples/key-064-2-1.flac
+
+<group>
+seq_length=2 seq_position=2
+lovel=66 xfin_lovel=66 xfin_hivel=93
+<region>
+lokey=23 hikey=24 pitch_keycenter=23 volume=-2.79 tune=-3
+sample=samples/key-023-2-2.flac
+<region>
+lokey=25 hikey=26 pitch_keycenter=25 volume=-2.31 tune=-3
+sample=samples/key-025-2-2.flac
+<region>
+lokey=27 hikey=29 pitch_keycenter=28 volume=-0.70 tune=-10
+sample=samples/key-028-2-2.flac
+<region>
+lokey=30 hikey=31 pitch_keycenter=30 volume=0.17 tune=-9
+sample=samples/key-030-2-2.flac
+<region>
+lokey=32 hikey=34 pitch_keycenter=33 volume=1.21 tune=1
+sample=samples/key-033-2-2.flac
+<region>
+lokey=35 hikey=37 pitch_keycenter=36 volume=1.90 tune=2
+sample=samples/key-036-2-2.flac
+<region>
+lokey=38 hikey=40 pitch_keycenter=39 volume=2.78 tune=0
+sample=samples/key-039-2-2.flac
+<region>
+lokey=41 hikey=43 pitch_keycenter=42 volume=3.08 tune=3
+sample=samples/key-042-2-2.flac
+<region>
+lokey=44 hikey=46 pitch_keycenter=45 volume=3.82 tune=1
+sample=samples/key-045-2-2.flac
+<region>
+lokey=47 hikey=48 pitch_keycenter=47 volume=2.94 tune=3
+sample=samples/key-047-2-2.flac
+<region>
+lokey=49 hikey=50 pitch_keycenter=49 volume=1.66 tune=4
+sample=samples/key-049-2-2.flac
+<region>
+lokey=51 hikey=53 pitch_keycenter=52 volume=3.92 tune=7
+sample=samples/key-052-2-2.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=1.80 tune=7
+sample=samples/key-055-2-2.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=58 volume=0.20 tune=12
+sample=samples/key-058-2-2.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=-2.80 tune=15
+sample=samples/key-061-2-2.flac
+<region>
+lokey=63 hikey=64 pitch_keycenter=64 volume=-3.47 tune=17
+sample=samples/key-064-2-2.flac

@@ -7,7 +7,7 @@ mod waveform;
 
 pub use assets::{DependencyIssue, DependencyReport};
 pub use export::{ExportConsent, ExportOptions, ExportReport};
-pub use project::{Autosave, MANIFEST, ProjectFiles};
+pub use project::{Autosave, MANIFEST, ProjectFiles, Recovered, Recovery};
 pub use wave::WaveFormat;
 pub use waveform::RecordingWaveform;
 
@@ -44,6 +44,8 @@ pub enum StorageError {
     Clipping(f32),
     #[error("The requested export exceeds the RIFF size limit")]
     TooLarge,
+    #[error("Cannot render this plugin offline. {0}")]
+    OfflinePlugin(String),
     #[error("Resolve missing or incompatible dependencies before exporting")]
     Unresolved(Vec<DependencyIssue>),
 }

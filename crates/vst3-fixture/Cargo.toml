@@ -12,6 +12,8 @@ malformed-factory = []
 analyzers = []
 instrument-only = []
 invalid-class-ids = []
+instrument-timing = []
+instrument-failure = []
 
 [dependencies]
 vst3 = "=0.3.0"

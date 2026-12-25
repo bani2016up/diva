@@ -6,13 +6,13 @@ use crate::{
     clock::Clock,
     schedule::{Sequence, Track, check_density, check_loop_density},
 };
-use diva_domain::{Id, NodeKind, Param, Port, Project, Signal, Target, Time};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
     pub(super) project: Id,
-    nodes: Vec<(Id, NodeKind, Option<Id>)>,
+    nodes: Vec<(Id, NodeKind, Option<Id>, bool)>,
     cables: Vec<(Id, Id, Port, Id, u8)>,
     splitters: Vec<(Id, Option<usize>)>,
 }
@@ -59,7 +59,14 @@ impl Topology {
             nodes: p
                 .nodes
                 .iter()
-                .map(|n| (n.id, n.kind, n.patch.as_ref().map(|patch| patch.id)))
+                .map(|n| {
+                    (
+                        n.id,
+                        n.kind,
+                        n.patch.as_ref().map(|patch| patch.id),
+                        n.disabled,
+                    )
+                })
                 .collect(),
             cables: p
                 .connections
@@ -94,13 +101,17 @@ fn master_inputs(p: &Project) -> HashSet<Id> {
 pub(super) struct Route {
     pub id: Id,
     pub source: usize,
+    pub origin: Option<usize>,
     pub port: Port,
+    pub bus: Option<usize>,
+    pub disabled: bool,
     pub tap: bool,
     pub parameters: Parameters,
 }
 
 pub(super) struct Operation {
     pub id: Id,
+    pub origin: Option<usize>,
     pub incoming: Vec<Route>,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
@@ -143,7 +154,8 @@ impl Audibility {
 }
 
 pub(super) struct Audition {
-    pub destinations: Vec<usize>,
+    /// Instrument operation index and pitches reachable from this Oscillator.
+    pub destinations: Vec<(usize, u128)>,
     pub controls: Parameters,
     pub audible: Audibility,
 }
@@ -193,11 +205,17 @@ impl RoutedMidi {
             if !live.contains(&id) {
                 continue;
             }
-            let instrument = project.node(id).unwrap().kind == NodeKind::Instrument;
+            let node = project.node(id).unwrap();
+            if node.disabled {
+                // Activity still tracks each MIDI source once. There is
+                // no processor, Instrument track or audition destination.
+                continue;
+            }
+            let instrument = node.kind == NodeKind::Instrument;
             for cable in project.connections.iter().filter(|c| c.to == id) {
                 live.insert(cable.from);
                 if instrument {
-                    *consumers.entry(cable.from).or_default() += 1;
+                    *consumers.entry(cable.midi_source()).or_default() += 1;
                 }
             }
         }
@@ -244,6 +262,7 @@ impl RoutedMidi {
 pub(crate) struct Score {
     pub topology: Topology,
     pub clock: Clock,
+    pub transport: diva_vst3::Transport,
     pub rate: u32,
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
@@ -251,6 +270,7 @@ pub(crate) struct Score {
     pub(super) band_order: Vec<(Id, Id)>,
     pub(super) previous_band_order: Option<Vec<(Id, Id)>>,
     pub(super) eq_updates: Vec<(usize, crate::dsp::EqChange)>,
+    pub(super) vst_origins: Vec<usize>,
     pub(super) split_updates: Vec<(usize, Vec<crate::dsp::SplitChange>)>,
     pub(super) activity: super::activity::Activity,
     pub(super) click: Option<super::metronome::Click>,
@@ -312,7 +332,11 @@ impl Score {
         range: Option<(Time, Time)>,
         recordings: &super::Recordings,
     ) -> Result<Self, EngineError> {
-        if let Some(req) = project.requirements.first() {
+        if let Some(req) = project
+            .requirements
+            .iter()
+            .find(|r| project.vst_node(r).is_none())
+        {
             return Err(EngineError::Dependency(req.name.clone()));
         }
         let midi = RoutedMidi::prepare(project, rate, range)?;
@@ -332,14 +356,18 @@ impl Score {
         switches.dedup();
 
         let mut slots = BTreeMap::new();
-        let mut ops = Vec::new();
+        let mut ops = Vec::<Operation>::new();
+        let mut vst_origins = Vec::new();
         let mut audition = BTreeMap::new();
-        let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
+        // For each output, compile which Oscillator pitches can reach it. A
+        // Combiner merges masks to avoid auditioning a converging route twice.
+        let mut ancestors: BTreeMap<Id, BTreeMap<Id, u128>> = BTreeMap::new();
         for id in midi.order {
             let node = project.node(id).unwrap();
             let mut feeds = project.connections.iter().filter(|c| c.to == id);
-            if node.kind.output(Port::Out) == Some(Signal::Midi) {
-                let sources = if node.kind == NodeKind::Oscillator {
+            if node.emits_midi() {
+                let mut sources = BTreeMap::new();
+                if node.kind == NodeKind::Oscillator {
                     audition.insert(
                         id,
                         Audition {
@@ -348,12 +376,29 @@ impl Score {
                             audible: Audibility::new(project, id, &switches, clock)?,
                         },
                     );
-                    BTreeSet::from([id])
+                    sources.insert(id, u128::MAX);
                 } else {
-                    feeds
-                        .flat_map(|c| ancestors[&c.from].iter().copied())
-                        .collect()
-                };
+                    for edge in feeds {
+                        for (&source, &mask) in &ancestors[&edge.midi_source()] {
+                            *sources.entry(source).or_default() |= mask;
+                        }
+                    }
+                }
+                if node.midi_split.enabled {
+                    for group in &node.midi_split.groups {
+                        let group_mask = group.mask();
+                        ancestors.insert(
+                            group.id,
+                            sources
+                                .iter()
+                                .map(|(&source, &mask)| (source, mask & group_mask))
+                                .collect(),
+                        );
+                        for mask in sources.values_mut() {
+                            *mask &= !group_mask;
+                        }
+                    }
+                }
                 ancestors.insert(id, sources);
                 continue;
             }
@@ -364,38 +409,64 @@ impl Score {
                 Audibility::default()
             };
             let mut part = None;
+            let mut origin = None;
             let mut regions = Vec::new();
             if node.kind == NodeKind::Instrument {
-                let track = feeds
-                    .next()
-                    .map(|c| {
-                        for source in &ancestors[&c.from] {
-                            audition
-                                .get_mut(source)
-                                .unwrap()
-                                .destinations
-                                .push(ops.len());
-                        }
-                        midi.tracks[&c.from].clone()
-                    })
-                    .unwrap_or_default();
-                part = Some(Box::new(Part::new(track)));
+                if !node.disabled {
+                    let mut onsets = Box::default();
+                    if node.vst_instrument.is_some() && range.is_none() {
+                        origin = Some(vst_origins.len());
+                        vst_origins.push(ops.len());
+                    }
+                    let track = feeds
+                        .next()
+                        .map(|c| {
+                            for (source, &mask) in &ancestors[&c.midi_source()] {
+                                audition
+                                    .get_mut(source)
+                                    .unwrap()
+                                    .destinations
+                                    .push((ops.len(), mask));
+                            }
+                            if origin.is_some() {
+                                onsets = midi.sequence.gates[&c.midi_source()]
+                                    .iter()
+                                    .map(|g| g.start)
+                                    .collect();
+                            }
+                            midi.tracks[&c.midi_source()].clone()
+                        })
+                        .unwrap_or_default();
+                    part = Some(Box::new(Part::new(track, onsets)));
+                }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
             } else {
                 for cable in feeds {
+                    let source = project.node(cable.from).unwrap();
                     incoming.push(Route {
                         id: cable.id,
                         source: slots[&cable.from],
+                        origin: ops[slots[&cable.from]].origin,
                         port: cable.port,
+                        bus: source.vst_bus(cable.port).map(|bus| bus.index as usize),
+                        disabled: source.disabled,
                         tap: cable.controls.contains_key(&Param::Tap),
                         parameters: Parameters::connection(project, cable, clock)?,
                     });
                 }
+                // A branch carrying a single Instrument follows that Instrument's
+                // exact attacks. A mix of distinct sources uses the shared clock.
+                let mut sources = incoming.iter().filter(|r| !r.disabled).map(|r| r.origin);
+                origin = sources
+                    .next()
+                    .flatten()
+                    .filter(|&id| sources.all(|s| s == Some(id)));
             }
             slots.insert(id, ops.len());
             ops.push(Operation {
                 id,
+                origin,
                 incoming,
                 part,
                 regions,
@@ -415,6 +486,7 @@ impl Score {
             end,
             loop_range: midi.loop_range,
             ops,
+            vst_origins,
             audition,
             click: (range.is_none() && project.metronome.enabled)
                 .then(|| super::metronome::Click::new(project, rate)),
@@ -423,6 +495,13 @@ impl Score {
             previous_band_order: None,
             eq_updates: Vec::new(),
             split_updates: Vec::new(),
+            transport: diva_vst3::Transport {
+                position: 0,
+                playing: false,
+                numerator: project.meter.beats,
+                denominator: project.meter.denominator,
+                tempo: project.bpm,
+            },
         })
     }
 }

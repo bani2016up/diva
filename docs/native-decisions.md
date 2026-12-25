@@ -55,7 +55,8 @@ The [file worker](verification/files.md) can finish saving an older revision whi
 ## Project and editor
 
 - **Identity.** Each entity receives an opaque UUID. Times store a reduced numerator and positive denominator in bars.
-  Incoming MIDI Combiner ports have indices 0 and 1. Ordered connections preserve tie breaking. Splitter ports use A and B.
+  Incoming MIDI Combiner ports have indices 0 and 1. Ordered connections preserve tie breaking. Audio Splitter ports use A and B.
+  [MIDI Splitter](midi-splitter.md) ports use stable group IDs and a permanent Remainder output.
 - **History.** One Command dispatcher validates the final candidate for each gesture. Inverse commands keep changed spans and previous settings.
   Canceled and stale previews leave both stacks alone. Nested edits cannot recycle retired IDs.
   An asynchronous manual save marks only the revision it actually published. [Autosaves](project.md#autosaves) leave the dirty revision unchanged. See [domain checks](verification/domain.md).
@@ -68,6 +69,8 @@ The [file worker](verification/files.md) can finish saving an older revision whi
   Return cables turn around their nodes so the wire opens the expected inspector. See [the fresh project test](verification/session.md#regression-and-limits).
 - **Loop resolution.** Disabled bounds keep their exact fractions. A tempo or meter change that collapses an active loop is rejected before commit.
   Incompatible bounds after a device change remain editable. Full-song and custom exports ignore the active loop.
+- **Session recovery.** A machine-local lock identifies an active document. Only published project files are recovery candidates.
+  The file worker [checks identity and save order](project.md#recovering-an-interrupted-session) before installing a revision. The editor keeps a recovered snapshot dirty until Save.
 - **Overload recovery.** If the 64-command desktop queue fills, the editor requests a pause and retains the latest document, playhead and start marker.
   The next explicit Play or audition restores the document and playhead. Play then starts from the marker. Playback never resumes automatically.
 - **Project commands.** The toolbar Project menu and native File menu share the same actions. Both example songs open in temporary storage.

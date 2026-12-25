@@ -59,7 +59,7 @@ A changed recording binding invalidates that node's processor even when another 
 The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
 The source view and timeline combine bins when drawing compressed waveforms.
 Each visible column uses one rectangle spanning both extrema of all bins that overlap that column.
-At higher zoom, each bin keeps its projected position and width. A window beyond the file ends in silence.
+At higher zoom, each bin keeps its projected position and width. Without Loop, a window beyond the file ends in silence.
 `DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
 The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
 All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
@@ -95,8 +95,12 @@ elapsed frames = output frame − placement start frame
 source frames  = source rate × (offset seconds + elapsed frames / output rate)
 ```
 
-Compute phase with integers and linearly interpolate adjacent native frames. Hold the final sample through its last source-frame interval.
-Stop reading at the first exclusive end, either the file or the placement. Silent gaps and frozen transport windows feed no recording audio.
+Compute phase with integers and linearly interpolate adjacent native frames. With Loop off, hold the final sample through its last source-frame interval.
+Stop reading at the first exclusive end, either the file or the placement.
+With [Loop](workspace.md#loop-a-recording) on, reduce the rational source position modulo the frame count of the region and add its start.
+Interpolate the last frame toward the first. Exact leaves native frames intact.
+Smooth applies a linear fade at each edge, limited to 2 ms or half the available intervals.
+Both modes preserve the period and stop at the exclusive placement end. Silent gaps and frozen transport windows feed no recording audio.
 Mix pan, pre/post taps, mute, solo and volume through the same path as an Instrument.
 Effects can continue ringing after a window or during export tails. See [marked-waveform tests](verification/audio-player.md).
 
@@ -288,7 +292,7 @@ The [post-V1 VST3 adapter](vst3.md#discovery-and-rendering-contract) accepts pre
 The caller supplies transport, block-relative notes and the mixed input for an Effect.
 Read each audio output of one processing call before advancing the instance.
 Report technical latency and tail length separately. A failed block exposes no output.
-The [native fixture checks](verification/vst3.md) exercise this boundary independently of the V1 render plan.
+The [native fixture checks](verification/vst3.md) exercise the adapter. The [Instrument checks](vst3-instruments.md#verification) also cover the live render plan and WAV export.
 
 ## Changes during playback
 
