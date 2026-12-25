@@ -14,7 +14,8 @@ impl Workspace {
         let active = warp.enabled;
         let bpm = warp.source_bpm;
         let beat = warp.first_beat;
-        el().size(width, 28.)
+        el().key(format!("source-warp-controls-{player}"))
+            .size(width, 28.)
             .child(
                 button(format!("source-warp-{player}"), "Follow song tempo at the original pitch")
                     .size(56., 28.)
