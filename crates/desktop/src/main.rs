@@ -33,6 +33,7 @@ struct Workspace {
     menu_handle: Option<rune::AppHandle<Workspace>>,
     comparisons: processors::Comparisons,
     effect_listen: Option<diva_engine::EffectListen>,
+    eq: processors::eq::Editor,
     effect_pages: std::collections::BTreeMap<Id, diva_domain::Target>,
     status: diva_engine::AudioStatus,
     audio: Option<audio::Bridge>,
@@ -79,6 +80,7 @@ impl Workspace {
             );
         }
         self.send_audio(audio::Request::Clear);
+        self.send_audio(audio::Request::Analysis(diva_engine::Analysis::All));
         self.refresh_audio();
         self.default_display = display;
         self.snap_to_nodes = snap_to_nodes;
@@ -108,6 +110,7 @@ impl Workspace {
             menu_handle: None,
             comparisons: Default::default(),
             effect_listen: None,
+            eq: Default::default(),
             effect_pages: Default::default(),
             status: Default::default(),
             audio: None,
@@ -145,6 +148,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .child(s.transport_bar(layout))
         .child(s.timeline_view(layout))
         .child(layout.resize_handle());
+    if let Some(editor) = s.eq_editor(layout) {
+        surface = surface.child(editor);
+    }
     if let Some(message) = &s.notice {
         use signals::master::{HEIGHT, MARGIN, WIDTH};
         let beside =
@@ -252,6 +258,16 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    if event.key == rune::Key::Escape && s.close_eq(tx) {
+        return true;
+    }
+    if matches!(event.key, rune::Key::Delete | rune::Key::Backspace)
+        && event.mods == rune::Mods::NONE
+        && s.eq_open()
+    {
+        s.delete_eq_selection();
+        return true;
+    }
     // Escape may close a route, clear a group, or leave a fitted view. None of
     // these paths may leave an invisible keyboard target behind.
     if event.key == rune::Key::Escape && s.focused_frame(tx).is_some() {

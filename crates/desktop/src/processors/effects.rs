@@ -3,22 +3,11 @@ use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, Target};
 use rune::{El, Shape, Tx, canvas, el};
 
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
-fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> f32 {
+fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
-            Effect::Eq => {
-                let hz = 20. * 1000_f32.powf(x);
-                let cut = value(Param::LowCut);
-                let highpass = hz / (hz * hz + cut * cut).sqrt();
-                let shelf = |freq: f32, gain: f32| gain / (1. + (freq / hz).powi(2));
-                let mut db = 20. * highpass.log10()
-                    + shelf(value(Param::ShelfFrequency), value(Param::HighShelf));
-                for &(freq, gain) in bands {
-                    db += shelf(freq, gain);
-                }
-                0.5 + db / 30.
-            }
+            Effect::Eq => unreachable!("EQ uses its engine transfer"),
             Effect::Compressor => {
                 let threshold = value(Param::Threshold);
                 let db = -48. + 48. * x;
@@ -189,19 +178,17 @@ impl Workspace {
             .iter()
             .map(|&key| (key, self.value(Target::Node(id, key))))
             .collect();
-        let bands: Vec<_> = node
-            .bands
-            .iter()
-            .filter(|_| effect == Effect::Eq)
-            .map(|band| {
-                let value = |p| self.value(Target::Band(id, band.id, p)) as f32;
-                (value(Param::Frequency), value(Param::Gain))
-            })
-            .collect();
+        let response_eq = (effect == Effect::Eq).then(|| self.eq_response(id));
         let points: Vec<_> = (0..=160)
             .map(|i| {
                 let x = i as f32 / 160.;
-                [x * w, h * (1. - response(effect, x, &values, &bands))]
+                let height = response_eq.as_ref().map_or_else(
+                    || response(effect, x, &values),
+                    |eq| {
+                        (0.5 + eq.gain_db(super::eq::display_hz(x)) as f32 / 36.).clamp(0.03, 0.97)
+                    },
+                );
+                [x * w, h * (1. - height)]
             })
             .collect();
         shape = shape.stroke(points, 1.5, color);
@@ -215,6 +202,16 @@ impl Workspace {
                 .opacity(if bypass { 0.4 } else { 1. })
                 .child(canvas(shape).absolute(0., 0.).size(w, h)),
         );
+        if effect == Effect::Eq {
+            body = body.child(
+                button(format!("eq-open-{id}"), "Open graphical EQ")
+                    .absolute(11., 9.)
+                    .size((w - 6.).min(58.), 20.)
+                    .fill(rgb(RAISED))
+                    .child(super::small("Edit EQ"))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| s.open_eq(id, tx)),
+            );
+        }
         let spacing = (width - 4.) / page.targets.len() as f32;
         for (i, &target) in page.targets.iter().enumerate() {
             body = body.child(

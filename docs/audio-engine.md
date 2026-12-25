@@ -226,7 +226,7 @@ A nonfinite sample returns `EngineError::NonFinitePreview`. The editor caches th
 
 ### EQ shelf frequencies
 
-Manual controls and automation share the same tuning. On a 32 kHz output both the main shelf and added bands cover 20 Hz to 10 kHz.
+Manual controls, automation, and the graphical response share the same tuning. At 48 kHz, the original shelf covers 20 Hz to 10 kHz and additional bands extend to 20 kHz.
 The renderer prepares the following limits separately for playback, export and the synthetic Splitter preview.
 
 | Output | Main shelf | Additional bands |
@@ -235,7 +235,7 @@ The renderer prepares the following limits separately for playback, export and t
 | Device below 20 kHz | Linear scale preserving 20 Hz and the original default tuning | Requested frequency |
 | Synthetic preview at 8 kHz | Up to 2 kHz | Up to 2 kHz |
 
-Device and export shelves stay at least 0.5 Hz below Nyquist to keep the bilinear frequency transform finite.
+The original shelf and additional bands stay at least 0.5 Hz below Nyquist in device and export renders to keep the bilinear frequency transform finite.
 At rates below 20 kHz, the main shelf maps its 5 kHz default to one quarter of the sample rate.
 For example, the default sounds at 4 kHz on a 16 kHz device.
 The same linear scale extends above the default, so crossing 5 kHz introduces no jump.

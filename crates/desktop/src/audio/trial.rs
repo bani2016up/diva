@@ -221,6 +221,7 @@ fn measure(window: &mut Window, fixture: &Fixture, mode: Analysis, load: Load, c
         Analysis::All => "all",
         Analysis::Off => "off",
         Analysis::Selected(_) => "one",
+        Analysis::Equalizer(_) => "equalizer",
     };
     eprintln!(
         "TRIAL | {song} | {load:?} | {level} | {} | {} | {} | {:.2} | {} | {} | {} | {} | {} | {} | {} | {} | {:.0} | {:.1} |",

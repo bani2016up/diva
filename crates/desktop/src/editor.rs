@@ -5,6 +5,20 @@ use crate::ui::*;
 use diva_domain::{Command, LoopRange, Project};
 use rune::{El, Tx, el};
 
+fn live_edit(command: &Command) -> bool {
+    match command {
+        Command::Compound(commands) => commands.iter().all(live_edit),
+        Command::SetValue(..)
+        | Command::SetDivision(..)
+        | Command::SetPoint(..)
+        | Command::InsertPoint(..)
+        | Command::MovePoint(..)
+        | Command::BendSegment(..)
+        | Command::AddBand(..) => true,
+        _ => false,
+    }
+}
+
 impl Workspace {
     pub fn project(&self) -> &Project {
         self.preview
@@ -25,15 +39,7 @@ impl Workspace {
     }
 
     pub fn gesture(&mut self, command: Command, d: &rune::Drag) -> bool {
-        let live = matches!(
-            command,
-            Command::SetValue(..)
-                | Command::SetDivision(..)
-                | Command::SetPoint(..)
-                | Command::InsertPoint(..)
-                | Command::MovePoint(..)
-                | Command::BendSegment(..)
-        );
+        let live = live_edit(&command);
         self.preview = None;
         if d.cancelled() {
             if live {
@@ -102,6 +108,7 @@ impl Workspace {
             .reconcile(self.session.project(), self.transport.cursor);
         self.scheduled = diva_engine::midi_preview(self.session.project()).unwrap_or_default();
         self.comparisons.reconcile(self.session.project());
+        self.reconcile_eq();
         self.effect_pages
             .retain(|id, _| self.session.project().node(*id).is_some());
         self.clean_members();

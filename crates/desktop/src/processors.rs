@@ -2,6 +2,7 @@
 
 mod audio_player;
 mod effects;
+pub(crate) mod eq;
 mod midi;
 mod sounds;
 mod split;

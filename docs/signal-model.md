@@ -243,8 +243,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Free Attack and Release 0–6000 ms (40 and 640) | Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
-| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
-| Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
+| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off, original filters enabled |
+| Each additional EQ band | Frequency 20–20000 Hz (1000), Gain −9…+9 dB (0), Q 0.1–40 (0.707), Threshold −72…0 dB (−24), Range −18…+18 dB (0) | Shape (High shelf), cut slope (12 dB/oct), Bypass off |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/6 by default, Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
@@ -253,16 +253,16 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Master | Volume −30…+6 dB (0) | — |
 
 The [effect registry](../crates/domain/src/effects.rs) lists fixed keys in `Effect::params`.
-[EQ bands](../crates/domain/src/graph.rs) declare repeated keys in `EqBand::PARAMS`.
+[EQ bands](../crates/domain/src/eq.rs) declare repeated keys in `EqBand::PARAMS`. See [Graphical EQ](graphical-eq.md) for band editing, solo, and dynamic gain.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
-EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate in parameter units before display rounding.
+EQ frequencies display whole hertz. Gain displays in tenths of a decibel. Curves interpolate in parameter units before display rounding.
 The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
 
 ```text
 EQ or Splitter
-├─ Node ID          → Low cut, High shelf, Shelf freq
-├─ Node ID + band A → Frequency, Gain ← curve for band A
-└─ Node ID + band B → Frequency, Gain ← independent curve for band B
+├─ Node ID          → Original filters and their bypass switches
+├─ Node ID + band A → Frequency, Gain, Q, … ← curves for band A
+└─ Node ID + band B → Frequency, Gain, Q, … ← independent curves for band B
 ```
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, placement settings, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.

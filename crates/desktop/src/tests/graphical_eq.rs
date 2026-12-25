@@ -74,3 +74,76 @@ fn pulling_the_response_and_moving_a_selection_each_cost_one_undo() {
     click(&mut rt, "undo");
     assert_eq!(rt.state.project(), &before);
 }
+
+#[test]
+fn shape_menu_draw_and_temporary_solo_use_the_same_band_editor() {
+    use diva_domain::EqShape;
+    let (mut rt, node) = open(NodeKind::Effect(Effect::Eq));
+    secondary(&mut rt, "eq-plot");
+    click(&mut rt, "eq-create-LowCut");
+    let low_cut = rt.state.project().node(node).unwrap().bands[0].id;
+    let slope = Target::Band(node, low_cut, Param::EqSlope);
+    click(&mut rt, "eq-slope");
+    click(&mut rt, "eq-slope-3");
+    assert_eq!(rt.state.value(slope), 3.);
+    let before = rt.state.project().clone();
+    let (x, y) = rt.find("eq-solo").unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(0.);
+    assert_eq!(rt.state.effect_listen.unwrap().band, Some(low_cut));
+    rt.pointer_move(x + 65., y);
+    rt.frame(0.);
+    assert_ne!(rt.state.project(), &before);
+    rt.cancel_pointer();
+    rt.frame(0.);
+    assert_eq!(rt.state.effect_listen, None);
+    assert_eq!(rt.state.project(), &before);
+    click(&mut rt, "eq-shape");
+    click(&mut rt, "eq-shape-Notch");
+    assert_eq!(
+        rt.state.value(Target::Band(node, low_cut, Param::EqShape)),
+        EqShape::Notch as u8 as f64
+    );
+
+    let before_draw = rt.state.project().clone();
+    click(&mut rt, "eq-mode-draw");
+    let [x, y, w, h] = rt.presented("eq-plot").unwrap().0;
+    rt.pointer_down(x + w * 0.18, y + h * 0.50);
+    for [at, level] in [
+        [0.3, 0.3],
+        [0.42, 0.2],
+        [0.55, 0.5],
+        [0.7, 0.75],
+        [0.84, 0.5],
+    ] {
+        rt.pointer_move(x + w * at, y + h * level);
+        rt.frame(0.);
+    }
+    rt.pointer_up(x + w * 0.84, y + h * 0.5);
+    rt.frame(0.);
+    assert_eq!(rt.state.project().node(node).unwrap().bands.len(), 3);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &before_draw);
+}
+
+#[test]
+fn peak_mode_creates_a_narrow_band_at_the_measured_input_frequency() {
+    let (mut rt, node) = open(NodeKind::Effect(Effect::Eq));
+    rt.state.status.equalizer = Some(diva_engine::EqReading {
+        node,
+        input_db: vec![-28.; 64],
+        output_db: vec![-37.; 64],
+        peaks: vec![diva_engine::SpectrumPeak {
+            hz: 1357.25,
+            db: -16.,
+        }],
+        movement_db: Default::default(),
+    });
+    rt.frame(0.);
+    click(&mut rt, "eq-mode-peak");
+    let fraction = (1357.25_f32 / 20.).log10() / 3.;
+    at(&mut rt, "eq-plot", (fraction, 0.3), (0., 0.), false);
+    let band = &rt.state.project().node(node).unwrap().bands[0];
+    assert_eq!(band.controls[&Param::Frequency], 1357.25);
+    assert_eq!(band.controls[&Param::EqQ], 12.);
+}
