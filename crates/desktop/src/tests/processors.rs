@@ -493,8 +493,8 @@ fn lfo_card_exposes_waveform_phase_timing_and_polarity_through_native_controls()
     at(
         &mut rt,
         &control(id, Param::LfoPhase),
-        (0.5, 0.5),
-        (0.5, 0.5),
+        (0.027, 0.5),
+        (0.473, 0.),
         false,
     );
     assert!((rt.state.value(phase) - 180.).abs() < 3.);

@@ -39,6 +39,7 @@ fn short_commands_and_aliases_rank_the_intended_entries_first() {
         ("wav", "add-audio-player"),
         ("audio player", "add-audio-player"),
         ("arp", "add-arp"),
+        ("lfo", "add-lfo"),
         ("nyl", "bank-nylon-guitar"),
         ("drive", "add-saturator"),
         ("guitar jazz", "bank-jazz-guitar"),

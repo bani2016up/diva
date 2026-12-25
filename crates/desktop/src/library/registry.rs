@@ -433,6 +433,16 @@ const SOURCES: &[Builtin] = &[
         glyph: WAVE,
     },
     Builtin {
+        id: "lfo",
+        name: "LFO",
+        kind: NodeKind::Lfo,
+        section: Section::Sources,
+        category: None,
+        aliases: "modulation low frequency oscillator tempo cycle",
+        description: "Moves connected parameters with a repeating waveform.",
+        glyph: ui::LFO_WAVE,
+    },
+    Builtin {
         id: "arp",
         name: "Arpeggiator",
         kind: NodeKind::Arpeggiator,
