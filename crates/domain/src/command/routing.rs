@@ -117,7 +117,9 @@ impl Project {
         {
             return Err(Error::Invalid("Only supply recordings used by this node"));
         }
-        self.node_mut(id)?.recordings = recordings;
+        let node = self.node_mut(id)?;
+        node.audio_loops.retain(|key, _| recordings.contains(key));
+        node.recordings = recordings;
         self.add_assets(files)
     }
 
