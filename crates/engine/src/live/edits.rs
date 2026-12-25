@@ -75,7 +75,13 @@ impl Edit {
             }
         }
         for (a, b) in old.nodes.iter().zip(&new.nodes) {
-            if a.sync != b.sync {
+            if a.sync != b.sync
+                || !a
+                    .bands
+                    .iter()
+                    .map(|band| band.id)
+                    .eq(b.bands.iter().map(|band| band.id))
+            {
                 return Self::Score;
             }
             edit.controls(&a.controls, &b.controls);

@@ -105,6 +105,13 @@ impl Splitter {
         }
     }
 
+    pub fn update_eq(&mut self, change: &mut super::EqChange) {
+        self.effects[Effect::Eq.selector().expect("registered EQ")]
+            .as_mut()
+            .expect("warm EQ")
+            .update_eq(change);
+    }
+
     pub fn latency(&self) -> usize {
         self.alignment.len()
     }

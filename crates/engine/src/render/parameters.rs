@@ -439,10 +439,12 @@ impl Parameters {
                 lane.transition_from(origin, window, rate);
             }
         }
-        // Plan::refresh requires the same band identities. Structural edits
-        // get a new plan and never inherit another band's gain history.
-        for (&(id, slot), &(previous, old_slot)) in self.band_slots.iter().zip(&old.band_slots) {
-            if id == previous {
+        let mut previous = old.band_slots.iter().peekable();
+        for &(id, slot) in &self.band_slots {
+            while previous.peek().is_some_and(|&&(old_id, _)| old_id < id) {
+                previous.next();
+            }
+            if let Some(&(_, old_slot)) = previous.next_if(|&&(old_id, _)| old_id == id) {
                 self.bands[slot].transition(&old.bands[old_slot], from, window, rate);
             }
         }

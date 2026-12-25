@@ -5,6 +5,8 @@ mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
+pub(crate) use eq::EqChange;
+pub use eq::EqResponse;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 
@@ -43,6 +45,10 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
 pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
+    fn listening_to_band(self, _: Option<usize>) -> bool {
+        false
+    }
+    fn monitor(self, _: Frame) {}
 }
 
 // A real output can run at the same sample rate as the synthetic comparison.
@@ -68,7 +74,7 @@ macro_rules! processors {
         $(mod $module;)*
 
         enum Processor {
-            Eq(eq::Eq),
+            Eq(Box<eq::Eq>),
             $($kind(Box<$module::Processor>),)*
         }
 
@@ -82,7 +88,7 @@ macro_rules! processors {
         impl Processor {
             fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
                 match effect {
-                    Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::Eq => Self::Eq(Box::new(eq::Eq::new(output, bands))),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -132,6 +138,12 @@ impl EffectUnit {
             processor: Processor::prepare(effect, output, bands),
             dry: DelayLine::new(technical_latency(effect, output.hz())),
             bypass: false,
+        }
+    }
+
+    pub fn update_eq(&mut self, change: &mut EqChange) {
+        if let Processor::Eq(eq) = &mut self.processor {
+            eq.update(change);
         }
     }
 

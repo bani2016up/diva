@@ -394,8 +394,22 @@ impl Plan {
         from: u64,
         target: Option<Window>,
     ) -> Result<(), Fault> {
-        if self.score.topology != next.topology || self.score.rate != next.rate {
+        if self.score.topology != next.topology
+            || self.score.rate != next.rate
+            || self.score.band_order
+                != *next
+                    .previous_band_order
+                    .as_ref()
+                    .unwrap_or(&next.band_order)
+        {
             return Err(Fault::Topology);
+        }
+        for (index, change) in &mut next.eq_updates {
+            match &mut self.states[*index].stage {
+                Stage::Effect(fx) => fx.update_eq(change),
+                Stage::Splitter(split) => split.update_eq(change),
+                _ => return Err(Fault::Topology),
+            }
         }
         for (index, changes) in &mut next.split_updates {
             let Stage::Splitter(split) = &mut self.states[*index].stage else {
@@ -404,6 +418,11 @@ impl Plan {
             split.update(changes);
         }
         // After the score swap, the retired score owns all displaced units.
+        std::mem::swap(&mut self.score.eq_updates, &mut next.eq_updates);
+        std::mem::swap(
+            &mut self.score.previous_band_order,
+            &mut next.previous_band_order,
+        );
         std::mem::swap(&mut self.score.split_updates, &mut next.split_updates);
         // An idle plan has no active notes or gains to transition from.
         let Some(window) = target else {
