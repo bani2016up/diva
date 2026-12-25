@@ -22,7 +22,7 @@ Move the lower hard layer’s high key to 58. Note 59 at velocity 64 should now 
 | Suite | Checks |
 | --- | --- |
 | [Project commands](../../crates/domain/tests/sampler.rs) | Stable IDs, exclusive bindings, range validation, Undo, Redo, independent layers, Sync and Free decay, overrides and old project files. |
-| [Renderer](../../crates/engine/src/multisample_tests.rs) | Chords, retriggers, pitch, fractional rates, loop seams, release, voice stealing, shared PCM, Pre and Post sends. |
+| [Renderer](../../crates/engine/src/multisample_tests.rs) | Chords, retriggers, pitch, MIDI Splitter routing, fractional rates, loop seams, release, voice stealing, shared PCM, Pre and Post sends. |
 | [Live callback](../../crates/engine/src/multisample_tests.rs) | Audition through the Oscillator and Sampler, meter continuity in gaps, short hits across polls, transport resets, short-loop preflight and callback heap checks. |
 | [Storage](../../crates/storage/tests/sampler.rs) | Move the saved folder, remove a shared recording, verify both affected nodes, reject the wrong repair, Locate and export at both rates. |
 | [Native file and mapping controls](../../crates/desktop/src/files/tests/sampler.rs) | Batch import, failed replacement, missing files, exact numeric bounds, cancelled gestures, shared recording reuse, and layer automation. |
