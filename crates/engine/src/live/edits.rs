@@ -34,7 +34,7 @@ impl Edit {
     ) -> Self {
         if before != after
             || old.assets != new.assets
-            || old.requirements != new.requirements
+            || !diva_vst3::same_processing_state(&old.requirements, &new.requirements)
             || !Topology::same(old, new, rate)
             || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
                 a.patch != b.patch
@@ -81,7 +81,7 @@ impl Edit {
             }
         }
         for (a, b) in old.nodes.iter().zip(&new.nodes) {
-            if a.sync != b.sync {
+            if a.sync != b.sync || a.vst_parameters != b.vst_parameters {
                 return Self::Score;
             }
             edit.controls(&a.controls, &b.controls);

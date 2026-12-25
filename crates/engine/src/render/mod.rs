@@ -5,6 +5,7 @@ mod contributions;
 pub(crate) use activity::MidiScreen;
 mod history;
 mod hosted;
+mod hosted_parameters;
 mod metronome;
 mod offline;
 mod parameters;
@@ -662,7 +663,9 @@ impl Processing {
                         mix_source(op, sampler.layout(), window, frames, &mut self.other);
                         observer.voices(op.id, sampler.active_voices());
                     }
-                    Voice::Vst(plugin) => plugin.process(op, output_time, len, transport)?,
+                    Voice::Vst(plugin) => {
+                        plugin.process(op, window, output_time, len, transport)?
+                    }
                 }
             }
             Stage::AudioPlayer => {

@@ -5,10 +5,12 @@ mod effects;
 mod midi;
 mod sounds;
 mod split;
+mod vst;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
 pub use split::{Comparisons, direct_splitter};
+pub(crate) use vst::HostedEditor;
 
 pub(super) fn small(value: impl Into<String>) -> El {
     label(value).font(TextStyle::new(10.5, 500.))
@@ -111,6 +113,7 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::Volume), 126.)
                     .absolute(132., 61.),
             );
+        body = body.child(self.vst_editor_buttons(id, 93., 240.));
         if node.disabled {
             body = body.child(
                 el().key(format!("vst-disabled-{id}"))

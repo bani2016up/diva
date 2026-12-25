@@ -329,9 +329,34 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         let count = events.map_or(0, |list| unsafe { list.getEventCount() });
         let mut next = 0;
         let mut memory = self.memory.borrow_mut();
-        let gain = f32::from(self.gain.get()) / 100.;
+        let gain_points =
+            unsafe { ComRef::from_raw(data.inputParameterChanges) }.and_then(|list| {
+                (0..unsafe { list.getParameterCount() }).find_map(|index| {
+                    let queue = unsafe { ComRef::from_raw(list.getParameterData(index)) }?;
+                    (unsafe { queue.getParameterId() } == 7).then_some(queue)
+                })
+            });
+        let mut next_parameter = 0;
         let mut corrupt = false;
         for i in 0..data.numSamples as usize {
+            if let Some(points) = gain_points {
+                while next_parameter < unsafe { points.getPointCount() } {
+                    let mut offset = 0;
+                    let mut value = 0.;
+                    if unsafe { points.getPoint(next_parameter, &mut offset, &mut value) }
+                        != kResultOk
+                        || !(0. ..=1.).contains(&value)
+                    {
+                        return kInvalidArgument;
+                    }
+                    if offset != i as i32 {
+                        break;
+                    }
+                    self.gain.set((value * 100.).round() as u8);
+                    next_parameter += 1;
+                }
+            }
+            let gain = f32::from(self.gain.get()) / 100.;
             while next < count {
                 let mut event = unsafe { std::mem::zeroed() };
                 if unsafe { events.unwrap().getEvent(next, &mut event) } != kResultOk {

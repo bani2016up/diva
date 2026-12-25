@@ -5,7 +5,7 @@ use rune::{El, Tx};
 impl Workspace {
     pub fn target_name(&self, target: Target) -> String {
         match target {
-            Target::Node(id, _) | Target::Band(id, _, _) => self
+            Target::Node(id, _) | Target::Band(id, _, _) | Target::Vst3(id, _) => self
                 .project()
                 .node(id)
                 .map(|n| n.name.clone())
@@ -80,6 +80,13 @@ impl Workspace {
     }
 
     pub fn full_parameter_name(&self, target: Target) -> String {
+        if let Some(parameter) = self.project().vst_parameter(target) {
+            return if self.vst_parameter_available(target) {
+                parameter.name.clone()
+            } else {
+                format!("{} · Unavailable", parameter.name)
+            };
+        }
         let mut name = target.param().spec().name.to_owned();
         if let Some(node) = self.project().node(target.owner()) {
             if let Target::Band(_, band, _) = target
@@ -146,7 +153,7 @@ impl Workspace {
                 let title = format!(
                     "{count} · {side} · {} · {}",
                     super::bar_number(at),
-                    crate::controls::parameter_value(target.param(), value)
+                    self.display_parameter(target, value)
                 );
                 menu = menu.item(
                     format!("endpoint-{id}"),

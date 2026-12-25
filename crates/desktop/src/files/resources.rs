@@ -40,7 +40,7 @@ fn same_bindings(before: &Project, after: &Project) -> bool {
             .iter()
             .filter_map(|n| Some((n.id, n.vst_instrument.as_ref()?, n.disabled)))
     }
-    before.requirements == after.requirements
+    diva_vst3::same_processing_state(&before.requirements, &after.requirements)
         && bindings(before).eq(bindings(after))
         && instruments(before).eq(instruments(after))
 }

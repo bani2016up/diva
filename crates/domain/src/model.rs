@@ -267,6 +267,13 @@ impl Project {
         self.node(id)?.sync.get(&key).copied()
     }
 
+    pub fn vst_parameter(&self, target: Target) -> Option<&crate::VstParameter> {
+        let Target::Vst3(node, parameter) = target else {
+            return None;
+        };
+        self.node(node)?.vst_parameters.get(&parameter)
+    }
+
     /// The pre-automation value in the curve's units.
     pub fn base(&self, target: Target) -> Option<f64> {
         let controls = match target {
@@ -278,6 +285,7 @@ impl Project {
                 &node.controls
             }
             Target::Connection(id, _) => &self.connection(id)?.controls,
+            Target::Vst3(..) => return self.vst_parameter(target).map(|param| param.value),
             Target::Band(id, band, _) => {
                 &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls
             }

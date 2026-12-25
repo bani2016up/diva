@@ -34,6 +34,7 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    Vst3Normalized,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +110,7 @@ impl Param {
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Vst3Normalized => Spec::range("VST3 parameter", "", 0., 1., 0., 3),
         }
     }
 
@@ -124,18 +126,48 @@ pub enum Target {
     Connection(Id, Param),
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
+    /// A native parameter ID is scoped to the node that owns the VST3 instance.
+    Vst3(Id, u32),
 }
 
 impl Target {
     pub fn owner(self) -> Id {
         match self {
-            Self::Node(id, _) | Self::Connection(id, _) | Self::Band(id, _, _) => id,
+            Self::Node(id, _)
+            | Self::Connection(id, _)
+            | Self::Band(id, _, _)
+            | Self::Vst3(id, _) => id,
         }
     }
 
     pub fn param(self) -> Param {
         match self {
             Self::Node(_, key) | Self::Connection(_, key) | Self::Band(_, _, key) => key,
+            Self::Vst3(..) => Param::Vst3Normalized,
+        }
+    }
+}
+
+/// Portable metadata for a parameter that the project has seen. Retain the
+/// last binding when the installation or its parameter is unavailable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VstParameter {
+    pub name: String,
+    pub units: String,
+    /// Number of intervals between the inclusive normalized endpoints.
+    pub steps: u32,
+    pub automatable: bool,
+    pub value: f64,
+}
+
+impl VstParameter {
+    pub fn snap(value: f64, steps: u32) -> f64 {
+        if steps == 0 {
+            value
+        } else {
+            let steps = f64::from(steps);
+            (value * steps).round() / steps
         }
     }
 }
@@ -194,6 +226,14 @@ pub struct Curve {
     /// Switching the linked control's mode affects only its manual override.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub override_synced: bool,
+    /// The step count at authoring time. An updated plug-in cannot reshape
+    /// existing points or change which parameter they address.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub vst_steps: u32,
+}
+
+fn is_zero(steps: &u32) -> bool {
+    *steps == 0
 }
 
 impl Curve {
@@ -207,11 +247,12 @@ impl Curve {
             override_value: None,
             synced: false,
             override_synced: false,
+            vst_steps: 0,
         }
     }
 
     pub fn stepped(&self) -> bool {
-        self.synced || self.target.param().stepped()
+        self.synced || self.target.param().stepped() || self.vst_steps > 0
     }
 
     /// Evaluate in the active control's native units. Project::value resolves physical units.

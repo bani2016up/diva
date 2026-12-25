@@ -32,6 +32,9 @@ struct Workspace {
     snap_to_nodes: bool,
     menu_handle: Option<rune::AppHandle<Workspace>>,
     comparisons: processors::Comparisons,
+    vst_editors: std::collections::BTreeMap<Id, processors::HostedEditor>,
+    vst_controls: Option<Id>,
+    vst_preview: bool,
     effect_pages: std::collections::BTreeMap<Id, diva_domain::Target>,
     status: diva_engine::AudioStatus,
     audio: Option<audio::Bridge>,
@@ -106,6 +109,9 @@ impl Workspace {
             snap_to_nodes: true,
             menu_handle: None,
             comparisons: Default::default(),
+            vst_editors: Default::default(),
+            vst_controls: None,
+            vst_preview: false,
             effect_pages: Default::default(),
             status: Default::default(),
             audio: None,
@@ -186,6 +192,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     }
     if let Some(palette) = s.palette_view(layout) {
         surface = surface.child(palette);
+    }
+    if let Some(panel) = s.vst_parameter_panel(layout) {
+        surface = surface.child(panel);
     }
     if let Some(prompt) = s.prompt_view(layout) {
         surface = surface.child(prompt);
@@ -308,7 +317,9 @@ fn application_for(mut workspace: Workspace) -> App<Workspace> {
     let held = workspace.pointer_held.clone();
     let mut app = App::new(AppSpec {
         min_size: Some((960., 520.)),
-        poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
+        poll: Some(|s: &mut Workspace, _, tx| {
+            s.poll_vst_editors(false) | s.poll_files(tx) | s.poll_audio(tx)
+        }),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
     });
     for item in native_items(workspace.snap_to_nodes) {

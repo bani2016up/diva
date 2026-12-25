@@ -6,7 +6,7 @@ use diva_domain::{Id, Requirement};
 use serde::{Deserialize, Serialize};
 use vst3::Steinberg::{Vst::*, kNotImplemented, kResultOk};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct State {
     version: u32,
@@ -16,6 +16,36 @@ struct State {
     buses: Vec<Bus>,
     component: String,
     controller: Option<String>,
+}
+
+/// UI-only state updates do not replace the live processor or its routing.
+/// A different component stream still requires normal dependency verification.
+pub fn same_processing_state(before: &[Requirement], after: &[Requirement]) -> bool {
+    before.len() == after.len()
+        && before.iter().zip(after).all(|(a, b)| {
+            if a == b {
+                return true;
+            }
+            if a.kind != "VST3"
+                || a.kind != b.kind
+                || a.nodes != b.nodes
+                || a.product_id != b.product_id
+                || a.vendor != b.vendor
+                || a.version != b.version
+            {
+                return false;
+            }
+            let parse = |r: &Requirement| {
+                let payload = r.state.as_deref()?;
+                if payload.len() > stream::LIMIT * 3 {
+                    return None;
+                }
+                let mut state: State = serde_json::from_str(payload).ok()?;
+                state.controller = None;
+                Some(state)
+            };
+            parse(a).is_some_and(|a| parse(b) == Some(a))
+        })
 }
 
 pub(super) struct Decoded {

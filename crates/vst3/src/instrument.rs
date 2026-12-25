@@ -17,6 +17,17 @@ impl Scan {
         sample_rate: u32,
         max_frames: usize,
     ) -> Result<Command, String> {
+        self.bind_instrument_with_parameters(product, node, sample_rate, max_frames)
+            .map(|(command, _)| command)
+    }
+
+    pub fn bind_instrument_with_parameters(
+        &self,
+        product: &str,
+        node: Id,
+        sample_rate: u32,
+        max_frames: usize,
+    ) -> Result<(Command, BTreeMap<u32, diva_domain::VstParameter>), String> {
         let installed = self.unique(product)?;
         let setup = Setup {
             role: Role::Instrument,
@@ -27,7 +38,8 @@ impl Scan {
         let requirement = installed.prepare(node, setup)?.requirement()?;
         // A writable state that the installed class cannot read would strand
         // the node when a cable was attached or the project was reopened.
-        installed.restore(node, setup, &requirement)?;
+        let restored = installed.restore(node, setup, &requirement)?;
+        let parameters = restored.parameters()?;
         let outputs = installed
             .outputs()
             .map(|bus| VstBus {
@@ -38,10 +50,9 @@ impl Scan {
                 arrangement: bus.arrangement.expect("supported audio bus"),
             })
             .collect();
-        Ok(Command::BindVstInstrument(
-            node,
-            VstInstrument { outputs },
-            Box::new(requirement),
+        Ok((
+            Command::BindVstInstrument(node, VstInstrument { outputs }, Box::new(requirement)),
+            parameters,
         ))
     }
 }

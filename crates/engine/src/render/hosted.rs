@@ -1,7 +1,9 @@
 //! One prepared VST3 Instrument receives all block-relative MIDI events at once.
 //! Every downstream route reads its own bus from that same processing call.
 
-use super::{Fault, Frame, Window, mix_source, score::Operation};
+use super::{
+    Fault, Frame, Window, hosted_parameters::HostedParameters, mix_source, score::Operation,
+};
 use crate::{BLOCK, EngineError, Layout, schedule::EVENT_BUDGET};
 use diva_domain::{Node, Requirement};
 use diva_vst3::{Installed, Instance, Mode, Note, Role, Setup, Transport};
@@ -14,6 +16,7 @@ pub(super) struct Output {
 
 pub(super) struct Hosted {
     instance: Instance,
+    parameters: HostedParameters,
     notes: Vec<Note>,
     // Only for releasing gates on reset. A plugin owns its voice allocation.
     sent: u128,
@@ -60,6 +63,7 @@ impl Hosted {
             })
             .collect();
         Ok(Self {
+            parameters: HostedParameters::new(&instance),
             instance,
             outputs,
             notes: Vec::with_capacity(EVENT_BUDGET),
@@ -85,6 +89,7 @@ impl Hosted {
     }
 
     pub fn reset(&mut self) {
+        self.parameters.reset();
         self.notes.clear();
         self.fault = self.instance.reset().err().map(|_| Fault::Vst);
         // Some processors ignore setProcessing(false). Release every
@@ -99,14 +104,19 @@ impl Hosted {
     pub fn process(
         &mut self,
         op: &Operation,
-        window: Window,
+        input_time: Window,
+        output_time: Window,
         len: usize,
         transport: Transport,
     ) -> Result<(), Fault> {
         if let Some(fault) = self.fault {
             return Err(fault);
         }
-        if let Err(error) = self.instance.process(transport, len, None, &self.notes) {
+        let parameters = self.parameters.points(&op.controls, input_time, len);
+        if let Err(error) =
+            self.instance
+                .process_with_parameters(transport, len, None, &self.notes, parameters)
+        {
             // The processor may have accepted any prefix of this block.
             // Keep previous gates and every attempted attack. A queued
             // release provides no proof that the processor received it.
@@ -132,7 +142,7 @@ impl Hosted {
             let raw = self.instance.output(index).ok_or(Fault::Topology)?;
             let post = &mut output.post[..len];
             post.copy_from_slice(raw);
-            mix_source(op, output.layout, window, post, &mut output.pre);
+            mix_source(op, output.layout, output_time, post, &mut output.pre);
             if post.iter().flatten().any(|sample| !sample.is_finite()) {
                 return Err(Fault::NonFinite);
             }

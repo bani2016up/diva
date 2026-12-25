@@ -248,12 +248,16 @@ impl Workspace {
                 };
                 let rate = self.instrument_rate();
                 let name = entry.name.clone();
-                let result =
-                    self.files
-                        .vst_scan()
-                        .bind_instrument(product, id, rate, diva_engine::BLOCK);
+                let result = self.files.vst_scan().bind_instrument_with_parameters(
+                    product,
+                    id,
+                    rate,
+                    diva_engine::BLOCK,
+                );
                 match result {
-                    Ok(bind) => self.finish_vst_instrument(mode, key, &name, bind, tx),
+                    Ok((bind, parameters)) => {
+                        self.finish_vst_instrument(mode, key, &name, bind, parameters, tx)
+                    }
                     Err(reason) => self.notice = Some(format!("Cannot load {name}. {reason}")),
                 }
             }
@@ -267,19 +271,21 @@ impl Workspace {
         key: &str,
         name: &str,
         bind: Command,
+        parameters: std::collections::BTreeMap<u32, diva_domain::VstParameter>,
         tx: &mut Tx,
     ) {
         let Command::BindVstInstrument(id, ref layout, _) = bind else {
             return;
         };
-        let edit = match mode {
+        let configure = Command::ConfigureVstParameters(id, parameters);
+        let edits = match mode {
             Mode::Add(at) => {
                 let node = self.vst_node_at(id, name, at, layout);
-                Command::Compound(vec![Command::AddNode(node), bind])
+                vec![Command::AddNode(node), bind, configure]
             }
-            Mode::Replace(_) => bind,
+            Mode::Replace(_) => vec![bind, configure],
         };
-        if self.apply(edit) {
+        if self.apply(Command::Compound(edits)) {
             if matches!(mode, Mode::Add(_)) {
                 self.finish_insert(id, tx);
             }

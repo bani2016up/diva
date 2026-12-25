@@ -3,6 +3,7 @@
 #![allow(non_snake_case)]
 
 mod controller;
+mod editor;
 mod processor;
 
 use controller::Controller;

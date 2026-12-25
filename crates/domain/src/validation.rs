@@ -94,6 +94,20 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            require(
+                node.vst_parameters.is_empty() || node.vst_instrument.is_some(),
+                "VST3 bindings require a hosted node",
+            )?;
+            require(
+                node.vst_parameters.len() <= 4096
+                    && node.vst_parameters.values().all(|p| {
+                        (0. ..=1.).contains(&p.value)
+                            && p.name.len() <= 512
+                            && p.units.len() <= 512
+                            && p.steps <= i32::MAX as u32
+                    }),
+                "Invalid VST3 parameter binding",
+            )?;
             if let Some(instrument) = &node.vst_instrument {
                 for output in &instrument.outputs {
                     add(output.id)?;
@@ -338,6 +352,12 @@ impl Project {
                 self.base(curve.target) == Some(curve.base)
                     && curve.synced == self.base_division(curve.target).is_some(),
                 "The parameter binding or curve base is invalid",
+            )?;
+            require(
+                curve.vst_steps == 0
+                    || (matches!(curve.target, crate::Target::Vst3(..))
+                        && curve.vst_steps <= i32::MAX as u32),
+                "Invalid VST3 automation step count",
             )?;
             let key = curve.target.param();
             let accepts = |value, synced| {

@@ -131,7 +131,7 @@ struct GainTransition {
     to: f32,
 }
 
-struct Lane {
+pub(super) struct Lane {
     key: Param,
     stepped: bool,
     source: Source,
@@ -226,7 +226,7 @@ impl Lane {
         })
     }
 
-    fn at(&self, frame: u64) -> f64 {
+    pub(super) fn at(&self, frame: u64) -> f64 {
         value_at_frame(&self.points, self.base, self.stepped, frame, |&point| point)
     }
 
@@ -358,6 +358,7 @@ pub(crate) struct Parameters {
     slots: Box<[usize]>,
     lanes: Box<[Lane]>,
     bands: Box<[Parameters]>,
+    vst: Box<[(u32, Lane)]>,
     // DSP reads bands in signal order. Score changes pair them in stable ID
     // order, prepared here to avoid sorting or searching on the audio thread.
     band_slots: Box<[(Id, usize)]>,
@@ -366,6 +367,13 @@ pub(crate) struct Parameters {
 impl Parameters {
     pub fn node(p: &Project, n: &Node, clock: Clock) -> Result<Self, EngineError> {
         let mut result = Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)?;
+        result.vst = n
+            .vst_parameters
+            .iter()
+            .map(|(&id, parameter)| {
+                Lane::new(p, Target::Vst3(n.id, id), parameter.value, clock).map(|lane| (id, lane))
+            })
+            .collect::<Result<_, _>>()?;
         result.bands = n
             .bands
             .iter()
@@ -411,8 +419,15 @@ impl Parameters {
             slots,
             lanes: lanes.into_boxed_slice(),
             bands: Box::default(),
+            vst: Box::default(),
             band_slots: Box::default(),
         })
+    }
+    pub(super) fn vst(&self, id: u32) -> Option<&Lane> {
+        self.vst
+            .binary_search_by_key(&id, |(key, _)| *key)
+            .ok()
+            .map(|slot| &self.vst[slot].1)
     }
     fn get(&self, key: Param) -> &Lane {
         &self.lanes[self.slots[key as usize]]

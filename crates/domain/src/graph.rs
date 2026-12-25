@@ -231,6 +231,12 @@ pub struct Node {
         skip_serializing_if = "Option::is_none"
     )]
     pub vst_instrument: Option<VstInstrument>,
+    #[serde(
+        default,
+        rename = "vstParameters",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub vst_parameters: BTreeMap<u32, crate::VstParameter>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
@@ -298,11 +304,17 @@ impl Node {
     /// Discover every automatable target, including inactive Splitter settings.
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
-        fixed.chain(self.bands.iter().flat_map(|band| {
+        let bands = self.bands.iter().flat_map(|band| {
             band.controls
                 .keys()
                 .map(|&key| Target::Band(self.id, band.id, key))
-        }))
+        });
+        let hosted = self
+            .vst_parameters
+            .iter()
+            .filter(|(_, param)| param.automatable)
+            .map(|(&key, _)| Target::Vst3(self.id, key));
+        fixed.chain(bands).chain(hosted)
     }
 
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
@@ -317,6 +329,7 @@ impl Node {
             kind,
             patch: None,
             vst_instrument: None,
+            vst_parameters: BTreeMap::new(),
             disabled: false,
             recordings: Vec::new(),
             audio_loops: BTreeMap::new(),
