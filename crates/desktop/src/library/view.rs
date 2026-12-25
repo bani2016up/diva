@@ -155,15 +155,7 @@ impl Browser {
                 icon(SEARCH, 16., rgb(MUTED))
                     .absolute(left + 9., h / 2. - 8.)
                     .inert(),
-            )
-            .child(
-                control("library-close", "Close library (Esc)")
-                    .size(38., 26.)
-                    .absolute(WIDTH - 46., h / 2. - 13.)
-                    .child(small("Esc"))
-                    .on_press(Workspace::close_library),
-            )
-            .child(rule(WIDTH - 2.).absolute(1., h - 1.));
+            );
         if scan {
             head = head.child(
                 control("library-scan-vst3", "Scan installed VST3 plugins")
@@ -174,6 +166,15 @@ impl Browser {
                     .on_press(Workspace::scan_library),
             );
         }
+        head = head
+            .child(
+                control("library-close", "Close library (Esc)")
+                    .size(38., 26.)
+                    .absolute(WIDTH - 46., h / 2. - 13.)
+                    .child(small("Esc"))
+                    .on_press(Workspace::close_library),
+            )
+            .child(rule(WIDTH - 2.).absolute(1., h - 1.));
         if !s.input.text.is_empty() {
             head = head.child(
                 control("library-clear", "Clear search")
