@@ -49,6 +49,8 @@ RenamePattern(Id, String)
 AddNote(Id, Note)                            // Pattern and note.
 EditNote(Id, Note)                           // Pattern and replacement with the same note ID.
 DeleteNote(Id, Id)                           // Pattern and note ID.
+EditNotes(Id, Vec<Note>)                     // Replace by ID in project order, then validate the whole phrase.
+DeleteNotes(Id, Vec<Id>)                     // Remove existing note IDs in one revision.
 AddPlacement(Placement)
 PlaceRange(Id, Id, Time, Time)                // Oscillator, pattern, start, exclusive end.
 MovePlacements(Vec<Id>, Time)                // Signed song-time delta.
