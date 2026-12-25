@@ -181,3 +181,23 @@ fn audio_warp_keeps_isolated_attacks_on_beats_and_parallel_players_in_phase() {
         assert_eq!(both[12_000], expected(9000));
     }
 }
+
+#[test]
+fn audio_warp_retains_fractional_loop_phase_after_wraps_and_seek() {
+    let dir = tempdir().unwrap();
+    let (p, paths) = recording(dir.path(), 12_001, |i| if i == 0 { 9000 } else { 0 });
+    let take = p.audio_placements[0].recording;
+    let p = loop_source(warped(p, 0), take, 0, 12_001, false);
+    // Each loop lasts 14,401.2 output frames. Five passes reach a full frame.
+    let exact = 72_006;
+    let out = live(&p, &paths, 24_000, exact + 512);
+    assert_eq!(out[exact], expected(9000));
+    assert_eq!(out[exact + 1], [0.; 2]);
+    assert!((out[14_402][0] - expected(9000)[0] * 0.2).abs() < 1e-6);
+    let mut player = Player::new(Plan::new(&p, &paths, 24_000, None).unwrap());
+    player.seek(Time::new(exact as i64, 57_600));
+    player.play();
+    let mut block = [[0.; 2]; 512];
+    no_heap(|| player.render(&mut block, &mut ()).unwrap());
+    assert_eq!(block, out[exact..]);
+}
