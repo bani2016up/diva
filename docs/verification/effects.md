@@ -11,7 +11,7 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | Library name | Project ID | Saved Splitter value | Standalone | Splitter | Technical latency |
 | --- | --- | ---: | --- | --- | ---: |
 | EQ | `eq` | 0 | Yes | Yes | 0 frames |
-| Compressor | `compressor` | 3 | Yes | Yes | 0 frames |
+| [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Reverb | `reverb` | 1 | Yes | Yes | 0 frames |

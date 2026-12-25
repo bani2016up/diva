@@ -120,7 +120,7 @@ The 8 kHz synthetic display uses at least 1.5 seconds. It checks the actual floa
 Live and offline signals use stereo 32-bit floating-point frames.
 
 Diva's five processors have zero technical latency. EQ uses a second-order Butterworth low cut and a high shelf that defaults to 5 kHz at delivery rates.
-The compressor links stereo peaks with 2 ms attack and 80 ms recovery. Saturator applies a parallel hyperbolic tangent waveshaper.
+The [Compressor](compressor.md) links stereo peaks with 2 ms attack and 80 ms recovery in its legacy configuration. Saturator applies a parallel hyperbolic tangent waveshaper.
 Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
 Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
 The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.

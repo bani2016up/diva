@@ -480,3 +480,30 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
         assert_eq!(checked(&rt), ["division-1-4"]);
     }
 }
+
+#[test]
+fn compressor_opens_timing_and_sidechain_pages_and_exposes_a_meter() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Compressor));
+    let page = format!("fx-page-{id}");
+    click(&mut rt, &page);
+    assert!(rt.a11y_json().contains("Timing · Attack · Release"));
+    click(&mut rt, &format!("fx-choose-{id}-CompressorAttack"));
+    assert!(
+        rt.state
+            .project()
+            .synced(Target::Node(id, Param::CompressorAttack))
+    );
+    assert!(rt.find(&control(id, Param::CompressorRelease)).is_some());
+    click(&mut rt, &page);
+    click(&mut rt, &format!("fx-choose-{id}-SidechainHighPass"));
+    assert!(rt.find(&control(id, Param::CompressorLookahead)).is_some());
+    assert!(rt.a11y_json().contains("Processor audio Sidechain"));
+    rt.update(|ws, tx| {
+        ws.status.compressor_reduction.insert(id, 4.25);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Gain reduction 4.2 dB"));
+    click(&mut rt, &format!("bypass-{id}"));
+    assert!(!rt.a11y_json().contains("Gain reduction 4.2 dB"));
+}
