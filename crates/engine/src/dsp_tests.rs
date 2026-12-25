@@ -1,3 +1,5 @@
+mod utility;
+
 use crate::{
     Layout,
     dsp::{DelayLine, EffectUnit, Splitter, alignment, amplitude, balance},
