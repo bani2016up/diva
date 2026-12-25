@@ -412,6 +412,27 @@ pub(super) fn playback(scan: &Scan) {
     let mut files = ProjectFiles::scratch();
     files.set_vst_scan(catalog(scan));
     let report = files.check(p);
+    // Kick and Snare play from frame 1. Overheads starts at frame 93.
+    let status =
+        diva_engine::AudioStatus::render_fixture(p, &report.instruments, 48000, &mut [[0.; 2]; 64])
+            .unwrap();
+    assert!(status.error.is_none(), "{:?}", status.error);
+    assert_eq!(status.midi[&mix.oscillator].len(), 2);
+    let peaks = p
+        .connections
+        .iter()
+        .filter(|c| c.from == mix.drums)
+        .map(|c| status.signals[&c.id].peak_db)
+        .collect::<Vec<_>>();
+    assert_eq!(peaks.len(), 3);
+    assert!(peaks[..2].iter().flatten().all(|v| v.is_finite()));
+    assert_eq!(peaks[2], [f32::NEG_INFINITY; 2]);
+    assert!(
+        !status.voices.contains_key(&mix.drums),
+        "Held MIDI pitches are not plugin voices: {:?}",
+        status.voices
+    );
+    eprintln!("Verified independent Drums meters and held MIDI without inferred VST3 voice counts");
     let kit = &report.instruments[&mix.drums];
     let library =
         unsafe { libloading::Library::new(kit.module.join("Contents/MacOS/Test")) }.unwrap();
@@ -572,8 +593,12 @@ pub(super) fn latency() {
     files.set_vst_scan(catalog(&scan));
     let mix = Mix::new(&scan);
     delayed_timeline(&scan, &files);
+    disabled_latency(&scan, &files);
+    audition_drain(&scan);
+    independent_onsets(&scan, &files);
+    live_score_changes(&scan);
     let mut excessive = mix.project.clone();
-    for _ in 0..17 {
+    for _ in 0..15 {
         let silent = Node::new(NodeKind::Instrument, "Other", 0., 0.);
         excessive
             .connections
@@ -861,5 +886,271 @@ pub(super) fn failed_block() {
     );
     eprintln!(
         "Verified release of failed Drums attacks after nonfinite samples and partial event delivery"
+    );
+}
+
+fn disabled_latency(scan: &Scan, files: &ProjectFiles) {
+    let (project, first, _) = timing_project(scan, false, 0, 1000);
+    let oscillator = project.placements[0].oscillator;
+    let mut session = Session::new(project).unwrap();
+    let mut additional = Vec::new();
+    for _ in 0..5 {
+        let drums = Node::new(NodeKind::Instrument, "Drums", 0., 0.);
+        let id = drums.id;
+        let bind = scan
+            .bind_instrument(&scan.classes[1].class.id, id, 48000, 128)
+            .unwrap();
+        session
+            .execute(Command::Compound(vec![Command::AddNode(drums), bind]))
+            .unwrap();
+        let p = session.project();
+        let drums = p.node(id).unwrap();
+        let mut routes = vec![Command::Connect(Connection::new(
+            p.node(oscillator).unwrap(),
+            Port::Out,
+            drums,
+            0,
+        ))];
+        routes.extend(
+            drums
+                .output_ports()
+                .map(|port| Command::Connect(Connection::new(drums, port, p.master(), 0))),
+        );
+        session.execute(Command::Compound(routes)).unwrap();
+        additional.push(id);
+    }
+    let cables = session.project().connections.clone();
+    for count in 0..=5 {
+        if count > 0 {
+            session
+                .execute(Command::SetDisabled(additional[count - 1], true))
+                .unwrap();
+        }
+        let p = session.project();
+        let report = files.check(p);
+        assert!(report.is_ready());
+        assert_eq!(report.instruments.len(), 6 - count);
+        assert_eq!(p.connections, cables);
+        let mut audio = [[0.; 2]; 8];
+        let status =
+            diva_engine::AudioStatus::render_fixture(p, &report.instruments, 192000, &mut audio)
+                .unwrap_or_else(|e| panic!("Drums with {count} disabled could not prepare {e}"));
+        assert!(status.error.is_none());
+        assert_eq!(status.midi[&oscillator].len(), 1);
+        assert_eq!(audio, [[0.5 * (6 - count) as f32; 2]; 8]);
+        for cable in p.connections.iter().filter(|c| c.to == p.master().id) {
+            let peaks = status.signals[&cable.id].peak_db;
+            if additional[..count].contains(&cable.from) {
+                assert_eq!(peaks, [f32::NEG_INFINITY; 2]);
+            } else if cable.from == first {
+                assert!(peaks.iter().all(|v| v.is_finite()));
+            }
+        }
+    }
+    eprintln!(
+        "Verified all fifteen disabled Drums routes preserve routing and publish silence without using the delay budget"
+    );
+}
+
+fn audition_drain(scan: &Scan) {
+    let (project, _, _) = timing_project(scan, true, 8, 10);
+    let source = project.placements[0].oscillator;
+    let mut player = live(scan, &project);
+    player.audition(source, 60, 127);
+    assert_eq!(run(&mut player, 2), [[0.; 2]; 2]);
+    player.release();
+    assert_eq!(run(&mut player, 4), [[0.; 2], [0.5; 2], [0.5; 2], [0.; 2]]);
+    assert!(!player.active());
+    player.audition(source, 60, 127);
+    let duration = 48000 * 380 / 1000;
+    let samples = run(&mut player, duration + 5);
+    assert_eq!(samples[..3], [[0.; 2]; 3]);
+    assert!(samples[3..duration + 3].iter().all(|s| *s == [0.5; 2]));
+    assert_eq!(samples[duration + 3..], [[0.; 2]; 2]);
+    assert!(!player.active());
+    player.audition(source, 60, 127);
+    assert_eq!(run(&mut player, 2), [[0.; 2]; 2]);
+    player.release();
+    player.stop();
+    assert_eq!(run(&mut player, 5), [[0.; 2]; 5]);
+    eprintln!("Verified delayed audition expiry, early release and immediate Stop");
+}
+
+fn independent_onsets(scan: &Scan, files: &ProjectFiles) {
+    use diva_domain::{Curve, Point, Target};
+    let exact = |t| Time::new(t, 960_000);
+    let mut failures = Vec::new();
+    for peer in ["none", "display", "disabled", "parallel"] {
+        let (mut project, first, send) = timing_project(scan, true, 10, 1);
+        let note = &mut project.patterns[0].notes[0];
+        note.start = exact(104);
+        note.duration = exact(2);
+        let oscillator = Node::new(NodeKind::Oscillator, "Earlier", 0., 0.);
+        let source = oscillator.id;
+        if peer != "none" {
+            let mut pattern = Pattern::new("Earlier", Time::ONE);
+            pattern.notes.push(Note::new(61, exact(96), exact(2), 64));
+            project
+                .placements
+                .push(Placement::new(source, &pattern, Time::ZERO));
+            project.patterns.push(pattern);
+            project.nodes.push(oscillator);
+        }
+        if matches!(peer, "disabled" | "parallel") {
+            let pulse = Node::new(NodeKind::Instrument, "Peer", 0., 0.);
+            let id = pulse.id;
+            let bind = scan
+                .bind_instrument(&scan.classes[0].class.id, id, 48000, 128)
+                .unwrap();
+            let mut session = Session::new(project).unwrap();
+            session
+                .execute(Command::Compound(vec![Command::AddNode(pulse), bind]))
+                .unwrap();
+            project = session.project().clone();
+            let pulse = project.node(id).unwrap();
+            let port = pulse.output_ports().next().unwrap();
+            project.connections.extend([
+                Connection::new(project.node(source).unwrap(), Port::Out, pulse, 0),
+                Connection::new(pulse, port, project.master(), 0),
+            ]);
+            project
+                .nodes
+                .iter_mut()
+                .find(|n| n.id == id)
+                .unwrap()
+                .disabled = peer == "disabled";
+            // At 60 BPM only the earlier source is before this switch.
+            let mut mute = Curve::new(Target::Node(id, Param::Mute), 0.);
+            mute.points.push(Point::new(exact(100), 1.));
+            project.curves.push(mute);
+        }
+        for control in ["mute", "send", "branch"] {
+            let mut p = project.clone();
+            let target = match control {
+                "mute" => Target::Node(first, Param::Mute),
+                "send" => Target::Connection(send, Param::Send),
+                _ => {
+                    let blender = Node::new(NodeKind::Blender, "Branch", 0., 0.);
+                    p.connections[0].to = blender.id;
+                    let cable = Connection::new(&blender, Port::Out, p.master(), 0);
+                    let id = cable.id;
+                    p.nodes.push(blender);
+                    p.connections.push(cable);
+                    Target::Connection(id, Param::Send)
+                }
+            };
+            let mut curve = Curve::new(target, 0.);
+            let before = if control == "mute" { 1. } else { -12. };
+            curve.points[0].value = before;
+            if control != "mute" {
+                curve.points.push(Point::new(exact(104), before));
+            }
+            curve.points.push(Point::new(exact(104), 0.));
+            p.curves.push(curve);
+            if peer == "display" && control == "mute" {
+                let report = files.check(&p);
+                let status = diva_engine::AudioStatus::render_fixture(
+                    &p,
+                    &report.instruments,
+                    48000,
+                    &mut [[0.; 2]; 11],
+                )
+                .unwrap();
+                assert_eq!(status.midi[&source][0].pitch, 61);
+            }
+            let mut player = live(scan, &p);
+            player.play();
+            assert_eq!(run(&mut player, 11), [[0.; 2]; 11]);
+            p.bpm = 60.;
+            player.refresh_fixture(&p).unwrap();
+            let after = run(&mut player, 6);
+            let mut expected = [[0.; 2]; 6];
+            expected[2] = [if peer == "parallel" {
+                0.5 + 32. / 127.
+            } else {
+                0.5
+            }; 2];
+            if after != expected {
+                failures.push((peer, control, after));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Pulse independent retimed controls {failures:?}"
+    );
+    eprintln!(
+        "Verified independent Pulse control positions after tempo edits with disconnected, disabled and parallel sources"
+    );
+}
+
+fn live_score_changes(scan: &Scan) {
+    use diva_domain::{Curve, Point, Target};
+    let mut failures = Vec::new();
+    for looping in [true, false] {
+        let end = if looping { 100 } else { 96000 };
+        let (mut project, _, _) = timing_project(scan, true, end - 4, 3);
+        project.length = Time::ONE;
+        project.loop_range = diva_domain::LoopRange {
+            enabled: looping,
+            start: Time::ZERO,
+            end: at(end),
+        };
+        let mut player = live(scan, &project);
+        player.play();
+        assert!(
+            run(&mut player, end as usize - 1)
+                .iter()
+                .all(|s| *s == [0.; 2])
+        );
+        project.bpm = 240.;
+        player.refresh_fixture(&project).unwrap();
+        let rendered = run(&mut player, 5);
+        let expected = [[0.5; 2], [0.5; 2], [0.5; 2], [0.; 2], [0.; 2]];
+        if rendered != expected || player.active() != looping {
+            failures.push(format!(
+                "tempo rounded to boundary {end}, loop {looping}, got {rendered:?}"
+            ));
+        }
+    }
+
+    for (start, elapsed) in [(0, 1), (8, 1), (8, 2)] {
+        let (mut project, instrument, _) = timing_project(scan, true, start, 12);
+        let target = Target::Node(instrument, Param::Volume);
+        let mut curve = Curve::new(target, 0.);
+        let jump = at(start + elapsed);
+        curve
+            .points
+            .extend([Point::new(jump, 0.), Point::new(jump, -20.)]);
+        curve.override_value = Some(-6.);
+        project.curves.push(curve);
+        let mut player = live(scan, &project);
+        player.seek(at(start));
+        player.play();
+        assert!(
+            run(&mut player, elapsed as usize)
+                .iter()
+                .all(|s| *s == [0.; 2])
+        );
+        project.curves[0].override_value = None;
+        player.refresh_fixture(&project).unwrap();
+        let output = run(&mut player, 5);
+        let from = 10_f32.powf(-6. / 20.);
+        for (i, sample) in output.iter().enumerate() {
+            let expected = if i < 3 - elapsed as usize {
+                0.
+            } else if i < 3 {
+                0.5 * (from + (1. - from) * i as f32 / 3.)
+            } else {
+                0.05
+            };
+            if sample.iter().any(|v| (v - expected).abs() > 1e-6) {
+                failures.push(format!("start {start}, elapsed {elapsed}, sample {i} expected {expected}, got {sample:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "live score changes {failures:#?}");
+    eprintln!(
+        "Verified native Pulse clock changes at loop and song boundaries and gain returns during preroll"
     );
 }
