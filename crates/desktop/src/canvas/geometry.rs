@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 // The dots and frame extents use whole cells. Half steps let the centers
 // of odd- and even-height frames share a row without moving their ports.
 pub(super) const CELL: f32 = 24.;
+pub(crate) const MIDI_FIRST: f32 = 92.;
+pub(crate) const MIDI_STEP: f32 = 44.;
 pub(super) const STEP: f32 = CELL / 2.;
 
 pub(super) fn nearest(value: f32) -> f32 {
@@ -38,6 +40,11 @@ pub struct Rect {
     pub h: f32,
 }
 
+/// Shared center of the bus label and its connection target.
+pub(crate) fn vst_row(index: u32) -> f32 {
+    120. + CELL * index as f32
+}
+
 impl Rect {
     pub(super) fn union(self, other: Self) -> Self {
         let x = self.x.min(other.x);
@@ -53,14 +60,23 @@ impl Rect {
     pub fn node(node: &Node, inputs: usize) -> Self {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
-            NodeKind::Instrument => (260., 180.),
-            NodeKind::AudioPlayer => (384., 240.),
+            NodeKind::Instrument => (
+                260.,
+                node.vst_instrument
+                    .as_ref()
+                    .map_or(180., |v| vst_row(v.outputs.len() as u32)),
+            ),
+            NodeKind::AudioPlayer => (384., 274.),
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator => (198., 162.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(_) => (150., 146.),
             NodeKind::Master => (190., 275. + 24. * inputs.saturating_sub(3) as f32),
+            NodeKind::Splitter if node.midi_split.enabled => (
+                336.,
+                MIDI_FIRST + node.midi_split.groups.len() as f32 * MIDI_STEP + 27.,
+            ),
             NodeKind::Splitter => (324., 196.),
             NodeKind::Blender => (202., 196. + 42. * inputs.saturating_sub(2) as f32),
         };
@@ -73,11 +89,20 @@ impl Rect {
         }
     }
 
-    pub(super) fn output_y(self, port: Port) -> f32 {
+    pub(super) fn output_y(self, node: &Node, port: Port) -> f32 {
         match port {
             Port::Out => self.y + self.h / 2.,
+            Port::VstBus(_) => self.y + vst_row(node.vst_bus(port).expect("validated bus").index),
             Port::A => self.y + 36. + (self.h - 37.) * 0.25,
             Port::B => self.y + 36. + (self.h - 37.) * 0.75,
+            Port::MidiGroup(_) | Port::Remainder => {
+                let groups = &node.midi_split.groups;
+                let index = groups
+                    .iter()
+                    .position(|g| Port::MidiGroup(g.id) == port)
+                    .unwrap_or(groups.len());
+                self.y + MIDI_FIRST + index as f32 * MIDI_STEP
+            }
         }
     }
 
@@ -122,7 +147,9 @@ impl<'a> Geometry<'a> {
             .collect();
         // Sockets and channel rows share a visual order. A tie keeps the
         // project's connection order, including during a drag preview.
-        let height = |edge: &Connection| nodes[&edge.from].output_y(edge.port);
+        let height = |edge: &Connection| {
+            nodes[&edge.from].output_y(project.node(edge.from).unwrap(), edge.port)
+        };
         for incoming in inputs.values_mut() {
             incoming.sort_by(|a, b| height(a).total_cmp(&height(b)));
         }

@@ -48,6 +48,7 @@ struct Workspace {
     input: rune::TextEdit,
     dock: Dock,
     timeline: timeline::Timeline,
+    writing: controls::AutomationWrite,
     canvas: canvas::Canvas,
     pointer_held: std::rc::Rc<std::cell::Cell<bool>>,
 }
@@ -128,6 +129,7 @@ impl Workspace {
             input: ui::field(""),
             dock: Dock::default(),
             timeline: timeline::Timeline::default(),
+            writing: Default::default(),
             canvas: canvas::Canvas::default(),
             pointer_held: Default::default(),
         }
@@ -189,6 +191,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(palette) = s.palette_view(layout) {
         surface = surface.child(palette);
     }
+    if let Some(preview) = s.note_preview_view(layout) {
+        surface = surface.child(preview);
+    }
     if let Some(prompt) = s.prompt_view(layout) {
         surface = surface.child(prompt);
     }
@@ -223,6 +228,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.note_preview_open() {
+        return s.note_preview_key(event, tx);
+    }
     if s.browser.is_some() {
         return s.library_key(event, tx);
     }
@@ -252,10 +260,16 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    if s.passage_shortcut(event, tx) {
+        return true;
+    }
     // Escape may close a route, clear a group, or leave a fitted view. None of
     // these paths may leave an invisible keyboard target behind.
     if event.key == rune::Key::Escape && s.focused_frame(tx).is_some() {
         tx.blur();
+    }
+    if s.note_shortcut(event, tx) {
+        return true;
     }
     if s.close_route(&event.key) || s.group_key(event, tx) || s.add_node_key(event, tx) {
         return true;

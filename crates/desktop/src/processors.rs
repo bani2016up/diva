@@ -3,6 +3,8 @@
 mod audio_player;
 mod effects;
 mod midi;
+mod midi_split;
+pub(crate) use midi_split::group_notes;
 mod sounds;
 mod split;
 mod utility;
@@ -25,7 +27,10 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
-            NodeKind::Instrument => self.instrument(body, id, incoming.len()),
+            NodeKind::Instrument => match &node.vst_instrument {
+                Some(layout) => self.vst_instrument(body, node, layout),
+                None => self.instrument(body, id, incoming.len()),
+            },
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;
@@ -61,7 +66,10 @@ impl Workspace {
             NodeKind::MidiCombiner | NodeKind::Arpeggiator => {
                 self.midi_editor(body, node, incoming)
             }
-            NodeKind::Splitter => self.split_editor(body, id),
+            NodeKind::Splitter if node.midi_split.enabled => self.midi_split_editor(body, node, w),
+            NodeKind::Splitter => self
+                .split_editor(body, id)
+                .child(self.split_mode_button(id, false).absolute(w - 114., 3.)),
             NodeKind::Blender => self.blend_editor(body, id, w, h, incoming),
         };
         if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {
@@ -87,6 +95,63 @@ impl Workspace {
                 self.fader_enabled("node", target, w, enabled)
                     .absolute(0., 14.),
             )
+    }
+
+    fn vst_instrument(&self, mut body: El, node: &Node, layout: &diva_domain::VstInstrument) -> El {
+        let id = node.id;
+        let product = self
+            .project()
+            .vst_requirement(id)
+            .expect("validated instance");
+        let title = format!(
+            "VST3 · {} · {} · {}",
+            product.name, product.vendor, product.version
+        );
+        body = body
+            .child(self.flag("node", id, Param::Mute).absolute(115., 2.))
+            .child(self.flag("node", id, Param::Solo).absolute(141., 2.))
+            .child(
+                el().role("group")
+                    .label(&title)
+                    .help(&title)
+                    .absolute(8., 34.)
+                    .size(246., 18.)
+                    .child(label(&title).w(if node.disabled { 167. } else { 246. })),
+            )
+            .child(
+                self.compact_range(Target::Node(id, Param::Pan), 112.)
+                    .absolute(8., 61.),
+            )
+            .child(
+                self.compact_range(Target::Node(id, Param::Volume), 126.)
+                    .absolute(132., 61.),
+            );
+        if node.disabled {
+            body = body.child(
+                el().key(format!("vst-disabled-{id}"))
+                    .role("group")
+                    .label("Disabled")
+                    .absolute(186., 34.)
+                    .size(69., 18.)
+                    .child(label("Disabled").color(rgb(MUTED))),
+            );
+        }
+        for bus in &layout.outputs {
+            let channels = if bus.channels == 1 { "Mono" } else { "Stereo" };
+            let name = bus.label();
+            let title = format!("{name} · {channels}");
+            body = body.child(
+                el().key(format!("vst-bus-{}", bus.id))
+                    .role("group")
+                    .label(&title)
+                    .help(&title)
+                    .absolute(8., crate::canvas::vst_row(bus.index) - 10.)
+                    .size(240., 20.)
+                    .child(label(name).w(184.).absolute(0., 2.))
+                    .child(small(channels).color(rgb(MUTED)).absolute(195., 3.)),
+            );
+        }
+        body
     }
 
     fn instrument(&self, mut body: El, id: Id, incoming: usize) -> El {

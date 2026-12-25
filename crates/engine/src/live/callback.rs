@@ -10,6 +10,17 @@ pub(crate) struct Callback {
     feed: Feed,
     graph: Option<Box<Graph>>,
     coalesced: u64,
+    capture_run: u64,
+    elapsed: u64,
+}
+
+impl Drop for Callback {
+    fn drop(&mut self) {
+        // A UI status can outlive its output stream during device changes.
+        self.progress
+            .capture
+            .publish(self.capture_run, self.elapsed, None);
+    }
 }
 
 impl Callback {
@@ -26,6 +37,8 @@ impl Callback {
             feed,
             graph: None,
             coalesced: 0,
+            capture_run: super::capture::new_run(),
+            elapsed: 0,
         }
     }
 
@@ -38,6 +51,12 @@ impl Callback {
         if let Action::Analysis(mode) = action {
             self.feed.select(mode);
             return;
+        }
+        if matches!(
+            action,
+            Action::Play | Action::PlayFrom(_) | Action::Pause | Action::Seek(_) | Action::Stop
+        ) {
+            self.capture_run = super::capture::new_run();
         }
         let Some(graph) = &mut self.graph else { return };
         let player = &mut graph.player;
@@ -84,6 +103,7 @@ impl Callback {
     }
 
     fn activate(&mut self, slot: &mut Option<Box<Graph>>) {
+        self.capture_run = super::capture::new_run();
         if let (Some(active), Some(next)) = (&mut self.graph, &mut *slot) {
             if active.player.same_project(&next.player) {
                 next.levels.adopt(&mut active.levels);
@@ -125,10 +145,16 @@ impl Callback {
                     // start a ramp, even if the next score also changes other controls.
                     if *edit == Edit::Gain && matches!(self.rx.peek(), Ok(Message::Score(..))) {
                         self.coalesced = self.coalesced.wrapping_add(1);
-                    } else if let Some(graph) = &mut self.graph
-                        && let Err(error) = graph.player.refresh(next)
-                    {
-                        fault = Some(error);
+                    } else if let Some(graph) = &mut self.graph {
+                        let active = graph.player.active();
+                        if let Err(error) = graph.player.refresh(next) {
+                            fault = Some(error);
+                        }
+                        // A MIDI group edit can end an audition before render
+                        // samples the transport state for this block.
+                        if active && !graph.player.active() {
+                            self.feed.invalidate();
+                        }
                     }
                 }
                 Message::Transport(action) => {
@@ -196,6 +222,17 @@ impl Callback {
                 .meter_resets
                 .fetch_add(resets, std::sync::atomic::Ordering::Release);
         }
+        // A block is a single timestamp for all pointer events arriving before
+        // the next callback. Count whole passes even when the cursor wraps.
+        self.elapsed = self.elapsed.wrapping_add(out.len() as u64);
+        let cursor = self
+            .graph
+            .as_ref()
+            .filter(|g| g.player.playing)
+            .map(|g| g.player.cursor);
+        self.progress
+            .capture
+            .publish(self.capture_run, self.elapsed, cursor);
         self.progress.epoch.store(self.feed.epoch(), Relaxed);
         self.progress.skipped.store(self.feed.skipped(), Relaxed);
         if failure.is_some() {
@@ -285,7 +322,7 @@ mod tests {
             p.patterns[0].notes[0].start = Time::new(1, 96000);
             p.nodes
                 .push(Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.));
-            let mut next = monitor(&p, plan(&p)).graph;
+            let mut next = monitor(&p, plan(&p)).graph.take();
             let mut block = [[0.; 2]; 1];
             no_heap(|| {
                 callback.transport(Action::Play);

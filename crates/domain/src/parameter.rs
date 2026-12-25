@@ -27,6 +27,15 @@ pub enum Param {
     Ratio,
     Drive,
     SaturatorMix,
+    CrusherDepth,
+    CrusherMix,
+    CrusherHold,
+    CrusherRate,
+    CrusherPreFilter,
+    CrusherPostFilter,
+    CrusherDrive,
+    CrusherTrim,
+    CrusherJitter,
     #[cfg(feature = "registry-fixtures")]
     JetDepth,
     #[cfg(feature = "registry-fixtures")]
@@ -119,6 +128,26 @@ impl Param {
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
+            Self::CrusherDepth => Spec {
+                default: 8.,
+                ..Spec::discrete(
+                    "Bit depth",
+                    &[
+                        "Off", "1 bit", "2 bits", "3 bits", "4 bits", "5 bits", "6 bits", "7 bits",
+                        "8 bits", "9 bits", "10 bits", "11 bits", "12 bits", "13 bits", "14 bits",
+                        "15 bits", "16 bits", "17 bits", "18 bits", "19 bits", "20 bits",
+                        "21 bits", "22 bits", "23 bits", "24 bits",
+                    ],
+                )
+            },
+            Self::CrusherMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::CrusherHold => Spec::discrete("Hold", &["Off", "On"]),
+            Self::CrusherRate => Spec::range("Hold rate", "Hz", 0.1, 384_000., 8_000., 3),
+            Self::CrusherPreFilter => Spec::range("Pre filter", "Hz", 0., 24_000., 0., 0),
+            Self::CrusherPostFilter => Spec::range("Post filter", "Hz", 0., 24_000., 0., 0),
+            Self::CrusherDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::CrusherTrim => Spec::range("Trim", "dB", -24., 12., 0., 1),
+            Self::CrusherJitter => Spec::range("Jitter", "%", 0., 25., 0., 1),
             Self::UtilityInvertLeft => Spec::discrete("Invert left", &["Off", "On"]),
             Self::UtilityInvertRight => Spec::discrete("Invert right", &["Off", "On"]),
             Self::UtilityChannel => Spec::discrete("Channel", &["Stereo", "Left", "Right", "Swap"]),
@@ -174,6 +203,45 @@ pub struct Point {
     /// Shape of the segment from this point to the next. Zero means linear.
     #[serde(default, skip_serializing_if = "is_linear")]
     pub bend: f64,
+    /// Original rounding anchors for the untouched part of a clipped ramp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Box<SegmentSource>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SegmentSource {
+    pub start: Time,
+    pub end: Time,
+    pub from: f64,
+    pub to: f64,
+    pub bend: f64,
+}
+
+impl SegmentSource {
+    // Restrict the original rational curve to a subinterval and normalize it.
+    pub(crate) fn shape(&self, start: Time, end: Time) -> f64 {
+        let a = Point::fraction(self.start, self.end, start);
+        let b = Point::fraction(self.start, self.end, end);
+        (self.bend * (b - a) / (1. + 0.8 * self.bend * (a + b - 1.))).clamp(-1., 1.)
+    }
+
+    pub(crate) fn matches(&self, a: &Point, b: &Point) -> bool {
+        let value = |p: &Point| {
+            Point::interpolate(
+                self.from,
+                self.to,
+                self.bend,
+                Point::fraction(self.start, self.end, p.time),
+            )
+        };
+        let near = |x: f64, y: f64| (x - y).abs() <= 1e-10 * (1. + x.abs().max(y.abs()));
+        self.start <= a.time
+            && a.time < b.time
+            && b.time <= self.end
+            && near(value(a), a.value)
+            && near(value(b), b.value)
+            && near(self.shape(a.time, b.time), a.bend)
+    }
 }
 
 fn is_linear(bend: &f64) -> bool {
@@ -194,12 +262,22 @@ impl Point {
         a + (b - a) * t
     }
 
+    pub(crate) fn fraction(start: Time, end: Time, time: Time) -> f64 {
+        // Subtract before converting to avoid losing tiny intervals late in a song.
+        let delta = |t: Time| {
+            let n = t.num() as i128 * start.den() as i128 - start.num() as i128 * t.den() as i128;
+            n as f64 / t.den() as f64
+        };
+        (delta(time) / delta(end)).clamp(0., 1.)
+    }
+
     pub fn new(time: Time, value: f64) -> Self {
         Self {
             id: Id::new(),
             time,
             value,
             bend: 0.,
+            source: None,
         }
     }
 }
@@ -236,6 +314,20 @@ impl Curve {
         }
     }
 
+    pub(crate) fn discard_changed_sources(&mut self) {
+        for i in 0..self.points.len() {
+            let p = &self.points[i];
+            if let Some(source) = &p.source
+                && self
+                    .points
+                    .get(i + 1)
+                    .is_none_or(|end| !source.matches(p, end))
+            {
+                self.points[i].source = None;
+            }
+        }
+    }
+
     pub fn stepped(&self) -> bool {
         self.synced || self.target.param().stepped()
     }
@@ -256,13 +348,12 @@ impl Curve {
                 if self.stepped() {
                     return a.value;
                 }
-                // Subtract before converting to avoid losing tiny intervals late in a song.
-                let delta = |t: Time| {
-                    let n = t.num() as i128 * a.time.den() as i128
-                        - a.time.num() as i128 * t.den() as i128;
-                    n as f64 / t.den() as f64
-                };
-                Point::interpolate(a.value, b.value, a.bend, delta(time) / delta(b.time))
+                Point::interpolate(
+                    a.value,
+                    b.value,
+                    a.bend,
+                    Point::fraction(a.time, b.time, time),
+                )
             }
         }
     }

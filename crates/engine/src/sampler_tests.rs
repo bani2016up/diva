@@ -368,3 +368,76 @@ fn tempo_sync_sfz_envelope_can_exceed_the_old_300_and_1200_ms_limits() {
     let tail = render(&mut sampler, 90_000);
     assert!(peak(&tail[72_000..]) > 0.001 * full);
 }
+
+#[test]
+fn piano_library_audition_and_live_playback_use_the_native_stereo_banks() {
+    for id in ["concert-grand", "soft-piano"] {
+        check_library_audition_and_live_playback_after_relocation(id, 60, true);
+    }
+}
+
+#[test]
+fn bass_library_audition_and_live_playback_work_after_relocation() {
+    for id in ["hollow-bass", "growl-bass", "upright-bass"] {
+        check_library_audition_and_live_playback_after_relocation(id, 28, false);
+    }
+}
+
+fn check_library_audition_and_live_playback_after_relocation(id: &str, pitch: u8, stereo: bool) {
+    use crate::{
+        fixtures::reference,
+        live_tests::no_heap,
+        render::{Plan, Player},
+    };
+    let (mut p, osc, instrument) = reference();
+    p.patterns[0].notes[0].pitch = pitch;
+    let dir = tempdir().unwrap();
+    let original = dir.path().join("Original");
+    let path = crate::fixtures::collected(&mut p, instrument, &original);
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../assets/sounds/{id}/patch.sfz"));
+    let bank = diva_sfz::collect(&source).unwrap();
+    for file in bank.files {
+        let dest = path.parent().unwrap().join(file.relative);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        if let Some(text) = file.definition {
+            fs::write(dest, text).unwrap();
+        } else {
+            fs::copy(file.source, dest).unwrap();
+        }
+    }
+    let moved = dir.path().join("Moved");
+    fs::rename(&original, &moved).unwrap();
+    let resolved = moved.join(path.strip_prefix(&original).unwrap());
+    assert!(!path.exists());
+    let paths = crate::PatchPaths::from([(instrument, resolved)]);
+    let mut player = Player::new(Plan::new(&p, &paths, 44100, None).unwrap());
+    for preview in [true, false] {
+        if preview {
+            player.audition(osc, pitch, 100);
+        } else {
+            player.play();
+        }
+        let mut out = vec![[0.; 2]; 12000];
+        for block in out.chunks_mut(127) {
+            no_heap(|| player.render(block, &mut ()).unwrap());
+        }
+        assert!(
+            out.iter().any(|[l, r]| l.abs().max(r.abs()) > 1e-5),
+            "{id} silent in preview={preview}"
+        );
+        if stereo {
+            assert!(
+                out.iter().any(|[l, r]| (l - r).abs() > 1e-5),
+                "{id} lost stereo in preview={preview}"
+            );
+        } else {
+            let side: f32 = out.iter().map(|[l, r]| (l - r).powi(2)).sum();
+            let mid: f32 = out.iter().map(|[l, r]| (l + r).powi(2)).sum();
+            assert!(side < mid * 1e-6, "{id} off center in preview={preview}");
+        }
+        assert!(out.iter().flatten().all(|s| s.is_finite()));
+        player.release();
+        player.stop();
+    }
+}

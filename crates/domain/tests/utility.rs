@@ -4,9 +4,13 @@ use diva_domain::*;
 fn utility_owns_stable_controls_in_standalone_and_legacy_splitter_projects() {
     use Param::*;
     assert_eq!(diva_domain::Effect::Utility.info().id, "utility");
-    assert_eq!(diva_domain::Effect::Utility.selector(), Some(5));
     assert_eq!(
         diva_domain::Effect::from_selector(5),
+        Some(diva_domain::Effect::Bitcrusher)
+    );
+    assert_eq!(diva_domain::Effect::Utility.selector(), Some(6));
+    assert_eq!(
+        diva_domain::Effect::from_selector(6),
         Some(diva_domain::Effect::Utility)
     );
     assert_eq!(

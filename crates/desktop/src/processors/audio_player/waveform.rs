@@ -102,6 +102,83 @@ impl Workspace {
         )
     }
 
+    /// The timeline samples the peak bins for the loop, starting at the
+    /// placement phase. A pixel covering many turns needs just one summary.
+    pub(crate) fn loop_waveform(
+        &self,
+        key: String,
+        take: Id,
+        color: Option<u8>,
+        [w, h]: [f32; 2],
+        seconds: Range<f64>,
+        cycle: diva_domain::AudioLoop,
+    ) -> El {
+        let Some(wave) = self.files.dependencies.waveforms.get(&take) else {
+            return el();
+        };
+        if cycle.end > wave.info.frames
+            || cycle.start >= cycle.end
+            || w <= 0.
+            || seconds.end <= seconds.start
+        {
+            return el();
+        }
+        rune::memo(
+            key,
+            (
+                take,
+                color,
+                w.to_bits(),
+                h.to_bits(),
+                seconds.start.to_bits(),
+                seconds.end.to_bits(),
+                (cycle.start, cycle.end),
+            ),
+            || {
+                let rate = f64::from(wave.info.sample_rate);
+                let bin = wave.frames_per_bin as f64;
+                let period = (cycle.end - cycle.start) as f64;
+                let origin = cycle.start as f64;
+                let columns = w.ceil().min(32768.) as usize;
+                let stride = w / columns as f32;
+                let step = (seconds.end - seconds.start) * rate / columns as f64;
+                let phase = (seconds.start * rate).rem_euclid(period);
+                let tint = tint(color);
+                let y = |sample: f32| h * 0.5 - sample.clamp(-1., 1.) * (h * 0.46);
+                let merge = |[a, b]: [f32; 2], [c, d]: [f32; 2]| [a.min(c), b.max(d)];
+                let peaks = |a: f64, b: f64| {
+                    let first = ((origin + a) / bin).floor() as usize;
+                    let last = (((origin + b) / bin).ceil() as usize).min(wave.peaks.len());
+                    wave.peaks
+                        .get(first..last)
+                        .and_then(|s| s.iter().copied().reduce(merge))
+                        .unwrap_or([0.; 2])
+                };
+                let full = (step >= period).then(|| peaks(0., period));
+                let mut shape = Shape::with_capacity(columns);
+                for i in 0..columns {
+                    let a = (phase + i as f64 * step).rem_euclid(period);
+                    let b = a + step;
+                    let [lo, hi] = full.unwrap_or_else(|| {
+                        if b > period {
+                            merge(peaks(a, period), peaks(0., b - period))
+                        } else {
+                            peaks(a, b)
+                        }
+                    });
+                    if b >= period && period >= step * 6. {
+                        shape = shape.rect([i as f32 * stride, 0., 1., h], tint.alpha(0.45));
+                    }
+                    shape = shape.rect(
+                        [i as f32 * stride, y(hi), stride, (y(lo) - y(hi)).max(1.)],
+                        tint,
+                    );
+                }
+                canvas(shape).absolute(0., 0.).size(w, h).inert()
+            },
+        )
+    }
+
     pub(super) fn source_region(
         &self,
         node: &Node,
@@ -126,29 +203,58 @@ impl Workspace {
                 [w, h],
                 0.0..seconds,
             ));
-        let Some(p) = p else { return view };
-        let placement = p.id;
-        let start = p.offset_seconds();
-        let end = start + p.duration.as_f64() * self.project().seconds_per_bar();
+        let info = self.files.dependencies.waveforms[&take].info;
+        let rate = f64::from(info.sample_rate);
+        let cycle = node
+            .audio_loops
+            .get(&take)
+            .filter(|r| r.enabled && r.end <= info.frames);
+        let (start, end, key) = if let Some(r) = cycle {
+            (r.start as f64 / rate, r.end as f64 / rate, "loop-region")
+        } else if let Some(p) = p {
+            let start = p.offset_seconds();
+            (
+                start,
+                start + p.duration.as_f64() * self.project().seconds_per_bar(),
+                "source-region",
+            )
+        } else {
+            return view;
+        };
         let x = |s: f64| w * (s / seconds).clamp(0., 1.) as f32;
         let a = x(start).min(w - 1.);
         let b = x(end);
         let marker = tint(color);
         view = view.child(
-            el().key(format!("source-region-{id}"))
+            el().key(format!("{key}-{id}"))
                 .absolute(a, 0.)
                 .size((b - a).max(1.), h)
                 .fill(marker.alpha(0.18))
                 .border(1., marker)
                 .inert(),
         );
-        let info = self.files.dependencies.waveforms[&take].info;
-        let last = (info.frames - 1) as f64 / f64::from(info.sample_rate);
+        let Some(p) = p else {
+            return view;
+        };
+        let placement = p.id;
+        let (origin, last) = if cycle.is_some() {
+            let phase = p.offset_seconds().rem_euclid(end - start);
+            view = view.child(
+                el().key(format!("loop-phase-{id}"))
+                    .absolute(x(start + phase).min(w - 1.), 0.)
+                    .size(1., h)
+                    .fill(rgb(TEXT))
+                    .inert(),
+            );
+            (start, ((end - start) - 1. / rate).max(0.))
+        } else {
+            (0., (info.frames - 1) as f64 / rate)
+        };
         view.cursor(Cursor::Crosshair)
             .help("Drag to set the source offset")
             .on_drag(move |s: &mut Workspace, d, tx| {
                 tx.instant();
-                let offset = (f64::from(d.x / d.w) * seconds).clamp(0., last);
+                let offset = (f64::from(d.x / d.w) * seconds - origin).clamp(0., last);
                 if let Some(value) = nanos(offset) {
                     s.gesture(Command::SetRecordingOffset(placement, value), d);
                 }

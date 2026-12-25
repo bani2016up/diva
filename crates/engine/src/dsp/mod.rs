@@ -130,6 +130,7 @@ diva_domain::effect_catalog! {
         Reverb => reverb,
         Compressor => compressor,
         Saturator => saturator,
+        Bitcrusher => bitcrusher,
         Utility => utility,
     } fixtures {
         Jet => jet,

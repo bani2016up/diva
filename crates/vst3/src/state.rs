@@ -26,15 +26,17 @@ pub(super) struct Decoded {
 impl Scan {
     /// Resolve by class ID. Never select by product name, filename or list order.
     pub fn resolve(&self, requirement: &Requirement) -> Result<&Installed, String> {
-        let mut matches = self
-            .classes
-            .iter()
-            .filter(|item| item.class.id == requirement.product_id);
+        let installed = self.unique(&requirement.product_id)?;
+        installed.class.matches(requirement)?;
+        Ok(installed)
+    }
+
+    pub(super) fn unique(&self, product: &str) -> Result<&Installed, String> {
+        let mut matches = self.classes.iter().filter(|item| item.class.id == product);
         let installed = matches.next().ok_or("VST3 class is not installed")?;
         if matches.next().is_some() {
             return Err("Multiple installed bundles supply this VST3 class".into());
         }
-        installed.class.matches(requirement)?;
         Ok(installed)
     }
 }

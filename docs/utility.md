@@ -3,7 +3,8 @@
 Add **Utility** from the Audio FX Library to trim an audio branch, correct its
 channel orientation, or check stereo compatibility. A new Utility passes its
 input through sample-for-sample. Splitter offers the same processor on A and
-the signed difference on B.
+the signed difference on B. The saved Utility selector is 6. Older Splitter
+projects acquire its neutral defaults when reopened.
 
 ```mermaid
 flowchart LR
@@ -27,7 +28,9 @@ flowchart LR
 | **DC** | Engage a stereo 5 Hz DC blocker before the output trim. |
 | **Balance**, **Gain**, **Mute** | Attenuate one side, trim both channels up to +35 dB, or silence Utility's output. Gain's lowest setting is −∞ dB. |
 
-The Splitter editor shows the four stages as tabs. Edits use the same Undo,
+The image-mode button switches between Width and Mid/Side. Each setting is
+retained when you switch. The Splitter editor shows the four stages as tabs.
+Edits use the same Undo,
 save, reopen, and right-click automation commands as the standalone Utility.
 Channel, image mode, and switches are stepped. Width, Mid/Side, Crossover,
 Balance, and Gain are continuous. Crossover uses Hz at every tempo. Manual

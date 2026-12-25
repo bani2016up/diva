@@ -500,3 +500,213 @@ fn tempo_sync_splitter_and_blender_show_the_step_at_the_active_output_rate() {
     click(&mut rt, "timing-entry");
     assert_eq!(rt.state.input.text, (240_000f64 / 143.).to_string());
 }
+
+fn split_window() -> (Runtime<Workspace>, Id, Id) {
+    use diva_domain::{Note, Pattern, Placement, Time};
+    let mut p = Project::new("Studio");
+    let osc = Node::new(NodeKind::Oscillator, "Phrases", 0., 160.);
+    let split = Node::new(NodeKind::Splitter, "Drums", 650., 180.);
+    let ids = (osc.id, split.id);
+    let mut pattern = Pattern::new("Beat", Time::ONE);
+    for (n, v) in [(61, 110), (64, 78), (68, 95), (69, 115), (80, 81)] {
+        pattern
+            .notes
+            .push(Note::new(n, Time::ZERO, Time::new(1, 8), v));
+    }
+    p.placements
+        .push(Placement::new(osc.id, &pattern, Time::ZERO));
+    p.patterns.push(pattern);
+    p.nodes.extend([osc, split]);
+    (project_window(p), ids.0, ids.1)
+}
+
+fn group_input(rt: &mut Runtime<Workspace>, command: &str, text: &str) {
+    use rune::{Key, Mods};
+    click(rt, command);
+    assert!(rt.find("prompt-field").is_some());
+    key(rt, Key::Text(text.into()), Mods::NONE);
+    key(rt, Key::Enter, Mods::NONE);
+}
+
+#[test]
+fn midi_splitter_switches_on_a_connection_and_edits_groups_without_overlapping_outputs() {
+    let (mut rt, osc, id) = split_window();
+    click(&mut rt, &format!("out-{osc}-Out"));
+    click(&mut rt, &format!("in-{id}-0"));
+    assert!(rt.state.project().node(id).unwrap().midi_split.enabled);
+    assert!(rt.find(&format!("out-{id}-A")).is_none());
+    let rest = format!("out-{id}-Remainder");
+    assert!(rt.find(&rest).is_some());
+    click(&mut rt, &format!("fit-node-{id}"));
+    let add = format!("split-add-{id}");
+    group_input(&mut rt, &add, "Kick = C#4");
+    group_input(&mut rt, &add, "Snare = E4-G#4, 80");
+    let groups = rt
+        .state
+        .project()
+        .node(id)
+        .unwrap()
+        .midi_split
+        .groups
+        .clone();
+    assert_eq!(groups.len(), 2);
+    let (low, mid) = (groups[0].id, groups[1].id);
+    let out = |group| format!("out-{id}-{:?}", Port::MidiGroup(group));
+    let y_low = rt.find(&out(low)).unwrap().1;
+    let y_mid = rt.find(&out(mid)).unwrap().1;
+    assert!(y_low < y_mid && y_mid < rt.find(&rest).unwrap().1);
+    let before = rt.state.project().clone();
+    group_input(&mut rt, &add, "Hats = 68-72");
+    assert_eq!(rt.state.project(), &before);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.contains("68")
+                && text.contains("Snare")
+                && text.contains("Hats"))
+    );
+    group_input(&mut rt, &format!("split-edit-{low}"), "Low = D♭4");
+    assert_eq!(
+        rt.state.project().node(id).unwrap().midi_split.groups[0].name,
+        "Low"
+    );
+    click(&mut rt, &format!("split-options-{mid}"));
+    click(&mut rt, "split-move-up");
+    assert!(rt.find(&out(mid)).unwrap().1 < rt.find(&out(low)).unwrap().1);
+    click(&mut rt, &format!("split-options-{mid}"));
+    click(&mut rt, "split-remove");
+    assert!(rt.find(&out(mid)).is_none());
+    click(&mut rt, "undo");
+    assert!(rt.find(&out(mid)).is_some());
+    click(&mut rt, &format!("split-mode-{id}"));
+    assert!(rt.state.project().node(id).unwrap().midi_split.enabled);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|s| s.contains("Disconnect"))
+    );
+}
+
+#[test]
+fn midi_splitter_inspects_the_correct_note_for_every_output_cable() {
+    use diva_domain::{MidiGroup, PitchRange};
+    let (mut rt, osc, id) = split_window();
+    let kick = MidiGroup::new("Kick", vec![PitchRange::one(61)]);
+    let snare = MidiGroup::new("Snare", vec![PitchRange::new(64, 68), PitchRange::one(80)]);
+    let outputs = [
+        (Port::MidiGroup(kick.id), "Kick", "Kick · C♯4", 61, 110),
+        (
+            Port::MidiGroup(snare.id),
+            "Snare",
+            "Snare · E4–G♯4, G♯5",
+            64,
+            78,
+        ),
+        (Port::Remainder, "Remainder", "Remainder", 69, 115),
+    ];
+    let p = rt.state.project();
+    let mut edits = vec![
+        Command::Connect(Connection::new(
+            p.node(osc).unwrap(),
+            Port::Out,
+            p.node(id).unwrap(),
+            0,
+        )),
+        Command::AddMidiGroup(id, kick),
+        Command::AddMidiGroup(id, snare),
+    ];
+    let mut targets = Vec::new();
+    for (pos, (port, name, _, _, _)) in outputs.iter().enumerate() {
+        let mut inst = Node::new(NodeKind::Instrument, *name, 1290., 50. + pos as f64 * 240.);
+        inst.color = pos as u8;
+        let cable = Connection::new(p.node(id).unwrap(), *port, &inst, 0);
+        targets.push((inst.id, cable.id));
+        edits.extend([Command::AddNode(inst), Command::Connect(cable)]);
+    }
+    rt.update(|s, tx| {
+        assert!(s.apply(Command::Compound(edits)));
+        tx.instant();
+    });
+    rt.frame(0.);
+    for ((dest, edge), (_, name, description, pitch, velocity)) in targets.into_iter().zip(outputs)
+    {
+        let p = rt.state.project();
+        let key = p.connection(edge).unwrap().midi_source();
+        assert_eq!(p.midi_output_color(key), p.connection_color(edge));
+        assert_eq!(p.midi_output_color(key), Some(p.node(dest).unwrap().color));
+        let title = rt.state.route_title(edge);
+        assert!(
+            rt.a11y_json()
+                .contains(&format!("Drums MIDI output {description}"))
+        );
+        assert_eq!(title, format!("Drums · {description}  →  {name}"));
+        click(&mut rt, &format!("in-{dest}-0"));
+        assert!(rt.find("inspection-midi").is_some());
+        assert!(
+            rt.find(&format!("midi-pitch-{pitch}-{velocity}")).is_some(),
+            "{title}"
+        );
+        key_event_escape(&mut rt);
+    }
+}
+
+#[test]
+fn midi_splitter_retains_disconnected_settings_across_modes_and_accepts_low_octaves() {
+    let (mut rt, _, id) = split_window();
+    click(&mut rt, &format!("fit-node-{id}"));
+    let mode = format!("split-mode-{id}");
+    click(&mut rt, &mode);
+    let add = format!("split-add-{id}");
+    for invalid in [
+        "Empty = ",
+        "Back = D4-C4",
+        "No octaves = C",
+        "Beyond = G#9",
+        "Invalid = 128",
+    ] {
+        group_input(&mut rt, &add, invalid);
+        assert!(
+            rt.state
+                .project()
+                .node(id)
+                .unwrap()
+                .midi_split
+                .groups
+                .is_empty(),
+            "{invalid}"
+        );
+    }
+    group_input(&mut rt, &add, "Bounds = C-1-D#-1, G9");
+    let split = &rt.state.project().node(id).unwrap().midi_split;
+    assert_eq!(split.groups.len(), 1);
+    let group = split.groups[0].id;
+    for pitch in 0..=127 {
+        assert_eq!(
+            split.route(pitch) == Port::MidiGroup(group),
+            pitch <= 3 || pitch == 127
+        );
+    }
+    let before = rt.state.project().clone();
+    click(&mut rt, &mode);
+    assert!(rt.find(&format!("split-effect-{id}")).is_some());
+    click(&mut rt, &mode);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn midi_splitter_mode_toggle_leaves_the_audio_warning_visible() {
+    let (rt, id, _, _, _) = direct_pair_with_bands(16);
+    let bounds = |key: &str| rt.presented(&format!("{key}-{id}")).unwrap().0;
+    let [x, y, w, h] = bounds("precision-loss");
+    let [a, b, c, d] = bounds("split-mode");
+    assert!(
+        x + w <= a || a + c <= x || y + h <= b || b + d <= y,
+        "warning {:?} and mode {:?}",
+        [x, y, w, h],
+        [a, b, c, d]
+    );
+    let [x, _, w, _] = bounds("header");
+    assert!(x + w <= a);
+}

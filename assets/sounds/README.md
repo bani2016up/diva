@@ -1,8 +1,14 @@
 # Diva starter sounds
 
-These local banks come from [FreePats](https://freepats.zenvoid.org/) under [CC0 1.0](CC0.txt).
-Each folder contains the original recordings, the source notes in `Source.txt` and the playable definition in `patch.sfz`.
-The release date identifies the source archive. Some individual sample recordings and embedded comments carry earlier or later dates.
+These local banks include [FreePats](https://freepats.zenvoid.org/), VCSL, Osiris Piano and Karoryfer Samples recordings under [CC0 1.0](CC0.txt).
+Each folder contains recordings, source notes in `Source.txt` and a playable definition in `patch.sfz`.
+[Concert Grand](concert-grand/Source.txt) uses the VCSL close microphone and [Soft Piano](soft-piano/Source.txt) uses Osiris microphone A.
+Both have edited recordings and original Diva key and velocity maps.
+See the [piano comparison](../../docs/verification/pianos.md) for pinned sources, terms and measurements.
+[Hollow Bass](hollow-bass/Source.txt), [Growl Bass](growl-bass/Source.txt) and [Upright Bass](upright-bass/Source.txt) use edited Karoryfer Samples plucks.
+See the [bass comparison](../../docs/verification/basses.md) for recording sources, terms and measurements.
+The catalog date identifies the source archive for FreePats or the mapping version for the edited banks.
+Some individual sample recordings and embedded comments carry earlier or later dates.
 The catalog uses stable IDs so a display name can change without breaking the file path.
 
 The Diva versions of two SFZ definitions extend the source mappings for Night Drive.
