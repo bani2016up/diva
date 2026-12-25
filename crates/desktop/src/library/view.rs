@@ -1,6 +1,6 @@
 //! A canvas-sized popover. Rows are mounted only around the visible scroll window.
 mod sidebar;
-use super::{Browser, Mode, Pin, RESULTS, SEARCH as INPUT, Section, Sort};
+use super::{Browser, Mode, Pin, RESULTS, SEARCH as INPUT, Scope, Section, Sort};
 use crate::{
     Workspace,
     layout::{Layout, TOOLBAR},
@@ -67,12 +67,13 @@ impl Browser {
         let heading = if tight { 26. } else { 36. };
         let x = self.point[0].clamp(8., layout.width - WIDTH - 8.);
         let y = self.point[1].clamp(TOOLBAR + 8., layout.transport_y - height - 8.);
-        let title = match self.mode {
-            Mode::Add(_) => "Add node",
-            Mode::Replace(_) => "Choose sound",
+        let (key, title) = match self.mode {
+            Mode::Add(_) => ("menu", "Add node"),
+            Mode::Replace(_) => ("menu", "Choose sound"),
+            Mode::Grooves { .. } => ("groove-library", "Choose Groove"),
         };
         let mut panel = el()
-            .key("menu")
+            .key(key)
             .role("dialog")
             .label(title)
             .absolute(x, y)
@@ -111,8 +112,11 @@ impl Browser {
     }
 
     fn header(&self, s: &Workspace, title: &str, h: f32) -> El {
-        let replace = matches!(self.mode, Mode::Replace(_));
-        let left = if replace { 122. } else { 104. };
+        let (glyph, left) = match self.mode {
+            Mode::Add(_) => (PLUS, 104.),
+            Mode::Replace(_) => (super::registry::KEYS, 122.),
+            Mode::Grooves { .. } => (SIGNALS, 128.),
+        };
         let w = WIDTH - left - 52.;
         let input_h = (h - 8.).min(34.);
         let placeholder = self
@@ -143,14 +147,7 @@ impl Browser {
         }
         let mut head = el()
             .size(WIDTH, h)
-            .child(
-                icon(
-                    if replace { super::registry::KEYS } else { PLUS },
-                    16.,
-                    rgb(ACCENT),
-                )
-                .absolute(12., h / 2. - 8.),
-            )
+            .child(icon(glyph, 16., rgb(ACCENT)).absolute(12., h / 2. - 8.))
             .child(label(title).absolute(33., h / 2. - 8.))
             .child(search)
             .child(
@@ -328,7 +325,7 @@ impl Browser {
                 .gap(10.)
                 .child(small("No matches"));
             if self.can_expand {
-                let title = if self.filter.sounds_only {
+                let title = if self.filter.scope == Scope::Sounds {
                     "Search all instruments"
                 } else {
                     "Search all sections"
@@ -388,15 +385,15 @@ impl Browser {
                         .help(&item.description),
                 )
                 .child(
-                    small(item.signal())
+                    small(item.detail())
                         .absolute(335., h / 2. - 8.)
                         .color(rgb(ACCENT)),
                 );
         }
-        let verb = if self.filter.sounds_only {
-            "Choose"
-        } else {
-            "Add"
+        let verb = match self.mode {
+            Mode::Add(_) => "Add",
+            Mode::Replace(_) => "Choose",
+            Mode::Grooves { .. } => "Preview",
         };
         footer.child(
             small(format!("↑ ↓  Select     ↵  {verb}"))
@@ -420,7 +417,7 @@ impl Workspace {
         let key = item.key.clone();
         let active = b.cursor == i;
         let current = b.current.as_ref() == Some(&key);
-        let meta = item.category.as_deref().unwrap_or_else(|| item.signal());
+        let meta = item.category.as_deref().unwrap_or_else(|| item.detail());
         let mut choose = control(&key, &item.name)
             .role("option")
             .checked(current)

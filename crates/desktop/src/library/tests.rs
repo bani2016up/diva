@@ -354,6 +354,8 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     assert!(!rt.state.session.is_dirty());
 }
 
+mod grooves;
+
 #[cfg(feature = "registry-fixtures")]
 #[test]
 fn registry_fixture_flanger_family_search_pin_and_recall_select_the_exact_implementation() {
