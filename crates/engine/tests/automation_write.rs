@@ -297,3 +297,20 @@ fn automation_write_preserves_exact_frame_fractions_when_a_block_ends_on_a_jump(
             .any(|pt| start < pt.time && pt.time < Time::new(1, 250))
     );
 }
+
+#[test]
+fn automation_write_simplifies_in_render_frames_at_a_fractional_tempo() {
+    let (mut p, t) = base();
+    p.bpm = 123.456;
+    let mut take = AutomationTake::begin(&p, t, at(128), -4.).unwrap();
+    take.push(at(256), -8.).unwrap();
+    take.push(at(384), -12.).unwrap();
+    let mut session = Session::new(p).unwrap();
+    session.execute(take.finish(at(512)).unwrap()).unwrap();
+    let lane = session.project().curve(t).unwrap();
+    assert!(
+        !lane.points.iter().any(|pt| pt.value == -8.),
+        "discard the interior of a linear sweep before converting time"
+    );
+    assert!(lane.points.iter().any(|pt| pt.value == -12.));
+}
