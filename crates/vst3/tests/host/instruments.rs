@@ -595,8 +595,6 @@ pub(super) fn latency() {
     delayed_timeline(&scan, &files);
     disabled_latency(&scan, &files);
     audition_drain(&scan);
-    independent_onsets(&scan, &files);
-    live_score_changes(&scan);
     let mut excessive = mix.project.clone();
     for _ in 0..15 {
         let silent = Node::new(NodeKind::Instrument, "Other", 0., 0.);
@@ -716,6 +714,8 @@ pub(super) fn latency() {
     eprintln!(
         "Verified mono panning, live parallel alignment and trimmed full, selected and short WAV ranges"
     );
+    live_score_changes(&scan);
+    independent_onsets(&scan, &files);
 }
 fn timing_project(scan: &Scan, delayed: bool, at_frame: i64, length: i64) -> (Project, Id, Id) {
     let (mut project, instrument) = bound(scan, usize::from(!delayed));

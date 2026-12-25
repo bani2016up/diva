@@ -61,6 +61,9 @@ impl Player {
     }
 
     pub fn play(&mut self) {
+        if self.drain != 0 {
+            self.pause();
+        }
         if self.cursor >= self.plan.score.end {
             self.jump(0);
         }
@@ -116,6 +119,21 @@ impl Player {
         }
     }
 
+    fn finish_pass(&mut self, cycle: Option<(u64, u64)>) {
+        self.preview = None;
+        if let Some((start, _)) = cycle {
+            self.plan.wrap();
+            self.programme_held = false;
+            self.cursor = start;
+            self.since = start;
+        } else if self.plan.history.latency() != 0 {
+            self.plan.release();
+            self.drain = self.plan.history.latency();
+        } else {
+            self.pause();
+        }
+    }
+
     /// The native VST3 harness runs on the main thread. Compile its test
     /// score here, then exercise the same handoff used by the live callback.
     #[cfg(feature = "vst3-test")]
@@ -137,9 +155,20 @@ impl Player {
     pub(crate) fn refresh(&mut self, next: &mut Score) -> Result<(), Fault> {
         let old = &self.plan.score;
         let convert = |frame| (old.clock.bars(frame) * next.clock.frames_per_bar()).round() as u64;
-        let at = convert(self.cursor).min(next.end);
+        let converted = convert(self.cursor);
+        let at = converted.min(next.end);
         let since = convert(self.since);
         let follow = old.loop_range != next.loop_range;
+        // A faster clock may round the next input frame onto a boundary.
+        // A normal wrap or drain keeps the samples already inside processors.
+        let rounded_end = self.playing
+            && self.drain == 0
+            && old.clock.frames_per_bar() != next.clock.frames_per_bar()
+            && match (old.loop_range, next.loop_range) {
+                (Some((_, before)), Some((_, end))) => self.cursor < before && converted == end,
+                (None, None) => self.cursor < old.end && converted == next.end,
+                _ => false,
+            };
         let target = if self.playing {
             Some(Window::running(at, since))
         } else if self.preview.is_some() {
@@ -150,10 +179,14 @@ impl Player {
         self.plan.refresh(next, self.cursor, target)?;
         self.cursor = at;
         self.since = since;
+        if rounded_end {
+            self.finish_pass(self.plan.score.loop_range);
+            return Ok(());
+        }
         if follow {
             self.follow_loop();
         }
-        if self.cursor == self.plan.score.end {
+        if self.cursor == self.plan.score.end && self.drain == 0 {
             self.pause();
         }
         Ok(())
@@ -223,7 +256,12 @@ impl Player {
             }
         }
         if !self.playing {
-            self.plan.reset();
+            // The audible end of the preview can follow release. The song
+            // cursor and programme meter stay stopped for this whole pass.
+            self.drain = self.plan.history.latency();
+            if self.drain == 0 {
+                self.plan.reset();
+            }
         }
     }
 
@@ -245,9 +283,10 @@ impl Player {
                 .loop_range
                 .filter(|&(_, end)| self.cursor < end);
             let limit = cycle.map_or(self.plan.score.end, |(_, end)| end);
-            let window = if self.drain != 0 {
+            let draining = self.drain != 0;
+            let window = if draining {
                 size = size.min(self.drain);
-                Window::frozen(self.cursor.saturating_sub(1))
+                Window::frozen(self.cursor.saturating_sub(u64::from(self.playing)))
             } else if self.playing {
                 size = size.min((limit - self.cursor) as usize);
                 Window::running(self.cursor, self.since)
@@ -275,7 +314,7 @@ impl Player {
                 out.fill([0.; 2]);
                 return Err(fault);
             }
-            if self.playing || self.drain != 0 {
+            if self.playing {
                 let output = &mut out[offset..offset + size];
                 if !self.programme_held {
                     observer.programme(output);
@@ -288,6 +327,7 @@ impl Player {
                 );
             }
             if self.playing
+                && !draining
                 && let Err(fault) = self.plan.score.activity.observe(window, size)
             {
                 self.pause();
@@ -301,7 +341,7 @@ impl Player {
                     self.release();
                 }
             }
-            if self.drain != 0 {
+            if draining {
                 self.drain -= size;
                 if self.drain == 0 {
                     self.pause();
@@ -309,19 +349,7 @@ impl Player {
             } else if self.playing {
                 self.cursor += size as u64;
                 if self.cursor == limit {
-                    self.preview = None;
-                    if let Some((start, _)) = cycle {
-                        self.plan.wrap();
-                        self.programme_held = false;
-                        self.cursor = start;
-                        self.since = start;
-                    } else if self.plan.history.latency() != 0 {
-                        self.plan.release();
-                        self.playing = false;
-                        self.drain = self.plan.history.latency();
-                    } else {
-                        self.pause();
-                    }
+                    self.finish_pass(cycle);
                 }
             }
         }

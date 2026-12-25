@@ -301,6 +301,18 @@ impl Plan {
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
         let mut states: Vec<Processing> = Vec::with_capacity(score.ops.len());
+        // Count all alignment buffers and the shared output clock before
+        // allocating delay lines. Many routes can repeat one plugin's delay.
+        let mut layouts = Vec::with_capacity(score.ops.len());
+        let mut budget = 128_usize * 1024 * 1024;
+        let mut reserve = |bytes| -> Result<(), EngineError> {
+            budget = budget.checked_sub(bytes).ok_or_else(|| {
+                EngineError::Dependency(
+                    "Latency compensation exceeds 128 MiB. Reduce parallel routes or choose a lower-latency Instrument.".into(),
+                )
+            })?;
+            Ok(())
+        };
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
             let stage = if node.disabled {
@@ -327,16 +339,28 @@ impl Plan {
                 .iter()
                 .map(|feed| states[feed.source].latency)
                 .collect();
-            let (latency, delays) = alignment(&paths);
+            let (latency, mut delays) = alignment(&paths);
+            for (route, frames) in op.incoming.iter().zip(&mut delays) {
+                // A disabled bus keeps its connection and silent meter.
+                if route.disabled {
+                    *frames = 0;
+                }
+                reserve(*frames * size_of::<Frame>())?;
+            }
+            layouts.push(delays);
             states.push(Processing {
                 latency: latency + stage.latency(),
                 stage,
-                delays: delays.into_iter().map(DelayLine::new).collect(),
+                delays: Vec::new(),
                 main: [[0.; 2]; BLOCK],
                 other: [[0.; 2]; BLOCK],
             });
         }
         let latency = states.last().expect("Master").latency;
+        reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
+        for (state, delays) in states.iter_mut().zip(layouts) {
+            state.delays = delays.into_iter().map(DelayLine::new).collect();
+        }
         Ok(Self {
             score,
             history: history::History::new(latency),
@@ -488,6 +512,9 @@ impl Plan {
                 .zip(&old.incoming)
                 .zip(&state.delays)
             {
+                if a.disabled {
+                    continue;
+                }
                 let source = input_latency - delay.len();
                 a.parameters.transition(
                     &b.parameters,
