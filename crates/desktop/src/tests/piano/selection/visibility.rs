@@ -1,5 +1,43 @@
 use super::*;
 
+#[test]
+fn phrase_editing_selected_note_outline_stays_legible_during_playback() {
+    let note = c4(0, 4);
+    let (mut rt, id, _) = keyboard(vec![note.clone()], 1);
+    select_mode(&mut rt, id);
+    cmd(&mut rt, 'a');
+    click(&mut rt, "play");
+    rt.update(move |s, tx| {
+        s.seek(Time::new(1, 8));
+        s.status.midi.insert(
+            id,
+            vec![diva_engine::MidiGate {
+                pitch: 60,
+                velocity: 100,
+                start: 0.,
+                end: 0.25,
+            }],
+        );
+        tx.instant()
+    });
+    rt.frame(0.);
+    let elements = rt.elements();
+    let element = |name| {
+        let key = format!("{name}-{id}-{}", note.id);
+        elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(&key) && !e.exiting)
+            .unwrap()
+    };
+    let fill = element("note").fill.luminance();
+    let border = element("selected").border_color.unwrap().luminance();
+    let sounding = element("sounding").fill.luminance();
+    for marker in [border, sounding] {
+        let contrast = (fill.max(marker) + 0.05) / (fill.min(marker) + 0.05);
+        assert!(contrast >= 3., "contrast {contrast} against selected note");
+    }
+}
+
 fn select_across_bars_and_octaves(high_step: i64) -> (Runtime<Workspace>, Id, Id) {
     let source = vec![
         c4(0, 4),
@@ -179,7 +217,7 @@ fn phrase_editing_pointer_can_start_above_the_last_midi_row_without_drawing_note
         click(&mut rt, "octave-9");
     }
     gesture(&mut rt, id, (0.30, 0.12), (-0.2, 0.4), false);
-    assert_eq!(notes(&rt, pattern), [note.clone()]);
+    assert_eq!(notes(&rt, pattern), std::slice::from_ref(&note));
     assert!(!rt.state.session.can_undo());
     select_mode(&mut rt, id);
     gesture(&mut rt, id, (0.30, 0.12), (-0.2, 0.4), false);
