@@ -165,6 +165,7 @@ pub(super) fn matching_order(path: &Path, id: Id) -> Result<Option<u64>> {
 
 // Both publication and stand-alone retention modify the snapshot history.
 fn check_destination(loc: &Location) -> Result<Option<u64>> {
+    loc.check_identity()?;
     match matching_order(&loc.manifest, loc.project_id) {
         Err(error) if loc.protected && broken_document(&error, &loc.manifest) => {
             // Validate ownership separately when an edit or newer schema
@@ -477,7 +478,23 @@ impl ProjectFiles {
         let mut older = self.autosaves(project.id)?;
         let recent = Autosave::latest(&older, project.id)?;
         let last_auto = recent.map_or(0, |s| s.sequence);
-        let latest = if manual.is_some_and(|n| n >= last_auto) {
+        // A retained history can disappear and reappear while the document is open.
+        // A matching edit from another session must still be committed by this session.
+        let foreign = if let (Some(active), Some(snapshot)) = (publication.recovery_session, recent)
+        {
+            read_order(&snapshot.path)?.recovery_session != Some(active)
+        } else {
+            false
+        };
+        let latest = if foreign
+            || (publication.previous > 0
+                && publication.previous >= last_auto.max(manual.unwrap_or(0)))
+        {
+            publication
+                .opened
+                .as_ref()
+                .or_else(|| manual.map(|_| &loc.manifest))
+        } else if manual.is_some_and(|n| n >= last_auto) {
             Some(&loc.manifest)
         } else {
             recent.map(|s| &s.path)
@@ -495,11 +512,13 @@ impl ProjectFiles {
             }
             return Ok(None);
         }
-        let order = SaveOrder::next(
+        let mut order = SaveOrder::next(
             last_auto
                 .max(manual.unwrap_or(0))
-                .max(publication.last_order),
+                .max(publication.last_order)
+                .max(publication.previous),
         )?;
+        order.recovery_session = publication.recovery_session;
         let sequence = order.save_sequence;
         if sequence & SaveOrder::AUTOMATIC_MASK == 0 {
             return Err(StorageError::Invalid(

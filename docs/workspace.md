@@ -174,6 +174,13 @@ Press **⌘,** and choose **Autosave…**. Select the interval and the number of
 If preferences could not be read, **Apply** stays disabled. Choose and apply an output in **Audio Settings** before editing autosave preferences.
 See [project snapshots](project.md#autosaves) for storage and reopening.
 
+### After an unexpected exit
+
+On launch, check the recovery notice for the song name, UTC save time and any fallback.
+**Save As** keeps the original song intact. **Save** commits the restored edits to the project folder.
+**Discard** prevents automatic reopening. To reconnect a renamed project, choose its folder with **⌘O**.
+See [recovery rules](project.md#recovering-an-interrupted-session) for examples, damaged saves and multiple sessions.
+
 ## Timeline
 
 ![The transport loops Bridge on the Chords row from bar 28 to the start of bar 32](../mockup/timeline.png)
