@@ -786,3 +786,48 @@ fn master_meter_holds_after_resume_and_immediate_release_with_delayed_preview_ta
     player.seek(Time::ZERO);
     assert!(!player.programme_held);
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_bypass_retains_the_aligned_first_sample_at_each_loop_wrap() {
+    for splitter in [false, true] {
+        let (mut p, _, instrument) = reference();
+        let kind = if splitter {
+            NodeKind::Splitter
+        } else {
+            NodeKind::Effect(Effect::Hollow)
+        };
+        let mut fx = Node::new(kind, "Delayed", 0., 0.);
+        fx.controls.insert(Param::Bypass, 1.);
+        if splitter {
+            fx.controls
+                .insert(Param::Effect, Effect::Hollow.selector().unwrap() as f64);
+        }
+        p.connections.pop();
+        p.connections.extend([
+            Connection::new(p.node(instrument).unwrap(), Port::Out, &fx, 0),
+            Connection::new(
+                &fx,
+                if splitter { Port::A } else { Port::Out },
+                p.master(),
+                0,
+            ),
+        ]);
+        p.nodes.push(fx);
+        p.loop_range = LoopRange {
+            enabled: true,
+            start: Time::ZERO,
+            end: Time::new(1, 750),
+        };
+        let mut player = Player::new(plan(&p));
+        player.play();
+        let out = frames(&mut player, 512);
+        for (frame, x) in out.iter().enumerate() {
+            assert_eq!(
+                x[0],
+                if frame < 11 { 0. } else { 1. },
+                "frame {frame}, splitter={splitter}"
+            );
+        }
+    }
+}
