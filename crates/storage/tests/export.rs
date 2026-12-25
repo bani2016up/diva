@@ -1200,6 +1200,143 @@ mod compensated_registry {
 }
 
 #[test]
+fn midi_splitter_exports_the_named_output_and_silences_its_disjoint_remainder_after_reopen() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
+        let path = dir.path().join(name);
+        let options = ExportOptions {
+            format: WaveFormat::Float32,
+            ..two_bars(p)
+        };
+        files
+            .export(
+                p,
+                &path,
+                &options,
+                ExportConsent {
+                    silence: name == "rest.wav",
+                    ..Default::default()
+                },
+                |_| true,
+            )
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    let original = render(&files, &project, "dry.wav");
+    assert!(original.iter().any(|b| *b != 0));
+    let mut split = Node::new(NodeKind::Splitter, "Hits", 100., 0.);
+    let hit = MidiGroup::new("C4", vec![PitchRange::one(60)]);
+    let port = Port::MidiGroup(hit.id);
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![hit],
+    };
+    let input = project
+        .connections
+        .iter_mut()
+        .find(|c| c.to == instrument)
+        .unwrap();
+    input.to = split.id;
+    let cable = Connection::new(&split, port, project.node(instrument).unwrap(), 0);
+    let id = cable.id;
+    project.connections.push(cable);
+    project.nodes.push(split);
+    files.save_as(&project, dir.path(), "Split").unwrap();
+    let (fresh, mut reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened, project);
+    assert!(render(&fresh, &reopened, "hit.wav") == original);
+    reopened
+        .connections
+        .iter_mut()
+        .find(|c| c.id == id)
+        .unwrap()
+        .port = Port::Remainder;
+    let silent = render(&fresh, &reopened, "rest.wav");
+    assert_eq!(silent.len(), original.len());
+    assert!(
+        silent
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|s| f32::from_le_bytes(*s) == 0.)
+    );
+}
+
+#[test]
+fn midi_splitter_studio_kit_chord_matches_the_individual_pitches_on_every_output() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let kit =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds/studio-kit/patch.sfz");
+    let (patch, assets) = files.collect(&kit, "Studio Kit", "1").unwrap();
+    project.assets = assets;
+    project
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == instrument)
+        .unwrap()
+        .patch = Some(patch);
+    project.patterns[0].notes = [(61, 88), (64, 78), (68, 95), (69, 83)]
+        .map(|(pitch, v)| Note::new(pitch, Time::ZERO, Time::new(1, 8), v))
+        .to_vec();
+    let original = project.clone();
+    let mut split = Node::new(NodeKind::Splitter, "Drums", 0., 0.);
+    let kick = MidiGroup::new("Kick", vec![PitchRange::one(61)]);
+    let range = MidiGroup::new("Band", vec![PitchRange::new(64, 68)]);
+    let routes = [
+        (Port::MidiGroup(kick.id), &[61][..]),
+        (Port::MidiGroup(range.id), &[64, 68][..]),
+        (Port::Remainder, &[69][..]),
+    ];
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![kick, range],
+    };
+    project.connections[0].to = split.id;
+    let output = Connection::new(
+        &split,
+        Port::Remainder,
+        project.node(instrument).unwrap(),
+        0,
+    );
+    project.nodes.push(split);
+    project.connections.push(output);
+    let dir = tempdir().unwrap();
+    let render = |p: &Project, file: String| {
+        let path = dir.path().join(file);
+        let options = ExportOptions {
+            end: Time::ONE,
+            format: WaveFormat::Float32,
+            ..two_bars(p)
+        };
+        files
+            .export(p, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    for (i, (port, pitches)) in routes.into_iter().enumerate() {
+        let mut reference = original.clone();
+        reference.patterns[0]
+            .notes
+            .retain(|n| pitches.contains(&n.pitch));
+        let expected = render(&reference, format!("source-{i}.wav"));
+        project.connections.last_mut().unwrap().port = port;
+        let actual = render(&project, format!("output-{i}.wav"));
+        assert!(actual.iter().any(|b| *b != 0));
+        assert!(actual == expected, "Studio Kit pitches {pitches:?}");
+    }
+    assert_eq!(project.patterns, original.patterns);
+}
+
+#[test]
 fn phrase_editing_renders_identical_placement_repeats_before_and_after_reopen() {
     let Phrase {
         mut files,

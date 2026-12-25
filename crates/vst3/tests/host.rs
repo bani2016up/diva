@@ -1,3 +1,5 @@
+#[path = "host/instruments.rs"]
+mod instruments;
 use diva_domain::Id;
 use diva_vst3::{Direction, Fault, Media, Mode, Note, Role, Scan, Setup, Tail, Transport, scan};
 use std::{fs, path::Path, time::Duration};
@@ -807,6 +809,12 @@ fn main() -> std::process::ExitCode {
     isolation(&found);
     processing(&found);
     states(&found);
+    instruments::bindings(&found);
+    instruments::export(&found);
+    instruments::playback(&found);
+    instruments::workers(&found);
+    instruments::failed_block();
+    instruments::latency();
     timing(&found);
     std::process::ExitCode::SUCCESS
 }

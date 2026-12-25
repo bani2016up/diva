@@ -117,7 +117,8 @@ impl Browser {
             Mode::Replace(_) => (super::registry::KEYS, 122.),
             Mode::Grooves { .. } => (SIGNALS, 128.),
         };
-        let w = WIDTH - left - 52.;
+        let scan = self.filter.scope != Scope::Grooves;
+        let w = WIDTH - left - if scan { 145. } else { 52. };
         let input_h = (h - 8.).min(34.);
         let placeholder = self
             .filter
@@ -154,7 +155,18 @@ impl Browser {
                 icon(SEARCH, 16., rgb(MUTED))
                     .absolute(left + 9., h / 2. - 8.)
                     .inert(),
-            )
+            );
+        if scan {
+            head = head.child(
+                control("library-scan-vst3", "Scan installed VST3 plugins")
+                    .help("Scan trusted VST3 folders. Native plugin code runs during discovery.")
+                    .size(88., 26.)
+                    .absolute(WIDTH - 140., h / 2. - 13.)
+                    .child(small("Scan VST3").color(rgb(TEXT)))
+                    .on_press(Workspace::scan_library),
+            );
+        }
+        head = head
             .child(
                 control("library-close", "Close library (Esc)")
                     .size(38., 26.)

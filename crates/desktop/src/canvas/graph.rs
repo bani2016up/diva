@@ -172,7 +172,8 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
     let title_width = match node.kind {
         NodeKind::Oscillator => 124.,
         NodeKind::Instrument => 114.,
-        NodeKind::AudioPlayer => rect.w - 118.,
+        NodeKind::Splitter if !node.midi_split.enabled => 108.,
+        NodeKind::Splitter | NodeKind::AudioPlayer => rect.w - 118.,
         _ => rect.w - 2.,
     };
     let title = el()
@@ -184,7 +185,9 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 .color(color)
                 .absolute(28., (header - 15.) / 2.)
                 .w(
-                    if node.kind.is_audio_source() || node.kind == NodeKind::Oscillator {
+                    if node.kind.is_audio_source()
+                        || matches!(node.kind, NodeKind::Oscillator | NodeKind::Splitter)
+                    {
                         title_width - 30.
                     } else {
                         rect.w - 57.
@@ -223,6 +226,34 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     s.pick_color(Tint::Instrument(id), tx)
                 }),
+        );
+    }
+    if node.vst_instrument.is_some() {
+        frame = frame.child(
+            button(
+                format!("vst-toggle-{id}"),
+                if node.disabled {
+                    "Enable Instrument"
+                } else {
+                    "Disable Instrument"
+                },
+            )
+            .absolute(rect.w - 85., 2.)
+            .size(24., 24.)
+            .fill(rgb(RAISED))
+            .child(icon(
+                POWER,
+                16.,
+                if node.disabled {
+                    rgb(MUTED)
+                } else {
+                    tint(Some(node.color))
+                },
+            ))
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                tx.instant();
+                s.toggle_vst_instrument(id);
+            }),
         );
     }
     let body = ws.processor_view(node, rect.w - 2., rect.h - 2., geometry.incoming(id));

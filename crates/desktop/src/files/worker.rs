@@ -12,6 +12,7 @@ pub(super) enum Task {
     Load,
     Save,
     Check,
+    Scan,
     CollectInstrument,
     CollectRecording,
     Export,

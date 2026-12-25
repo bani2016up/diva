@@ -67,7 +67,15 @@ impl Contact {
         let (key, direction, pending) = match self.side {
             Side::Output(port) => (
                 format!("out-{}-{port:?}", self.node),
-                format!("output {port:?}"),
+                match port {
+                    Port::MidiGroup(_) | Port::Remainder => {
+                        format!("output {}", inspector::midi_label(node, port))
+                    }
+                    _ => node.vst_bus(port).map_or_else(
+                        || format!("output {port:?}"),
+                        |bus| format!("output {}", bus.label()),
+                    ),
+                },
                 s.canvas.routing.pending == Some((node.id, port)),
             ),
             Side::Input(index) => (
@@ -85,7 +93,11 @@ impl Contact {
         let branch = self
             .cable
             .map(|id| s.project().connection_color(id))
-            .unwrap_or_else(|| s.project().branch_color(node.id));
+            .unwrap_or_else(|| match self.side {
+                Side::Output(Port::MidiGroup(id)) => s.project().midi_output_color(id),
+                Side::Output(Port::Remainder) => s.project().midi_output_color(node.id),
+                _ => s.project().branch_color(node.id),
+            });
         let color = tint(branch);
         let face = el()
             .size(dot, dot)
@@ -128,7 +140,7 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
         let mid = rect.y + rect.h / 2.;
         // A single centered port must leave the title, Fit and bottom edge reachable.
         let single_gap = rect.h * 0.6;
-        if let Some(signal) = node.kind.input() {
+        if let Some(signal) = node.input() {
             let incoming = geometry.incoming(id);
             let combiner = node.kind == NodeKind::MidiCombiner;
             let count = if combiner { 2 } else { incoming.len().max(1) };
@@ -172,19 +184,23 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                 });
             }
         }
-        for port in [Port::Out, Port::A, Port::B] {
-            let Some(signal) = node.kind.output(port) else {
+        for port in node.output_ports() {
+            let Some(signal) = node.output(port) else {
                 continue;
             };
             list.push(Contact {
                 node: id,
                 side: Side::Output(port),
-                point: [rect.x + rect.w, rect.output_y(port)],
+                point: [rect.x + rect.w, rect.output_y(node, port)],
                 signal,
                 cable: None,
                 slot: 0,
                 node_width: rect.w,
-                gap: if port == Port::Out {
+                gap: if node.midi_split.enabled {
+                    super::MIDI_STEP
+                } else if matches!(port, Port::VstBus(_)) {
+                    super::geometry::CELL
+                } else if port == Port::Out {
                     single_gap
                 } else {
                     (rect.h - 37.) / 2.
@@ -349,12 +365,14 @@ impl Workspace {
 
     pub fn clean_routes(&mut self) {
         let routes = &self.canvas.routing;
-        if routes
-            .pending
-            .is_some_and(|(id, _)| self.project().node(id).is_none())
-            || routes
-                .inspected
-                .is_some_and(|id| self.project().connection(id).is_none())
+        if routes.pending.is_some_and(|(id, port)| {
+            self.project()
+                .node(id)
+                .and_then(|n| n.output(port))
+                .is_none()
+        }) || routes
+            .inspected
+            .is_some_and(|id| self.project().connection(id).is_none())
         {
             self.inspect(None);
         }

@@ -11,7 +11,7 @@ If collection fails, the previous patch stays in place. Use **⌘Z** to undo a s
 
 ![The sound picker on Glass Keys with a checkmark beside the current bank](screenshots/library-sounds.png)
 
-The [starter library](../assets/sounds/README.md) contains 27 local SFZ banks.
+The [starter library](../assets/sounds/README.md) contains local SFZ banks. The [piano comparison](verification/pianos.md) covers the four Keys pianos.
 The [Instrument contract](instruments.md) defines sample preparation and voice ownership.
 The [piano roll](workspace.md#piano-roll) uses C4 for MIDI 60.
 
@@ -23,6 +23,8 @@ For instruments with gaps, the table lists every playable note.
 | Bank | MIDI pitches | A starting point |
 | --- | --- | --- |
 | Upright Piano | 21–108 | Play C4, E4 and G4 together. Compare velocities 70 and 100 to hear the two layers. |
+| Concert Grand | 21–108 | Try a quiet chord followed by a hard accent above a bass line. Note-off triggers recorded releases in the damped range. |
+| Soft Piano | 21–108 | Play sparse voicings at velocity 40–70. The soft pedal was down during recording. |
 | FM Piano | 26–103 | Try syncopated chords in the C4 octave. |
 | Drawbar Organ | 33–98 | Hold a chord while the bass changes underneath. |
 | Glass Keys | 60–93 | Repeat A4 to hear alternating recordings. |

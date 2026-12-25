@@ -23,10 +23,10 @@ impl Project {
             if from.id == to.id {
                 return Err(invalid("Choose a different node to avoid a self-link."));
             }
-            let Some(output) = from.kind.output(cable.port) else {
+            let Some(output) = from.output(cable.port) else {
                 return Err(invalid("Start at a valid MIDI or audio output."));
             };
-            if to.kind.input() != Some(output) {
+            if to.input() != Some(output) {
                 return Err(invalid(match output {
                     Signal::Midi => "Connect MIDI to an Instrument before routing audio.",
                     Signal::Audio => "Connect audio to an effect, Blender, Splitter or Master.",
@@ -47,6 +47,9 @@ impl Project {
                     }
                     NodeKind::MidiCombiner => {
                         return Err(invalid("Use a free input or chain another MIDI Combiner."));
+                    }
+                    NodeKind::Splitter if to.midi_split.enabled => {
+                        return Err(invalid("Insert a MIDI Combiner before the Splitter."));
                     }
                     NodeKind::Splitter => {
                         return Err(invalid("Insert a Blender before the Splitter."));
@@ -115,11 +118,13 @@ impl Project {
             return true;
         }
         let on = |owner, key| self.value(Target::Node(owner, key), time) == Some(1.);
-        !on(id, Param::Mute)
+        !node.disabled
+            && !on(id, Param::Mute)
             && (on(id, Param::Solo)
                 || !self.nodes.iter().any(|other| {
                     (other.kind == node.kind
                         || (node.kind.is_audio_source() && other.kind.is_audio_source()))
+                        && !other.disabled
                         && on(other.id, Param::Solo)
                 }))
     }
@@ -137,15 +142,37 @@ impl Project {
         if node.kind == NodeKind::Master {
             return None;
         }
-        let mut instruments = self.branch(node);
+        Self::single_color(self.branch(node))
+    }
+
+    /// The frame follows all downstream Instruments. A MIDI plot or output socket
+    /// only follows cables attached to that particular output, including Remainder.
+    pub fn midi_output_color(&self, source: Id) -> Option<u8> {
+        if let Some(node) = self.node(source)
+            && !node.midi_split.enabled
+        {
+            return self.branch_color(source);
+        }
+        let targets = self
+            .connections
+            .iter()
+            .filter(|edge| edge.midi_source() == source)
+            .map(|edge| edge.to)
+            .collect();
+        Self::single_color(self.trace_branch(targets, true))
+    }
+
+    fn single_color<'a>(mut instruments: impl Iterator<Item = &'a Node>) -> Option<u8> {
         let first = instruments.next()?;
         instruments.next().is_none().then_some(first.color)
     }
 
     /// Follow MIDI downstream and audio upstream, stopping at each audio source.
     fn branch(&self, node: &Node) -> impl Iterator<Item = &Node> {
-        let midi = node.kind.output(Port::Out) == Some(Signal::Midi);
-        let mut pending = vec![node.id];
+        self.trace_branch(vec![node.id], node.emits_midi())
+    }
+
+    fn trace_branch(&self, mut pending: Vec<Id>, midi: bool) -> impl Iterator<Item = &Node> {
         let mut visited = HashSet::new();
         while let Some(next) = pending.pop() {
             if !visited.insert(next) {
@@ -169,7 +196,7 @@ impl Project {
 
     pub fn connection_color(&self, id: Id) -> Option<u8> {
         let cable = self.connection(id)?;
-        match self.node(cable.from)?.kind.output(cable.port)? {
+        match self.node(cable.from)?.output(cable.port)? {
             Signal::Midi => self.branch_color(cable.to),
             Signal::Audio => self.branch_color(cable.from),
         }
@@ -177,10 +204,21 @@ impl Project {
 }
 
 fn port_error(from: &Node, to: &Node, cable: &Connection, reason: &'static str) -> Error {
+    let output = match cable.port {
+        Port::MidiGroup(id) => from
+            .midi_split
+            .groups
+            .iter()
+            .find(|g| g.id == id)
+            .map_or_else(|| "Missing MIDI group".to_owned(), |g| g.name.clone()),
+        Port::VstBus(_) => from
+            .vst_bus(cable.port)
+            .map_or_else(|| "Missing output".to_owned(), crate::VstBus::label),
+        port => format!("{port:?}"),
+    };
     Error::Routing(format!(
-        "{} {:?} → {} input {}. {reason}",
+        "{} {output} → {} input {}. {reason}",
         from.name,
-        cable.port,
         to.name,
         u16::from(cable.input) + 1
     ))

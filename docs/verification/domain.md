@@ -131,3 +131,13 @@ This tests the project contract without an audio device. Native delivery checks 
 The shared processor label check initially failed on a missing branch query.
 Its test covers a MIDI fan-out, an Arpeggiator, a shared return, Master and a disconnected processor.
 All 41 domain tests and strict Clippy passed after the change. Independent review confirmed the traversal shared by labels and colors.
+
+
+### Automation passages
+
+Run `cargo test -p diva-domain --test passages` and `cargo test -p diva-engine -p diva-desktop automation_passage`.
+The [domain checks](../../crates/domain/tests/passages.rs) sample both sides of the edit, including a cut inside a bend.
+They cover boundary collisions, timed switches, Undo, persistence, invalid ranges, overlap and incompatible targets.
+The [renderer test](../../crates/engine/src/render_tests.rs) compares all 384,000 frames of a repeated four-bar transition after reopening at buffer sizes 63, 256 and 1,024.
+Fractional boundary tests check the untouched frames before and after the edit at both 44.1 and 48 kHz.
+The [editor tests](../../crates/desktop/src/tests/automation.rs) exercise pointer selection, keyboard edits, preview and cancellation.

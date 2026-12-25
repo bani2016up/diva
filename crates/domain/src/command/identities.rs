@@ -54,8 +54,21 @@ impl Command {
                     command.visit_claims(claim)?;
                 }
             }
+            Self::BindVstInstrument(_, layout, _) => {
+                for bus in &layout.outputs {
+                    claim(bus.id, Claim::Exclusive)?;
+                }
+            }
             Self::AddNode(node) => {
+                if let Some(layout) = &node.vst_instrument {
+                    for bus in &layout.outputs {
+                        claim(bus.id, Claim::Exclusive)?;
+                    }
+                }
                 claim(node.id, Claim::Exclusive)?;
+                for group in &node.midi_split.groups {
+                    claim(group.id, Claim::Exclusive)?;
+                }
                 for band in &node.bands {
                     claim(band.id, Claim::Exclusive)?;
                 }
@@ -70,6 +83,7 @@ impl Command {
                 }
             }
             Self::AddBand(_, band) => claim(band.id, Claim::Exclusive)?,
+            Self::AddMidiGroup(_, group) => claim(group.id, Claim::Exclusive)?,
             Self::AddGroup(group) => claim(group.id, Claim::Exclusive)?,
             Self::AddNote(_, note) => claim(note.id, Claim::Exclusive)?,
             Self::AddPlacement(slice) => claim(slice.id, Claim::Exclusive)?,

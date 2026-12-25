@@ -131,6 +131,9 @@ impl Sources {
             };
             if prior.kind != node.kind
                 || prior.patch != node.patch
+                || prior.vst_instrument != node.vst_instrument
+                || prior.disabled != node.disabled
+                || old.vst_requirement(id) != project.vst_requirement(id)
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
                 || crate::dsp::split_choices(project, node) != crate::dsp::split_choices(old, prior)
