@@ -50,7 +50,11 @@ impl Workspace {
                 let top = H - 4. - (H - 10.) * f32::from(n.velocity) / 127.;
                 let head = (sw - 1.).clamp(2., 6.);
                 let selected = self.piano.stem == Some((id, note));
-                let ink = if selected { rgb(TEXT) } else { tint };
+                let ink = if selected || self.piano.selection.contains(id, pattern_id, note) {
+                    rgb(TEXT)
+                } else {
+                    tint
+                };
                 let mut stem = el()
                     .key(format!("stem-{id}-{note}"))
                     .role("slider")
@@ -60,6 +64,7 @@ impl Workspace {
                     .size(sw, H - 1.)
                     .cursor(Cursor::ResizeNs)
                     .focusable(true)
+                    .focus_return(format!("roll-{id}"))
                     .hover(tint.alpha(0.18))
                     .focus_border(tint.alpha(0.6))
                     .child(
@@ -97,19 +102,29 @@ impl Workspace {
 
     fn set_velocity(
         &self,
+        osc: Id,
         pattern: Id,
         note: Id,
         change: impl FnOnce(u8) -> u8,
     ) -> Option<Command> {
-        let mut updated = self
-            .session
-            .project()
-            .pattern(pattern)?
-            .notes
-            .iter()
-            .find(|n| n.id == note)?
-            .clone();
-        updated.velocity = change(updated.velocity).clamp(1, 127);
+        let source = self.session.project().pattern(pattern)?;
+        let mut updated = source.notes.iter().find(|n| n.id == note)?.clone();
+        let value = change(updated.velocity).clamp(1, 127);
+        if self.piano.selection.contains(osc, pattern, note)
+            && self.piano.selection.count(osc, pattern) > 1
+        {
+            let mut selected = self.piano.selected_notes(osc, source);
+            let min = selected.iter().map(|n| n.velocity).min()?;
+            let max = selected.iter().map(|n| n.velocity).max()?;
+            // Clamp the common delta once to keep all velocity differences intact.
+            let delta = (i16::from(value) - i16::from(updated.velocity))
+                .clamp(1 - i16::from(min), 127 - i16::from(max));
+            for n in &mut selected {
+                n.velocity = (i16::from(n.velocity) + delta) as u8;
+            }
+            return Some(Command::EditNotes(pattern, selected));
+        }
+        updated.velocity = value;
         Some(Command::EditNote(pattern, updated))
     }
 
@@ -120,7 +135,7 @@ impl Workspace {
             self.piano.velocity_edit = Some((id, self.roll(id)));
         }
         let value = ((H - 4. - d.y) * 127. / (H - 10.)).round() as u8;
-        if let Some(command) = self.set_velocity(pattern, note, |_| value) {
+        if let Some(command) = self.set_velocity(id, pattern, note, |_| value) {
             self.gesture(command, d);
         }
         if d.phase == Phase::Up {
@@ -138,6 +153,11 @@ impl Workspace {
         tx: &mut Tx,
     ) -> bool {
         tx.instant();
+        if self.pointer_held.get()
+            && matches!(event.key, Key::Up | Key::Down | Key::Left | Key::Right)
+        {
+            return true;
+        }
         match event.key {
             Key::Left | Key::Right => {
                 if let Some(next) = neighbors[usize::from(event.key == Key::Right)] {
@@ -145,7 +165,7 @@ impl Workspace {
                 }
             }
             Key::Up | Key::Down => {
-                if let Some(command) = self.set_velocity(pattern, note, |v| {
+                if let Some(command) = self.set_velocity(id, pattern, note, |v| {
                     if event.key == Key::Up { v + 1 } else { v - 1 }
                 }) {
                     self.apply(command);

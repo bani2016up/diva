@@ -36,10 +36,24 @@ fn scale_rows(note: Color) -> (Color, Color) {
 impl Workspace {
     pub fn piano_view(&self, id: Id) -> El {
         let roll = self.roll(id);
-        let panel = el().absolute(0., 0.).size(W, 308.).child(
-            self.pattern_trigger(id, roll.placement, format!("pattern-{id}"), 158.)
-                .absolute(126., 4.),
-        );
+        let panel = el()
+            .key(format!("piano-{id}"))
+            .on_focus_within_change(move |s: &mut Workspace, within, _| {
+                // The Notes popup temporarily moves focus outside the panel.
+                if !within
+                    && s.menu.is_none()
+                    && let Some(view) = s.piano.views.get_mut(&id)
+                    && !view.select_mode
+                {
+                    view.cursor = None;
+                }
+            })
+            .absolute(0., 0.)
+            .size(W, 308.)
+            .child(
+                self.pattern_trigger(id, roll.placement, format!("pattern-{id}"), 158.)
+                    .absolute(126., 4.),
+            );
         let Some(pattern) = roll.pattern.and_then(|key| self.project().pattern(key)) else {
             return panel.child(label("No pattern").absolute(18., 52.));
         };
@@ -49,10 +63,44 @@ impl Workspace {
         } else {
             panel
         };
+        let count = self.piano.selection.count(id, pattern.id);
+        let name = if count == 0 {
+            "Notes".into()
+        } else {
+            count.to_string()
+        };
         panel
+            .child(
+                tool(
+                    &format!("note-select-{id}"),
+                    "Select notes (B). Shift-click to add or remove a note.",
+                    POINTER,
+                    roll.select_mode,
+                )
+                .absolute(288., 4.)
+                .size(26., 24.)
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| s.toggle_note_tool(id, tx)),
+            )
+            .child(
+                dropdown(
+                    format!("note-menu-{id}"),
+                    &format!("Edit notes · {count} selected"),
+                    name,
+                    60.,
+                )
+                .absolute(317., 4.)
+                .size(60., 24.)
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| s.note_menu(id, tx)),
+            )
             .child(self.roll_tools(id, roll, pattern))
             .child(self.keyboard(id, roll, h))
             .child(self.roll_grid(id, roll, pattern, h))
+    }
+
+    fn resume_selection(&self, id: Id, tx: &mut Tx) {
+        if self.roll(id).select_mode {
+            tx.focus(format!("roll-{id}"), false);
+        }
     }
 
     fn roll_tools(&self, id: Id, roll: Roll, pattern: &Pattern) -> El {
@@ -70,7 +118,10 @@ impl Workspace {
                 )
                 .absolute(150., 3.)
                 .size(28., 24.)
-                .on_press(move |s: &mut Workspace| s.change_roll(id, |v| v.audition = !v.audition)),
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    s.change_roll(id, |v| v.audition = !v.audition);
+                    s.resume_selection(id, tx);
+                }),
             )
             .child(
                 tool(
@@ -84,6 +135,7 @@ impl Workspace {
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     tx.instant();
                     s.change_roll(id, |v| v.lane = !v.lane);
+                    s.resume_selection(id, tx);
                 }),
             )
             .child(
@@ -102,12 +154,13 @@ impl Workspace {
                             format!("octave-{octave}"),
                             format!("C{octave}"),
                             roll.octave == octave,
-                            move |s, _| {
+                            move |s, tx| {
                                 s.change_roll(id, |v| {
                                     v.octave = octave;
                                     v.manual_octave = true;
                                     v.cursor = None;
-                                })
+                                });
+                                s.resume_selection(id, tx);
                             },
                         );
                     }
@@ -130,11 +183,12 @@ impl Workspace {
                             format!("division-{division}"),
                             format!("1/{division}"),
                             roll.division == division,
-                            move |s, _| {
+                            move |s, tx| {
                                 s.change_roll(id, |v| {
                                     v.division = division;
                                     v.cursor = None;
-                                })
+                                });
+                                s.resume_selection(id, tx);
                             },
                         );
                     }
@@ -174,6 +228,7 @@ impl Workspace {
                             r.page += delta;
                             r.cursor = None;
                         });
+                        s.resume_selection(id, tx);
                     }),
             );
         }
@@ -221,6 +276,7 @@ impl Workspace {
                 .on_drag(move |s: &mut Workspace, d, tx| {
                     tx.instant();
                     if d.phase == Phase::Down {
+                        s.resume_selection(id, tx);
                         s.piano.held = Some((id, pitch));
                         s.audition(id, pitch, 100);
                     } else if d.phase == Phase::Up {
@@ -308,15 +364,27 @@ impl Workspace {
                 rgb(if beat { 0x494a50 } else { 0x323339 }),
             );
         }
-        let mut cells=el().key(format!("roll-{id}")).absolute(KEYS,84.).size(GRID,h).clip_soft(0.)
-            .label("Piano roll. Use arrows to move, Enter to toggle and Shift with Left or Right to resize.")
-            .focusable(true).cursor(Cursor::Crosshair).fill(rgb(WELL))
-            .child(canvas(grid).absolute(0.,0.).size(GRID,h))
-            .on_drag(move |s:&mut Workspace,d,tx|s.note_drag(id,d,tx))
-            .on_key(move |s:&mut Workspace,event,tx|s.grid_key(id,event,tx))
-            .on_focus_change(move |s:&mut Workspace,focused,_|{
-                if !focused{s.change_roll(id,|v|v.cursor=None);}
-            });
+        let hint = if roll.select_mode {
+            "Piano roll. Drag to select. Use arrows to move notes, Shift with Left or Right to resize. B switches to Draw."
+        } else {
+            "Piano roll. Use arrows to move, Enter to toggle and Shift with Left or Right to resize. B switches to Select."
+        };
+        let mut cells = el()
+            .key(format!("roll-{id}"))
+            .absolute(KEYS, 84.)
+            .size(GRID, h)
+            .clip_soft(0.)
+            .label(hint)
+            .focusable(true)
+            .cursor(if roll.select_mode {
+                Cursor::Default
+            } else {
+                Cursor::Crosshair
+            })
+            .fill(rgb(WELL))
+            .child(canvas(grid).absolute(0., 0.).size(GRID, h))
+            .on_drag(move |s: &mut Workspace, d, tx| s.note_drag(id, d, tx))
+            .on_key(move |s: &mut Workspace, event, tx| s.grid_key(id, event, tx));
         for n in pattern.notes.iter().filter(|n| roll.visible(n)) {
             let begin = roll.fraction(n.start) as f32 * GRID;
             let end = roll.fraction(n.end()) as f32 * GRID;
@@ -352,7 +420,34 @@ impl Workspace {
                         .fill(rgb(ACCENT)),
                 );
             }
+            if self.piano.selection.contains(id, pattern.id, n.id) {
+                block = block.child(
+                    el().key(format!("selected-{id}-{}", n.id))
+                        .absolute(0., 0.)
+                        .size(w, row_height)
+                        .radius(2.)
+                        .border(1.6, rgb(TEXT))
+                        .fill(rgb(TEXT).alpha(0.13))
+                        .inert(),
+                );
+            }
             cells = cells.child(block.inert());
+        }
+        if let Some([x, y, w, height]) = self
+            .piano
+            .marquee
+            .as_ref()
+            .filter(|r| r.osc == id)
+            .and_then(|r| r.rect)
+        {
+            cells = cells.child(
+                el().key(format!("note-box-{id}"))
+                    .absolute(x, y)
+                    .size(w, height)
+                    .fill(rgb(ACCENT).alpha(0.14))
+                    .border(1., rgb(ACCENT))
+                    .inert(),
+            );
         }
         if let Some(time) = self.roll_time(id, roll)
             && time.floor() == roll.page
@@ -366,7 +461,7 @@ impl Workspace {
                     .inert(),
             );
         }
-        if let Some((pitch, step)) = roll.cursor
+        if let Some((pitch, step)) = roll.cursor_cell(steps)
             && (roll.base()..roll.base() + 12).contains(&pitch)
         {
             cells = cells.child(
