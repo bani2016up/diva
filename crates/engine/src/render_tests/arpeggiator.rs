@@ -152,3 +152,55 @@ fn clocked_arpeggiator_routes_via_named_splitter_outputs_and_combiner() {
     assert_eq!(output[17_999], [2., -1.]);
     assert_eq!(output[18_000], [1., -0.5]);
 }
+
+#[test]
+fn narrowing_a_midi_splitter_group_releases_only_the_removed_arpeggio_pitch() {
+    for upstream in [false, true] {
+        let (mut p, osc, instrument, arp) = arpeggiated_phrase(150.);
+        let mut splitter = Node::new(NodeKind::Splitter, "Register", 0., 0.);
+        let group = MidiGroup::new("Notes", vec![PitchRange::new(60, 64)]);
+        let named = Port::MidiGroup(group.id);
+        splitter.midi_split = MidiSplit {
+            enabled: true,
+            groups: vec![group],
+        };
+        let splitter_id = splitter.id;
+        let (source, destination) = if upstream {
+            (osc, arp)
+        } else {
+            (arp, instrument)
+        };
+        p.connections
+            .retain(|edge| edge.from != source || edge.to != destination);
+        p.connections.extend([
+            Connection::new(p.node(source).unwrap(), Port::Out, &splitter, 0),
+            Connection::new(&splitter, named, p.node(destination).unwrap(), 0),
+        ]);
+        p.nodes.push(splitter);
+        let mut player = Player::new(plan(&p));
+
+        let mut next = p.clone();
+        node_mut(&mut next, splitter_id).midi_split.groups[0].ranges = vec![PitchRange::one(64)];
+        let mut score = Score::new(&next, 48_000, None).unwrap();
+        let mut buffer = vec![[0.; 2]; 36_001];
+        player.play();
+        no_heap(|| player.render(&mut buffer[..12_001], &mut ()).unwrap());
+        assert_eq!(buffer[12_000], [2., -1.]);
+        no_heap(|| {
+            player.refresh(&mut score).unwrap();
+            player.render(&mut buffer[12_001..], &mut ()).unwrap();
+        });
+        assert!(
+            buffer[12_001..30_000]
+                .iter()
+                .all(|sample| *sample == [1., -0.5])
+        );
+        let expected = if upstream { [1., -0.5] } else { [0.; 2] };
+        assert!(
+            buffer[30_000..36_000]
+                .iter()
+                .all(|sample| *sample == expected)
+        );
+        assert_eq!(buffer[36_000], [1., -0.5]);
+    }
+}
