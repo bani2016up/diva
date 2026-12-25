@@ -194,14 +194,14 @@ Each EQ band has its own prepared stereo filter history. The effect node and Spl
 No parameter discovery, band allocation or disposal occurs inside the callback.
 
 The compiler also prepares band slots in ID order for live Gain changes. The filter chain keeps its signal order.
-At a fixed sample rate the desktop can reuse its schedule preflight result for edits limited to Volume, Send and band Gain.
+At a fixed sample rate the desktop can reuse its schedule preflight result for edits limited to Volume, Send, band Gain and limiter Drive.
 The controller still prepares a complete score, including routed MIDI, for every such edit.
 
 At a block boundary the renderer skips a pending gain edit if another score follows immediately.
 That score contains all controls, including simultaneous releases of Gain and other overrides.
 The renderer preserves other score changes and keeps transport commands and graph replacements in order.
 
-Volume, Send and band Gain each retain their starting state across score changes at the same rendered frame.
+Volume, Send, band Gain and limiter Drive each retain their starting state across score changes at the same rendered frame.
 The first change records the previous source, base value, current amplitude and remaining ramp duration.
 Subsequent changes use that same starting state until audio advances or the plan resets.
 Undo followed by Redo between blocks can therefore restore an uninterrupted curve or the remaining part of an active ramp.
@@ -270,7 +270,7 @@ Step 4 must preserve S for step 6. The compiler can reuse a buffer only after it
 Each processor reports its technical latency in frames. At a merge, the compiler adds delay to shorter paths until their accumulated latencies match. Musical echoes remain part of the sound.
 
 Each Splitter uses the [longest delay among its prepared choices](verification/effects.md#switching-and-latency).
-Frame history keeps downstream controls aligned through switches and loops. WAV export compensates the complete path to Master.
+Frame history keeps downstream controls aligned through switches and loops. WAV export compensates the complete path to Master, including the final limiter when prepared.
 
 For example, a [Splitter](signal-model.md#splitter) effect with 5 ms of lookahead at 48 kHz reports 240 frames. The subtraction needs the input from 240 frames earlier.
 
@@ -330,7 +330,7 @@ In V1 keep the current plan playing during preparation. On success, pause and cl
 
 ## Master measurement
 
-The [same passive meter](../crates/engine/src/analysis/master.rs) reads the live programme before the click and the final WAV encoder bytes independently.
+The [same passive meter](../crates/engine/src/analysis/master.rs) reads the live programme after the [Master limiter](verification/master-limiter.md) and before the click. It measures the final WAV encoder bytes independently.
 The [playback observer](../crates/engine/src/render/player.rs) holds the live measurement while preview audio shares processor state.
 A pause, structural graph replacement or preview flushes the true-peak interpolator before the next passage, even if playback resumes within one callback.
 A render failure silences its whole block and invalidates the run, including any prefix already measured.
