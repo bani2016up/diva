@@ -45,6 +45,11 @@ impl Edit {
             || old.metronome != new.metronome
             || old.placements != new.placements
             || old.audio_placements != new.audio_placements
+            || old
+                .nodes
+                .iter()
+                .zip(&new.nodes)
+                .any(|(a, b)| a.audio_loops != b.audio_loops)
             || old.patterns.len() != new.patterns.len()
             || old
                 .patterns
