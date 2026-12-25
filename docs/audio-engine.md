@@ -106,7 +106,7 @@ During playback, the audio system periodically calls a function to fill its next
 
 One frame contains one sample per channel. The first experiment uses a preallocated `f32` buffer per channel and stereo output at Master. The adapter handles any conversion to the device's sample format and channel layout.
 
-The timeline schedules both Audio Player windows and Oscillator activity. Each [Oscillator](signal-model.md#two-kinds-of-signal) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
+The timeline schedules both Audio Player windows and Oscillator activity. Each [Oscillator](signal-model.md#signal-types) emits MIDI events. An Instrument turns those events into audio. The scheduler supplies events with offsets inside the current block. The render plan stays independent of how the editor represents the arrangement.
 
 ```text
 Frame       5760             5806                       5888
