@@ -9,6 +9,7 @@ mod menu;
 mod resources;
 #[cfg(test)]
 mod tests;
+mod vst;
 mod worker;
 
 use crate::{Workspace, library::Registry};
