@@ -96,7 +96,7 @@ impl Workspace {
                                     && let Ok(Some(recovered)) =
                                         diva_storage::Recovery::resume_at(&directory, &path)
                                 {
-                                    return Ok(Loaded::recovered(recovered));
+                                    return Ok(Loaded::recovered(recovered, scan));
                                 }
                                 ProjectFiles::open(&path)
                             }

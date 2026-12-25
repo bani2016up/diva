@@ -34,6 +34,7 @@ Its `vstInstrument.outputs` array stores a project ID, native index, name, chann
 The cable references that ID through `Port::VstBus`. The plugin bundle and scan paths stay on the Mac.
 
 After restarting Diva, use **Scan VST3** in the dependency dialog or Library.
+During the same app session, both Open and crash recovery reuse the current scan.
 The host checks the class, vendor, version, saved state and ordered layout before activation.
 A missing class, duplicate installation, changed layout or rejected state keeps the project editable and the original cables intact.
 Resolve the dependency or close the dialog and use **Disable Instrument** on the node.
