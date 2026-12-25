@@ -4,6 +4,8 @@ mod arrangement;
 mod automation;
 mod identities;
 mod notes;
+mod passage;
+pub use passage::Passage;
 mod routing;
 
 use crate::{
@@ -27,6 +29,8 @@ pub enum Command {
     MoveNode(Id, f64, f64),
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
+    BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
+    SetDisabled(Id, bool),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
     Connect(Connection),
@@ -72,6 +76,9 @@ pub enum Command {
     MovePoint(Target, Id, Time, f64),
     DeletePoint(Target, Id),
     BendSegment(Target, Id, f64),
+    PastePassage(Target, Time, Passage),
+    ClearPassage(Target, Time, Time),
+    MovePassage(Target, Time, Time, Time),
     SetCurveVisible(Target, bool),
     RemoveCurve(Target),
     ResumeAutomation(Option<Target>),
@@ -92,6 +99,14 @@ impl Command {
         p: &mut Project,
         pending: &mut std::collections::BTreeMap<Id, Time>,
     ) -> Result<(), Error> {
+        let changed_points = match &self {
+            Self::SetPoint(target, ..)
+            | Self::InsertPoint(target, ..)
+            | Self::MovePoint(target, ..)
+            | Self::DeletePoint(target, ..)
+            | Self::BendSegment(target, ..) => Some(*target),
+            _ => None,
+        };
         match self {
             Self::Compound(commands) => {
                 for command in commands {
@@ -131,6 +146,10 @@ impl Command {
                 }
                 node.color = color;
             }
+            Self::BindVstInstrument(id, layout, requirement) => {
+                p.bind_vst_instrument(id, layout, *requirement)?
+            }
+            Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
@@ -256,6 +275,28 @@ impl Command {
             }
             Self::DeletePoint(target, id) => p.curve_mut(target)?.delete_point(id)?,
             Self::BendSegment(target, id, bend) => p.curve_mut(target)?.bend_segment(id, bend)?,
+            Self::PastePassage(target, start, span) => {
+                let length = p.length;
+                p.curve_mut(target)?
+                    .paste_passage(start, span, length, false)?;
+            }
+            Self::ClearPassage(target, start, end) => {
+                let length = p.length;
+                p.curve_mut(target)?.clear_passage(start, end, length)?;
+            }
+            Self::MovePassage(target, start, end, destination) => {
+                let length = p.length;
+                let lane = p.curve_mut(target)?;
+                let span = lane.copy_passage(start, end)?;
+                if destination != start {
+                    lane.clear_passage(start, end, length)?;
+                    lane.paste_passage(destination, span, length, true)?;
+                } else if end > length {
+                    return Err(Error::Invalid(
+                        "Keep the whole automation passage inside the song",
+                    ));
+                }
+            }
             Self::SetCurveVisible(target, visible) => p.curve_mut(target)?.visible = visible,
             Self::RemoveCurve(target) => {
                 p.curve_mut(target)?;
@@ -267,6 +308,9 @@ impl Command {
                     curve.resume();
                 }
             }
+        }
+        if let Some(target) = changed_points {
+            p.curve_mut(target)?.discard_changed_sources();
         }
         Ok(())
     }

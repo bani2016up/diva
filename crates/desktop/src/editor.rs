@@ -97,6 +97,7 @@ impl Workspace {
     }
 
     fn after_revision(&mut self, previous: LoopRange) {
+        self.clear_passage();
         self.notice = None;
         self.piano
             .reconcile(self.session.project(), self.transport.cursor);

@@ -523,3 +523,36 @@ fn quantize_publishes_the_audible_preview_and_restores_the_original_on_cancel() 
         assert!(rt.state.status.playing);
     }
 }
+
+#[test]
+fn revision_transfers_local_plugin_resolution_outside_project_data() {
+    let mut s = attached();
+    let id = diva_domain::Id::new();
+    let installed = diva_vst3::Installed {
+        module: "/Library/Audio/Plug-Ins/VST3/Private.vst3".into(),
+        class: diva_vst3::Class {
+            id: "44495641565354335445535400000001".into(),
+            name: "Pulse".into(),
+            vendor: "Diva".into(),
+            version: "1".into(),
+            sample32: true,
+            subcategories: vec![],
+            buses: vec![],
+        },
+    };
+    s.files
+        .dependencies
+        .instruments
+        .insert(id, installed.clone());
+    s.refresh_audio();
+    let pending = pending(&s);
+    let [Request::Update(project, resources)] = pending.as_slice() else {
+        panic!("expected one revision");
+    };
+    assert_eq!(resources.instruments[&id], installed);
+    assert!(
+        !serde_json::to_string(project.as_ref())
+            .unwrap()
+            .contains("Private.vst3")
+    );
+}

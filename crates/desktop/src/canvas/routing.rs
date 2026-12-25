@@ -67,7 +67,10 @@ impl Contact {
         let (key, direction, pending) = match self.side {
             Side::Output(port) => (
                 format!("out-{}-{port:?}", self.node),
-                format!("output {port:?}"),
+                node.vst_bus(port).map_or_else(
+                    || format!("output {port:?}"),
+                    |bus| format!("output {}", bus.label()),
+                ),
                 s.canvas.routing.pending == Some((node.id, port)),
             ),
             Side::Input(index) => (
@@ -172,19 +175,21 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                 });
             }
         }
-        for port in [Port::Out, Port::A, Port::B] {
-            let Some(signal) = node.kind.output(port) else {
+        for port in node.output_ports() {
+            let Some(signal) = node.output(port) else {
                 continue;
             };
             list.push(Contact {
                 node: id,
                 side: Side::Output(port),
-                point: [rect.x + rect.w, rect.output_y(port)],
+                point: [rect.x + rect.w, rect.output_y(node, port)],
                 signal,
                 cable: None,
                 slot: 0,
                 node_width: rect.w,
-                gap: if port == Port::Out {
+                gap: if matches!(port, Port::VstBus(_)) {
+                    super::geometry::CELL
+                } else if port == Port::Out {
                     single_gap
                 } else {
                     (rect.h - 37.) / 2.
@@ -349,12 +354,14 @@ impl Workspace {
 
     pub fn clean_routes(&mut self) {
         let routes = &self.canvas.routing;
-        if routes
-            .pending
-            .is_some_and(|(id, _)| self.project().node(id).is_none())
-            || routes
-                .inspected
-                .is_some_and(|id| self.project().connection(id).is_none())
+        if routes.pending.is_some_and(|(id, port)| {
+            self.project()
+                .node(id)
+                .and_then(|n| n.output(port))
+                .is_none()
+        }) || routes
+            .inspected
+            .is_some_and(|id| self.project().connection(id).is_none())
         {
             self.inspect(None);
         }

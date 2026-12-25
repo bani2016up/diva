@@ -36,11 +36,12 @@ impl Edit {
             || old.assets != new.assets
             || old.requirements != new.requirements
             || !Topology::same(old, new, rate)
-            || old
-                .nodes
-                .iter()
-                .zip(&new.nodes)
-                .any(|(a, b)| a.patch != b.patch || a.recordings != b.recordings)
+            || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
+                a.patch != b.patch
+                    || a.recordings != b.recordings
+                    || a.disabled != b.disabled
+                    || a.vst_instrument != b.vst_instrument
+            })
         {
             return Self::Plan;
         }

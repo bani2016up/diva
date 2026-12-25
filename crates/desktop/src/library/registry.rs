@@ -39,6 +39,7 @@ impl Section {
 pub(crate) enum Action {
     Node(NodeKind),
     Sound(Box<Sound>),
+    VstInstrument(String),
 }
 
 pub(crate) struct Entry {
@@ -57,7 +58,7 @@ impl Entry {
     pub fn signal(&self) -> &'static str {
         let kind = match self.action {
             Action::Node(kind) => kind,
-            Action::Sound(_) => NodeKind::Instrument,
+            Action::Sound(_) | Action::VstInstrument(_) => NodeKind::Instrument,
         };
         match kind {
             NodeKind::MidiCombiner => "2 MIDI → MIDI",
@@ -71,6 +72,10 @@ impl Entry {
                 _ => "",
             },
         }
+    }
+
+    pub fn is_sound(&self) -> bool {
+        matches!(self.action, Action::Sound(_) | Action::VstInstrument(_))
     }
 
     pub fn sound(&self) -> Option<&Sound> {
@@ -211,11 +216,69 @@ impl Registry {
         }
     }
 
+    /// Replace the installed suffix without moving built-ins or collected banks.
+    /// Ambiguous class IDs cannot become valid shortcuts by scan order.
+    pub fn set_vst_instruments(&mut self, scan: &diva_vst3::Scan) -> usize {
+        use diva_vst3::{Direction, Media, Role};
+        self.entries
+            .retain(|entry| !matches!(entry.action, Action::VstInstrument(_)));
+        let base = self.entries.len();
+        self.by_key.retain(|_, index| *index < base);
+        let mut counts = HashMap::<_, usize>::new();
+        for plugin in &scan.classes {
+            *counts.entry(&plugin.class.id).or_default() += 1;
+        }
+        for plugin in &scan.classes {
+            let class = &plugin.class;
+            if counts[&class.id] != 1 || class.supports(Role::Instrument).is_err() {
+                continue;
+            }
+            let key = format!("vst3-{}", class.id);
+            let outputs = class
+                .buses
+                .iter()
+                .filter(|bus| bus.media == Media::Audio && bus.direction == Direction::Output)
+                .count();
+            self.by_key.insert(key.clone(), self.entries.len());
+            self.entries.push(Entry {
+                key,
+                name: class.name.clone(),
+                section: Section::Instruments,
+                category: Some("VST3".into()),
+                description: format!(
+                    "{} · {} · {}",
+                    class.vendor,
+                    class.version,
+                    ui::count_label(outputs, "output", "outputs")
+                ),
+                glyph: KEYS,
+                action: Action::VstInstrument(class.id.clone()),
+                normalized: class.name.to_lowercase(),
+                keywords: format!(
+                    "vst3 instruments {} {}",
+                    class.vendor,
+                    class.subcategories.join(" ")
+                )
+                .to_lowercase(),
+            });
+        }
+        let categories = self.categories.entry(Section::Instruments).or_default();
+        categories.retain(|s| s != "VST3");
+        if self
+            .entries
+            .iter()
+            .any(|e| e.section == Section::Instruments && e.category.as_deref() == Some("VST3"))
+        {
+            categories.push("VST3".to_owned());
+        }
+        self.entries.len() - base
+    }
+
     #[cfg(test)]
     pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
         self.entries
             .iter()
-            .filter(|e| e.sound().is_none())
+            .filter(|e| !e.is_sound())
             .map(|e| e.key.as_str())
     }
 
@@ -224,7 +287,7 @@ impl Registry {
     }
 
     pub fn has_sounds(&self) -> bool {
-        !self.by_bank.is_empty()
+        !self.by_bank.is_empty() || self.entries.iter().any(Entry::is_sound)
     }
 
     pub fn bank(&self, name: &str, version: &str) -> Option<&Sound> {
@@ -267,7 +330,7 @@ impl Filter {
         let mut ranks: [Vec<usize>; 4] = Default::default();
         for (i, entry) in registry.entries.iter().enumerate() {
             if self.section.is_some_and(|s| s != entry.section)
-                || (self.sounds_only && entry.sound().is_none())
+                || (self.sounds_only && !entry.is_sound())
                 || (self.category.is_some() && self.category != entry.category)
             {
                 continue;
@@ -277,7 +340,7 @@ impl Filter {
                 // remains in its regular signal-flow position in All.
                 if query.is_empty()
                     && self.section == Some(Section::Instruments)
-                    && entry.sound().is_none()
+                    && !entry.is_sound()
                 {
                     rank = 1;
                 }

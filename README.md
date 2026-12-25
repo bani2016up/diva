@@ -8,7 +8,7 @@ Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback an
 
 ## Open Diva
 
-Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starter sounds](docs/playing-sounds.md).
+Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [the starter sounds](docs/playing-sounds.md).
 The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
 Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
 Choose **Autosave…** in the same window to change the [snapshot interval and retention](docs/project.md#autosaves). Diva checks every five minutes and keeps 100 copies by default.
@@ -36,6 +36,7 @@ To rehearse a passage, click its first beat on the [timeline ruler](docs/workspa
 
 Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
 Control-drag a ramp to bend it. Control-click its line to restore linear interpolation.
+Shift-drag to [select automation](docs/workspace.md#reuse-an-automation-range). Press ⌘D to duplicate or ⌘C, Shift-click and ⌘V to preview a paste.
 
 Right-click empty canvas space or press **Shift+A** to [open the node library](docs/workspace.md#adding-and-moving-nodes).
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
@@ -122,8 +123,9 @@ Generated files under `target` are disposable build outputs. Save your changes o
 
 ### Check the VST3 host
 
-The [macOS VST3 adapter](docs/vst3.md) can scan installed classes and process native test Instruments and Effects.
-Project playback and the Add node browser still use the existing built-ins and SFZ Instruments.
+In the macOS Library, choose **Scan VST3** to find [installed Instruments](docs/vst3-instruments.md).
+Connect one MIDI source, then route the plugin's numbered outputs independently for playback and WAV export.
+The [VST3 adapter](docs/vst3.md) also supports testing Effects outside the graph.
 
 Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
 The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.

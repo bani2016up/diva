@@ -8,6 +8,10 @@ pub fn source_title(project: &diva_domain::Project, id: Id, port: Port) -> Strin
     };
     match port {
         Port::Out => node.name.clone(),
+        Port::VstBus(_) => node.vst_bus(port).map_or_else(
+            || format!("{} · Missing output", node.name),
+            |bus| format!("{} · {}", node.name, bus.label()),
+        ),
         Port::A => format!("{} A · Effect", node.name),
         Port::B => format!("{} B · Remainder", node.name),
     }
@@ -92,7 +96,7 @@ impl Workspace {
         let Some(node) = self.project().node(edge.from) else {
             return graph;
         };
-        let midi = node.kind.output(edge.port) == Some(Signal::Midi);
+        let midi = node.output(edge.port) == Some(Signal::Midi);
         let color = tint(self.project().connection_color(id));
         let width = if midi { 550. } else { 840. };
         let height = if midi { 100. } else { 156. };

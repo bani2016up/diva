@@ -77,7 +77,21 @@ impl Workspace {
             list = list.child(row);
         }
         let panel = panel(layout, "file-dependencies", &title, 760., height);
-        with_error(panel, error, 508., height - 39.)
+        let scan = self
+            .project()
+            .nodes
+            .iter()
+            .any(|n| n.vst_instrument.is_some());
+        let panel = if scan {
+            panel.child(
+                action("file-scan-vst3", "Scan VST3", 430., height - 46., false)
+                    .help("Scan trusted VST3 folders, then check saved classes and bus layouts.")
+                    .on_press(|s: &mut Workspace| s.scan_vst3(|_, _, _| {})),
+            )
+        } else {
+            panel
+        };
+        with_error(panel, error, if scan { 399. } else { 508. }, height - 39.)
             .child(label(explanation).absolute(16., 43.).color(rgb(MUTED)))
             .child(list)
             .child(

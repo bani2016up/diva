@@ -411,7 +411,10 @@ fn audio_player_reconnects_the_last_complete_revision_after_output_loss() {
         host.update(&edit, &missing),
         Err(EngineError::Dependency(_))
     ));
-    assert_eq!(host.current.as_ref().unwrap(), &(project, paths));
+    assert_eq!(
+        host.current.as_ref().unwrap(),
+        &(project, paths, Instruments::new())
+    );
 
     host.backend.connected.push(device);
     host.next_probe = Instant::now();
@@ -421,5 +424,51 @@ fn audio_player_reconnects_the_last_complete_revision_after_output_loss() {
     assert!(!host.poll().playing);
     host.action(Action::Play);
     tick(&mut host);
+    assert!(host.poll().playing);
+}
+
+#[test]
+fn no_device_accepts_a_disabled_host_and_reattaches_a_silent_plan() {
+    use diva_domain::{Command, Requirement, Session, VstBus, VstInstrument};
+    let (project, _, id) = reference();
+    let mut session = Session::new(project).unwrap();
+    let layout = VstInstrument {
+        outputs: vec![VstBus {
+            id: Id::new(),
+            index: 0,
+            channels: 2,
+            name: "Main".into(),
+            arrangement: 3,
+        }],
+    };
+    let requirement = Requirement {
+        kind: "VST3".into(),
+        product_id: "44495641565354335445535400000001".into(),
+        name: "Pulse".into(),
+        vendor: "Diva".into(),
+        version: "1".into(),
+        nodes: vec![id],
+        state: Some("unavailable".into()),
+    };
+    session
+        .execute(Command::Compound(vec![
+            Command::BindVstInstrument(id, layout, Box::new(requirement)),
+            Command::SetDisabled(id, true),
+        ]))
+        .unwrap();
+    let mut backend = Fake::new();
+    backend.default = None;
+    let mut host = Host::new(backend, DeviceSettings::default());
+    assert!(host.active.is_none());
+    host.update(session.project(), &PatchPaths::new()).unwrap();
+    host.select(usb()).unwrap();
+    host.action(Action::Play);
+    tick(&mut host);
+    assert!(host.poll().playing);
+    session.execute(Command::SetDisabled(id, false)).unwrap();
+    assert!(matches!(
+        host.update(session.project(), &PatchPaths::new()),
+        Err(EngineError::Dependency(_))
+    ));
     assert!(host.poll().playing);
 }

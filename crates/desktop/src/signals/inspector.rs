@@ -1,6 +1,6 @@
 use super::{db, display::display_name, level_meter, peak, spectrum};
 use crate::{Workspace, ui::*};
-use diva_domain::{Connection, Param, Target, Time};
+use diva_domain::{Connection, Param, Port, Target, Time};
 use rune::{El, TextStyle, Tx};
 
 impl Workspace {
@@ -73,7 +73,12 @@ impl Workspace {
                     .absolute(336., 70. + i as f32 * 23.),
             );
         }
-        let voices = self.status.voices.get(&edge.from).copied();
+        // An older sampler plan can still report voices for a node that
+        // now hosts a plugin. Only its output meters describe the new buses.
+        let voices = match edge.port {
+            Port::VstBus(_) => None,
+            _ => self.status.voices.get(&edge.from).copied(),
+        };
         let held = self
             .project()
             .connections
