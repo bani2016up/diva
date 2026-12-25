@@ -2,7 +2,7 @@
 //! processor, detect in-place edits and same-path replacements of any source.
 use crate::asset::Stamp;
 use crate::{EngineError, PatchPaths, render::Slots, sampler::read_bank, with_verified_asset};
-use diva_domain::{Asset, AssetKind, Id, Project};
+use diva_domain::{Asset, AssetKind, AudioInput, Id, Project};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -137,9 +137,25 @@ impl Sources {
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
                 || crate::dsp::split_choices(project, node) != crate::dsp::split_choices(old, prior)
+                || crate::dsp::compressor_lookahead(project, node)
+                    != crate::dsp::compressor_lookahead(old, prior)
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;
+            }
+            if node.audio_input(AudioInput::Sidechain.index()).is_some() {
+                let wired = |c: &&diva_domain::Connection| {
+                    c.to == id && c.input == AudioInput::Sidechain.index()
+                };
+                let source = |c: &diva_domain::Connection| (c.id, c.from, c.port);
+                if old.connections.iter().filter(wired).map(source).ne(project
+                    .connections
+                    .iter()
+                    .filter(wired)
+                    .map(source))
+                {
+                    continue;
+                }
             }
             if let Some(patch) = &node.patch {
                 let used = |asset: &&diva_domain::Asset| asset.patches.contains(&patch.id);

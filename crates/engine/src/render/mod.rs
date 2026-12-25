@@ -25,7 +25,7 @@ pub(crate) use score::{Score, Topology};
 use crate::Instrument;
 use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Sampler};
-use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
+use diva_domain::{AudioInput, Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use diva_vst3::{Instruments, Mode, Transport};
 use score::Operation;
 use std::collections::BTreeMap;
@@ -51,6 +51,7 @@ pub enum Fault {
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn compressor(&mut self, _id: Id, _gain: Option<f32>) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
 }
@@ -333,7 +334,15 @@ impl Plan {
                     NodeKind::Instrument => Stage::Instrument(factory(node)?),
                     NodeKind::AudioPlayer => Stage::AudioPlayer,
                     NodeKind::Effect(kind) => {
-                        Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
+                        let choice = crate::dsp::compressor_lookahead(project, node)
+                            .expect("validated lookahead");
+                        let frames = crate::dsp::lookahead_frames(choice as f64, rate);
+                        Stage::Effect(EffectUnit::with_lookahead(
+                            kind,
+                            rate,
+                            node.bands.len(),
+                            frames,
+                        ))
                     }
                     NodeKind::Splitter => {
                         Stage::Splitter(Box::new(Splitter::for_node(project, node, rate)))
@@ -619,6 +628,7 @@ impl Processing {
         observer: &mut impl Observer,
     ) -> Result<(), Fault> {
         self.main[..len].fill([0.; 2]);
+        let mut sidechain = op.sidechain.then_some([[0.; 2]; BLOCK]);
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
             let source = &sources[route.source];
             if route.disabled {
@@ -634,6 +644,10 @@ impl Processing {
                 (None, _) => (&source.main, &source.other),
             };
             let window = window.delayed(source.latency, route.origin);
+            let target = match route.input {
+                AudioInput::Program => &mut self.main,
+                AudioInput::Sidechain => sidechain.as_mut().expect("connected sidechain"),
+            };
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
                 let at = window.at(i);
@@ -643,13 +657,14 @@ impl Processing {
                 let gain = route.parameters.gain(Param::Send, window, i);
                 *frame = input.map(|v| v * gain);
                 let aligned = delay.delay(*frame, delay.len());
-                self.main[i][0] += aligned[0];
-                self.main[i][1] += aligned[1];
+                target[i][0] += aligned[0];
+                target[i][1] += aligned[1];
             }
             observer.cable(route.id, &observed[..len]);
         }
         let frames = &mut self.main[..len];
         let controls = &op.controls;
+        let key = |i: usize| sidechain.as_ref().map(|frames| frames[i]);
         let output_time = window.delayed(self.latency, op.origin);
         match &mut self.stage {
             Stage::Transfer(_) => return Err(Fault::Topology),
@@ -671,24 +686,40 @@ impl Processing {
                 mix_source(op, crate::Layout::Stereo, window, frames, &mut self.other);
             }
             Stage::Effect(fx) => {
+                let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
                         fx.reset_wet();
                     }
                     let values = controls.effect_values(output_time, i);
-                    *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
+                    *sample = fx.process_keyed(
+                        *sample,
+                        key(i),
+                        values,
+                        values.value(Param::Bypass) == 1.,
+                    );
+                    minimum = fx.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
+                observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
             }
             Stage::Splitter(split) => {
+                let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
                         split.reset_wet();
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
-                    (*sample, self.other[i]) =
-                        split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
+                    (*sample, self.other[i]) = split.process_keyed(
+                        *sample,
+                        key(i),
+                        kind,
+                        values,
+                        values.value(Param::Bypass) == 1.,
+                    );
+                    minimum = split.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
+                observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

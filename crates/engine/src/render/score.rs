@@ -6,7 +6,7 @@ use crate::{
     clock::Clock,
     schedule::{Sequence, Track, check_density, check_loop_density},
 };
-use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
+use diva_domain::{AudioInput, Id, NodeKind, Param, Port, Project, Target, Time};
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(PartialEq, Clone)]
@@ -16,17 +16,29 @@ pub(crate) struct Topology {
     cables: Vec<(Id, Id, Port, Id, u8)>,
     bands: Vec<(Id, Id)>,
     splitters: Vec<(Id, Option<usize>)>,
+    compressor_lookaheads: Vec<(Id, Option<usize>)>,
 }
 
 impl Topology {
     pub fn same(a: &Project, b: &Project, rate: Option<u32>) -> bool {
         let first = Self::new(a, rate);
-        first.splitters.iter().all(|(_, delay)| delay.is_some()) && first == Self::new(b, rate)
+        first
+            .splitters
+            .iter()
+            .chain(&first.compressor_lookaheads)
+            .all(|(_, delay)| delay.is_some())
+            && first == Self::new(b, rate)
     }
 
     fn new(p: &Project, rate: Option<u32>) -> Self {
         let mut connected = None;
         Self {
+            compressor_lookaheads: p
+                .nodes
+                .iter()
+                .filter(|n| n.audio_input(AudioInput::Sidechain.index()).is_some())
+                .map(|n| (n.id, crate::dsp::compressor_lookahead(p, n)))
+                .collect(),
             splitters: p
                 .nodes
                 .iter()
@@ -39,7 +51,7 @@ impl Topology {
                         };
                         let latency = choices
                             .into_iter()
-                            .map(|effect| crate::dsp::technical_latency(effect, rate))
+                            .map(|effect| crate::dsp::technical_latency(effect, rate, 0))
                             .max()
                             .unwrap_or_default();
                         if latency == 0
@@ -109,6 +121,7 @@ pub(super) struct Route {
     pub source: usize,
     pub origin: Option<usize>,
     pub port: Port,
+    pub input: AudioInput,
     pub bus: Option<usize>,
     pub disabled: bool,
     pub tap: bool,
@@ -119,6 +132,7 @@ pub(super) struct Operation {
     pub id: Id,
     pub origin: Option<usize>,
     pub incoming: Vec<Route>,
+    pub sidechain: bool,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
     pub regions: Vec<super::recordings::Region>,
@@ -445,6 +459,9 @@ impl Score {
                         source: slots[&cable.from],
                         origin: ops[slots[&cable.from]].origin,
                         port: cable.port,
+                        input: node
+                            .audio_input(cable.input)
+                            .expect("validated audio input"),
                         bus: source.vst_bus(cable.port).map(|bus| bus.index as usize),
                         disabled: source.disabled,
                         tap: cable.controls.contains_key(&Param::Tap),
@@ -453,7 +470,10 @@ impl Score {
                 }
                 // A branch carrying a single Instrument follows that Instrument's
                 // exact attacks. A mix of distinct sources uses the shared clock.
-                let mut sources = incoming.iter().filter(|r| !r.disabled).map(|r| r.origin);
+                let mut sources = incoming
+                    .iter()
+                    .filter(|r| !r.disabled && r.input == AudioInput::Program)
+                    .map(|r| r.origin);
                 origin = sources
                     .next()
                     .flatten()
@@ -463,6 +483,9 @@ impl Score {
             ops.push(Operation {
                 id,
                 origin,
+                sidechain: incoming
+                    .iter()
+                    .any(|route| route.input == AudioInput::Sidechain),
                 incoming,
                 part,
                 regions,

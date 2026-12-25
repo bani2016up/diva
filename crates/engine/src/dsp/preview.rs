@@ -155,7 +155,17 @@ impl SplitPreviewSettings {
         } else {
             12_000
         };
-        let mut fx = Splitter::prepare(RenderRate::Preview, self.bands.len(), &[self.kind]);
+        let lookahead = if self.kind == Effect::Compressor {
+            super::lookahead_frames(self.controls[&Param::CompressorLookahead], rate)
+        } else {
+            0
+        };
+        let mut fx = Splitter::prepare(
+            RenderRate::Preview,
+            self.bands.len(),
+            &[self.kind],
+            lookahead,
+        );
         let mut reference_delay = super::DelayLine::<f32>::new(fx.latency());
         let [gain_a, gain_b] = self.gains.map(|gain| gain as f32);
         let mut plot = SplitPreview {

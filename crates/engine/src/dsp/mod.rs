@@ -3,6 +3,8 @@ mod eq;
 mod preview;
 mod splitter;
 use crate::Layout;
+pub use compressor::compressor_output_db;
+pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
@@ -64,25 +66,29 @@ impl RenderRate {
 // Generate exhaustive, statically dispatched processors from one entry per
 // module. EQ also needs the render mode and the ordered count of shelf bands.
 macro_rules! processors {
-    ($($kind:ident => $module:ident,)*) => {
+    (keyed { $($keyed:ident => $keyed_module:ident,)* } $($kind:ident => $module:ident,)*) => {
+        $(mod $keyed_module;)*
         $(mod $module;)*
 
         enum Processor {
             Eq(eq::Eq),
+            $($keyed(Box<$keyed_module::Processor>),)*
             $($kind(Box<$module::Processor>),)*
         }
 
-        pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
+        pub(crate) fn technical_latency(effect: Effect, rate: u32, lookahead: usize) -> usize {
             match effect {
                 Effect::Eq => 0,
+                $(Effect::$keyed => lookahead,)*
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
 
         impl Processor {
-            fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
+            fn prepare(effect: Effect, output: RenderRate, bands: usize, latency: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -90,13 +96,15 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    $(Self::$keyed(unit) => unit.reset(),)*
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
 
-            fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
+            fn process(&mut self, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -106,9 +114,9 @@ macro_rules! processors {
 
 diva_domain::effect_catalog! {
     processors {
+        keyed { Compressor => compressor, }
         Delay => delay,
         Reverb => reverb,
-        Compressor => compressor,
         Saturator => saturator,
     } fixtures {
         Jet => jet,
@@ -124,13 +132,18 @@ pub(crate) struct EffectUnit {
 
 impl EffectUnit {
     pub fn new(effect: Effect, rate: u32, bands: usize) -> Self {
-        Self::prepare(effect, RenderRate::Audio(rate), bands)
+        Self::with_lookahead(effect, rate, bands, 0)
     }
 
-    fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
+    pub fn with_lookahead(effect: Effect, rate: u32, bands: usize, lookahead: usize) -> Self {
+        Self::prepare(effect, RenderRate::Audio(rate), bands, lookahead)
+    }
+
+    fn prepare(effect: Effect, output: RenderRate, bands: usize, lookahead: usize) -> Self {
+        let latency = technical_latency(effect, output.hz(), lookahead);
         Self {
-            processor: Processor::prepare(effect, output, bands),
-            dry: DelayLine::new(technical_latency(effect, output.hz())),
+            processor: Processor::prepare(effect, output, bands, latency),
+            dry: DelayLine::new(latency),
             bypass: false,
         }
     }
@@ -148,15 +161,34 @@ impl EffectUnit {
         self.processor.reset();
     }
 
+    #[cfg(test)]
     pub fn process(&mut self, input: Frame, controls: impl EffectValues, bypass: bool) -> Frame {
+        self.process_keyed(input, None, controls, bypass)
+    }
+
+    pub fn process_keyed(
+        &mut self,
+        input: Frame,
+        sidechain: Option<Frame>,
+        controls: impl EffectValues,
+        bypass: bool,
+    ) -> Frame {
         let aligned = self.dry.delay(input, self.latency());
-        self.process_aligned(input, aligned, controls, bypass)
+        self.process_aligned(input, aligned, sidechain, controls, bypass)
+    }
+
+    pub fn compressor_gain(&self) -> Option<f32> {
+        match &self.processor {
+            Processor::Compressor(compressor) if !self.bypass => Some(compressor.gain()),
+            _ => None,
+        }
     }
 
     fn process_aligned(
         &mut self,
         input: Frame,
         aligned: Frame,
+        sidechain: Option<Frame>,
         controls: impl EffectValues,
         bypass: bool,
     ) -> Frame {
@@ -167,6 +199,6 @@ impl EffectUnit {
         if bypass {
             return aligned;
         }
-        self.processor.process(input, aligned, controls)
+        self.processor.process(input, aligned, sidechain, controls)
     }
 }

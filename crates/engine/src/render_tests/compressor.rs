@@ -97,3 +97,69 @@ fn lookahead_aligns_the_parallel_branch_and_splitter_reconstructs_program() {
         }
     }
 }
+
+#[test]
+fn stopped_audition_keeps_a_sidechain_only_instrument_silent_at_the_master() {
+    use crate::render::Player;
+    let (mut project, fx, _, _) = fixture(NodeKind::Effect(Effect::Compressor));
+    let program = project
+        .connections
+        .iter()
+        .find(|c| c.to == fx && c.input == 0)
+        .unwrap()
+        .id;
+    project.connections.retain(|c| c.id != program);
+    node_mut(&mut project, fx)
+        .controls
+        .insert(Param::CompressorLookahead, 3.);
+    let source = project
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Oscillator)
+        .unwrap()
+        .id;
+    let mut player = Player::new(plan(&project));
+    player.audition(source, 60, 127);
+    let mut audio = [[f32::NAN; 2]; 2048];
+    let mut probe = Probe::default();
+    player.render(&mut audio, &mut probe).unwrap();
+    assert!(probe.voices.values().any(|count| *count > 0));
+    assert!(audio.iter().all(|&sample| sample == [0.; 2]));
+}
+
+#[test]
+fn live_status_reports_compression_before_makeup_and_clears_on_bypass() {
+    use crate::{
+        AudioStatus,
+        live::{Action, Controller},
+        live_tests::no_heap,
+    };
+    let (mut project, _, instrument) = reference();
+    let dir = tempfile::tempdir().unwrap();
+    let paths = PatchPaths::from([(instrument, collected(&mut project, instrument, dir.path()))]);
+    let mut fx = Node::new(NodeKind::Effect(Effect::Compressor), "Compressor", 0., 0.);
+    fx.controls
+        .extend([(Param::CompressorMakeup, 12.), (Param::CompressorMix, 0.)]);
+    let id = fx.id;
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(project.node(instrument).unwrap(), Port::Out, &fx, 0),
+        Connection::new(&fx, Port::Out, project.master(), 0),
+    ]);
+    project.nodes.push(fx);
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    control.update(&project, &paths).unwrap();
+    control.action(Action::Play);
+    let mut out = [[0.; 2]; 4096];
+    no_heap(|| callback.render(&mut out));
+    let mut status = AudioStatus::default();
+    control.poll(&mut status);
+    assert!(status.compressor_reduction[&id] > 4.);
+    node_mut(&mut project, id)
+        .controls
+        .insert(Param::Bypass, 1.);
+    control.update(&project, &paths).unwrap();
+    no_heap(|| callback.render(&mut out));
+    control.poll(&mut status);
+    assert!(!status.compressor_reduction.contains_key(&id));
+}

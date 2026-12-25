@@ -190,7 +190,14 @@ fn reverberation_is_stereo_wet_only_at_full_mix_and_decays_with_the_control() {
 fn linked_compressor_preserves_stereo_ratio_and_saturator_blends_in_parallel() {
     let x = [1.0, -0.35];
     let mut compressor = EffectUnit::new(Effect::Compressor, RATE, 0);
-    let dynamics = Controls::from([(Param::Threshold, -12.), (Param::Ratio, 4.)]);
+    let mut dynamics = diva_domain::Node::new(
+        diva_domain::NodeKind::Effect(Effect::Compressor),
+        "Compressor",
+        0.,
+        0.,
+    )
+    .controls;
+    dynamics.extend([(Param::Threshold, -12.), (Param::Ratio, 4.)]);
     let mut y = x;
     for _ in 0..9600 {
         y = compressor.process(x, &dynamics, false);
