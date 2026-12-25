@@ -772,3 +772,39 @@ fn master_meter_callback_budget_and_hidden_panel_sample_parity() {
     assert_eq!(meter, other);
     assert!(off == all);
 }
+
+#[test]
+fn automation_write_clock_tracks_unpolled_audio_callbacks_and_discontinuities() {
+    let (mut ui, mut audio) = Controller::channel(48000).unwrap();
+    let mut p = Project::new("Clock");
+    p.bpm = 120.;
+    p.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ONE,
+        end: Time::new(97, 96),
+    };
+    ui.update(&p, &PatchPaths::default()).unwrap();
+    ui.action(Action::Play);
+    let mut out = [[0.; 2]; 1000];
+    no_heap(|| audio.render(&mut out[..300]));
+    let mut status = AudioStatus::default();
+    ui.poll(&mut status);
+    let clock = status.capture_clock.unwrap();
+    let a = clock.read().unwrap();
+    assert_eq!(a.frame, 96300);
+    // No UI event or worker poll for the next five complete passes.
+    for _ in 0..5 {
+        no_heap(|| audio.render(&mut out));
+    }
+    no_heap(|| audio.render(&mut out[..10]));
+    let b = clock.read().unwrap();
+    assert_eq!(b.frame, 96310);
+    assert_eq!(b.elapsed - a.elapsed, 5010);
+    assert_eq!(b.run, a.run);
+    ui.action(Action::Seek(Time::ONE));
+    no_heap(|| audio.render(&mut out[..10]));
+    assert_ne!(clock.read().unwrap().run, b.run);
+    ui.action(Action::Pause);
+    no_heap(|| audio.render(&mut out[..10]));
+    assert!(clock.read().is_none());
+}
