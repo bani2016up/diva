@@ -1,4 +1,4 @@
-use crate::{Division, Effect, Id, Param, Patch, Target};
+use crate::{Division, Effect, EqBand, Id, Param, Patch, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -123,39 +123,17 @@ impl NodeKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct EqBand {
-    pub id: Id,
-    pub controls: Controls,
-}
-
-impl EqBand {
-    pub const PARAMS: &'static [Param] = &[Param::Frequency, Param::Gain];
-
-    pub(crate) fn defaults() -> Controls {
-        Self::PARAMS
-            .iter()
-            .map(|&p| (p, p.spec().default))
-            .collect()
-    }
-}
-
-impl Default for EqBand {
-    fn default() -> Self {
-        Self {
-            id: Id::new(),
-            controls: Self::defaults(),
-        }
-    }
-}
-
 // Older schema 1 EQ and Splitter nodes use the original fixed 5 kHz shelf.
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
     if controls.contains_key(&Param::HighShelf) {
-        controls
-            .entry(Param::ShelfFrequency)
-            .or_insert(Param::ShelfFrequency.spec().default);
+        for key in [
+            Param::ShelfFrequency,
+            Param::EqCutBypass,
+            Param::EqShelfBypass,
+        ] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
     }
     if controls.contains_key(&Param::Effect) {
         // Original schema-1 keys remain required. Add only settings belonging

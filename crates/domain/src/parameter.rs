@@ -34,6 +34,13 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    EqCutBypass,
+    EqShelfBypass,
+    EqShape,
+    EqSlope,
+    EqQ,
+    EqRange,
+    EqThreshold,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,7 +103,17 @@ impl Param {
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
             Self::HighShelf => Spec::range("High shelf", "dB", -9., 9., 3., 1),
             Self::ShelfFrequency => Spec::range("Shelf freq", "Hz", 20., 10000., 5000., 0),
-            Self::Frequency => Spec::range("Frequency", "Hz", 20., 10000., 1000., 0),
+            Self::Frequency => Spec::range("Frequency", "Hz", 20., 20000., 1000., 0),
+            Self::EqCutBypass => Spec::discrete("Cut bypass", &["Off", "On"]),
+            Self::EqShelfBypass => Spec::discrete("Shelf bypass", &["Off", "On"]),
+            Self::EqShape => Spec::discrete("Shape", &crate::EqShape::NAMES),
+            Self::EqSlope => Spec::discrete(
+                "Slope",
+                &["12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct"],
+            ),
+            Self::EqQ => Spec::range("Q", "", 0.1, 40., std::f64::consts::FRAC_1_SQRT_2, 2),
+            Self::EqRange => Spec::range("Range", "dB", -18., 18., 0., 1),
+            Self::EqThreshold => Spec::range("Threshold", "dB", -72., 0., -24., 1),
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),

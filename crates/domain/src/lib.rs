@@ -3,6 +3,7 @@
 mod arrangement;
 mod command;
 mod effects;
+mod eq;
 mod graph;
 mod history;
 mod model;
@@ -15,6 +16,7 @@ mod validation;
 pub use arrangement::*;
 pub use command::Command;
 pub use effects::*;
+pub use eq::*;
 pub use graph::*;
 pub use history::{Prepared, Session};
 pub use model::*;

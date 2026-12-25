@@ -49,8 +49,9 @@ macro_rules! catalog {
 }
 
 catalog! {
-    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
-        "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
+    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone bell notch shelf dynamic",
+        "Shape frequency bands and control resonances dynamically.", Some(Slot::Saved(0)), true,
+        [LowCut, HighShelf, ShelfFrequency, EqCutBypass, EqShelfBypass];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
