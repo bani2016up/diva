@@ -255,6 +255,11 @@ Older applications reject the new asset kind. Missing IDs, duplicate bindings an
 
 ### Audio Player data
 
+An Audio Player can store `audioLoops`, keyed by loaded recording ID. Omission keeps every binding in one-shot mode.
+Each entry records `enabled`, `start`, `end` and `smooth`. Bounds are native source frames with an exclusive end.
+An enabled region must fit the decoded file. Removing the binding drops its settings. Undo restores them.
+When looping, `offsetNanos` measures elapsed time from the region start, including complete turns after a left trim.
+
 An `audioPlayer` node owns its list of loaded recording IDs. Its single row uses the optional top-level `audioPlacements` array.
 An empty array is omitted. Existing MIDI `placements` keep their original representation.
 
@@ -323,7 +328,7 @@ Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an is
 | Range | Full song, loop bounds even when disabled, selection span including gaps, or custom start and exclusive end. Selection sets time only. All audible rows participate. |
 | Defaults | Prefer selection, then enabled loop, otherwise full song. Use 48 kHz, 24-bit PCM, no normalization and zero tail. |
 | Rate and format | 44.1 or 48 kHz. Interleaved stereo RIFF/WAVE, little-endian 16/24-bit PCM or 32-bit float. |
-| Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render once regardless of loop state. |
+| Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render the export range once regardless of transport loop state. Honor enabled source loops. |
 | End | Exclude onsets at end. Release held notes and stop reading recordings there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
 | Peak | Optional normalization uses the maximum absolute sample over both channels to reach −1 dBFS. Leave silence unchanged. This sets no true-peak ceiling. |
 | WAV measurement | Show the Master peak before normalization and PCM saturation. Report gated integrated LUFS, maximum true peak in dBTP and maximum sample peak in dBFS for the encoded output, including any tail. |

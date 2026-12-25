@@ -25,6 +25,7 @@ Extend a MIDI placement into a gap to [add empty bars](docs/signal-model.md#song
 To [arrange a recording](docs/workspace.md#place-a-recording), press **Shift+A**, type **Audio Player** and press **Return**.
 Connect its stereo output to Master or an effect. Use **Import…** in the node for mono or stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings).
 Drag on its timeline row and choose a recording. Select the placement to set its source offset on the waveform or resize its window.
+Enable [Loop](docs/workspace.md#loop-a-recording) to repeat a region within those windows.
 The project keeps [verified copies](docs/project.md#standalone-recordings), so the originals can stay behind when you move it.
 
 Open **Signals → Master meters** to see [loudness, true peak and phase](docs/workspace.md#master-meters) during playback.

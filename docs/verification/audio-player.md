@@ -7,6 +7,7 @@ The [Audio Player](../signal-model.md#audio-placements) uses the same scheduling
 cargo test --locked --offline -p diva-domain --test audio_player
 cargo test --locked --offline -p diva-engine --lib --test device_api -- audio_player
 cargo test --locked --offline -p diva-storage --test audio_player
+cargo test --locked --offline -p diva-domain -p diva-engine -p diva-desktop audio_loop
 cargo test --locked --offline -p diva-desktop -- audio_player repeated_placements_draw_each_clip_once
 ```
 
@@ -15,6 +16,7 @@ cargo test --locked --offline -p diva-desktop -- audio_player repeated_placement
 | Stable IDs, stereo output, invalid routes, mixed selection and Undo | [Domain tests](../../crates/domain/tests/audio_player.rs) cover alternate takes, collisions, copy, repeat, deletion and exact restoration after successive trims, a partial grid step or a grid change. At 110 and 124 BPM, moved and copied clips recover source zero exactly against a neighboring clip. |
 | Reversible trims | At 124 BPM, two successive trims and moves restore the original edge beside a neighbor. Exercise both directions of the former rounding error. Repeat 96 edits at each of 110, 123.45 and 124 BPM, including a copy and six saves per run. |
 | Source precision | Round-trip placements with and without [trim metadata](../project.md#reversible-left-trims). Check manual offsets down to one nanosecond, half-nanosecond rounding, partial recovery at song zero, clock changes, malformed offsets and Undo. |
+| Source loop | Play a one-bar ramp over 2½ bars at 120 BPM. Compare 511-frame live blocks with 73-frame offline requests at 44.1 and 48 kHz. Check nonzero boundaries, seam interpolation, optional fades, both trims, transport wrap, Undo and a moved project. |
 | Selection loop | Set 123.45 BPM, 4/4 and Offset to 0.01 s. Restore the left edge, press ⌘L, edit the fields and drag both grips and the strip. Check Cancel, Undo, the folded timeline and ⌘D. |
 | Existing loop fractions | [Ruler tests](../../crates/desktop/src/tests/timeline.rs) load the full binary-tempo fraction of 10 ms at 123.45 BPM. Verify one-based display and one-bar moves even when the last possible start cannot fit. An unrepresentable move leaves the preview and history intact. |
 | Natural speed | [Engine tests](../../crates/engine/src/audio_player_tests.rs) use a 24 kHz stereo ramp with opposite channel signs. Output runs at 44.1 and 48 kHz in requests of 1, 37, 128 and 1,001 frames. |
