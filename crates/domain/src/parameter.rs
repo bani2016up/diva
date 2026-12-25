@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub enum Param {
     VelocityScale,
+    LfoRate,
+    LfoPhase,
+    LfoShape,
+    LfoPolarity,
     Mute,
     Solo,
     Direction,
@@ -91,6 +95,10 @@ impl Param {
     pub const fn spec(self) -> Spec {
         match self {
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
+            Self::LfoRate => Spec::range("Rate", "Hz", 0.01, 128., 2., 2),
+            Self::LfoPhase => Spec::range("Phase offset", "°", 0., 360., 0., 0),
+            Self::LfoShape => Spec::discrete("Waveform", &crate::LfoShape::CHOICES),
+            Self::LfoPolarity => Spec::discrete("Polarity", &["Bipolar", "Unipolar"]),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
             Self::Direction => Spec::discrete("Direction", &["Up", "Down"]),

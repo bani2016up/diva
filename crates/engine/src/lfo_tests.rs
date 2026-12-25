@@ -207,3 +207,108 @@ fn lfo_seek_loop_and_export_restart_at_the_offset_and_integrate_automated_rate()
         }
     }
 }
+
+#[test]
+fn lfo_free_rate_preserves_phase_and_period_when_editing_tempo_during_playback() {
+    let mut project = Project::new("Clock");
+    project.bpm = 128.;
+    let lfo = lfo(&mut project, LfoShape::RisingSaw, 90.);
+    project
+        .nodes
+        .last_mut()
+        .unwrap()
+        .sync
+        .remove(&Param::LfoRate);
+    let paths = PatchPaths::new();
+    let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+    ui.update(&project, &paths).unwrap();
+    ui.action(Action::Play);
+    let mut status = AudioStatus::default();
+    let mut blocks = vec![[0.; 2]; 12_001];
+    for block in blocks.chunks_mut(271) {
+        no_heap(|| audio.render(block));
+    }
+    ui.poll(&mut status);
+    close(status.lfo_phases[&lfo.id], 0.75);
+
+    project.bpm = 64.;
+    assert_eq!(
+        ui.update(&project, &paths).unwrap(),
+        crate::live::Edit::Score
+    );
+    for block in blocks[..12_000].chunks_mut(521) {
+        no_heap(|| audio.render(block));
+    }
+    ui.poll(&mut status);
+    close(status.lfo_phases[&lfo.id], 0.25);
+
+    ui.action(Action::Pause);
+    no_heap(|| audio.render(&mut blocks[..1]));
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut blocks[..1]));
+    ui.poll(&mut status);
+    close(status.lfo_phases[&lfo.id], 0.25);
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn lfo_aligns_phase_with_a_delayed_control_input_during_wrap_and_export_drain() {
+    let dir = tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    let lfo = lfo(&mut project, LfoShape::Square, 178.);
+    let dest = &project.nodes[1];
+    let pan = Target::Node(dest.id, Param::Pan);
+    project
+        .connections
+        .push(Connection::modulation(&lfo, dest, pan, 0.25));
+    let begin = Time::new(1, 40);
+    let end = Time::new(1, 20);
+    let mut reference = Offline::new(&project, &paths, RATE, begin, end, 0.).unwrap();
+    let mut expected = vec![[0.; 2]; reference.frames() as usize];
+    assert_eq!(reference.read(&mut expected).unwrap(), expected.len());
+
+    // Retain a technical delay on the LFO's input with a zero-depth test source.
+    let mut tap = project.nodes[1].clone();
+    tap.id = Id::new();
+    let mut clip = project.audio_placements[0].clone();
+    clip.id = Id::new();
+    clip.player = tap.id;
+    project.audio_placements.push(clip);
+    let mut delayed = Node::new(NodeKind::Effect(Effect::Hollow), "Delay", 0., 0.);
+    delayed.controls.insert(Param::Bypass, 1.);
+    let source = Node::new(
+        NodeKind::ModulationFixture {
+            audio: true,
+            bipolar: false,
+        },
+        "Detector",
+        0.,
+        0.,
+    );
+    let shift = Target::Node(lfo.id, Param::LfoPhase);
+    project.connections.extend([
+        Connection::new(&tap, Port::Out, &delayed, 0),
+        Connection::new(&delayed, Port::Out, &source, 0),
+        Connection::modulation(&source, &lfo, shift, 0.),
+    ]);
+    project.nodes.extend([tap, delayed, source]);
+
+    let mut offline = Offline::new(&project, &paths, RATE, begin, end, 0.).unwrap();
+    let mut output = vec![[0.; 2]; offline.frames() as usize];
+    for frames in output.chunks_mut(17) {
+        assert_eq!(offline.read(frames).unwrap(), frames.len());
+    }
+    assert_eq!(output, expected);
+    project.loop_range = LoopRange {
+        enabled: true,
+        start: begin,
+        end,
+    };
+    let mut player = Player::new(Plan::new(&project, &paths, RATE, None).unwrap());
+    player.play();
+    let latency = crate::dsp::technical_latency(Effect::Hollow, RATE);
+    let output = read(&mut player, latency + 3 * expected.len(), 487);
+    for pass in output[latency..].chunks_exact(expected.len()) {
+        assert_eq!(pass, expected);
+    }
+}

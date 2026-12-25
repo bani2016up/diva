@@ -1,5 +1,7 @@
 //! Compile parameter inputs once. A source renders one normalized block for all
 //! consumers. Only the last sample of each aligned cable is sent to the UI.
+mod lfo;
+
 use super::{Fault, Frame, Observer, Parameters, Processing, Stage, Window, score::Route};
 use crate::{BLOCK, EngineError, clock::Clock, dsp::DelayLine};
 use diva_domain::{Id, ModulationRange, Node, Param, Project, Target};
@@ -27,6 +29,9 @@ pub(super) struct Sample {
 /// delayed side inputs. A seek or stop calls reset before the next block.
 trait Source: Send {
     fn reset(&mut self) {}
+    fn lfo_phase(&self) -> Option<f64> {
+        None
+    }
     fn process(
         &mut self,
         controls: &Parameters,
@@ -36,12 +41,15 @@ trait Source: Send {
     );
 }
 
-fn prepare(_node: &Node, _rate: u32) -> Result<Box<dyn Source>, EngineError> {
+fn prepare(node: &Node, rate: u32) -> Result<Box<dyn Source>, EngineError> {
+    if node.kind == diva_domain::NodeKind::Lfo {
+        return Ok(Box::new(lfo::Lfo::new(rate)));
+    }
     #[cfg(feature = "registry-fixtures")]
-    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = _node.kind {
+    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = node.kind {
         return Ok(Box::new(Fixture {
             audio,
-            range: _node.modulation_range().expect("registered source"),
+            range: node.modulation_range().expect("registered source"),
         }));
     }
     Err(diva_domain::Error::Invalid("Unknown Modulation source").into())
@@ -93,6 +101,10 @@ impl Generator {
 
     pub fn reset(&mut self) {
         self.processor.reset();
+    }
+
+    pub fn lfo_phase(&self) -> Option<f64> {
+        self.processor.lfo_phase()
     }
 
     pub fn render(

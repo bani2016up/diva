@@ -36,6 +36,11 @@ impl Node {
                 ModulationRange::Unipolar
             });
         }
+        if self.kind == NodeKind::Lfo {
+            return Some(ModulationRange::lfo_polarity(
+                self.controls[&Param::LfoPolarity],
+            ));
+        }
         None
     }
 }

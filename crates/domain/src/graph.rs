@@ -14,6 +14,7 @@ pub const PALETTE: [u32; 32] = [
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
     Oscillator,
+    Lfo,
     AudioPlayer,
     MidiCombiner,
     Arpeggiator,
@@ -85,7 +86,7 @@ impl NodeKind {
         match self {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { audio: false, .. } => None,
-            Self::Oscillator | Self::AudioPlayer => None,
+            Self::Oscillator | Self::Lfo | Self::AudioPlayer => None,
             Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
             _ => Some(Signal::Audio),
         }
@@ -95,6 +96,7 @@ impl NodeKind {
         match (self, port) {
             #[cfg(feature = "registry-fixtures")]
             (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
+            (Self::Lfo, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -120,6 +122,12 @@ impl NodeKind {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { .. } => &[Param::FixtureLevel],
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
+            Self::Lfo => &[
+                Param::LfoRate,
+                Param::LfoPhase,
+                Param::LfoShape,
+                Param::LfoPolarity,
+            ],
             Self::Arpeggiator => &[Param::Direction, Param::Bypass],
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
             Self::Instrument => &[

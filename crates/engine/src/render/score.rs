@@ -205,7 +205,25 @@ impl RoutedMidi {
             }
         }
         let mut order = project.topological_order()?;
-        let mut live = HashSet::from([project.master().id]);
+        let master = project.master().id;
+        let mut live = HashSet::from([master]);
+        if range.is_none() {
+            // Run free-standing clocks for their preview without making unused
+            // audio detector branches take part in the live plan.
+            let modulated: HashSet<_> = project
+                .connections
+                .iter()
+                .filter(|edge| edge.target.is_some())
+                .map(|edge| edge.to)
+                .collect();
+            live.extend(
+                project
+                    .nodes
+                    .iter()
+                    .filter(|n| n.kind == NodeKind::Lfo && !modulated.contains(&n.id))
+                    .map(|n| n.id),
+            );
+        }
         let mut consumers = BTreeMap::<Id, usize>::new();
         for &id in order.iter().rev() {
             if !live.contains(&id) {
@@ -225,7 +243,9 @@ impl RoutedMidi {
                 }
             }
         }
-        order.retain(|id| live.contains(id));
+        order.retain(|id| *id != master && live.contains(id));
+        // Master is a sink and remains the last rendered operation.
+        order.push(master);
 
         let mut tracks = BTreeMap::new();
         let mut frames = Vec::new();

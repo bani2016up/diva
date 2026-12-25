@@ -56,6 +56,8 @@ pub struct AudioStatus {
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
+    /// Latest rendered LFO phase, measured in cycles, including phase offset.
+    pub lfo_phases: BTreeMap<Id, f64>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
