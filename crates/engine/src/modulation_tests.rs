@@ -170,39 +170,89 @@ fn modulation_is_sample_accurate_on_seek_wrap_reopen_and_offline_render() {
 #[test]
 fn delayed_control_and_direct_audio_meet_at_the_same_frame_without_detector_leakage() {
     let dir = tempdir().unwrap();
-    let (mut p, paths) = song(dir.path());
-    let mut tap = p.nodes[1].clone();
-    tap.id = Id::new();
-    let mut clip = p.audio_placements[0].clone();
-    clip.id = Id::new();
-    clip.player = tap.id;
-    p.audio_placements.push(clip);
-    let detector = Node::new(
-        NodeKind::ModulationFixture {
-            audio: true,
-            bipolar: false,
-        },
-        "Detector",
-        0.,
-        0.,
-    );
-    let mut delayed = Node::new(NodeKind::Effect(Effect::Hollow), "Latency", 0., 0.);
-    delayed.controls.insert(Param::Bypass, 1.);
-    let target = Target::Node(p.nodes[1].id, Param::Volume);
-    let route = Connection::modulation(&detector, &p.nodes[1], target, -1.);
-    p.connections
-        .extend([Connection::new(&tap, Port::Out, &detector, 0), route]);
-    p.nodes.extend([tap.clone(), detector.clone()]);
-    let reference = export(&p, &paths, 13);
-    let end = 4800.5_f32 / 32768.;
-    assert!((reference[9599][0] - end * 10_f32.powf(-36. * end / 20.)).abs() < 1e-6);
-    p.connections[1].to = delayed.id;
-    p.connections
-        .push(Connection::new(&delayed, Port::Out, &detector, 0));
-    p.nodes.push(delayed);
-    for size in [1, 41, 128, 1024] {
-        assert_eq!(export(&p, &paths, size), reference);
+    let (project, paths) = song(dir.path());
+    let targets = [
+        Target::Node(project.nodes[1].id, Param::Volume),
+        Target::Connection(project.connections[0].id, Param::Send),
+    ];
+    for target in targets {
+        let mut p = project.clone();
+        let mut tap = p.nodes[1].clone();
+        tap.id = Id::new();
+        let mut clip = p.audio_placements[0].clone();
+        clip.id = Id::new();
+        clip.player = tap.id;
+        p.audio_placements.push(clip);
+        let detector = Node::new(
+            NodeKind::ModulationFixture {
+                audio: true,
+                bipolar: false,
+            },
+            "Detector",
+            0.,
+            0.,
+        );
+        let mut delayed = Node::new(NodeKind::Effect(Effect::Hollow), "Latency", 0., 0.);
+        delayed.controls.insert(Param::Bypass, 1.);
+        let dest = if target.param() == Param::Send {
+            p.master()
+        } else {
+            &p.nodes[1]
+        };
+        let route = Connection::modulation(&detector, dest, target, -1.);
+        p.connections
+            .extend([Connection::new(&tap, Port::Out, &detector, 0), route]);
+        p.nodes.extend([tap.clone(), detector.clone()]);
+        let reference = export(&p, &paths, 13);
+        let input = 4800.5_f32 / 32768.;
+        let gain = target.param().spec().modulated(0., -f64::from(input));
+        assert!((reference[9599][0] - input * 10_f32.powf(gain as f32 / 20.)).abs() < 1e-6);
+        p.connections[1].to = delayed.id;
+        p.connections
+            .push(Connection::new(&delayed, Port::Out, &detector, 0));
+        p.nodes.push(delayed);
+        for size in [1, 41, 128, 1024] {
+            assert_eq!(export(&p, &paths, size), reference);
+        }
     }
+}
+
+#[test]
+fn modulation_applies_to_the_selected_eq_band_after_another_band_is_removed() {
+    let dir = tempdir().unwrap();
+    let (mut p, paths) = song(dir.path());
+    let mut eq = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+    eq.bands.extend([EqBand::default(), EqBand::default()]);
+    let first = eq.bands[0].id;
+    let held = Target::Band(eq.id, eq.bands[1].id, Param::Gain);
+    eq.bands[0].controls.insert(Param::Frequency, 100.);
+    eq.bands[1].controls.insert(Param::Frequency, 1000.);
+    p.connections[0].to = eq.id;
+    p.connections
+        .push(Connection::new(&eq, Port::Out, p.master(), 0));
+    let source = source(0.5, false);
+    let cable = Connection::modulation(&source, &eq, held, -0.5);
+    p.nodes.push(source);
+    p.nodes.push(eq.clone());
+    let mut reference = p.clone();
+    reference.nodes.last_mut().unwrap().bands[1]
+        .controls
+        .insert(Param::Gain, Param::Gain.spec().modulated(0., -0.25));
+    let expected = play(&reference, &paths, 31);
+    p.connections.push(cable);
+    assert_eq!(play(&p, &paths, 21), expected);
+
+    let mut session = Session::new(p).unwrap();
+    session.execute(Command::DeleteBand(eq.id, first)).unwrap();
+    assert_eq!(
+        session.project().connections.last().unwrap().target,
+        Some(held)
+    );
+    reference.nodes.last_mut().unwrap().bands.remove(0);
+    assert_eq!(
+        play(session.project(), &paths, 101),
+        play(&reference, &paths, 128)
+    );
 }
 
 #[test]

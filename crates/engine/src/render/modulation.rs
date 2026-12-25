@@ -36,15 +36,15 @@ trait Source: Send {
     );
 }
 
-fn prepare(node: &Node, _rate: u32) -> Result<Box<dyn Source>, EngineError> {
-    match node.kind {
-        #[cfg(feature = "registry-fixtures")]
-        diva_domain::NodeKind::ModulationFixture { audio, .. } => Ok(Box::new(Fixture {
+fn prepare(_node: &Node, _rate: u32) -> Result<Box<dyn Source>, EngineError> {
+    #[cfg(feature = "registry-fixtures")]
+    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = _node.kind {
+        return Ok(Box::new(Fixture {
             audio,
-            range: node.modulation_range().expect("registered source"),
-        })),
-        _ => Err(diva_domain::Error::Invalid("Unknown Modulation source").into()),
+            range: _node.modulation_range().expect("registered source"),
+        }));
     }
+    Err(diva_domain::Error::Invalid("Unknown Modulation source").into())
 }
 
 #[cfg(feature = "registry-fixtures")]
