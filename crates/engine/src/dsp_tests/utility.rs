@@ -121,7 +121,8 @@ fn utility_bass_mono_centers_only_the_low_band_reconstructs_and_auditions() {
         let keys = controls(&[(UtilityBassMono, 1.), (UtilityCrossover, 200.)]);
         let mut unit = EffectUnit::new(Effect::Utility, rate, 0);
         let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
-        node.controls.insert(Param::Effect, 5.);
+        node.controls
+            .insert(Param::Effect, Effect::Utility.selector().unwrap() as f64);
         let mut split = Splitter::for_node(&Project::new("Test"), &node, rate);
         assert_eq!(split.latency(), 0);
         let audition = Cell::new([0.; 2]);
@@ -234,4 +235,71 @@ fn utility_live_manual_gain_ramps_to_exact_silence_and_matches_offline_on_replay
         assert_eq!(offline.read(block).unwrap(), block.len());
     }
     assert_eq!(out, rendered);
+}
+
+#[test]
+fn utility_live_low_band_hold_returns_to_the_uninterrupted_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, paths) = song(dir.path());
+    let source = p.connections.pop().unwrap().from;
+    let mut node = Node::new(NodeKind::Splitter, "Bass check", 0., 0.);
+    node.controls
+        .insert(Param::Effect, Effect::Utility.selector().unwrap() as f64);
+    node.controls.insert(UtilityBassMono, 1.);
+    node.controls.insert(UtilityInvertRight, 1.);
+    let id = node.id;
+    p.connections.extend([
+        Connection::new(p.node(source).unwrap(), Port::Out, &node, 0),
+        Connection::new(&node, Port::A, p.master(), 0),
+        Connection::new(&node, Port::B, p.master(), 0),
+    ]);
+    p.nodes.push(node);
+
+    let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+    ui.update(&p, &paths).unwrap();
+    ui.action(Action::Play);
+    ui.action(Action::ListenEffect(Some(crate::EffectListen {
+        node: id,
+        effect: Effect::Utility,
+        band: None,
+    })));
+    let mut expected = [[0.; 2]; 257];
+    let mut heard = expected;
+    let mut offline = Offline::new(&p, &paths, RATE, Time::ZERO, Time::ONE, 0.).unwrap();
+    no_heap(|| audio.render(&mut heard));
+    offline.read(&mut expected).unwrap();
+    assert!(heard.iter().all(|[l, r]| l == r));
+    assert!(heard.iter().any(|[l, _]| l.abs() > 1e-5));
+    assert_ne!(heard, expected);
+    ui.action(Action::ListenEffect(None));
+    no_heap(|| audio.render(&mut heard));
+    offline.read(&mut expected).unwrap();
+    assert_eq!(heard, expected);
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn utility_splitter_pads_zero_latency_to_a_prepared_lookahead_choice() {
+    let mut p = Project::new("Aligned Utility");
+    let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let utility = Effect::Utility.selector().unwrap() as f64;
+    let hollow = Effect::Hollow.selector().unwrap() as f64;
+    node.controls.insert(Param::Effect, utility);
+    let params = controls(&[(UtilityChannel, 3.)]);
+    p.nodes.push(node.clone());
+    crate::fixtures::automation(
+        &mut p,
+        Target::Node(node.id, Param::Effect),
+        &[(Time::ZERO, utility), (Time::ONE, hollow)],
+    );
+    let mut split = Splitter::for_node(&p, &node, RATE);
+    assert_eq!(split.latency(), 11);
+    for i in 0..24 {
+        let (a, b) = split.process(impulse(i), Effect::Utility, &params, false);
+        assert_eq!(
+            [a[0] + b[0], a[1] + b[1]],
+            if i == 11 { impulse(0) } else { [0.; 2] }
+        );
+        assert_eq!(a, if i == 11 { [-0.5, 0.75] } else { [0.; 2] });
+    }
 }

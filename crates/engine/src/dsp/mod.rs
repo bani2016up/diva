@@ -18,6 +18,14 @@ pub(crate) fn amplitude(db: f64) -> f32 {
     }
 }
 
+pub(crate) fn parameter_gain(key: Param, db: f64) -> f32 {
+    if key == Param::UtilityGain && db == key.spec().min {
+        0.
+    } else {
+        amplitude(db)
+    }
+}
+
 pub(crate) fn balance([l, r]: Frame, layout: Layout, pan: f64) -> Frame {
     let angle = std::f64::consts::PI / 200.;
     match layout {
@@ -43,6 +51,10 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
 pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
+
+    fn gain(self, key: Param) -> f32 {
+        parameter_gain(key, self.value(key))
+    }
 
     /// A fixed monitor uses None. Repeated bands use their prepared index.
     fn listening_to_band(self, _band: Option<usize>) -> bool {
@@ -118,6 +130,7 @@ diva_domain::effect_catalog! {
         Reverb => reverb,
         Compressor => compressor,
         Saturator => saturator,
+        Utility => utility,
     } fixtures {
         Jet => jet,
         Hollow => hollow,

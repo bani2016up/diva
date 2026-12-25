@@ -3,13 +3,16 @@ use super::{Frame, Window, listen::Tap};
 use crate::{
     EngineError,
     clock::Clock,
-    dsp::{EffectValues, amplitude},
+    dsp::{EffectValues, parameter_gain},
 };
 use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Project, Target, Time};
 
 /// Use the same keys for pending edit coalescing and audible gain ramps.
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
-    matches!(key, Param::Volume | Param::Send | Param::Gain)
+    matches!(
+        key,
+        Param::Volume | Param::Send | Param::Gain | Param::UtilityGain
+    )
 }
 
 /// Return the editor value in whole-note fractions or the control's physical units.
@@ -216,7 +219,7 @@ impl Lane {
             base_curve,
             base,
             static_gain: if is_ramped_gain(target.param()) {
-                amplitude(base)
+                parameter_gain(key, base)
             } else {
                 1.
             },
@@ -242,7 +245,7 @@ impl Lane {
         if self.points.is_empty() {
             self.static_gain
         } else {
-            amplitude(self.at(frame))
+            parameter_gain(self.key, self.at(frame))
         }
     }
 
@@ -316,7 +319,7 @@ impl Lane {
             // A distinct earlier point may round to this same frame.
             // Lane::at approaches its first level, then takes the last.
             let incoming = self.points[..i].partition_point(|p| p.0 < self.points[i].0);
-            return (until, amplitude(self.points[incoming].1));
+            return (until, parameter_gain(self.key, self.points[incoming].1));
         }
         (duration, self.scheduled_gain(window.at(duration as usize)))
     }
@@ -500,6 +503,10 @@ impl<'a> FrameValues<'a> {
 }
 
 impl EffectValues for FrameValues<'_> {
+    fn gain(self, key: Param) -> f32 {
+        self.controls.get(key).gain(self.frame, self.rendered)
+    }
+
     fn listening_to_band(self, band: Option<usize>) -> bool {
         self.monitor.is_some_and(|(tap, _)| tap.selected(band))
     }

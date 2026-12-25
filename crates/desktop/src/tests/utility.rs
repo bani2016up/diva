@@ -167,6 +167,34 @@ fn utility_listen_ends_on_release_or_cancel_without_adding_undo() {
             assert!(rt.state.effect_listen.is_none());
             assert_eq!(rt.state.project(), &snapshot);
         }
+        rt.update(|_, tx| tx.focus(key.clone(), true));
+        rt.frame(0.);
+        assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
+        let space = rune::Key::Text(" ".into());
+        super::key(&mut rt, space.clone(), rune::Mods::NONE);
+        assert!(
+            rt.state.effect_listen.is_some(),
+            "focused Space starts listening"
+        );
+        rt.key_up(rune::KeyEvent {
+            key: space,
+            mods: rune::Mods::NONE,
+        });
+        rt.frame(0.);
+        assert!(rt.state.effect_listen.is_none());
+        assert_eq!(rt.state.project(), &snapshot);
+        super::key(&mut rt, rune::Key::Text(" ".into()), rune::Mods::NONE);
+        assert!(rt.state.effect_listen.is_some());
+        rt.update(|s, tx| {
+            assert!(s.apply(diva_domain::Command::SetValue(
+                Target::Node(id, Param::Bypass),
+                1.
+            )));
+            tx.instant();
+        });
+        rt.frame(0.);
+        assert!(rt.state.effect_listen.is_none());
+        click(&mut rt, "undo");
         click(&mut rt, "undo");
         assert_eq!(rt.state.value(Target::Node(id, UtilityBassMono)), 0.);
     }
