@@ -18,6 +18,8 @@ pub(crate) struct Player {
     /// Audition and playback share instruments and nonlinear effect state.
     /// Ignore the contaminated pass until that state is reset.
     pub programme_held: bool,
+    // At a clean loop restart, delayed audio can still contain the prior preview.
+    programme_skip: usize,
 }
 
 impl Player {
@@ -30,6 +32,7 @@ impl Player {
             preview: None,
             drain: 0,
             programme_held: false,
+            programme_skip: 0,
         }
     }
 
@@ -93,6 +96,7 @@ impl Player {
         self.plan.reset();
         self.preview = None;
         self.programme_held = false;
+        self.programme_skip = 0;
         self.cursor = frame;
         self.since = frame;
     }
@@ -252,7 +256,9 @@ impl Player {
             if self.programme_running() {
                 let output = &mut out[offset..offset + size];
                 if !self.programme_held {
-                    let start = reduction_start.unwrap_or(0);
+                    let start = reduction_start
+                        .unwrap_or(0)
+                        .max(self.programme_skip.min(size));
                     if start < size {
                         observer.programme(
                             &output[start..],
@@ -260,6 +266,7 @@ impl Player {
                         );
                     }
                 }
+                self.programme_skip = self.programme_skip.saturating_sub(size);
                 self.plan.history.monitor(
                     self.plan.score.click.as_ref(),
                     self.plan.score.clock,
@@ -292,6 +299,9 @@ impl Player {
                     self.preview = None;
                     if let Some((start, _)) = cycle {
                         self.plan.wrap();
+                        if self.programme_held {
+                            self.programme_skip = self.plan.history.latency();
+                        }
                         self.programme_held = false;
                         self.cursor = start;
                         self.since = start;
