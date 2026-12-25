@@ -43,12 +43,24 @@ pub enum Fault {
     Topology,
 }
 
-/// Analysis is optional and receives post-send and post-Master samples only.
+/// Optional read-only taps receive the samples at their designated graph stages.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
+    fn equalizer_selected(&self, _id: Id) -> bool {
+        false
+    }
+    fn equalizer(
+        &mut self,
+        _id: Id,
+        _before: &[Frame],
+        _after: &[Frame],
+        _bands: &[(Id, usize)],
+        _movement: impl Fn(usize) -> f64,
+    ) {
+    }
 }
 impl Observer for () {}
 
@@ -409,13 +421,6 @@ impl Plan {
         {
             return Err(Fault::Topology);
         }
-        for (index, change) in &mut next.eq_updates {
-            match &mut self.states[*index].stage {
-                Stage::Effect(fx) => fx.update_eq(change),
-                Stage::Splitter(split) => split.update_eq(change),
-                _ => return Err(Fault::Topology),
-            }
-        }
         for (index, changes) in &mut next.split_updates {
             let Stage::Splitter(split) = &mut self.states[*index].stage else {
                 return Err(Fault::Topology);
@@ -423,15 +428,10 @@ impl Plan {
             split.update(changes);
         }
         // After the score swap, the retired score owns all displaced units.
-        std::mem::swap(&mut self.score.eq_updates, &mut next.eq_updates);
-        std::mem::swap(
-            &mut self.score.previous_band_order,
-            &mut next.previous_band_order,
-        );
         std::mem::swap(&mut self.score.split_updates, &mut next.split_updates);
         // An idle plan has no active notes or gains to transition from.
         let Some(window) = target else {
-            std::mem::swap(&mut self.score, next);
+            self.swap_score(next);
             return Ok(());
         };
         let window = Window {
@@ -480,8 +480,27 @@ impl Plan {
             }
         }
         next.activity.adopt(&self.score.activity, window.start)?;
-        std::mem::swap(&mut self.score, next);
+        self.swap_score(next);
         Ok(())
+    }
+
+    fn swap_score(&mut self, next: &mut Score) {
+        // Install the new band layout only after successful voice and
+        // activity adoption. The previous score can still render on failure.
+        for (index, change) in &mut next.eq_updates {
+            match &mut self.states[*index].stage {
+                Stage::Effect(fx) => fx.update_eq(change),
+                Stage::Splitter(split) => split.update_eq(change),
+                _ => unreachable!("prepared EQ revision"),
+            }
+        }
+        // The retired score carries displaced filter memory off the callback.
+        std::mem::swap(&mut self.score.eq_updates, &mut next.eq_updates);
+        std::mem::swap(
+            &mut self.score.previous_band_order,
+            &mut next.previous_band_order,
+        );
+        std::mem::swap(&mut self.score, next);
     }
 
     pub fn process(
@@ -593,6 +612,11 @@ impl Processing {
                 mix_source(op, crate::Layout::Stereo, window, frames, &mut self.other);
             }
             Stage::Effect(fx) => {
+                let observed = fx.kind == Effect::Eq && observer.equalizer_selected(op.id);
+                let mut before = [[0.; 2]; BLOCK];
+                if observed {
+                    before[..len].copy_from_slice(frames);
+                }
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
                         fx.reset_wet();
@@ -602,17 +626,41 @@ impl Processing {
                         .with_monitor(tap, fx.kind, i);
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
+                if observed {
+                    observer.equalizer(
+                        op.id,
+                        &before[..len],
+                        frames,
+                        controls.band_slots(),
+                        |index| fx.eq_movement(index),
+                    );
+                }
             }
             Stage::Splitter(split) => {
+                let mut observed = observer.equalizer_selected(op.id);
+                let mut before = [[0.; 2]; BLOCK];
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
                         split.reset_wet();
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
+                    observed &= kind == Effect::Eq;
+                    if observed {
+                        before[i] = split.aligned_input(*sample);
+                    }
                     let values = values.with_monitor(tap, kind, i);
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
+                }
+                if observed {
+                    observer.equalizer(
+                        op.id,
+                        &before[..len],
+                        frames,
+                        controls.band_slots(),
+                        |index| split.eq_movement(index),
+                    );
                 }
             }
             Stage::Master => {

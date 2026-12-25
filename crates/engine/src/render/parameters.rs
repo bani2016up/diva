@@ -424,6 +424,10 @@ impl Parameters {
         self.get(key)
             .gain(window.at(index), window.rendered + index as u64)
     }
+    pub(super) fn band_slots(&self) -> &[(Id, usize)] {
+        &self.band_slots
+    }
+
     pub(super) fn band_index(&self, id: Id) -> Option<usize> {
         let index = self
             .band_slots

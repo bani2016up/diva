@@ -319,6 +319,10 @@ impl Eq {
         std::mem::swap(&mut self.bands, &mut change.bands);
     }
 
+    pub fn movement(&self, index: usize) -> f64 {
+        self.bands[index].movement
+    }
+
     pub fn reset(&mut self) {
         self.core.cut.memory = [[0.; 2]; 2];
         self.core.shelf.filter.memory = [[0.; 2]; 2];

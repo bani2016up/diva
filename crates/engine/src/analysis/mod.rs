@@ -19,8 +19,38 @@ pub(crate) use spectrum::{Feed, SpectrumReader};
 pub enum Analysis {
     Off,
     Selected(Id),
+    Equalizer(Id),
     #[default]
     All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpectrumPeak {
+    pub hz: f32,
+    pub db: f32,
+}
+
+/// Separate spectra of summed input and processed output, before any sends.
+/// Both use the same 64 log-spaced frequency bands as connection analysis.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EqReading {
+    pub node: Id,
+    pub input_db: Vec<f32>,
+    pub output_db: Vec<f32>,
+    pub peaks: Vec<SpectrumPeak>,
+    pub movement_db: BTreeMap<Id, f32>,
+}
+
+impl EqReading {
+    fn new(node: Id) -> Self {
+        Self {
+            node,
+            input_db: Vec::new(),
+            output_db: Vec::new(),
+            peaks: Vec::new(),
+            movement_db: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -269,6 +299,21 @@ impl Observer for Taps<'_> {
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
     }
+    fn equalizer_selected(&self, id: Id) -> bool {
+        self.feed.equalizer_selected(id)
+    }
+    fn equalizer(
+        &mut self,
+        id: Id,
+        before: &[Frame],
+        after: &[Frame],
+        bands: &[(Id, usize)],
+        movement: impl Fn(usize) -> f64,
+    ) {
+        self.feed
+            .equalizer(id, self.levels.now, before, after, bands, movement);
+    }
+
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);
     }

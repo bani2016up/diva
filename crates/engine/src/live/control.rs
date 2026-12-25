@@ -172,6 +172,7 @@ impl Controller {
         status.error = progress.failure().map(|fault| fault.to_string());
         status.master = Default::default();
         status.signals.clear();
+        status.equalizer = None;
         status.midi.clear();
         status.voices.clear();
         let Some(current) = &self.current else {
@@ -204,7 +205,9 @@ impl Controller {
             .voices
             .extend(levels.instruments().map(|id| (id, levels.voices(id))));
         status.midi = current.midi.snapshot();
-        for (source, plot) in self.reader.snapshot(progress.epoch.load(Relaxed)) {
+        let epoch = progress.epoch.load(Relaxed);
+        status.equalizer = self.reader.equalizer(epoch);
+        for (source, plot) in self.reader.snapshot(epoch) {
             let reading = match source {
                 None => &mut status.master,
                 Some(id) => {

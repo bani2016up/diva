@@ -153,6 +153,13 @@ impl EffectUnit {
         }
     }
 
+    pub fn eq_movement(&self, index: usize) -> f64 {
+        match &self.processor {
+            Processor::Eq(eq) => eq.movement(index),
+            _ => 0.,
+        }
+    }
+
     pub fn latency(&self) -> usize {
         self.dry.len()
     }
