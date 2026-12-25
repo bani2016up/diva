@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 diva-domain.workspace = true
+diva-vst3 = { path = "../vst3" }
 diva-sfz = { path = "../sfz" }
 diva-engine = { path = "../engine" }
 serde.workspace = true
