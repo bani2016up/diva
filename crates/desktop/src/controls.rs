@@ -1,6 +1,8 @@
 //! Every visible copy of a project control reads and writes the same target.
 
 mod timing;
+mod write;
+pub(crate) use write::AutomationWrite;
 
 use crate::{Workspace, ui::*};
 use diva_domain::{Command, Division, Id, Param, Target};
@@ -285,22 +287,25 @@ impl Workspace {
     fn set_control(&mut self, target: Target, style: Motion, d: &mut Drag, tx: &mut Tx) {
         let scale = self.control_scale(target);
         tx.instant();
-        if d.phase == Phase::Down {
-            d.data = scale.normalized(self.control_value(target));
-        }
+        let stamp = self.capture_stamp();
+        let initial = (d.phase == Phase::Down).then(|| {
+            let current = stamp
+                .and_then(|at| at.control_value(self.session.project(), target))
+                .unwrap_or_else(|| self.control_value(target));
+            d.data = scale.normalized(current);
+            current
+        });
         let fine = if d.press_mods().shift || tx.mods().shift {
             0.12
         } else {
             1.
         };
         let reset = d.clicks == 2 && d.dy.hypot(d.dx) < 4.;
-        if style == Motion::Vertical && !reset && d.dy.abs() < 0.5 {
-            self.preview = None;
-            self.refresh_audio();
-            return;
-        }
+        let resting = style == Motion::Vertical && !reset && d.dy.abs() < 0.5;
         let value = if reset {
             self.control_default(target)
+        } else if resting && let Some(origin) = initial {
+            origin
         } else {
             let ratio = match style {
                 Motion::Horizontal if fine < 1. => d.data + fine * (d.x - d.start_x) / d.w,
@@ -309,6 +314,14 @@ impl Workspace {
             };
             scale.scaled(ratio)
         };
+        if self.write_control(target, value, resting, d, stamp) {
+            return;
+        }
+        if resting {
+            self.preview = None;
+            self.refresh_audio();
+            return;
+        }
         self.gesture(scale.command(target, value), d);
     }
 

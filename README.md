@@ -39,6 +39,8 @@ The completion notice measures the actual WAV, including normalization and its t
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
+[Arm automation](docs/workspace.md#record-a-control-gesture), play the song and drag a dial or fader. Release to resume the old curve. Undo removes one take.
+
 Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
 Control-drag a ramp to bend it. Control-click its line to restore linear interpolation.
 Shift-drag to [select automation](docs/workspace.md#reuse-an-automation-range). Press ⌘D to duplicate or ⌘C, Shift-click and ⌘V to preview a paste.

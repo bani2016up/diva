@@ -249,6 +249,18 @@ Clearing a complete lane returns it to its original base without removing the au
 Moving clears the original range before replacing the destination, even when they overlap. Moved points keep their IDs. Copies receive new IDs.
 An active manual override stays in place. Editing the underlying points never changes an override.
 
+#### Touch recording
+
+Each take addresses one stable target. A successful release adds or reveals its lane, clears its override and splices the recorded passages as one command.
+The press frame belongs to the new passage. The release frame belongs to the previous curve.
+A gesture inside a single audio block writes at least one frame. Later input stamped on the same frame replaces earlier input.
+The untouched portions of bends and both sides of boundary jumps follow the passage rules above.
+
+Continuous values interpolate linearly. A gap longer than 100 ms holds the last value until the next event.
+Stepped values and synchronized note divisions always hold. Redundant steps and interior points on a straight line are omitted.
+Before a loop the introductory section runs once. Each frame inside a loop keeps only its latest recorded value, including partial final passes.
+Arming and unfinished previews are transient. Only the resulting curve and points enter the project.
+
 ### Parameter registry
 
 Every adjustable musical control must register its ID, units, range or choices, default, display precision and interpolation. Expose all registered controls through **+ Parameter**, including the following V1 set.
@@ -305,7 +317,8 @@ At bar 2 it reads 0%. Each endpoint keeps its own ID. Stepped parameters have on
 | Interaction | Effective value | Points |
 | --- | --- | --- |
 | Play or seek with active curve | Evaluate at song time | Unchanged |
-| Turn linked control or row fader | Manual override, curve inactive until re-enabled | Preserved |
+| Turn linked control or row fader with recording off | Manual override, curve inactive until re-enabled | Preserved |
+| Drag an armed control during playback | Monitor the gesture and resume automation on release | Replace only the touched interval |
 | Edit points directly | Follow the edited curve if active. Keep an existing override otherwise. | Explicit edit only |
 | Re-enable automation | Resume all inactive curves at current time, including hidden rows. Row menu resumes one. | Preserved |
 | Hide row | Preserve active or inactive state | Preserved |

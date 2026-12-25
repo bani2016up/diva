@@ -194,6 +194,16 @@ impl Workspace {
                 }
             });
         }
+        if self.piano.selection.count(id, pattern) > 0 {
+            menu = menu.item(
+                "note-action-quantize",
+                "Quantize…",
+                false,
+                move |s, tx| {
+                    s.open_quantize(id, pattern, tx);
+                },
+            );
+        }
         menu.show(self, tx);
     }
 

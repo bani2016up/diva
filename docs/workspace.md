@@ -410,7 +410,7 @@ Trim the second placement from the left. Only this placement starts later. Press
 1. Click **Glass Keys** in the Volume row. Seek from bar 9 to bar 13. The Instrument slider and the timeline slider follow the same rise.
 2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A curve icon identifies a linked control. Choosing it again reveals its existing row.
 3. Click the curve area to add a point. Drag it horizontally for time and vertically for value. Right-click a point to remove it. **Esc** cancels a drag.
-4. Move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
+4. With recording off, move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
@@ -436,6 +436,22 @@ At the start of the song, clicking the first grid line sets the initial value di
 Only continuous parameters support pairs. Diva rejects a third point at the same time.
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+
+### Record a control gesture
+
+1. Click the curve with the recording dot beside **+ Parameter**. A red dot means the editor is armed.
+2. Start playback. Drag a node dial or a fader in the corresponding automation row. Both address the same parameter.
+3. Listen to the temporary value while dragging. Release to keep the gesture as editable points. The existing curve resumes at release.
+4. Disarm with the same button. Use **⌘Z** to undo one gesture, including creation of a new row.
+
+A successful take shows its row and re-enables that parameter. Other manual overrides stay in place.
+A dial holds its current value on press. A single press and release without moving it creates no take.
+If an override switched between Sync and Free, re-enable the original mode before recording into that row.
+An armed editor only records drags during playback. Stopped edits and edits while disarmed retain the normal manual behavior.
+
+**Esc**, a transport interruption or a project edit cancels the unfinished take. On a loop, the most recent pass wins for each touched frame.
+Hold a value through the loop boundary to hear a continuous change. Release before pausing to keep the take.
+For the exact timing rules, see [touch recording](signal-model.md#touch-recording).
 
 ### Reuse an automation range
 

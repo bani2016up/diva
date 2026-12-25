@@ -216,6 +216,20 @@ While stopped or paused, releasing the key or reaching 380 ms clears the process
 The default 1/6 echo arrives inside that window at 124 and 128 BPM. At slower tempos or longer settings it can arrive too late.
 The [playback and WAV checks](verification/engine.md#tempo-sync) compare echo positions across six musical durations.
 
+### Recording automation against the transport
+
+The [capture clock](../crates/engine/src/live/capture.rs) publishes the next source frame, elapsed output frames and a run identifier after a rendered block.
+A bounded atomic read gives the editor a consistent position even after several unobserved loops.
+Input is timed at the latest completed render block. The output adapter splits hardware buffers into blocks of at most 128 frames.
+The first relative movement starts at the dial value under the audio cursor, even when the displayed position is stale.
+A seek, restart or output replacement invalidates earlier timestamps. The editor discards the preview if it cannot establish a consistent clock.
+
+The [take builder](../crates/engine/src/automation_take.rs) stores up to 4,096 distinct timestamps per gesture off the audio callback.
+Overflow cancels the take with a notice. On release it keeps the introduction and at most one loop of recorded coverage.
+It preserves exact loop and song boundaries. A frame grid with up to a billion ticks per bar retains its exact musical fractions.
+For finer grids, the editor rounds to billionths of a bar and checks that every retained time still maps to the recorded frame.
+Playback and WAV export consume ordinary [automation passages](signal-model.md#automation-passages).
+
 ### Effect parameter preparation
 
 The score compiler resolves fixed parameter keys and each band ID to indexed automation lanes.
