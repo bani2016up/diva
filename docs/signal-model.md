@@ -10,7 +10,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Read a recording at its original speed |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
-| Instrument | One MIDI connection | Stereo audio | Render notes with a local SFZ patch or [Sampler layers](sampler.md) |
+| Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local SFZ patch, [Sampler layers](sampler.md) or [VST3 Instrument](vst3-instruments.md) |
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
@@ -254,7 +254,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | --- | --- | --- |
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
 | Arpeggiator | — | Up / Down (Up), Bypass off |
-| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Free Attack and Release 0–6000 ms (40 and 640) | Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
+| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), sampler Free Attack and Release 0–6000 ms (40 and 640) | Sampler Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
 | Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
@@ -335,4 +335,5 @@ The registry describes the timing contract. Reverb currently exposes Decay and M
 
 ## Instrument identity
 
-Instruments and Audio Players each have one audio output. The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two sources have the same tint. Group colors are independent.
+SFZ Instruments and Audio Players each have one audio output. A [VST3 Instrument](vst3-instruments.md) has one numbered output per native audio bus.
+The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two sources have the same tint. Group colors are independent.

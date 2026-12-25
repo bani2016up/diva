@@ -2,7 +2,9 @@
 //! validates interrupted documents on the same worker as an explicit Open.
 use super::{Library, Loaded, Registry, Task, Time, Workspace};
 use diva_storage::{Recovered, Recovery, StorageError};
+use diva_vst3::Scan;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[derive(Default)]
 pub(super) struct Tracker {
@@ -30,11 +32,11 @@ pub(super) struct Restore {
 }
 
 impl Loaded {
-    pub(super) fn recovered(recovered: Recovered) -> Self {
+    pub(super) fn recovered(recovered: Recovered, scan: Arc<Scan>) -> Self {
         let Recovered {
             session,
             project,
-            files,
+            mut files,
             timestamp_ms,
             autosave,
             fallback,
@@ -46,6 +48,7 @@ impl Loaded {
             when(timestamp_ms),
             project.name
         );
+        files.set_vst_scan(scan);
         let mut loaded = Self::new(files, project, Time::ZERO);
         loaded.recovered = Some(Restore { session, notice });
         loaded
@@ -65,13 +68,14 @@ impl Workspace {
         };
         s.files.recovery.directory = Some(dir.clone());
         let base = s.session.snapshot();
+        let scan = Arc::clone(s.files.project.vst_scan());
         s.work(
             Task::Load,
             move |_| {
                 let result = Recovery::resume(&dir);
                 if let Ok(Some(recovered)) = result {
                     let registry = Library::bundled().map(Registry::from).unwrap_or_default();
-                    return (Ok((registry, Loaded::recovered(recovered))), None);
+                    return (Ok((registry, Loaded::recovered(recovered, scan))), None);
                 }
                 let message = result.err().map(|error| {
                     format!("Recovery pending. {error} Reconnect the volume or open a saved copy.")

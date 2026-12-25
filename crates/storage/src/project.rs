@@ -21,6 +21,7 @@ pub const MANIFEST: &str = "project.diva.json";
 #[derive(Default, Debug, Clone)]
 pub struct ProjectFiles {
     location: Option<Location>,
+    pub(crate) vst_scan: Arc<diva_vst3::Scan>,
     pub(crate) sources: HashMap<Id, Source>,
     // Pin import/open identity even for staged and Undo-only recordings outside the publication.
     pub(crate) recordings: HashMap<Id, Arc<Asset>>,
@@ -137,6 +138,15 @@ fn read_manifest(path: &Path) -> Result<Project> {
 }
 
 impl ProjectFiles {
+    /// An explicit local scan is independent of every portable project file.
+    pub fn set_vst_scan(&mut self, scan: Arc<diva_vst3::Scan>) {
+        self.vst_scan = scan;
+    }
+
+    pub fn vst_scan(&self) -> &Arc<diva_vst3::Scan> {
+        &self.vst_scan
+    }
+
     pub fn scratch() -> Self {
         Self::default()
     }
@@ -380,6 +390,7 @@ impl ProjectFiles {
             location: Some(location),
             sources: self.sources.clone(),
             recordings: self.recordings.clone(),
+            vst_scan: Arc::clone(&self.vst_scan),
         };
         let active: HashSet<_> = project.assets.iter().map(|a| a.id).collect();
         if let Some(previous) = &self.location {

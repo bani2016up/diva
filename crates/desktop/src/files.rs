@@ -10,6 +10,7 @@ mod recovery;
 mod resources;
 #[cfg(test)]
 mod tests;
+mod vst;
 mod worker;
 
 use crate::{Workspace, library::Registry};
@@ -127,7 +128,10 @@ impl Workspace {
 
     fn finish_demo(&mut self, result: Result<(Registry, Loaded), LibraryError>) {
         match result {
-            Ok((registry, loaded)) => {
+            Ok((mut registry, mut loaded)) => {
+                let scan = self.files.project.vst_scan().clone();
+                registry.set_vst_instruments(&scan);
+                loaded.files.set_vst_scan(scan);
                 self.files.registry = registry;
                 self.install_project(loaded);
             }
@@ -135,7 +139,10 @@ impl Workspace {
         }
     }
 
-    fn install_project(&mut self, loaded: Loaded) {
+    fn install_project(&mut self, mut loaded: Loaded) {
+        loaded
+            .dependencies
+            .verify_instruments(&loaded.project, self.instrument_rate());
         if !self.end_document() {
             return;
         }

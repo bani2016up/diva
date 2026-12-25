@@ -69,6 +69,23 @@ impl Workspace {
         )
     }
 
+    pub(crate) fn vst_node_at(
+        &self,
+        id: Id,
+        title: &str,
+        at: Insertion,
+        layout: &diva_domain::VstInstrument,
+    ) -> Node {
+        // Placement needs the final bus count. The binding command owns
+        // the actual bus identities and the instance state in the edit.
+        let mut node = named_node(self.project(), NodeKind::Instrument, title);
+        node.id = id;
+        node.vst_instrument = Some(layout.clone());
+        let mut node = at.place(node, self.project(), &self.canvas);
+        node.vst_instrument = None;
+        node
+    }
+
     pub(crate) fn insert_node(&mut self, node: Node, tx: &mut Tx) -> bool {
         let kind = node.kind;
         let id = node.id;

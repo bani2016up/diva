@@ -4,8 +4,7 @@ Diva uses one [Rust adapter](../crates/vst3/src/lib.rs) for both Instrument and 
 The adapter discovers installed classes, prepares instances and processes audio independently of a window or device.
 The [host checks](verification/vst3.md) cover native test plugins on Apple Silicon.
 
-This is the foundation for [#13](https://github.com/bani2016up/diva/issues/13).
-The editor and render plan still use their existing implementations.
+The [#13 adapter](https://github.com/bani2016up/diva/issues/13) powers [VST3 Instruments in the Library and render plan](vst3-instruments.md).
 Opening a project never loads an executable named by its manifest.
 
 ## Decision
@@ -180,10 +179,8 @@ A successful load cannot prove the plugin found all of its own samples.
 
 | Follow-up | Boundary |
 | --- | --- |
-| [#14](https://github.com/bani2016up/diva/issues/14) | Missing dependencies, replacement, disable and re-enable. Preserve unresolved data without instantiation. |
+| [#14](https://github.com/bani2016up/diva/issues/14) | General dependency replacement and recovery. VST3 Instruments already support explicit rescans, disable and re-enable. |
 | [#15](https://github.com/bani2016up/diva/issues/15) | Parameter IDs, host edits, controller notifications, automation and windows. Use [IPlugView](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/gui/iplugview.h) with an NSView on the main thread. |
-| [#16](https://github.com/bani2016up/diva/issues/16) | Instrument node integration, audition and routing of individual output buses. |
 | [#17](https://github.com/bani2016up/diva/issues/17) | Effect node integration, bypass, latency compensation, runtime changes and export trimming. |
 
 The current host does not implement parameter queues, editor windows or dynamic topology changes.
-The Add node browser stays unchanged.

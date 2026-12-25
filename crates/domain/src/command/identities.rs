@@ -54,7 +54,17 @@ impl Command {
                     command.visit_claims(claim)?;
                 }
             }
+            Self::BindVstInstrument(_, layout, _) => {
+                for bus in &layout.outputs {
+                    claim(bus.id, Claim::Exclusive)?;
+                }
+            }
             Self::AddNode(node) => {
+                if let Some(layout) = &node.vst_instrument {
+                    for bus in &layout.outputs {
+                        claim(bus.id, Claim::Exclusive)?;
+                    }
+                }
                 claim(node.id, Claim::Exclusive)?;
                 for layer in node.layers() {
                     claim(layer.id, Claim::Exclusive)?;

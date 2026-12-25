@@ -1,6 +1,6 @@
 use crate::project::Source;
 use crate::{ProjectFiles, RecordingWaveform, Result, StorageError};
-use diva_domain::{Asset, AssetKind, Id, Patch, Project};
+use diva_domain::{Asset, AssetKind, Id, Patch, Project, Requirement};
 use diva_engine::{RecordingInfo, asset_digest};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
@@ -21,6 +21,8 @@ pub struct DependencyIssue {
 #[derive(Clone, Debug, Default)]
 pub struct DependencyReport {
     pub issues: Vec<DependencyIssue>,
+    /// Enabled and resolved VST3 Instruments only. Never serialized.
+    pub instruments: diva_vst3::Instruments,
     /// SFZ definitions keyed by Instrument node ID.
     pub paths: BTreeMap<Id, PathBuf>,
     /// Standalone copies keyed by asset ID, shared by every consumer.
@@ -28,7 +30,67 @@ pub struct DependencyReport {
     pub waveforms: BTreeMap<Id, RecordingWaveform>,
 }
 
+impl DependencyIssue {
+    pub fn external(requirement: &Requirement, reason: String) -> Self {
+        Self {
+            asset: None,
+            expected: format!(
+                "{} · {} ({})",
+                requirement.name, requirement.vendor, requirement.product_id
+            ),
+            version: requirement.version.clone(),
+            reason,
+            nodes: requirement.nodes.clone(),
+        }
+    }
+}
+
 impl DependencyReport {
+    /// Complete a metadata check on the macOS main thread. Only the user's
+    /// trusted scan can supply executable paths. Unresolved projects and
+    /// disabled Instruments never run plugin code here.
+    pub fn verify_instruments(&mut self, project: &Project, rate: u32) {
+        use diva_vst3::{Mode, Role, Setup};
+        if !self.is_ready() {
+            return;
+        }
+        let setup = Setup {
+            role: Role::Instrument,
+            mode: Mode::Live,
+            sample_rate: rate,
+            max_frames: diva_engine::BLOCK,
+        };
+        for requirement in &project.requirements {
+            let Some(node) = project.vst_node(requirement) else {
+                continue;
+            };
+            if node.disabled {
+                continue;
+            }
+            let result = self
+                .instruments
+                .get(&node.id)
+                .ok_or_else(|| "VST3 class is not installed".to_owned())
+                .and_then(|installed| {
+                    installed.check_instrument(node, requirement, Mode::Live)?;
+                    installed.restore(node.id, setup, requirement)
+                });
+            if let Err(reason) = result {
+                self.issues
+                    .push(DependencyIssue::external(requirement, reason));
+            }
+        }
+        self.discard_unusable();
+    }
+
+    fn discard_unusable(&mut self) {
+        if !self.is_ready() {
+            self.instruments.clear();
+            self.paths.clear();
+            self.recordings.clear();
+        }
+    }
+
     /// Node and asset identities share one project-wide namespace.
     pub fn render_paths(&self) -> diva_engine::PatchPaths {
         self.paths
@@ -304,6 +366,10 @@ impl ProjectFiles {
     }
 
     pub fn check(&self, project: &Project) -> DependencyReport {
+        self.check_for(project, diva_vst3::Mode::Live)
+    }
+
+    pub(crate) fn check_for(&self, project: &Project, mode: diva_vst3::Mode) -> DependencyReport {
         let mut report = DependencyReport::default();
         let mut blocked = HashSet::new();
         for asset in &project.assets {
@@ -400,21 +466,28 @@ impl ProjectFiles {
             }
         }
         for requirement in &project.requirements {
-            report.issues.push(DependencyIssue {
-                asset: None,
-                expected: format!(
-                    "{} · {} ({})",
-                    requirement.name, requirement.vendor, requirement.product_id
-                ),
-                version: requirement.version.clone(),
-                reason: format!("Diva does not support {} hosting", requirement.kind),
-                nodes: requirement.nodes.clone(),
-            });
+            let reason = if let Some(node) = project.vst_node(requirement) {
+                if node.disabled {
+                    continue;
+                }
+                match self.vst_scan.resolve(requirement).and_then(|installed| {
+                    installed.check_instrument(node, requirement, mode)?;
+                    Ok(installed)
+                }) {
+                    Ok(installed) => {
+                        report.instruments.insert(node.id, installed.clone());
+                        continue;
+                    }
+                    Err(reason) => reason,
+                }
+            } else {
+                format!("Diva does not support {} hosting", requirement.kind)
+            };
+            report
+                .issues
+                .push(DependencyIssue::external(requirement, reason));
         }
-        if !report.is_ready() {
-            report.paths.clear();
-            report.recordings.clear();
-        }
+        report.discard_unusable();
         report
     }
 }

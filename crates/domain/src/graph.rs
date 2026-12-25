@@ -29,6 +29,32 @@ pub enum Port {
     Out,
     A,
     B,
+    /// Project identity of one native audio output on an Instrument.
+    VstBus(Id),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VstBus {
+    pub id: Id,
+    pub index: u32,
+    pub name: String,
+    pub channels: u32,
+    pub arrangement: u64,
+}
+
+impl VstBus {
+    pub fn label(&self) -> String {
+        if self.name.trim().is_empty() {
+            format!("Output {}", self.index + 1)
+        } else {
+            format!("{} · {}", self.index + 1, self.name)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VstInstrument {
+    pub outputs: Vec<VstBus>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,6 +84,7 @@ impl NodeKind {
 
     pub const fn output(self, port: Port) -> Option<Signal> {
         match (self, port) {
+            (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
                 Some(Signal::Midi)
@@ -200,6 +227,14 @@ pub struct Node {
     pub patch: Option<Patch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sampler: Option<crate::SamplerMap>,
+    #[serde(
+        default,
+        rename = "vstInstrument",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub vst_instrument: Option<VstInstrument>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
@@ -222,6 +257,46 @@ pub struct Node {
 }
 
 impl Node {
+    pub fn vst_bus(&self, port: Port) -> Option<&VstBus> {
+        let Port::VstBus(id) = port else { return None };
+        self.vst_instrument
+            .as_ref()?
+            .outputs
+            .iter()
+            .find(|output| output.id == id)
+    }
+
+    /// Check membership on the actual node, including disconnected outputs.
+    pub fn output(&self, port: Port) -> Option<Signal> {
+        if self.vst_instrument.is_some() {
+            return self.vst_bus(port).map(|_| Signal::Audio);
+        }
+        if matches!(port, Port::VstBus(_)) {
+            return None;
+        }
+        self.kind.output(port)
+    }
+
+    pub fn output_ports(&self) -> impl Iterator<Item = Port> + '_ {
+        [Port::Out, Port::A, Port::B]
+            .into_iter()
+            .filter(|&port| self.output(port).is_some())
+            .chain(
+                self.vst_instrument
+                    .iter()
+                    .flat_map(|v| v.outputs.iter().map(|bus| Port::VstBus(bus.id))),
+            )
+    }
+
+    pub(crate) fn expected_controls(&self) -> Controls {
+        let mut controls = self.kind.controls();
+        if self.vst_instrument.is_some() {
+            controls.remove(&Param::Attack);
+            controls.remove(&Param::Release);
+        }
+        controls
+    }
+
     /// Discover every automatable target, including inactive Splitter settings.
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
@@ -248,6 +323,8 @@ impl Node {
             kind,
             patch: None,
             sampler: None,
+            vst_instrument: None,
+            disabled: false,
             recordings: Vec::new(),
             audio_loops: BTreeMap::new(),
             controls,

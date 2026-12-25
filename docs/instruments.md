@@ -1,6 +1,6 @@
 # Instruments and local sounds
 
-**Decision** · Use one node contract across Diva. An Instrument accepts one MIDI connection and produces stereo audio. Combine multiple inputs upstream using [MIDI Combiner](signal-model.md#overlap). Its implementation can be a sampler, a built-in synthesizer or a hosted instrument.
+**Decision** · Use one node contract across Diva. An Instrument accepts one MIDI connection and produces one or more routable audio outputs. Combine multiple inputs upstream using [MIDI Combiner](signal-model.md#overlap). Its implementation can be a sampler, a built-in synthesizer or a hosted instrument.
 
 ## What the graph sees
 
@@ -12,7 +12,7 @@ flowchart LR
     S[sfizz with a local SFZ] -.->|Implements| I
     L[Sampler with editable layers] -.->|Implements| I
     B[Built-in synth] -.->|Implements| I
-    P[Hosted plugin · later] -.->|Implements| I
+    P[Hosted VST3 Instrument] -.->|Implements| I
 ```
 
 Solid arrows carry signals. Dashed arrows show a parameter binding and alternative implementations. Each Instrument instance uses one implementation.
@@ -29,14 +29,15 @@ For example, two nodes can use the same piano recordings with different release 
 The [VST3 host](vst3.md) can prepare an Instrument or Effect from the same class.
 Eligibility depends on the declared roles, buses and requested processing mode. The host rejects classes with control voltage buses.
 An Instrument receives one MIDI feed. A hosted Effect receives the mixed audio input.
-The host exposes individual output buses for later routing. Graph integration and native editor windows remain separate work.
+The graph exposes each [VST3 Instrument output](vst3-instruments.md) separately. Native editor windows remain separate work.
 
 ## Adding to the node library
 
 **Audio Player** appears in Sources. It plays [arranged recordings](signal-model.md#audio-placements) directly, without an Instrument or MIDI input.
 **Sampler** appears in Instruments. Its [inline editor](workspace.md#map-recordings-in-sampler) maps project recordings to key and velocity ranges.
 It uses a [dedicated player](sampler.md#why-a-dedicated-voice-processor) with its own voices and the shared Instrument mix.
-The SFZ sound selector continues to show banks. **Empty Instrument** lets the musician choose an SFZ later.
+The Instrument sound selector shows SFZ banks and any scanned VST3 Instruments.
+**Empty Instrument** lets the musician choose a sound later.
 
 The [registry](../crates/desktop/src/library/registry.rs) combines built-in node definitions with the [SFZ catalog](../assets/sounds/catalog.json).
 Both [canvas insertion](workspace.md#adding-and-moving-nodes) and [sound replacement](playing-sounds.md) use this index.
@@ -69,7 +70,7 @@ Search includes the display name, section, category and optional aliases. Family
 The default list preserves registration order. The Instruments section lists playable sounds before Empty Instrument and Sampler.
 
 The registry describes available implementations. Adding a new processor still requires its ports, editor and sound engine.
-The library has no preset or external plugin scanner. The [standalone VST3 scan](verification/vst3.md#reproduce) runs independently of the library.
+**Scan VST3** adds eligible classes to the Library for this session. The [standalone VST3 scan](verification/vst3.md#reproduce) reports all classes and diagnostics.
 
 Run `cargo test --locked -p diva-library --test catalog` to check the banks, including real sample attacks.
 Run `cargo test --locked -p diva-desktop -- library::tests::` to check search, navigation and filtering.

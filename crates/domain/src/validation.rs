@@ -105,6 +105,11 @@ impl Project {
             for layer in node.layers() {
                 add(layer.id)?;
             }
+            if let Some(instrument) = &node.vst_instrument {
+                for output in &instrument.outputs {
+                    add(output.id)?;
+                }
+            }
             for band in &node.bands {
                 add(band.id)?;
             }
@@ -185,6 +190,36 @@ impl Project {
                 node.kind == NodeKind::Instrument || node.patch.is_none(),
                 "Only Instruments can load patches",
             )?;
+            require(
+                !node.disabled || node.vst_instrument.is_some(),
+                "Only hosted nodes can be disabled",
+            )?;
+            if let Some(instrument) = &node.vst_instrument {
+                require(
+                    node.kind == NodeKind::Instrument
+                        && node.patch.is_none()
+                        && node.recordings.is_empty(),
+                    "A VST3 Instrument cannot also load local sounds",
+                )?;
+                require(
+                    (1..=128).contains(&instrument.outputs.len())
+                        && instrument.outputs.iter().enumerate().all(|(index, bus)| {
+                            bus.index as usize == index
+                                && matches!(bus.channels, 1 | 2)
+                                && bus.arrangement.count_ones() == bus.channels
+                        }),
+                    "Invalid VST3 output indices or channel layout",
+                )?;
+                let mut requirements = self
+                    .requirements
+                    .iter()
+                    .filter(|r| r.kind == "VST3" && r.nodes.contains(&node.id));
+                require(
+                    requirements.next().is_some_and(|r| r.nodes == [node.id])
+                        && requirements.next().is_none(),
+                    "A VST3 Instrument needs one instance requirement",
+                )?;
+            }
             for (&take, region) in &node.audio_loops {
                 require(
                     node.kind == NodeKind::AudioPlayer && node.recordings.contains(&take),
@@ -199,6 +234,7 @@ impl Project {
                 require(
                     node.kind == NodeKind::Instrument
                         && node.patch.is_none()
+                        && node.vst_instrument.is_none()
                         && node.recordings.is_empty(),
                     "A Sampler owns its recordings through layers only",
                 )?;
@@ -225,7 +261,7 @@ impl Project {
                     timing(&layer.controls, &layer.sync)?;
                 }
             }
-            controls(&node.controls, node.kind.controls())?;
+            controls(&node.controls, node.expected_controls())?;
             timing(&node.controls, &node.sync)?;
             require(
                 node.bands.is_empty()
@@ -243,7 +279,7 @@ impl Project {
                 .ok_or(Error::Missing("source", cable.from))?;
             controls(&cable.controls, source.kind.sends(cable.port))?;
             require(
-                cable.display.is_none() || source.kind.output(cable.port) == Some(Signal::Audio),
+                cable.display.is_none() || source.output(cable.port) == Some(Signal::Audio),
                 "Only audio connections can override their display",
             )?;
         }

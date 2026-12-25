@@ -5,7 +5,7 @@ mod tests;
 mod view;
 
 use crate::{Workspace, canvas::Insertion, files::PatchTarget, layout::TOOLBAR, ui::field};
-use diva_domain::{Id, NodeKind};
+use diva_domain::{Command, Id, NodeKind};
 use registry::{Action, Filter, Section, Sort};
 pub(crate) use registry::{Registry, bank_key};
 use rune::{Key, KeyEvent, Tx};
@@ -108,6 +108,18 @@ impl Workspace {
         self.browser = Some(browser);
         tx.instant();
         tx.focus(SEARCH, false);
+    }
+
+    fn scan_library(&mut self, tx: &mut Tx) {
+        let Some(browser) = &self.browser else { return };
+        let (mode, point) = (browser.mode, browser.point);
+        self.close_library(tx);
+        self.scan_vst3(move |s, tx, count| {
+            s.show_library(mode, point, tx);
+            if count != 0 {
+                s.browse(Some(Section::Instruments), Some("VST3".into()), tx);
+            }
+        });
     }
 
     fn close_library(&mut self, tx: &mut Tx) {
@@ -234,7 +246,49 @@ impl Workspace {
                 let sound_id = sound.id.clone();
                 self.assign_sound(target, &sound_id);
             }
+            (Action::VstInstrument(product), mode) => {
+                let id = match mode {
+                    Mode::Add(_) => Id::new(),
+                    Mode::Replace(id) => id,
+                };
+                let rate = self.instrument_rate();
+                let name = entry.name.clone();
+                let result =
+                    self.files
+                        .vst_scan()
+                        .bind_instrument(product, id, rate, diva_engine::BLOCK);
+                match result {
+                    Ok(bind) => self.finish_vst_instrument(mode, key, &name, bind, tx),
+                    Err(reason) => self.notice = Some(format!("Cannot load {name}. {reason}")),
+                }
+            }
             (Action::Node(_) | Action::Sampler, Mode::Replace(_)) => (),
+        }
+    }
+
+    fn finish_vst_instrument(
+        &mut self,
+        mode: Mode,
+        key: &str,
+        name: &str,
+        bind: Command,
+        tx: &mut Tx,
+    ) {
+        let Command::BindVstInstrument(id, ref layout, _) = bind else {
+            return;
+        };
+        let edit = match mode {
+            Mode::Add(at) => {
+                let node = self.vst_node_at(id, name, at, layout);
+                Command::Compound(vec![Command::AddNode(node), bind])
+            }
+            Mode::Replace(_) => bind,
+        };
+        if self.apply(edit) {
+            if matches!(mode, Mode::Add(_)) {
+                self.finish_insert(id, tx);
+            }
+            self.record_recent(key.to_owned());
         }
     }
 

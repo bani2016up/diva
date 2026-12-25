@@ -113,7 +113,7 @@ impl Browser {
     fn header(&self, s: &Workspace, title: &str, h: f32) -> El {
         let replace = matches!(self.mode, Mode::Replace(_));
         let left = if replace { 122. } else { 104. };
-        let w = WIDTH - left - 52.;
+        let w = WIDTH - left - 145.;
         let input_h = (h - 8.).min(34.);
         let placeholder = self
             .filter
@@ -157,6 +157,14 @@ impl Browser {
                 icon(SEARCH, 16., rgb(MUTED))
                     .absolute(left + 9., h / 2. - 8.)
                     .inert(),
+            )
+            .child(
+                control("library-scan-vst3", "Scan installed VST3 plugins")
+                    .help("Scan trusted VST3 folders. Native plugin code runs during discovery.")
+                    .size(88., 26.)
+                    .absolute(WIDTH - 140., h / 2. - 13.)
+                    .child(small("Scan VST3").color(rgb(TEXT)))
+                    .on_press(Workspace::scan_library),
             )
             .child(
                 control("library-close", "Close library (Esc)")

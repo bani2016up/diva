@@ -38,6 +38,11 @@ pub struct Rect {
     pub h: f32,
 }
 
+/// Shared center of the bus label and its connection target.
+pub(crate) fn vst_row(index: u32) -> f32 {
+    120. + CELL * index as f32
+}
+
 impl Rect {
     pub(super) fn union(self, other: Self) -> Self {
         let x = self.x.min(other.x);
@@ -54,7 +59,12 @@ impl Rect {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
             NodeKind::Instrument if node.sampler.is_some() => (504., 432.),
-            NodeKind::Instrument => (260., 180.),
+            NodeKind::Instrument => (
+                260.,
+                node.vst_instrument
+                    .as_ref()
+                    .map_or(180., |v| vst_row(v.outputs.len() as u32)),
+            ),
             NodeKind::AudioPlayer => (384., 274.),
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator => (198., 162.),
@@ -73,9 +83,10 @@ impl Rect {
         }
     }
 
-    pub(super) fn output_y(self, port: Port) -> f32 {
+    pub(super) fn output_y(self, node: &Node, port: Port) -> f32 {
         match port {
             Port::Out => self.y + self.h / 2.,
+            Port::VstBus(_) => self.y + vst_row(node.vst_bus(port).expect("validated bus").index),
             Port::A => self.y + 36. + (self.h - 37.) * 0.25,
             Port::B => self.y + 36. + (self.h - 37.) * 0.75,
         }
@@ -122,7 +133,9 @@ impl<'a> Geometry<'a> {
             .collect();
         // Sockets and channel rows share a visual order. A tie keeps the
         // project's connection order, including during a drag preview.
-        let height = |edge: &Connection| nodes[&edge.from].output_y(edge.port);
+        let height = |edge: &Connection| {
+            nodes[&edge.from].output_y(project.node(edge.from).unwrap(), edge.port)
+        };
         for incoming in inputs.values_mut() {
             incoming.sort_by(|a, b| height(a).total_cmp(&height(b)));
         }

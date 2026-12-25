@@ -135,6 +135,9 @@ impl Sources {
             };
             if prior.kind != node.kind
                 || prior.patch != node.patch
+                || prior.vst_instrument != node.vst_instrument
+                || prior.disabled != node.disabled
+                || old.vst_requirement(id) != project.vst_requirement(id)
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
                 || !prior.same_sampler_mapping(node)

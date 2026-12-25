@@ -172,7 +172,7 @@ impl Levels {
     pub fn new(project: &Project, rate: u32) -> Self {
         let mut published = Published::default();
         for node in &project.nodes {
-            if node.kind == NodeKind::Instrument {
+            if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
                 if node.sampler.is_some() {
                     published.layers.insert(node.id, LayerReadout::default());

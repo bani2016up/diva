@@ -128,8 +128,9 @@ Generated files under `target` are disposable build outputs. Save your changes o
 
 ### Check the VST3 host
 
-The [macOS VST3 adapter](docs/vst3.md) can scan installed classes and process native test Instruments and Effects.
-Project playback and the Add node browser still use the existing built-ins and SFZ Instruments.
+In the macOS Library, choose **Scan VST3** to find [installed Instruments](docs/vst3-instruments.md).
+Connect one MIDI source, then route the plugin's numbered outputs independently for playback and WAV export.
+The [VST3 adapter](docs/vst3.md) also supports testing Effects outside the graph.
 
 Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
 The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.

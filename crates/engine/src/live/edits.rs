@@ -37,7 +37,11 @@ impl Edit {
             || old.requirements != new.requirements
             || !Topology::same(old, new, rate)
             || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
-                a.patch != b.patch || a.recordings != b.recordings || !a.same_sampler_mapping(b)
+                a.patch != b.patch
+                    || a.recordings != b.recordings
+                    || a.disabled != b.disabled
+                    || a.vst_instrument != b.vst_instrument
+                    || !a.same_sampler_mapping(b)
             })
         {
             return Self::Plan;
