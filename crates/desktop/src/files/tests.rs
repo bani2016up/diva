@@ -86,3 +86,6 @@ mod autosave;
 mod dependencies;
 mod export;
 mod lifecycle;
+
+mod quantize;
+mod recovery;

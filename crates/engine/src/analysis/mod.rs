@@ -161,7 +161,7 @@ impl Levels {
     pub fn new(project: &Project, rate: u32) -> Self {
         let mut published = Published::default();
         for node in &project.nodes {
-            if node.kind == NodeKind::Instrument {
+            if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
             }
             if matches!(
@@ -175,7 +175,7 @@ impl Levels {
         for connection in &project.connections {
             if project
                 .node(connection.from)
-                .and_then(|n| n.kind.output(connection.port))
+                .and_then(|n| n.output(connection.port))
                 == Some(Signal::Audio)
             {
                 published.signals.insert(connection.id, Readout::default());

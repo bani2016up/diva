@@ -1,6 +1,8 @@
 //! Control and render sides communicate exclusively by ownership transfer and
 //! numeric snapshots. The device adapter handles output formats and route events.
 mod callback;
+mod capture;
+pub use capture::{CaptureClock, CaptureStamp};
 mod control;
 mod edits;
 mod sources;
@@ -46,6 +48,8 @@ pub struct DeviceInfo {
 
 #[derive(Clone, Debug, Default)]
 pub struct AudioStatus {
+    /// Read the last completed render block without waiting for the UI poll.
+    pub capture_clock: Option<CaptureClock>,
     pub playing: bool,
     /// Song time in zero-based bars, read from the render thread.
     pub position: f64,
@@ -56,10 +60,31 @@ pub struct AudioStatus {
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
+    /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,
     pub xruns: u64,
+}
+
+/// Exercise the live callback and its published meters without an audio device.
+#[cfg(feature = "vst3-test")]
+impl AudioStatus {
+    #[doc(hidden)]
+    pub fn render_fixture(
+        project: &diva_domain::Project,
+        instruments: &diva_vst3::Instruments,
+        rate: u32,
+        samples: &mut [[f32; 2]],
+    ) -> Result<Self, crate::EngineError> {
+        let (mut control, mut callback) = Controller::channel(rate)?;
+        control.update_with_instruments(project, &crate::PatchPaths::new(), instruments)?;
+        control.action(Action::Play);
+        callback.render(samples);
+        let mut status = Self::default();
+        control.poll(&mut status);
+        Ok(status)
+    }
 }
 
 #[derive(Copy, Clone)]
@@ -92,8 +117,9 @@ const FLUSH: u8 = 1;
 const STOP: u8 = 2;
 const CLEAR: u8 = 4;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Progress {
+    capture: capture::Publication,
     position: AtomicU64,
     meter_resets: AtomicU64,
     playing: AtomicBool,
@@ -111,6 +137,7 @@ impl Progress {
                 Some(Fault::Overflow) => 1,
                 Some(Fault::NonFinite) => 2,
                 Some(Fault::Topology) => 3,
+                Some(Fault::Vst) => 4,
             },
             Relaxed,
         );
@@ -121,6 +148,7 @@ impl Progress {
             1 => Some(Fault::Overflow),
             2 => Some(Fault::NonFinite),
             3 => Some(Fault::Topology),
+            4 => Some(Fault::Vst),
             _ => None,
         }
     }

@@ -3,6 +3,8 @@ use super::*;
 use diva_domain::{Connection, Node, Note, Pattern, Placement, Port, Project};
 use diva_library::Library;
 
+mod editing;
+
 fn with_virtual_output(mut s: Workspace) -> Window {
     let output = list_devices()
         .unwrap()

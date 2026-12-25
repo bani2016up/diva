@@ -1,0 +1,12 @@
+Soft Piano
+Recordings from Osiris Piano, Versilian Studios and Karoryfer Samples.
+https://github.com/sfzinstruments/Osiris_Piano/tree/18c6afccb60cff458edbf7c394571783e074e1e9/UC/A
+https://github.com/sfzinstruments/Osiris_Piano/blob/18c6afccb60cff458edbf7c394571783e074e1e9/LICENSE
+CC0 1.0 Universal. See ../CC0.txt.
+
+Diva uses selected microphone A recordings of the soft-pedal piano.
+The first 20 ms of lead-in are removed. The first 72 frames fade in.
+Both channels of the louder layer on roots 28 and 81 have inverted polarity
+to reduce cancellation during velocity transitions. Long tails fade before the end.
+The native 48 kHz stereo rate is preserved. The key map, level trim,
+treble tuning and velocity transitions are new. No external preset is needed.

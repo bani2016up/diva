@@ -424,3 +424,118 @@ fn recording_references_refresh_after_history_and_locate_rechecks_every_consumer
     drain(&mut rt);
     assert_eq!(rt.state.files.dependencies.issues[0].nodes, [first]);
 }
+
+fn missing_vst_instrument() -> (Runtime<Workspace>, Id) {
+    use diva_domain::{VstBus, VstInstrument};
+    let (mut rt, id) = draft();
+    rt.update(|s, _| {
+        assert!(s.apply(Command::BindVstInstrument(
+            id,
+            VstInstrument {
+                outputs: vec![VstBus {
+                    id: Id::new(),
+                    index: 0,
+                    name: "Stereo".into(),
+                    channels: 2,
+                    arrangement: 3,
+                }],
+            },
+            Box::new(Requirement {
+                kind: "VST3".into(),
+                name: "Missing".into(),
+                vendor: "Example".into(),
+                version: "3".into(),
+                product_id: "11223344556677889900112233445566".into(),
+                nodes: vec![id],
+                state: Some("saved".into()),
+            }),
+        )));
+    });
+    drain(&mut rt);
+    (rt, id)
+}
+
+#[test]
+fn open_and_crash_recovery_check_the_active_vst3_scan_before_installing_a_document() {
+    use std::sync::Arc;
+    let (rt, _) = missing_vst_instrument();
+    let mut project = rt.state.project().clone();
+    let req = &project.requirements[0];
+    // A different version gives a specific resolution result without loading
+    // native code in the Rust test runner's worker thread.
+    let scan = Arc::new(diva_vst3::Scan {
+        classes: vec![diva_vst3::Installed {
+            module: "/missing/Example.vst3".into(),
+            class: diva_vst3::Class {
+                id: req.product_id.clone(),
+                name: req.name.clone(),
+                vendor: req.vendor.clone(),
+                version: "4".into(),
+                subcategories: vec!["Instrument".into()],
+                sample32: true,
+                buses: vec![],
+            },
+        }],
+        failures: vec![],
+    });
+    for interrupted in [false, true] {
+        let dir = tempdir().unwrap();
+        let state = dir.path().join("Recovery");
+        let mut files = ProjectFiles::scratch();
+        files.save_as(&project, dir.path(), "Take").unwrap();
+        if interrupted {
+            let session = diva_storage::Recovery::start(&state, &files, project.id).unwrap();
+            project.name = "Recovered kit".into();
+            files.autosave(&project, 100, || false).unwrap();
+            drop(session);
+        }
+        let mut rt = run_workspace();
+        rt.update(|s, tx| {
+            s.files.project.set_vst_scan(scan.clone());
+            s.files.recovery.directory = Some(state);
+            s.change(Change::Open(files.root().unwrap().to_owned()), tx);
+        });
+        drain(&mut rt);
+        assert_eq!(rt.state.project().name, project.name);
+        assert_eq!(rt.state.session.is_dirty(), interrupted);
+        let reason = &rt.state.files.dependencies.issues[0].reason;
+        assert!(
+            reason.contains("version 3 required, 4 installed"),
+            "interrupted={interrupted}, {reason}"
+        );
+        assert!(Arc::ptr_eq(&scan, rt.state.files.project.vst_scan()));
+    }
+}
+
+#[test]
+fn missing_vst_instruments_offer_an_explicit_scan_and_disabled_ones_do_not_block() {
+    let (mut rt, id) = missing_vst_instrument();
+    assert!(!rt.state.files.ready());
+    assert!(rt.find("file-scan-vst3").is_some());
+    assert_eq!(rt.state.files.dependencies.issues[0].nodes, [id]);
+    click(&mut rt, "file-close");
+    click(&mut rt, &format!("vst-toggle-{id}"));
+    drain(&mut rt);
+    assert!(rt.state.files.ready());
+    assert!(rt.state.files.dependencies.instruments.is_empty());
+    assert!(rt.state.project().node(id).unwrap().disabled);
+    let disabled = rt.state.session.snapshot();
+    click(&mut rt, &format!("vst-toggle-{id}"));
+    drain(&mut rt);
+    assert_eq!(rt.state.session.snapshot(), disabled);
+    assert!(rt.state.files.ready());
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.contains("not installed"))
+    );
+    click(&mut rt, "undo");
+    drain(&mut rt);
+    assert!(!rt.state.files.ready());
+    assert!(rt.find("file-scan-vst3").is_some());
+    assert_eq!(
+        rt.state.project().requirements[0].state.as_deref(),
+        Some("saved")
+    );
+}

@@ -7,6 +7,8 @@ use vst3::Steinberg::Vst::{BusDirections_, MediaTypes_};
 mod activation;
 mod events;
 mod host;
+mod instrument;
+pub use instrument::Instruments;
 mod render;
 pub use render::{Fault, Instance, Mode, Note, Setup, Tail, Transport};
 mod bundle;
@@ -64,7 +66,7 @@ pub struct Class {
 }
 
 /// A local path is never part of a portable requirement.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Installed {
     #[serde(with = "native_path")]
     pub module: PathBuf,

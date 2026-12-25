@@ -1,0 +1,142 @@
+//! One prepared VST3 Instrument receives all block-relative MIDI events at once.
+//! Every downstream route reads its own bus from that same processing call.
+
+use super::{Fault, Frame, Window, mix_source, score::Operation};
+use crate::{BLOCK, EngineError, Layout, schedule::EVENT_BUDGET};
+use diva_domain::{Node, Requirement};
+use diva_vst3::{Installed, Instance, Mode, Note, Role, Setup, Transport};
+
+pub(super) struct Output {
+    layout: Layout,
+    pub pre: [Frame; BLOCK],
+    pub post: [Frame; BLOCK],
+}
+
+pub(super) struct Hosted {
+    instance: Instance,
+    notes: Vec<Note>,
+    // Only for releasing gates on reset. A plugin owns its voice allocation.
+    sent: u128,
+    fault: Option<Fault>,
+    pub outputs: Vec<Output>,
+}
+
+impl Hosted {
+    pub fn prepare(
+        installed: &Installed,
+        node: &Node,
+        requirement: &Requirement,
+        mode: Mode,
+        rate: u32,
+    ) -> Result<Self, EngineError> {
+        let setup = Setup {
+            role: Role::Instrument,
+            mode,
+            sample_rate: rate,
+            max_frames: BLOCK,
+        };
+        // Plan construction runs on the control or export worker. Neither
+        // worker holds a lock needed by the UI or the audio callback.
+        let restored = dispatch2::run_on_main(|_| installed.restore(node.id, setup, requirement));
+        let instance = restored.map_err(|reason| EngineError::VstInstrument {
+            id: node.id,
+            name: node.name.clone(),
+            reason,
+        })?;
+        let outputs = node
+            .vst_instrument
+            .as_ref()
+            .unwrap()
+            .outputs
+            .iter()
+            .map(|bus| Output {
+                layout: if bus.channels == 1 {
+                    Layout::Mono
+                } else {
+                    Layout::Stereo
+                },
+                pre: [[0.; 2]; BLOCK],
+                post: [[0.; 2]; BLOCK],
+            })
+            .collect();
+        Ok(Self {
+            instance,
+            outputs,
+            notes: Vec::with_capacity(EVENT_BUDGET),
+            sent: 0,
+            fault: None,
+        })
+    }
+
+    pub fn latency(&self) -> usize {
+        self.instance.latency() as usize
+    }
+
+    pub fn note(&mut self, offset: usize, pitch: u8, velocity: u8) {
+        if self.notes.len() == EVENT_BUDGET {
+            self.fault = Some(Fault::Overflow);
+        } else {
+            self.notes.push(Note {
+                offset,
+                pitch,
+                velocity,
+            });
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.notes.clear();
+        self.fault = self.instance.reset().err().map(|_| Fault::Vst);
+        // Some processors ignore setProcessing(false). Release every
+        // possibly active gate before the first post-seek attack.
+        let mut held = self.sent;
+        while held != 0 {
+            self.note(0, held.trailing_zeros() as u8, 0);
+            held &= held - 1;
+        }
+    }
+
+    pub fn process(
+        &mut self,
+        op: &Operation,
+        window: Window,
+        len: usize,
+        transport: Transport,
+    ) -> Result<(), Fault> {
+        if let Some(fault) = self.fault {
+            return Err(fault);
+        }
+        if let Err(error) = self.instance.process(transport, len, None, &self.notes) {
+            // The processor may have accepted any prefix of this block.
+            // Keep previous gates and every attempted attack. A queued
+            // release provides no proof that the processor received it.
+            for note in &self.notes {
+                if note.velocity != 0 {
+                    self.sent |= 1u128 << note.pitch;
+                }
+            }
+            return Err(match error {
+                diva_vst3::Fault::NonFinite => Fault::NonFinite,
+                _ => Fault::Vst,
+            });
+        }
+        for note in self.notes.drain(..) {
+            let bit = 1u128 << note.pitch;
+            if note.velocity == 0 {
+                self.sent &= !bit;
+            } else {
+                self.sent |= bit;
+            }
+        }
+        for (index, output) in self.outputs.iter_mut().enumerate() {
+            let raw = self.instance.output(index).ok_or(Fault::Topology)?;
+            let post = &mut output.post[..len];
+            post.copy_from_slice(raw);
+            mix_source(op, output.layout, window, post, &mut output.pre);
+            if post.iter().flatten().any(|sample| !sample.is_finite()) {
+                return Err(Fault::NonFinite);
+            }
+        }
+        Ok(())
+    }
+}

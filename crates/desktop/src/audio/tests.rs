@@ -492,3 +492,67 @@ fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the
     crate::tests::key(&mut rt, rune::Key::Escape, rune::Mods::NONE);
     assert!(rt.find("master-meter").is_none());
 }
+
+#[test]
+fn quantize_publishes_the_audible_preview_and_restores_the_original_on_cancel() {
+    let n = diva_domain::Note::new(60, Time::new(1, 10), Time::new(1, 4), 112);
+    let (mut rt, id, _) = crate::tests::piano::keyboard(vec![n], 1);
+    let before = rt.state.session.snapshot();
+    rt.state.audio = Some(Bridge::default());
+    click(&mut rt, "play");
+    pending(&rt.state);
+    click(&mut rt, &format!("note-menu-{id}"));
+    click(&mut rt, "note-action-all");
+    click(&mut rt, &format!("note-menu-{id}"));
+    click(&mut rt, "note-action-quantize");
+    let expected = rt.state.project().clone();
+    assert_ne!(&expected, before.as_ref());
+    assert!(
+        matches!(pending(&rt.state).as_slice(), [Request::Update(project, _)] if **project == expected)
+    );
+    for (key, snapshot) in [
+        ("note-preview-original", before.as_ref()),
+        ("note-preview-result", &expected),
+        ("note-preview-cancel", before.as_ref()),
+    ] {
+        click(&mut rt, key);
+        assert!(
+            matches!(pending(&rt.state).as_slice(), [Request::Update(project, _)] if project.as_ref() == snapshot)
+        );
+        assert_eq!(rt.state.session.snapshot(), before);
+        assert!(rt.state.status.playing);
+    }
+}
+
+#[test]
+fn revision_transfers_local_plugin_resolution_outside_project_data() {
+    let mut s = attached();
+    let id = diva_domain::Id::new();
+    let installed = diva_vst3::Installed {
+        module: "/Library/Audio/Plug-Ins/VST3/Private.vst3".into(),
+        class: diva_vst3::Class {
+            id: "44495641565354335445535400000001".into(),
+            name: "Pulse".into(),
+            vendor: "Diva".into(),
+            version: "1".into(),
+            sample32: true,
+            subcategories: vec![],
+            buses: vec![],
+        },
+    };
+    s.files
+        .dependencies
+        .instruments
+        .insert(id, installed.clone());
+    s.refresh_audio();
+    let pending = pending(&s);
+    let [Request::Update(project, resources)] = pending.as_slice() else {
+        panic!("expected one revision");
+    };
+    assert_eq!(resources.instruments[&id], installed);
+    assert!(
+        !serde_json::to_string(project.as_ref())
+            .unwrap()
+            .contains("Private.vst3")
+    );
+}

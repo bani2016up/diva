@@ -23,6 +23,7 @@ pub(super) struct Processor<const COMBINED: bool> {
 
 struct Memory {
     voices: [f32; 128],
+    failed_once: bool,
     delay: [[f32; 2]; 7],
     cursor: usize,
 }
@@ -31,6 +32,7 @@ impl Memory {
     fn new() -> Self {
         Self {
             voices: [0.; 128],
+            failed_once: false,
             delay: [[0.; 2]; 7],
             cursor: 0,
         }
@@ -51,6 +53,10 @@ impl<const COMBINED: bool> Processor<COMBINED> {
             running: Cell::new(false),
             memory: RefCell::new(Memory::new()),
         }
+    }
+
+    fn mono(&self, dir: i32, index: i32) -> bool {
+        cfg!(feature = "instrument-timing") && self.kind == DRUMS && dir == OUT && index == 2
     }
 
     fn count(&self, media: i32, dir: i32) -> i32 {
@@ -145,6 +151,7 @@ impl<const COMBINED: bool> IComponentTrait for Processor<COMBINED> {
         out.channelCount = match (media, self.kind) {
             (EVENT, _) => 16,
             (AUDIO, SURROUND) => 6,
+            (AUDIO, _) if self.mono(dir, index) => 1,
             _ => 2,
         };
         let name = match (media, dir, self.kind, index) {
@@ -201,7 +208,14 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         if ins != self.count(AUDIO, IN)
             || outs != self.count(AUDIO, OUT)
             || (0..ins).any(|n| unsafe { *inputs.add(n as usize) != SpeakerArr::kStereo })
-            || (0..outs).any(|n| unsafe { *outputs.add(n as usize) != SpeakerArr::kStereo })
+            || (0..outs).any(|n| unsafe {
+                *outputs.add(n as usize)
+                    != if self.mono(OUT, n) {
+                        SpeakerArr::kMono
+                    } else {
+                        SpeakerArr::kStereo
+                    }
+            })
             || self.kind == SURROUND
         {
             return kResultFalse;
@@ -215,6 +229,8 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         unsafe {
             *out = if self.kind == SURROUND {
                 SpeakerArr::k51
+            } else if self.mono(dir, index) {
+                SpeakerArr::kMono
             } else {
                 SpeakerArr::kStereo
             }
@@ -229,7 +245,18 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         }
     }
     unsafe fn getLatencySamples(&self) -> u32 {
-        if self.kind == ECHO { 3 } else { 0 }
+        match self.kind {
+            ECHO => 3,
+            PULSE if cfg!(feature = "instrument-timing") => 3,
+            DRUMS
+                if cfg!(feature = "instrument-timing")
+                    && self.setup.get().is_some_and(|s| s.sampleRate == 192000.) =>
+            {
+                1 << 20
+            }
+            HYBRID if cfg!(feature = "instrument-timing") => u32::MAX,
+            _ => 0,
+        }
     }
     unsafe fn getTailSamples(&self) -> u32 {
         match self.kind {
@@ -263,7 +290,7 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
             return kResultFalse;
         }
         self.running.set(state != 0);
-        if state == 0 {
+        if state == 0 && !(cfg!(feature = "instrument-failure") && self.kind == DRUMS) {
             *self.memory.borrow_mut() = Memory::new();
         }
         if self.kind == DRUMS {
@@ -273,6 +300,7 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         }
     }
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
+        PROCESSES.fetch_add(1, Ordering::Relaxed);
         let data = unsafe { &*data };
         let Some(setup) = self.setup.get() else {
             return kResultFalse;
@@ -302,6 +330,7 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         let mut next = 0;
         let mut memory = self.memory.borrow_mut();
         let gain = f32::from(self.gain.get()) / 100.;
+        let mut corrupt = false;
         for i in 0..data.numSamples as usize {
             while next < count {
                 let mut event = unsafe { std::mem::zeroed() };
@@ -314,6 +343,18 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                 if event.r#type == Event_::EventTypes_::kNoteOnEvent as u16 {
                     let note = unsafe { event.__field0.noteOn };
                     memory.voices[note.pitch as usize] = note.velocity;
+                    // Consume an attack, fail once and keep the voice through
+                    // setProcessing(false) until the host sends Note Off.
+                    if cfg!(feature = "instrument-failure")
+                        && self.kind == DRUMS
+                        && !memory.failed_once
+                    {
+                        memory.failed_once = true;
+                        if note.pitch == 63 {
+                            return kResultFalse;
+                        }
+                        corrupt = true;
+                    }
                 } else {
                     memory.voices[unsafe { event.__field0.noteOff.pitch } as usize] = 0.;
                 }
@@ -323,6 +364,10 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
             for (note, &voice) in memory.voices.iter().enumerate() {
                 mixed[note % data.numOutputs as usize] += voice * gain;
             }
+            if corrupt {
+                mixed[0] = f32::NAN;
+                corrupt = false;
+            }
             let cursor = memory.cursor;
             for channel in 0..2 {
                 let input = if data.numInputs == 0 {
@@ -331,7 +376,15 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                     unsafe { *(*(*data.inputs).__field0.channelBuffers32.add(channel)).add(i) }
                 };
                 for (n, voice) in mixed.iter().enumerate().take(data.numOutputs as usize) {
+                    if self.mono(OUT, n as i32) && channel != 0 {
+                        continue;
+                    }
                     let value = match self.kind {
+                        PULSE if cfg!(feature = "instrument-timing") => {
+                            let delayed = memory.delay[(cursor + 4) % 7][channel];
+                            memory.delay[cursor][channel] = *voice;
+                            delayed
+                        }
                         ECHO => {
                             let wet = memory.delay[(cursor + 4) % 7][channel]
                                 + memory.delay[cursor][channel] * 0.5;

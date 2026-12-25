@@ -57,6 +57,10 @@ catalog! {
         "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
         [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
             SaturatorBand, SaturatorCrossover, SaturatorLowDrive, SaturatorQuality];
+    Bitcrusher, "bitcrusher", "Bitcrusher", "Distortion", "quantize digital sampler downsample alias lo-fi",
+        "Reduces bit depth and holds samples at a lower rate.", Some(Slot::Saved(5)), false,
+        [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
+            CrusherDrive, CrusherTrim, CrusherJitter];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",

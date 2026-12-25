@@ -66,6 +66,7 @@ Pinned items and recent choices stay on this Mac across projects. They leave the
 Choosing a [bundled sound](playing-sounds.md) creates an Instrument with its collected patch in one edit.
 Choose **Empty Instrument** to select a sound later or import an SFZ file.
 Click the sound on an existing Instrument to change its patch while keeping the node and its connections.
+Use **Scan VST3** for [installed Instruments](vst3-instruments.md). Each numbered bus has its own output socket.
 
 In the Select tool, drag a node by the title, an edge or a corner.
 A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.
@@ -136,7 +137,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
-| Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
+| Splitter | [MIDI note groups and Remainder](midi-splitter.md), or an audio effect selector, bypass, controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum, [Master meters](#master-meters) and incoming connections |
 
@@ -173,6 +174,13 @@ Press **⌘,** and choose **Autosave…**. Select the interval and the number of
 **Audio Settings** returns to the device controls without applying the autosave draft.
 If preferences could not be read, **Apply** stays disabled. Choose and apply an output in **Audio Settings** before editing autosave preferences.
 See [project snapshots](project.md#autosaves) for storage and reopening.
+
+### After an unexpected exit
+
+On launch, check the recovery notice for the song name, UTC save time and any fallback.
+**Save As** keeps the original song intact. **Save** commits the restored edits to the project folder.
+**Discard** prevents automatic reopening. To reconnect a renamed project, choose its folder with **⌘O**.
+See [recovery rules](project.md#recovering-an-interrupted-session) for examples, damaged saves and multiple sessions.
 
 ## Timeline
 
@@ -254,6 +262,8 @@ Highlight sounding pitches and their note bars for the full gate. Keep simultane
 
 The roll shows one bar and octave at a time. Page through a pattern and choose any octave from C−1 through C9. Disable rows above G9. Absolute MIDI pitch never depends on the view.
 
+Start in **Draw** for the gestures below. Press **B** or click the pointer in the Oscillator header to [select and edit chords or phrases](phrase-editing.md).
+
 | Gesture | Result |
 | --- | --- |
 | Choose note grid | Snap to 1/8, 1/16 (default) or 1/32 notes. A 1/16 grid has 16 cells in 4/4, 12 in 3/4 and 14 in 7/8. Changing grids preserves existing notes. |
@@ -303,8 +313,8 @@ Confirming **Offset** or **Window** without changing the displayed text preserve
 A new **Offset** must start before the recording ends, both as entered and when rounded to whole nanoseconds.
 A left trim can still move a placement into its silent tail.
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
-Each verified recording shows its portion of the waveform. The empty remainder of a short file stays silent.
-A placement starting at or beyond the file end has a blank timeline waveform.
+Each verified recording shows its portion of the waveform. With Loop off, the empty remainder of a short file stays silent.
+Without Loop, a placement starting at or beyond the file end has a blank timeline waveform.
 If a recording is missing or damaged, select its placement to see the stored **Offset** and edit **Window** in bars.
 You can import another recording into the same Audio Player. The original issue stays in **Dependencies** until repaired.
 Direct offset entry requires the verified file duration. Use **Project → Dependencies → Locate** or restore the original copy and choose **Recheck**.
@@ -314,6 +324,16 @@ If export finds a missing file, Diva checks the current project again. Close **D
 Other verified recordings keep their waveforms, placement controls and click placement.
 Playback, audition and export wait until all resources are available. Retry the export after repair.
 Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
+
+### Loop a recording
+
+Select a placement or choose a loaded recording in its Audio Player. Turn on **Loop** to fill each window using that recording on this node.
+Loop starts off. **In** includes the first native frame and **Out** excludes the last boundary. The initial range spans the file.
+The highlighted area shows the region. Drag inside it to set the placement's starting phase. The timeline shows the repeats and their boundaries.
+
+Use **Exact** to preserve attacks. Click it for **Smooth**, a short fade to silence on each side of the join.
+Shorten the placement to stop a repetition early. A left trim keeps the phase of the remaining sound.
+Other recordings on this row and other Audio Players have independent settings. The transport loop can span all of them.
 
 ### Place a pattern
 
@@ -342,7 +362,7 @@ Trim the second placement from the left. Only this placement starts later. Press
 1. Click **Glass Keys** in the Volume row. Seek from bar 9 to bar 13. The Instrument slider and the timeline slider follow the same rise.
 2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A curve icon identifies a linked control. Choosing it again reveals its existing row.
 3. Click the curve area to add a point. Drag it horizontally for time and vertically for value. Right-click a point to remove it. **Esc** cancels a drag.
-4. Move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
+4. With recording off, move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
@@ -368,6 +388,43 @@ At the start of the song, clicking the first grid line sets the initial value di
 Only continuous parameters support pairs. Diva rejects a third point at the same time.
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+
+### Record a control gesture
+
+1. Click the curve with the recording dot beside **+ Parameter**. A red dot means the editor is armed.
+2. Start playback. Drag a node dial or a fader in the corresponding automation row. Both address the same parameter.
+3. Listen to the temporary value while dragging. Release to keep the gesture as editable points. The existing curve resumes at release.
+4. Disarm with the same button. Use **⌘Z** to undo one gesture, including creation of a new row.
+
+A successful take shows its row and re-enables that parameter. Other manual overrides stay in place.
+A dial holds its current value on press. A single press and release without moving it creates no take.
+If an override switched between Sync and Free, re-enable the original mode before recording into that row.
+An armed editor only records drags during playback. Stopped edits and edits while disarmed retain the normal manual behavior.
+
+**Esc**, a transport interruption or a project edit cancels the unfinished take. On a loop, the most recent pass wins for each touched frame.
+Hold a value through the loop boundary to hear a continuous change. Release before pausing to keep the take.
+For the exact timing rules, see [touch recording](signal-model.md#touch-recording).
+
+### Reuse an automation range
+
+Shift-drag across a lane to select a time range. Start on a point for its precise time.
+The highlighted range starts at the left line and ends just before the right line.
+
+| Action | Result |
+| --- | --- |
+| **⌘C** | Copy the selected automation into the editor clipboard. |
+| **Shift-click** | Set the paste cursor. Use Left and Right for one grid step. |
+| **⌘V** | Show the proposed curve over a dimmed original. Check the joins before replacing existing points. |
+| **Return** or **Escape** | Confirm or cancel the paste. Sound and project files stay unchanged during preview. |
+| **⌘D** | Duplicate the range directly after its end. The duplicate becomes the selection. |
+| Drag the highlighted background or press Left or Right | Move the range by grid steps. Escape cancels a drag. |
+| **Delete** | Clear the range. Leave the automation row in place. |
+| **⌘Z** | Undo the last completed edit in one step. |
+
+Use the same target and timing mode. Start inside the song or at its end.
+A paste, move or duplicate extending past the last bar grows the song. Undo restores the previous length.
+A copied bend keeps its shape. A vertical drop inside the selection keeps both endpoints.
+See [boundary behavior](signal-model.md#automation-passages) for adjoining and overlapping ranges.
 
 ### Sync and Free
 
