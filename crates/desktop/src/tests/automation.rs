@@ -1302,10 +1302,20 @@ fn automation_write_uses_the_rendered_dial_value_when_the_display_has_stalled() 
     });
     rt.frame(0.);
     let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    assert_eq!(rt.state.value(target), 0.);
     rt.pointer_down(x + w / 2., y + h / 2.);
-    touch_clock(&mut rt, 49200);
+    rt.frame(0.);
+    rt.update(|s, _| {
+        s.set_capture_stamp(diva_engine::CaptureStamp {
+            frame: 49200,
+            elapsed: 49200,
+            rate: 48000,
+            run: 1,
+        })
+    });
     rt.pointer_move(x + w / 2., y + h / 2. - 20.);
     rt.frame(0.);
+    assert!(rt.state.value(target) > 60.);
     touch_clock(&mut rt, 50400);
     rt.pointer_up(x + w / 2., y + h / 2. - 20.);
     rt.frame(0.);

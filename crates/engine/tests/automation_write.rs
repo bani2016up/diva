@@ -270,3 +270,30 @@ fn automation_write_one_block_touch_changes_only_the_selected_eq_band_for_one_fr
         );
     }
 }
+
+#[test]
+fn automation_write_preserves_exact_frame_fractions_when_a_block_ends_on_a_jump() {
+    // At 120 bpm, these are frames 128 and 384. The first is a repeating
+    // decimal in bars. Keep the existing exterior handle on that exact beat.
+    let (mut p, t) = base();
+    let start = Time::new(1, 750);
+    let incoming = Point::new(start, -2.);
+    p.curves[0]
+        .points
+        .splice(1..1, [incoming.clone(), Point::new(start, -6.)]);
+    let mut take = AutomationTake::begin(&p, t, at(128), -4.).unwrap();
+    take.push(at(256), -8.).unwrap();
+    take.push(at(384), -12.).unwrap();
+    let mut session = Session::new(p).unwrap();
+    session.execute(take.finish(at(512)).unwrap()).unwrap();
+    let lane = session.project().curve(t).unwrap();
+    assert_eq!(lane.points[1], incoming);
+    assert_eq!(lane.value(start), -4.);
+    assert_eq!(lane.value(Time::new(1, 375)), -8.);
+    assert!(
+        !lane
+            .points
+            .iter()
+            .any(|pt| start < pt.time && pt.time < Time::new(1, 250))
+    );
+}

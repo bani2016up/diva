@@ -807,4 +807,12 @@ fn automation_write_clock_tracks_unpolled_audio_callbacks_and_discontinuities() 
     ui.action(Action::Pause);
     no_heap(|| audio.render(&mut out[..10]));
     assert!(clock.read().is_none());
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut out[..10]));
+    assert!(clock.read().is_some());
+    drop(audio);
+    assert!(
+        clock.read().is_none(),
+        "retired output stops publishing immediately"
+    );
 }
