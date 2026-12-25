@@ -163,3 +163,97 @@ fn bass_attacks_start_quickly_and_release_cleanly_at_both_ends_of_each_mapping()
         }
     }
 }
+
+#[test]
+fn bass_library_reopens_and_exports_from_the_moved_project() {
+    use diva_domain::*;
+    use diva_storage::{ExportConsent, ExportOptions, ProjectFiles, WaveFormat};
+    use std::fs;
+
+    let library = Library::bundled().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for (id, low, high) in BASSES {
+        let sound = library.sound(id).unwrap_or_else(|| panic!("missing {id}"));
+        let mut files = ProjectFiles::scratch();
+        let mut song = Project::new(&sound.name);
+        song.bpm = 120.;
+        let source = Node::new(NodeKind::Oscillator, "Bass phrase", 0., 0.);
+        let instrument = Node::new(NodeKind::Instrument, &sound.name, 200., 30.);
+        let target = instrument.id;
+        let mut pattern = Pattern::new("Bass", Time::ONE);
+        for (i, (pitch, velocity)) in [(low, 88), (low, 88), (28, 118), (high, 40)]
+            .into_iter()
+            .enumerate()
+        {
+            pattern.notes.push(Note::new(
+                pitch,
+                Time::new(i as i64, 16),
+                Time::new(1, 16),
+                velocity,
+            ));
+        }
+        song.placements
+            .push(Placement::new(source.id, &pattern, Time::ZERO));
+        song.patterns.push(pattern);
+        song.connections
+            .push(Connection::new(&source, Port::Out, &instrument, 0));
+        song.connections
+            .push(Connection::new(&instrument, Port::Out, song.master(), 0));
+        song.nodes.extend([source, instrument]);
+        let mut session = Session::new(song).unwrap();
+
+        // Import a disposable copy so the test can remove the source after saving.
+        let source_root = dir.path().join("Source");
+        let patch_dir = sound.sfz.parent().unwrap();
+        fs::create_dir_all(source_root.join("samples")).unwrap();
+        for entry in fs::read_dir(patch_dir.join("samples")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                source_root.join("samples").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let source_patch = source_root.join("patch.sfz");
+        fs::copy(&sound.sfz, &source_patch).unwrap();
+        let (patch, assets) = files
+            .collect(&source_patch, &sound.name, &sound.version)
+            .unwrap();
+        session
+            .execute(Command::SetPatch(target, patch, assets))
+            .unwrap();
+        let opts = ExportOptions {
+            start: Time::ZERO,
+            end: Time::new(1, 2),
+            rate: 48_000,
+            format: WaveFormat::Float32,
+            tail_seconds: 0.,
+            normalize: false,
+        };
+        let render = |files: &ProjectFiles, song: &Project, suffix| {
+            let path = dir.path().join(format!("{id}-{suffix}.wav"));
+            let report = files
+                .export(song, &path, &opts, ExportConsent::default(), |_| true)
+                .unwrap();
+            assert_eq!(report.frames, 48_000);
+            assert!(report.peak > 0.001 && report.peak < 1.);
+            fs::read(path).unwrap()
+        };
+        let expected = render(&files, session.project(), "before");
+        files.save_as(session.project(), dir.path(), id).unwrap();
+        let moved = dir.path().join(format!("{id}-moved"));
+        fs::rename(files.root().unwrap(), &moved).unwrap();
+        drop(files);
+        fs::remove_dir_all(&source_root).unwrap();
+
+        let (fresh, reopened) = ProjectFiles::open(&moved).unwrap();
+        let checked = fresh.check(&reopened);
+        assert!(checked.is_ready());
+        assert!(checked.paths[&target].starts_with(moved.canonicalize().unwrap()));
+        assert!(reopened.assets.iter().all(|asset| {
+            asset.path.starts_with("Assets/") && moved.join(&asset.path).is_file()
+        }));
+        let actual = render(&fresh, &reopened, "after");
+        assert!(actual == expected, "{id} WAV changed after relocation");
+    }
+}
