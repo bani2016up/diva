@@ -152,7 +152,9 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     let mut p = Project::new("MIDI");
     let source = Node::new(NodeKind::Oscillator, "Phrases", 0., 20.);
     let merge = Node::new(NodeKind::MidiCombiner, "Merge", 598., 110.);
-    let arp = Node::new(NodeKind::Arpeggiator, "Sequence", 964., 110.);
+    let mut arp = Node::new(NodeKind::Arpeggiator, "Sequence", 964., 110.);
+    arp.controls = [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+    arp.sync.clear();
     let mut pattern = Pattern::new("Triad", Time::ONE);
     for pitch in [60, 64, 67] {
         pattern
@@ -470,4 +472,41 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
         rt.frame(0.);
         assert_eq!(checked(&rt), ["division-1-4"]);
     }
+}
+
+#[test]
+fn arpeggiator_pattern_and_timing_controls_edit_the_real_project() {
+    let (mut rt, id) = processor(NodeKind::Arpeggiator);
+    let initial = rt.state.project().clone();
+    for key in ["midi-input", "midi-output", "arp-pattern", "arp-restart"] {
+        assert!(rt.find(&format!("{key}-{id}")).is_some(), "{key}");
+    }
+    let style = Target::Node(id, Param::ArpStyle);
+    click(&mut rt, &format!("arp-next-{id}"));
+    assert_eq!(rt.state.value(style), 1.);
+    click(&mut rt, &format!("arp-previous-{id}"));
+    assert_eq!(rt.state.project(), &initial);
+    click(&mut rt, &control(id, Param::ArpStyle));
+    click(&mut rt, "arp-choice-ArpStyle-6");
+    assert_eq!(rt.state.value(style), 6.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &initial);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.value(style), 6.);
+    click(&mut rt, &format!("node-timing-{id}-ArpRate"));
+    click(&mut rt, "division-3-16");
+    let rate = Target::Node(id, Param::ArpRate);
+    assert_eq!(
+        rt.state.project().base_division(rate).unwrap().parts(),
+        (3, 16)
+    );
+    click(&mut rt, &control(id, Param::ArpHold));
+    assert_eq!(rt.state.value(Target::Node(id, Param::ArpHold)), 1.);
+    secondary(&mut rt, &control(id, Param::ArpGate));
+    assert!(
+        rt.state
+            .project()
+            .curve(Target::Node(id, Param::ArpGate))
+            .is_some()
+    );
 }
