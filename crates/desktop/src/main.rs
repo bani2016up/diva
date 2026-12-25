@@ -187,6 +187,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(palette) = s.palette_view(layout) {
         surface = surface.child(palette);
     }
+    if let Some(preview) = s.note_preview_view(layout) {
+        surface = surface.child(preview);
+    }
     if let Some(prompt) = s.prompt_view(layout) {
         surface = surface.child(prompt);
     }
@@ -221,6 +224,9 @@ fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.note_preview_open() {
+        return s.note_preview_key(event, tx);
+    }
     if s.browser.is_some() {
         return s.library_key(event, tx);
     }
