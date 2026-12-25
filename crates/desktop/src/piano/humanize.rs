@@ -16,9 +16,6 @@ pub(super) struct Humanize {
 
 // Stable during comparison and slider edits. The audio thread never draws random numbers.
 fn variation(key: impl Hash, limit: u64) -> i64 {
-    if limit == 0 {
-        return 0;
-    }
     let mut draw = DefaultHasher::new();
     key.hash(&mut draw);
     let bits = draw.finish();
@@ -76,7 +73,6 @@ impl Humanize {
             space.early = space.early.min(early);
             space.late = space.late.min(late);
         }
-        let max_velocity = (u64::from(self.velocity) * 32).div_ceil(100);
         source
             .iter()
             .map(|note| {
@@ -93,7 +89,10 @@ impl Humanize {
                 result.start = note.start.checked_add(shift)?;
                 // The session checks end times too. Never pass an overflowing gate to it.
                 result.start.checked_add(note.duration)?;
-                let strength = variation((self.variation, note.id), max_velocity);
+                // Scale a fixed accent. Changing the slider must never redraw the take.
+                let accent = variation((self.variation, note.id), 32);
+                let strength =
+                    accent.signum() * ((accent.abs() * i64::from(self.velocity) + 50) / 100);
                 result.velocity = (i64::from(note.velocity) + strength).clamp(1, 127) as u8;
                 Ok(result)
             })

@@ -145,3 +145,41 @@ fn humanize_zero_does_not_dirty_the_project_and_cancel_restores_the_original() {
     assert!(!rt.state.session.can_undo());
     assert!(!rt.state.session.is_dirty());
 }
+
+#[test]
+fn humanize_velocity_scales_the_same_take_instead_of_drawing_new_accents() {
+    let source = (0..32)
+        .map(|step| Note::new(67, Time::new(step, 32), Time::new(1, 64), 74))
+        .collect();
+    let (mut rt, osc, pid) = keyboard(source, 1);
+    open(&mut rt, osc, true);
+    amount(&mut rt, "velocity", 100);
+    let full = notes(&rt, pid).to_vec();
+    amount(&mut rt, "velocity", 50);
+    for (a, b) in full.iter().zip(notes(&rt, pid)) {
+        let accent = i16::from(a.velocity) - 74;
+        let half = i16::from(b.velocity) - 74;
+        assert_eq!(a.start, b.start);
+        assert_eq!(half, accent.signum() * ((accent.abs() + 1) / 2));
+    }
+}
+
+#[test]
+fn humanize_cannot_move_a_selected_note_across_fixed_same_pitch_neighbors() {
+    let source = vec![c4(0, 4), c4(4, 4), c4(8, 4)];
+    let (mut rt, osc, pid) = keyboard(source.clone(), 1);
+    click(&mut rt, &format!("note-select-{osc}"));
+    gesture(&mut rt, osc, (0.31, C4), (0., 0.), false);
+    open(&mut rt, osc, false);
+    amount(&mut rt, "velocity", 100);
+    amount(&mut rt, "timing", 100);
+    for _ in 0..4 {
+        let next = notes(&rt, pid);
+        assert_eq!(next[0], source[0]);
+        assert_eq!(next[2], source[2]);
+        assert_eq!(next[1].start, source[1].start);
+        assert_ne!(next[1].velocity, source[1].velocity);
+        assert!(rt.find("note-preview-error").is_none());
+        click(&mut rt, "humanize-again");
+    }
+}
