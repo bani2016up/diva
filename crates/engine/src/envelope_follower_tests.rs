@@ -275,3 +275,70 @@ fn envelope_follower_drum_transients_match_on_seek_wrap_reopen_and_offline() {
         }
     }
 }
+
+#[test]
+fn envelope_follower_sync_scales_the_time_constant_with_tempo() {
+    let dir = tempdir().unwrap();
+    let mut f = fixture(dir.path(), |_| [0, -16_384]);
+    let division = Division::try_from([1, 128]).unwrap();
+    f.project
+        .nodes
+        .last_mut()
+        .unwrap()
+        .sync
+        .insert(Param::FollowerAttack, division);
+    for tempo in [60., 120., 240.] {
+        f.project.bpm = tempo;
+        let tau = division.seconds(tempo) * f64::from(RATE);
+        let sample = live(&f.project, &f.paths, 1, 1)[0][0];
+        let expected = attenuated(0.5 * (1. - (-1. / tau).exp()));
+        assert!((sample - expected).abs() < 1e-7);
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn envelope_follower_aligns_a_delayed_tap_without_delaying_a_monitor_only_master() {
+    let dir = tempdir().unwrap();
+    let mut f = fixture(dir.path(), pulses);
+    f.project.loop_range = LoopRange {
+        enabled: true,
+        start: Time::new(1, 20),
+        end: Time::new(1, 10),
+    };
+    let reference = live(&f.project, &f.paths, 61, 2 * CYCLE);
+    let mut effect = Node::new(NodeKind::Effect(Effect::Hollow), "Latency", 0., 0.);
+    effect.controls.insert(Param::Bypass, 1.);
+    f.project.connections[0].to = effect.id;
+    f.project.connections.push(Connection::new(
+        &effect,
+        Port::Out,
+        f.project.node(f.detector).unwrap(),
+        0,
+    ));
+    f.project.nodes.push(effect);
+    let latency = crate::dsp::technical_latency(Effect::Hollow, RATE);
+    assert!(latency > 0);
+    for block in [1, 77, 1024] {
+        let aligned = live(&f.project, &f.paths, block, 2 * CYCLE + latency);
+        assert!(aligned[..latency].iter().all(|&s| s == [0.; 2]));
+        assert_eq!(&aligned[latency..], reference.as_slice());
+    }
+
+    f.project.connections.retain(|cable| cable.id != f.route);
+    let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+    let mut buffer = vec![[0.; 2]; 2 * CYCLE];
+    let mut status = AudioStatus::default();
+    ui.update(&f.project, &f.paths).unwrap();
+    ui.action(Action::Play);
+    for block in buffer.chunks_mut(71) {
+        no_heap(|| audio.render(block));
+    }
+    ui.poll(&mut status);
+    assert!(
+        status.envelopes[&f.detector]
+            .iter()
+            .any(|&value| value > 0.1)
+    );
+    assert!(buffer.iter().all(|&sample| sample == [0.25, 0.]));
+}

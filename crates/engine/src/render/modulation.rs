@@ -5,6 +5,8 @@ use crate::{BLOCK, EngineError, clock::Clock, dsp::DelayLine};
 use diva_domain::{Id, ModulationRange, Node, Param, Project, Target};
 use std::collections::BTreeMap;
 
+mod follower;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModulationReading {
     pub source: f64,
@@ -36,12 +38,15 @@ trait Source: Send {
     );
 }
 
-fn prepare(_node: &Node, _rate: u32) -> Result<Box<dyn Source>, EngineError> {
+fn prepare(node: &Node, rate: u32) -> Result<Box<dyn Source>, EngineError> {
+    if node.kind == diva_domain::NodeKind::EnvelopeFollower {
+        return Ok(Box::new(follower::Follower::new(rate)));
+    }
     #[cfg(feature = "registry-fixtures")]
-    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = _node.kind {
+    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = node.kind {
         return Ok(Box::new(Fixture {
             audio,
-            range: _node.modulation_range().expect("registered source"),
+            range: node.modulation_range().expect("registered source"),
         }));
     }
     Err(diva_domain::Error::Invalid("Unknown Modulation source").into())
@@ -81,6 +86,7 @@ impl Source for Fixture {
 pub(super) struct Generator {
     processor: Box<dyn Source>,
     samples: [Sample; BLOCK],
+    envelope_follower: bool,
 }
 
 impl Generator {
@@ -88,6 +94,7 @@ impl Generator {
         Ok(Box::new(Self {
             processor: prepare(node, rate)?,
             samples: [Sample::default(); BLOCK],
+            envelope_follower: node.kind == diva_domain::NodeKind::EnvelopeFollower,
         }))
     }
 
@@ -110,6 +117,15 @@ impl Generator {
             sample.value = sample.value.clamp(sample.range.min(), 1.);
         }
         Ok(())
+    }
+
+    pub fn observe_envelope(&self, id: Id, len: usize, observer: &mut impl Observer) {
+        if self.envelope_follower {
+            observer.envelope(
+                id,
+                self.samples[..len].iter().map(|sample| sample.value as f32),
+            );
+        }
     }
 }
 

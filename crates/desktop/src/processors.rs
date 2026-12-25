@@ -2,6 +2,7 @@
 
 mod audio_player;
 mod effects;
+mod follower;
 mod midi;
 mod sounds;
 mod split;
@@ -39,6 +40,7 @@ impl Workspace {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, id, incoming.len()),
             },
+            NodeKind::EnvelopeFollower => self.envelope_follower(body, id, w),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;

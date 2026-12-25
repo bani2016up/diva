@@ -147,6 +147,7 @@ fn glyph(kind: NodeKind) -> &'static str {
         NodeKind::ModulationFixture { .. } => SIGNALS,
         NodeKind::MidiCombiner => COMBINER,
         NodeKind::Arpeggiator => ARP,
+        NodeKind::EnvelopeFollower => SIGNALS,
         NodeKind::Effect(_) => POWER,
         NodeKind::Blender => BLENDER,
         NodeKind::Splitter => SPLITTER,

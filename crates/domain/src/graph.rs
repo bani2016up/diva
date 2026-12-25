@@ -19,6 +19,7 @@ pub enum NodeKind {
     Arpeggiator,
     Instrument,
     Effect(Effect),
+    EnvelopeFollower,
     Blender,
     Splitter,
     Master,
@@ -95,6 +96,7 @@ impl NodeKind {
         match (self, port) {
             #[cfg(feature = "registry-fixtures")]
             (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
+            (Self::EnvelopeFollower, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -131,6 +133,12 @@ impl NodeKind {
                 Param::Solo,
             ],
             Self::Effect(_) => &[Param::Bypass],
+            Self::EnvelopeFollower => &[
+                Param::FollowerSensitivity,
+                Param::FollowerAttack,
+                Param::FollowerRelease,
+                Param::FollowerPolarity,
+            ],
             Self::Splitter => &[Param::Effect, Param::Bypass],
             Self::Master => &[Param::Volume],
             Self::Blender | Self::MidiCombiner => &[],

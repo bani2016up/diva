@@ -19,9 +19,9 @@ pub(super) struct History {
 }
 
 impl History {
-    pub fn new(latency: usize) -> Self {
+    pub fn new(latency: usize, longest_path: usize) -> Self {
         Self {
-            stamps: vec![Stamp::default(); latency].into_boxed_slice(),
+            stamps: vec![Stamp::default(); longest_path].into_boxed_slice(),
             cursor: 0,
             filled: 0,
             wrapping: false,
@@ -35,8 +35,13 @@ impl History {
         self.monitor.reset();
     }
 
+    /// Only the Master path delays output, the monitoring click and render drain.
     pub fn latency(&self) -> usize {
-        self.stamps.len()
+        self.monitor.len()
+    }
+
+    pub fn has_delays(&self) -> bool {
+        !self.stamps.is_empty()
     }
 
     pub fn preroll(&self, latency: usize) -> usize {

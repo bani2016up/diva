@@ -1,10 +1,12 @@
 //! Peak holds and clip latches are independent from the lossy spectrum feed.
 //! The audio callback is the sole writer. Desktop snapshots are read-only.
+mod envelope;
 mod master;
 mod modulation;
 mod spectrum;
 use crate::{dsp::Frame, render::Observer};
 use diva_domain::{Id, NodeKind, Project, Signal};
+pub use envelope::ENVELOPE_TRACE_POINTS;
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
 use std::sync::{
@@ -68,11 +70,18 @@ pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
+    envelopes: BTreeMap<Id, envelope::Snapshot>,
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
 }
 
 impl Published {
+    pub fn envelopes(&self) -> impl Iterator<Item = (Id, Vec<f32>)> + '_ {
+        self.envelopes
+            .iter()
+            .filter_map(|(&id, snapshot)| Some((id, snapshot.read()?)))
+    }
+
     pub fn programme(&self) -> Option<(MasterReading, bool)> {
         self.programme.read()
     }
@@ -172,6 +181,12 @@ impl Levels {
                 signals.insert(connection.id, Peak::default());
             }
         }
+        published.envelopes = project
+            .nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::EnvelopeFollower)
+            .map(|node| (node.id, envelope::Snapshot::default()))
+            .collect();
         Self {
             published: Arc::new(published),
             master: Peak::default(),
@@ -188,6 +203,12 @@ impl Levels {
 
     pub fn published(&self) -> Arc<Published> {
         Arc::clone(&self.published)
+    }
+
+    pub fn reset_envelopes(&mut self) {
+        for snapshot in self.published.envelopes.values() {
+            snapshot.reset();
+        }
     }
 
     pub fn reset_meter(&mut self) {
@@ -280,6 +301,10 @@ impl Observer for Taps<'_> {
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
     }
+    fn envelope(&mut self, id: Id, values: impl ExactSizeIterator<Item = f32>) {
+        self.levels.published.envelopes[&id].publish(values, self.levels.rate as u32);
+    }
+
     fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
         self.levels.published.modulation[&id].publish(reading);
     }

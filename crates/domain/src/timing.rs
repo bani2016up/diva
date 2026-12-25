@@ -138,6 +138,8 @@ impl Param {
             // fits the 380 ms stopped audition at the initial 124 BPM.
             Self::Time => (Milliseconds, Division(1, 6)),
             Self::Decay => (Seconds, Division(3, 4)),
+            Self::FollowerAttack => (Milliseconds, Division(1, 128)),
+            Self::FollowerRelease => (Milliseconds, Division(1, 16)),
             _ => return None,
         };
         Some(TimingSpec { unit, default })

@@ -10,6 +10,14 @@ pub enum ModulationRange {
 }
 
 impl ModulationRange {
+    pub const fn from_bipolar(bipolar: bool) -> Self {
+        if bipolar {
+            Self::Bipolar
+        } else {
+            Self::Unipolar
+        }
+    }
+
     pub const fn min(self) -> f64 {
         match self {
             Self::Unipolar => 0.,
@@ -30,11 +38,12 @@ impl Node {
     pub fn modulation_range(&self) -> Option<ModulationRange> {
         #[cfg(feature = "registry-fixtures")]
         if let NodeKind::ModulationFixture { bipolar, .. } = self.kind {
-            return Some(if bipolar {
-                ModulationRange::Bipolar
-            } else {
-                ModulationRange::Unipolar
-            });
+            return Some(ModulationRange::from_bipolar(bipolar));
+        }
+        if self.kind == NodeKind::EnvelopeFollower {
+            return Some(ModulationRange::from_bipolar(
+                self.controls.get(&Param::FollowerPolarity) == Some(&1.),
+            ));
         }
         None
     }

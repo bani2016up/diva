@@ -49,11 +49,12 @@ pub enum Fault {
     Vst,
 }
 
-/// Analysis is optional and receives post-send and post-Master samples only.
+/// Optional read-only taps receive the renderer’s measured values.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
+    fn envelope(&mut self, _id: Id, _values: impl ExactSizeIterator<Item = f32>) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
 }
@@ -371,7 +372,14 @@ impl Plan {
         let latency = states.last().expect("Master").latency;
         Ok(Self {
             score,
-            history: history::History::new(latency),
+            history: history::History::new(
+                latency,
+                states
+                    .iter()
+                    .map(|state| state.latency)
+                    .max()
+                    .unwrap_or(latency),
+            ),
             states,
             rendered: 0,
         })
@@ -408,26 +416,13 @@ impl Plan {
         self.history.reset();
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
-            state.stage.reset();
-            for delay in &mut state.control_delays {
-                delay.reset();
-            }
-            for delay in state.delays.iter_mut().chain(&mut state.source_delays) {
-                delay.reset()
-            }
-            if let Some(part) = &mut op.part {
-                part.reset()
-            }
-            op.controls.reset();
-            for route in &mut op.incoming {
-                route.parameters.reset()
-            }
+            state.reset(op);
         }
     }
 
     fn wrap(&mut self) {
         self.release();
-        if self.history.latency() == 0 {
+        if !self.history.has_delays() {
             self.reset();
             return;
         }
@@ -435,9 +430,15 @@ impl Plan {
         // the first frame of the new cycle actually reaches its output.
         self.score.activity.reset();
         self.history.wrapping = true;
-        for state in &mut self.states {
+        for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             if state.latency == 0 {
-                state.stage.reset();
+                if self.history.latency() == 0 {
+                    // A delayed monitor branch must not change how an
+                    // undelayed Master and its inputs restart at a wrap.
+                    state.reset(op);
+                } else {
+                    state.stage.reset();
+                }
             }
         }
     }
@@ -611,6 +612,23 @@ fn mix_source(
 }
 
 impl Processing {
+    fn reset(&mut self, op: &mut Operation) {
+        self.stage.reset();
+        for delay in &mut self.control_delays {
+            delay.reset();
+        }
+        for delay in self.delays.iter_mut().chain(&mut self.source_delays) {
+            delay.reset();
+        }
+        if let Some(part) = &mut op.part {
+            part.reset();
+        }
+        op.controls.reset();
+        for route in &mut op.incoming {
+            route.parameters.reset();
+        }
+    }
+
     fn render(
         &mut self,
         op: &mut Operation,
@@ -694,7 +712,10 @@ impl Processing {
                     }
                 }
             }
-            Stage::Modulator(source) => source.render(controls, output_time, frames)?,
+            Stage::Modulator(source) => {
+                source.render(controls, output_time, frames)?;
+                source.observe_envelope(op.id, len, observer);
+            }
             Stage::AudioPlayer => {
                 recordings::render(&op.regions, window, frames);
                 mix_source(

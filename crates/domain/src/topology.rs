@@ -43,7 +43,7 @@ impl Project {
                 if to.kind.input() != Some(output) {
                     return Err(invalid(match output {
                         Signal::Midi => "Connect MIDI to an Instrument before routing audio.",
-                        Signal::Audio => "Connect audio to an effect, Blender, Splitter or Master.",
+                        Signal::Audio => "Choose a destination with an audio input.",
                         Signal::Modulation => unreachable!(),
                     }));
                 }

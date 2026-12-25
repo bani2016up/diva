@@ -519,4 +519,29 @@ fn envelope_follower_exposes_audio_and_modulation_ports_and_native_timing_contro
     assert_eq!(rt.state.value(range), 1.);
     click(&mut rt, "undo");
     assert_eq!(rt.state.value(range), 0.);
+
+    click(&mut rt, &format!("node-timing-{id}-FollowerAttack"));
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "0");
+    assert_eq!(rt.state.project().division(attack, Time::ZERO), None);
+    assert_eq!(rt.state.value(attack), 0.);
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().division(attack, Time::ZERO),
+        Some(existing)
+    );
+
+    let trace = format!("envelope-trace-{id}");
+    let baseline = rt.capture_subtree_pixels(&trace).unwrap();
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.status
+            .envelopes
+            .insert(id, vec![0., 0.8, 0.4, 0.2, 0.1, 0.7, 0.3]);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Live envelope trace · 0.30"));
+    let live = rt.capture_subtree_pixels(&trace).unwrap();
+    assert_ne!(baseline.rgba(), live.rgba());
 }

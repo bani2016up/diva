@@ -86,6 +86,7 @@ impl Workspace {
     }
 
     pub fn flush_activity(&mut self) {
+        self.status.envelopes.clear();
         self.status.voices.clear();
         self.status.midi.clear();
         for reading in
