@@ -223,7 +223,9 @@ enum Motion {
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
         tint(match target {
-            Target::Node(id, _) | Target::Band(id, _, _) => self.project().branch_color(id),
+            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => {
+                self.project().branch_color(id)
+            }
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }

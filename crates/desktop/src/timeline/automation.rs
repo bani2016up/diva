@@ -239,7 +239,9 @@ impl Workspace {
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
                         match target {
-                            Target::Node(id, _) | Target::Band(id, _, _) => s.focus_node(id),
+                            Target::Node(id, _)
+                            | Target::Band(id, _, _)
+                            | Target::Layer(id, _, _) => s.focus_node(id),
                             Target::Connection(id, _) => s.inspect(Some(id)),
                         }
                     }),

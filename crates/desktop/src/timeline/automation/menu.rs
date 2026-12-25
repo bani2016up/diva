@@ -5,7 +5,7 @@ use rune::{El, Tx};
 impl Workspace {
     pub fn target_name(&self, target: Target) -> String {
         match target {
-            Target::Node(id, _) | Target::Band(id, _, _) => self
+            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => self
                 .project()
                 .node(id)
                 .map(|n| n.name.clone())
