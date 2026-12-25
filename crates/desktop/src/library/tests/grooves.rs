@@ -22,6 +22,7 @@ fn grooves_search_pin_and_recall_templates_without_picking_nodes_or_instruments(
     assert!(rt.find("pinned-add-osc").is_none());
     assert!(rt.find("recent-add-arp").is_none());
     assert!(rt.find("import-sfz").is_none());
+    assert!(rt.find("library-scan-vst3").is_none());
     assert!(rt.find("section-6").is_some());
     for digit in ['0', '3', '4'] {
         section(&mut rt, digit);

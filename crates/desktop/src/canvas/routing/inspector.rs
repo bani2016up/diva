@@ -8,9 +8,28 @@ pub fn source_title(project: &diva_domain::Project, id: Id, port: Port) -> Strin
     };
     match port {
         Port::Out => node.name.clone(),
+        Port::VstBus(_) => node.vst_bus(port).map_or_else(
+            || format!("{} · Missing output", node.name),
+            |bus| format!("{} · {}", node.name, bus.label()),
+        ),
         Port::A => format!("{} A · Effect", node.name),
         Port::B => format!("{} B · Remainder", node.name),
+        Port::MidiGroup(_) | Port::Remainder => {
+            format!("{} · {}", node.name, midi_label(node, port))
+        }
     }
+}
+
+pub(super) fn midi_label(node: &diva_domain::Node, port: Port) -> String {
+    let Port::MidiGroup(id) = port else {
+        return "Remainder".into();
+    };
+    node.midi_split
+        .groups
+        .iter()
+        .find(|g| g.id == id)
+        .map(|group| format!("{} · {}", group.name, crate::processors::group_notes(group)))
+        .unwrap_or_else(|| "Missing MIDI group".into())
 }
 
 impl Workspace {
@@ -92,7 +111,7 @@ impl Workspace {
         let Some(node) = self.project().node(edge.from) else {
             return graph;
         };
-        let midi = node.kind.output(edge.port) == Some(Signal::Midi);
+        let midi = node.output(edge.port) == Some(Signal::Midi);
         let color = tint(self.project().connection_color(id));
         let width = if midi { 550. } else { 840. };
         let height = if midi { 100. } else { 156. };
