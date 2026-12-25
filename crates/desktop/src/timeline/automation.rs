@@ -1,6 +1,7 @@
 //! One row exposes a registered target. Points live in absolute song time and original units.
 
 mod menu;
+pub(super) mod passage;
 
 use super::{Axis, CURVE as HEIGHT};
 use crate::{Workspace, controls::ControlScale, transport::bar_number, ui::*};
@@ -210,7 +211,7 @@ impl Workspace {
             return false;
         }
         let selected = self.value(Target::Node(target.owner(), Param::Effect)) as usize;
-        !Effect::ALL[selected].owns(target)
+        !Effect::SPLITTER[selected].owns(target)
     }
 
     pub(super) fn curve_row(&self, axis: Axis, curve: &Curve) -> El {
@@ -302,8 +303,13 @@ impl Workspace {
             .absolute(axis.sidebar, 7.)
             .size(axis.width, PLOT)
             .cursor(Cursor::Crosshair)
+            .focusable(true)
+            .help("Shift-drag selects a range. Shift-click sets a paste position. Drag a selected range to move it.")
+            .on_focus_change(move |s: &mut Workspace, focused, _| {
+                if !focused { s.leave_passage(id); }
+            })
             .control_click_presses()
-            .child(self.curve_shape(axis, curve, PLOT))
+            .child(self.passage_plot(axis, curve))
             .on_drag(move |s: &mut Workspace, d, tx| s.draw_point(axis, target, None, d, tx));
         let handles = point_handles(axis, curve);
         let mut guides = Shape::new();
@@ -324,6 +330,9 @@ impl Workspace {
         let jumps = points.clone().filter(|(_, handle)| !handle.2.is_empty());
         let singles = points.filter(|(_, handle)| handle.2.is_empty());
         for (point, (x, y, side)) in jumps.chain(singles) {
+            if self.previewing_passage(id) {
+                break;
+            }
             let location = point.id;
             let description = format!(
                 "{side}Bar {} · {}",
@@ -415,6 +424,10 @@ impl Workspace {
         tx: &mut Tx,
     ) {
         tx.instant();
+        if !d.press_mods().ctrl && self.passage_drag(axis, target, point, d, tx) {
+            self.selected.clear();
+            return;
+        }
         let Some(curve) = self.session.project().curve(target) else {
             return;
         };

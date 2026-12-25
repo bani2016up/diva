@@ -11,7 +11,7 @@ use diva_domain::{Controls, Param, Project};
 pub fn same_schedule(old: &Project, new: &Project) -> bool {
     let paths = PatchPaths::new();
     matches!(
-        Edit::classify(old, new, &paths, &paths),
+        Edit::classify(old, new, &paths, &paths, None),
         Edit::Visual | Edit::Gain
     )
 }
@@ -25,11 +25,17 @@ pub(crate) enum Edit {
 }
 
 impl Edit {
-    pub fn classify(old: &Project, new: &Project, before: &PatchPaths, after: &PatchPaths) -> Self {
+    pub fn classify(
+        old: &Project,
+        new: &Project,
+        before: &PatchPaths,
+        after: &PatchPaths,
+        rate: Option<u32>,
+    ) -> Self {
         if before != after
             || old.assets != new.assets
             || old.requirements != new.requirements
-            || Topology::new(old) != Topology::new(new)
+            || !Topology::same(old, new, rate)
             || old
                 .nodes
                 .iter()

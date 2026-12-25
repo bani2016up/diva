@@ -52,13 +52,12 @@ pub fn control_value_at(
                     return Some(curve.automated_value(cursor));
                 }
             }
-            if curve.points[..at]
-                .last()
-                .is_none_or(|p| p.bend == 0. && clock.at(p.time).is_ok_and(|f| f < frame))
-                && curve
-                    .points
-                    .get(at)
-                    .is_none_or(|p| clock.at(p.time).is_ok_and(|f| f > frame))
+            if curve.points[..at].last().is_none_or(|p| {
+                p.bend == 0. && p.source.is_none() && clock.at(p.time).is_ok_and(|f| f < frame)
+            }) && curve
+                .points
+                .get(at)
+                .is_none_or(|p| clock.at(p.time).is_ok_and(|f| f > frame))
             {
                 return Some(curve.automated_value(cursor));
             }
@@ -75,6 +74,7 @@ pub fn control_value_at(
                     clock.at(point.time).unwrap_or(u64::MAX),
                     point.value,
                     point.bend,
+                    render_source(point, clock).unwrap_or(None),
                 )
             },
         ));
@@ -82,12 +82,36 @@ pub fn control_value_at(
     project.control_value(target, cursor)
 }
 
+#[derive(Clone, Copy)]
+struct FrameSource {
+    start: u64,
+    end: u64,
+    from: f64,
+    to: f64,
+    bend: f64,
+}
+
+type FramePoint = (u64, f64, f64, Option<FrameSource>);
+
+fn render_source(point: &Point, clock: Clock) -> Result<Option<FrameSource>, EngineError> {
+    let Some(s) = &point.source else {
+        return Ok(None);
+    };
+    Ok(Some(FrameSource {
+        start: clock.at(s.start)?,
+        end: clock.at(s.end)?,
+        from: s.from,
+        to: s.to,
+        bend: s.bend,
+    }))
+}
+
 fn value_at_frame<P>(
     points: &[P],
     base: f64,
     stepped: bool,
     frame: u64,
-    read: impl Fn(&P) -> (u64, f64, f64),
+    read: impl Fn(&P) -> FramePoint,
 ) -> f64 {
     if points.is_empty() {
         return base;
@@ -97,11 +121,20 @@ fn value_at_frame<P>(
     if index == 0 {
         return read(&points[0]).1;
     }
-    let (start, a, bend) = read(&points[index - 1]);
+    let (start, a, bend, source) = read(&points[index - 1]);
     if index == points.len() || stepped {
         return a;
     }
-    let (end, b, _) = read(&points[index]);
+    if let Some(s) = source {
+        // A nonempty subinterval always spans at least one source frame.
+        return Point::interpolate(
+            s.from,
+            s.to,
+            s.bend,
+            (frame - s.start) as f64 / (s.end - s.start) as f64,
+        );
+    }
+    let (end, b, _, _) = read(&points[index]);
     Point::interpolate(a, b, bend, (frame - start) as f64 / (end - start) as f64)
 }
 
@@ -138,7 +171,7 @@ struct Lane {
     base_curve: bool,
     base: f64,
     static_gain: f32,
-    points: Vec<(u64, f64, f64)>,
+    points: Vec<FramePoint>,
     // Index incoming points by musical equality, before sample rounding.
     jumps: Vec<usize>,
     transition: Option<GainTransition>,
@@ -199,6 +232,7 @@ impl Lane {
                                 clock.at(point.time)?,
                                 physical(point.value, curve.synced)?,
                                 point.bend,
+                                render_source(point, clock)?,
                             ));
                         }
                         (
@@ -275,21 +309,48 @@ impl Lane {
         }
     }
 
-    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
-        if !self.jumps.is_empty() {
-            let first = self
-                .jumps
-                .partition_point(|&i| self.points[i].0 < window.start);
+    // A ramp can cross a queued wrap or a clock change. Inspect at most
+    // five milliseconds of queued frames, then project the continuing input.
+    fn jump_in_ramp(&self, window: Window, duration: u64) -> Option<(u64, usize)> {
+        let next = |frame| self.jumps.partition_point(|&i| self.points[i].0 < frame);
+        let wrap = window.next_wrap().filter(|(offset, _)| *offset <= duration);
+        let last = wrap.as_ref().map_or(duration, |(offset, _)| offset - 1);
+        // Initial blank delay slots do not represent any scheduled point.
+        let skip = window.preroll();
+        let mut previous = window.at(skip);
+        let mut first = next(previous);
+        for offset in skip..=window.delay.min(duration as usize) {
+            let frame = window.at(offset);
+            if frame < previous {
+                first = next(frame);
+            }
             if let Some(&i) = self.jumps.get(first) {
-                let frame = self.points[i].0;
-                let until = frame - window.start;
-                if until == 0 || (window.moving && until <= duration) {
-                    // A distinct earlier point may round to this same frame.
-                    // Lane::at approaches its first level, then takes the last.
-                    let incoming = self.points[..i].partition_point(|p| p.0 < frame);
-                    return (until, amplitude(self.points[incoming].1));
+                let advance = self.points[i].0.saturating_sub(frame);
+                if advance == 0
+                    || (offset == window.delay && window.moving && advance <= last - offset as u64)
+                {
+                    return Some((offset as u64 + advance, i));
                 }
             }
+            previous = frame;
+        }
+        let (offset, range) = wrap?;
+        let &i = self.jumps.get(next(range.start))?;
+        let frame = self.points[i].0;
+        if frame < range.end && frame - range.start <= duration - offset {
+            return Some((offset + (frame - range.start), i));
+        }
+        None
+    }
+
+    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
+        if !self.jumps.is_empty()
+            && let Some((until, i)) = self.jump_in_ramp(window, duration)
+        {
+            // A distinct earlier point may round to this same frame.
+            // Lane::at approaches its first level, then takes the last.
+            let incoming = self.points[..i].partition_point(|p| p.0 < self.points[i].0);
+            return (until, amplitude(self.points[incoming].1));
         }
         (duration, self.scheduled_gain(window.at(duration as usize)))
     }
@@ -424,7 +485,7 @@ impl Parameters {
     pub fn resume_gains(&mut self, window: Window, rate: u32) {
         for lane in &mut self.lanes {
             if lane.source == Source::Automated && lane.ramped_gain(window.rendered).is_some() {
-                let origin = lane.origin_at(window.start, window.rendered);
+                let origin = lane.origin_at(window.at(0), window.rendered);
                 lane.transition_from(origin, window, rate);
             }
         }

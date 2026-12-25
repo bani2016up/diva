@@ -1,5 +1,5 @@
 use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
-use diva_domain::{Command, Effect, Id, NodeKind, Param, Target};
+use diva_domain::{Command, Effect, Id, NodeKind, Target};
 use rune::{El, Tx};
 
 impl Workspace {
@@ -88,9 +88,9 @@ impl Workspace {
                 name = format!("Band {} · {name}", index + 1);
             }
             if node.kind == NodeKind::Splitter
-                && let Some(i) = Effect::ALL.iter().position(|fx| fx.owns(target))
+                && let Some(fx) = Effect::SPLITTER.iter().find(|fx| fx.owns(target))
             {
-                name = format!("{} · {name}", Param::Effect.spec().choices[i]);
+                name = format!("{} · {name}", fx.info().name);
             }
         }
         name
