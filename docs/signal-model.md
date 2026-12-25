@@ -230,6 +230,20 @@ In Night Drive, the Volume curve rises between bars 9 and 13. Seeking to bar 11 
 
 Changing the shared Reverb's Decay affects both Glass Keys and Sub Pulse. To change only Glass Keys, bind its own control or a control upstream of the merge. A curve follows project time across every placement and gap.
 
+#### Automation passages
+
+A passage covers a **half-open** interval of one target in song time. Placing or trimming clips does not move automation.
+The first value leaves the start boundary. The last anchor approaches the end boundary.
+Every jump strictly inside the passage keeps both sides. A paste keeps the destination’s incoming value at the start and its outgoing value at the end.
+The end therefore belongs to the next range, including for two consecutive duplicates.
+
+Cutting a ramp uses its value and normalized shape at the cut. The exterior retains the original frame anchors, including when a cut falls between samples.
+Pasting translates the selected shape to its new musical position. Playback rounds the new anchors at the current rate.
+A continuous deletion connects the two exterior anchors with a straight segment. A stepped deletion holds the previous step.
+Clearing a complete lane returns it to its original base without removing the automation row.
+Moving clears the original range before replacing the destination, even when they overlap. Moved points keep their IDs. Copies receive new IDs.
+An active manual override stays in place. Editing the underlying points never changes an override.
+
 ### Parameter registry
 
 Every adjustable musical control must register its ID, units, range or choices, default, display precision and interpolation. Expose all registered controls through **+ Parameter**, including the following V1 set.
