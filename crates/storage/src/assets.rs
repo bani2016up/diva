@@ -1,7 +1,7 @@
 use crate::project::Source;
 use crate::{ProjectFiles, RecordingWaveform, Result, StorageError};
 use diva_domain::{Asset, AssetKind, Id, Patch, Project};
-use diva_engine::asset_digest;
+use diva_engine::{RecordingInfo, asset_digest};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -112,12 +112,14 @@ fn invalid_recording(path: &Path, error: io::Error) -> StorageError {
     )
 }
 
-pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<()> {
+pub(crate) fn verify(asset: &Asset, path: &Path) -> Result<Option<RecordingInfo>> {
     verify_bytes(asset, path)?;
     if asset.kind == AssetKind::Recording {
-        diva_engine::inspect_recording(path).map_err(|error| invalid_recording(path, error))?;
+        return diva_engine::inspect_recording(path)
+            .map(Some)
+            .map_err(|error| invalid_recording(path, error));
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(crate) fn copy_verified(
@@ -125,7 +127,7 @@ pub(crate) fn copy_verified(
     source: &Path,
     target: &Path,
     repair: bool,
-) -> Result<()> {
+) -> Result<Option<RecordingInfo>> {
     if !repair && target.try_exists()? {
         // A cancelled save may have already published an immutable copy.
         return verify(asset, target);
@@ -150,13 +152,13 @@ pub(crate) fn copy_verified(
     };
     io::copy(&mut File::open(source)?, &mut temporary)?;
     temporary.as_file().sync_all()?;
-    verify(asset, temporary.path())?;
+    let info = verify(asset, temporary.path())?;
     if repair {
         temporary.persist(target)?;
     } else {
         temporary.persist_noclobber(target)?;
     }
-    Ok(())
+    Ok(info)
 }
 
 fn definition<'a>(project: &'a Project, patch: &Patch) -> Result<&'a Asset> {
@@ -244,6 +246,13 @@ impl ProjectFiles {
     /// On a file worker, stage and verify an immutable copy before binding it with SetRecordings.
     /// No source path or dependency is retained on failure.
     pub fn collect_recording(&mut self, source: &Path) -> Result<Asset> {
+        self.collect_recording_with_info(source)
+            .map(|(asset, _)| asset)
+    }
+
+    /// Initialize frame ranges from the verified staged copy without
+    /// reopening the original or decoding the recording a second time.
+    pub fn collect_recording_with_info(&mut self, source: &Path) -> Result<(Asset, RecordingInfo)> {
         let name =
             source
                 .file_name()
@@ -274,14 +283,14 @@ impl ProjectFiles {
             checksum,
             patches: vec![],
         };
-        copy_verified(&asset, source, &target, false).map_err(|error| match error {
+        let info = copy_verified(&asset, source, &target, false).map_err(|error| match error {
             StorageError::Asset(_, reason) => StorageError::Asset(source.into(), reason),
             other => other,
         })?;
         self.recordings.insert(id, Arc::new(asset.clone()));
         self.sources
             .insert(id, Source::Collected(Arc::new(directory)));
-        Ok(asset)
+        Ok((asset, info.expect("recordings are inspected on copy")))
     }
 
     pub fn locate(&self, project: &Project, asset_id: Id, replacement: &Path) -> Result<()> {
@@ -291,7 +300,7 @@ impl ProjectFiles {
             .find(|a| a.id == asset_id)
             .ok_or(StorageError::Invalid("Choose an asset from this project"))?;
         let target = safe_path(self.asset_root(asset)?, &asset.path)?;
-        copy_verified(asset, replacement, &target, true)
+        copy_verified(asset, replacement, &target, true).map(|_| ())
     }
 
     pub fn check(&self, project: &Project) -> DependencyReport {
@@ -319,7 +328,7 @@ impl ProjectFiles {
                         nodes: project
                             .nodes
                             .iter()
-                            .filter(|node| node.recordings.contains(&asset.id))
+                            .filter(|node| node.recording_ids().any(|id| id == asset.id))
                             .map(|node| node.id)
                             .collect(),
                     }),
@@ -343,6 +352,23 @@ impl ProjectFiles {
                     reason: error.to_string(),
                     nodes: affected.iter().map(|(id, _)| *id).collect(),
                 });
+            }
+        }
+        // A valid recording may have an invalid saved region. Keep its
+        // waveform available so the user can repair the mapping in place.
+        for node in &project.nodes {
+            for (index, layer) in node.layers().iter().enumerate() {
+                if let Some(wave) = report.waveforms.get(&layer.recording)
+                    && !layer.valid_region(wave.info.frames)
+                {
+                    report.issues.push(DependencyIssue {
+                        asset: None,
+                        expected: format!("Sampler layer {}",index + 1),
+                        version: "Recording region".into(),
+                        reason: format!("Set the layer region and loop within {} frames, or replace the layer recording.",wave.info.frames),
+                        nodes: vec![node.id],
+                    });
+                }
             }
         }
         let mut checked = HashSet::new();

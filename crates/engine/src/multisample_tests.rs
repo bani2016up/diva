@@ -870,3 +870,98 @@ fn measure_sampler_short_loop() {
         }
     }
 }
+
+#[test]
+fn multisample_voice_stealing_prefers_releases_then_the_oldest_held_voice() {
+    let mut kit = Kit::new();
+    kit.single();
+    node_mut(&mut kit.p, kit.sampler)
+        .controls
+        .insert(Param::Release, 5. / 48.);
+    let layer = &mut kit.layers()[0];
+    layer.keys = [60, 60];
+    layer.loop_range = Some(SampleLoop {
+        start: 0,
+        end: 1,
+        crossfade: 0,
+    });
+    for _ in 1..64 {
+        let mut next = kit.layers()[0].clone();
+        next.id = Id::new();
+        kit.layers().push(next);
+    }
+    // A brighter layer makes the stolen voice identifiable in the output.
+    let bright = kit.layers().last_mut().unwrap();
+    bright.keys = [61, 63];
+    bright
+        .controls
+        .insert(Param::LayerGain, 20. * 2_f64.log10());
+    kit.note(60, 127, 0, 10);
+    kit.note(61, 127, 1, 1);
+    kit.note(62, 127, 3, 8);
+    kit.note(63, 127, 4, 8);
+    let output = kit.render(18);
+    check(output[0], 63.);
+    check(output[1], 65.);
+    check(output[3], 65.); // 63 held plus a fresh attack. Pitch 61 has gone.
+    check(output[4], 66.); // Both bright voices survive. One of the oldest 63 is gone.
+    check(output[10], 66.);
+    check(output[11], 62. * 0.8 + 4.);
+    check(output[17], 0.);
+}
+
+#[test]
+fn multisample_shared_pcm_keeps_each_instruments_region_voices_and_mix_independent() {
+    let mut kit = Kit::new();
+    kit.single();
+    let first = node_mut(&mut kit.p, kit.sampler);
+    first.controls.insert(Param::Volume, -6.);
+    first.controls.insert(Param::Pan, -100.);
+    let low = &mut first.sampler.as_mut().unwrap().layers[0];
+    low.keys = [60, 60];
+    low.loop_range = Some(SampleLoop {
+        start: 0,
+        end: 1,
+        crossfade: 0,
+    });
+    let mut right = first.clone();
+    right.id = Id::new();
+    right.name = "Right".into();
+    right.controls.insert(Param::Volume, -30.);
+    right.controls.insert(Param::Pan, 100.);
+    let high = &mut right.sampler.as_mut().unwrap().layers[0];
+    high.id = Id::new();
+    high.keys = [61, 61];
+    high.start = 2;
+    high.loop_range = Some(SampleLoop {
+        start: 2,
+        end: 3,
+        crossfade: 0,
+    });
+    let input = Connection::new(kit.p.node(kit.osc).unwrap(), Port::Out, &right, 0);
+    let mut pre = Connection::new(&right, Port::Out, kit.p.master(), 0);
+    pre.controls.insert(Param::Tap, 1.);
+    kit.p.connections[1].controls.insert(Param::Send, -6.);
+    kit.p.connections.extend([input, pre]);
+    kit.p.nodes.push(right);
+    kit.note(60, 127, 0, 6);
+    kit.note(61, 127, 2, 8);
+    let first_pass = kit.render(12);
+    kit.layers()[0].loop_range = Some(SampleLoop {
+        start: 0,
+        end: 2,
+        crossfade: 0,
+    });
+    let second_pass = kit.render(12);
+    let left = LEVEL * 10_f32.powf(-12. / 20.);
+    for (i, (a, b)) in first_pass.into_iter().zip(second_pass).enumerate() {
+        let l = if i < 6 { left } else { 0. };
+        let r = if (2..10).contains(&i) {
+            -3. * LEVEL
+        } else {
+            0.
+        };
+        assert!((a[0] - l).abs() < 1e-6 && (a[1] - r).abs() < 1e-6);
+        assert!((b[0] - l * (1 + i % 2) as f32).abs() < 1e-6 && (b[1] - r).abs() < 1e-6);
+    }
+}

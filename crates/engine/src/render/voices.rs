@@ -45,14 +45,21 @@ impl Part {
         synth: &mut dyn Instrument,
         pitch: u8,
         velocity: u8,
-        attack: f32,
+        params: &Parameters,
+        frame: u64,
     ) -> bool {
         if self.notes.contains(pitch) {
             return false;
         }
-        self.preview = Some(pitch);
-        synth.note_on(pitch, velocity, attack, 0.);
-        true
+        let started = synth.note_on_with_layers(
+            pitch,
+            velocity,
+            params.at(Param::Attack, frame),
+            0.,
+            &|index, key| params.layer(index, key, frame),
+        );
+        self.preview = started.then_some(pitch);
+        started
     }
 
     pub fn end_preview(&mut self, synth: &mut dyn Instrument) {
@@ -83,11 +90,12 @@ impl Part {
                         self.preview = None;
                         synth.note_off(event.pitch);
                     }
-                    synth.note_on(
+                    synth.note_on_with_layers(
                         event.pitch,
                         event.velocity,
-                        params.at(Param::Attack, event.frame) as f32,
-                        params.at(Param::Release, event.frame) as f32,
+                        params.at(Param::Attack, event.frame),
+                        params.at(Param::Release, event.frame),
+                        &|index, key| params.layer(index, key, event.frame),
                     );
                 }
             })?;

@@ -4,6 +4,7 @@ mod activity;
 mod contributions;
 pub(crate) use activity::MidiScreen;
 mod metronome;
+mod multisample;
 mod offline;
 mod parameters;
 mod player;
@@ -43,6 +44,7 @@ pub enum Fault {
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
 }
@@ -163,7 +165,11 @@ impl Plan {
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, |node| {
-            if node.patch.is_some() {
+            if let Some(map) = &node.sampler {
+                Ok(Some(Box::new(multisample::Multisample::new(
+                    map, recordings, rate,
+                )?)))
+            } else if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
                 Ok(Some(Box::new(sampler)))
             } else {
@@ -433,6 +439,9 @@ impl Processing {
                     .render(synth.as_mut(), controls, window, frames)?;
                 mix_source(op, synth.layout(), window, frames, &mut self.other);
                 observer.voices(op.id, synth.active_voices());
+                if let Some((mask, starts)) = synth.take_layer_activity() {
+                    observer.layers(op.id, mask, starts);
+                }
             }
             Stage::AudioPlayer => {
                 recordings::render(&op.regions, window, frames);

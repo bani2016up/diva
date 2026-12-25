@@ -30,11 +30,9 @@ impl Edit {
             || old.assets != new.assets
             || old.requirements != new.requirements
             || Topology::new(old) != Topology::new(new)
-            || old
-                .nodes
-                .iter()
-                .zip(&new.nodes)
-                .any(|(a, b)| a.patch != b.patch || a.recordings != b.recordings)
+            || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
+                a.patch != b.patch || a.recordings != b.recordings || !a.same_sampler_mapping(b)
+            })
         {
             return Self::Plan;
         }
@@ -78,6 +76,12 @@ impl Edit {
                 return Self::Score;
             }
             edit.controls(&a.controls, &b.controls);
+            for (previous, next) in a.layers().iter().zip(b.layers()) {
+                if previous.sync != next.sync {
+                    return Self::Score;
+                }
+                edit.controls(&previous.controls, &next.controls);
+            }
             for (old_band, new_band) in a.bands.iter().zip(&b.bands) {
                 edit.controls(&old_band.controls, &new_band.controls);
             }

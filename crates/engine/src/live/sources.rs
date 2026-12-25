@@ -41,12 +41,16 @@ pub(crate) fn require_recording_paths(
 impl Version {
     fn inspect(path: &Path, project: &Project, id: Id) -> Result<Self, EngineError> {
         if let Some(asset) = recording(project, id) {
-            // Placed takes are verified when their PCM is prepared. For every
+            // Placed or mapped takes are verified during PCM preparation. For every
             // other take, cache the stamp of the verified file without decoding.
             let stamp = if project
                 .audio_placements
                 .iter()
                 .any(|clip| clip.recording == id)
+                || project
+                    .nodes
+                    .iter()
+                    .any(|node| node.layers().iter().any(|layer| layer.recording == id))
             {
                 Stamp::at(path)?
             } else {
@@ -133,6 +137,11 @@ impl Sources {
                 || prior.patch != node.patch
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
+                || !prior.same_sampler_mapping(node)
+                || node
+                    .layers()
+                    .iter()
+                    .any(|layer| !self.unchanged(layer.recording, previous))
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;

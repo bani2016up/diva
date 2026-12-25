@@ -77,6 +77,15 @@ pub(crate) enum Action {
     ResetMeter,
 }
 
+impl Action {
+    fn clears_activity(self) -> bool {
+        matches!(
+            self,
+            Self::Stop | Self::Pause | Self::Seek(_) | Self::PlayFrom(_)
+        )
+    }
+}
+
 struct Graph {
     player: Player,
     levels: Levels,
@@ -97,6 +106,7 @@ const CLEAR: u8 = 4;
 struct Progress {
     position: AtomicU64,
     meter_resets: AtomicU64,
+    activity_resets: AtomicU64,
     playing: AtomicBool,
     epoch: AtomicU64,
     skipped: AtomicU64,

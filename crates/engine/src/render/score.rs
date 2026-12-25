@@ -93,7 +93,7 @@ impl Audibility {
 
 pub(super) struct Audition {
     pub destinations: Vec<usize>,
-    pub controls: Parameters,
+    pub oscillator: Option<Parameters>,
     pub audible: Audibility,
 }
 
@@ -254,7 +254,7 @@ impl Score {
                         id,
                         Audition {
                             destinations: Vec::new(),
-                            controls: Parameters::node(project, node, clock)?,
+                            oscillator: Some(Parameters::node(project, node, clock)?),
                             audible: Audibility::new(project, id, &switches, clock)?,
                         },
                     );
@@ -289,6 +289,16 @@ impl Score {
                         midi.tracks[&c.from].clone()
                     })
                     .unwrap_or_default();
+                if node.sampler.is_some() {
+                    audition.insert(
+                        id,
+                        Audition {
+                            destinations: vec![ops.len()],
+                            oscillator: None,
+                            audible: Audibility::new(project, id, &switches, clock)?,
+                        },
+                    );
+                }
                 part = Some(Box::new(Part::new(track)));
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;

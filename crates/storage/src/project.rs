@@ -49,7 +49,7 @@ impl Source {
             // Previously saved dependencies remain repairable even when a file is missing.
             return Ok(());
         }
-        copy_verified(asset, &from, &to, false)
+        copy_verified(asset, &from, &to, false).map(|_| ())
     }
 }
 

@@ -8,10 +8,10 @@ use std::io::{self, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
-struct Recording {
+pub(super) struct Recording {
     asset: Asset,
-    samples: Vec<Frame>,
-    rate: u32,
+    pub(super) samples: Vec<Frame>,
+    pub(super) rate: u32,
 }
 
 impl Recording {
@@ -50,7 +50,7 @@ impl Recording {
     }
 }
 
-/// Only placed files are resident. Reuse unchanged recordings when the score
+/// Only placed or mapped files are resident. Reuse unchanged recordings when the score
 /// moves, a placement switches source or a graph edit replaces the plan.
 #[derive(Default)]
 pub(crate) struct Recordings(BTreeMap<Id, Arc<Recording>>);
@@ -61,14 +61,22 @@ impl Recordings {
         self.0.get(&id).map(|recording| recording.samples.as_ptr())
     }
 
+    pub(super) fn source(&self, id: Id) -> Result<Arc<Recording>, EngineError> {
+        self.0
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| EngineError::Dependency(format!("Recording {id}")))
+    }
+
     pub fn prepare<'a>(
         project: &Project,
         paths: &PatchPaths,
         previous: impl Fn(Id) -> Option<&'a Self>,
     ) -> Result<Self, EngineError> {
         let mut loaded = BTreeMap::new();
-        for clip in &project.audio_placements {
-            let id = clip.recording;
+        let layers = project.nodes.iter().flat_map(|node| node.layers());
+        let placed = project.audio_placements.iter().map(|clip| clip.recording);
+        for id in placed.chain(layers.clone().map(|layer| layer.recording)) {
             if loaded.contains_key(&id) {
                 continue;
             }
@@ -89,6 +97,14 @@ impl Recordings {
                 Arc::new(Recording::load(asset, path)?)
             };
             loaded.insert(id, data);
+        }
+        for layer in layers {
+            if !layer.valid_region(loaded[&layer.recording].samples.len() as u64) {
+                return Err(EngineError::Dependency(format!(
+                    "Layer {} extends beyond its recording",
+                    layer.id
+                )));
+            }
         }
         Ok(Self(loaded))
     }
