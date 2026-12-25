@@ -492,3 +492,37 @@ fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the
     crate::tests::key(&mut rt, rune::Key::Escape, rune::Mods::NONE);
     assert!(rt.find("master-meter").is_none());
 }
+
+#[test]
+fn effect_listen_is_a_temporary_command_without_history_or_project_data() {
+    use diva_domain::{Effect, Node, NodeKind};
+    let mut s = attached();
+    let node = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+    let target = diva_engine::EffectListen {
+        node: node.id,
+        effect: Effect::Eq,
+        band: None,
+    };
+    assert!(s.apply(Command::AddNode(node)));
+    let snapshot = s.project().clone();
+    pending(&s);
+    s.listen_effect(Some(target));
+    s.listen_effect(Some(target));
+    assert_eq!(s.effect_listen, Some(target));
+    assert_eq!(s.project(), &snapshot);
+    assert!(matches!(pending(&s).as_slice(), [Request::ListenEffect(Some(t))] if *t == target));
+    s.listen_effect(None);
+    assert!(matches!(
+        pending(&s).as_slice(),
+        [Request::ListenEffect(None)]
+    ));
+    s.listen_effect(Some(target));
+    s.history(false);
+    assert!(s.project().node(target.node).is_none());
+    assert_eq!(s.effect_listen, None);
+    assert!(
+        pending(&s)
+            .iter()
+            .any(|r| matches!(r, Request::ListenEffect(None)))
+    );
+}
