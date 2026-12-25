@@ -94,6 +94,9 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            for group in &node.midi_split.groups {
+                add(group.id)?;
+            }
             if let Some(instrument) = &node.vst_instrument {
                 for output in &instrument.outputs {
                     add(output.id)?;
@@ -131,6 +134,22 @@ impl Project {
                                 .is_some_and(|next| next.time > point.time)),
                     "Use a bend between −1 and 1 on a continuous segment with positive duration",
                 )?;
+                if let Some(source) = &point.source {
+                    let spec = curve.target.param().spec();
+                    require(
+                        !curve.stepped()
+                            && source.start >= Time::ZERO
+                            && source.end <= self.length
+                            && spec.accepts(source.from)
+                            && spec.accepts(source.to)
+                            && (-1.0..=1.0).contains(&source.bend)
+                            && curve
+                                .points
+                                .get(index + 1)
+                                .is_some_and(|next| source.matches(point, next)),
+                        "Clipped automation must agree with the original segment",
+                    )?;
+                }
                 add(point.id)?;
             }
         }
@@ -193,6 +212,17 @@ impl Project {
                     "A VST3 Instrument needs one instance requirement",
                 )?;
             }
+            for (&take, region) in &node.audio_loops {
+                require(
+                    node.kind == NodeKind::AudioPlayer && node.recordings.contains(&take),
+                    "A loop belongs to a recording on this Audio Player",
+                )?;
+                require(
+                    region.start < region.end,
+                    "The loop end must follow the start",
+                )?;
+            }
+            node.midi_split.validate(node.kind)?;
             controls(&node.controls, node.expected_controls())?;
             require(
                 node.sync

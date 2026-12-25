@@ -138,3 +138,35 @@ fn legacy_audio_and_midi_cables_keep_their_serialized_shape() {
     loaded.validate().unwrap();
     assert_eq!(loaded, p);
 }
+
+#[test]
+fn modulation_does_not_change_a_splitters_signal_type() {
+    let mut p = Project::new("Splitters");
+    let source = source(false);
+    let audio = Node::new(NodeKind::Splitter, "Audio Splitter", 0., 0.);
+    let mut midi = Node::new(NodeKind::Splitter, "MIDI Splitter", 0., 0.);
+    midi.midi_split.enabled = true;
+    p.nodes
+        .extend([source.clone(), audio.clone(), midi.clone()]);
+    assert!(p.modulation_targets(midi.id).next().is_none());
+
+    let mut session = Session::new(p.clone()).unwrap();
+    let target = Target::Node(midi.id, Param::LowCut);
+    assert!(
+        session
+            .execute(Command::Connect(Connection::modulation(
+                &source, &midi, target, 0.5
+            )))
+            .is_err()
+    );
+    assert_eq!(session.project(), &p);
+
+    let target = Target::Node(audio.id, Param::LowCut);
+    session
+        .execute(Command::Connect(Connection::modulation(
+            &source, &audio, target, 0.5,
+        )))
+        .unwrap();
+    assert!(!session.project().node(audio.id).unwrap().midi_split.enabled);
+    assert!(session.project().node(midi.id).unwrap().midi_split.enabled);
+}

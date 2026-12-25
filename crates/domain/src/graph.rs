@@ -37,6 +37,9 @@ pub enum Port {
     B,
     /// Project identity of one native audio output on an Instrument.
     VstBus(Id),
+    /// A named MIDI Splitter output is independent of its row position.
+    MidiGroup(Id),
+    Remainder,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -213,6 +216,27 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
     Ok(controls)
 }
 
+/// Source frame limits are independent of project tempo and output sample rate.
+/// A binding is local to one Audio Player and one of its collected recordings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AudioLoop {
+    pub enabled: bool,
+    pub start: u64,
+    pub end: u64,
+    pub smooth: bool,
+}
+
+impl AudioLoop {
+    pub fn whole(frames: u64) -> Self {
+        Self {
+            enabled: false,
+            start: 0,
+            end: frames,
+            smooth: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: Id,
@@ -230,6 +254,12 @@ pub struct Node {
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
+    #[serde(
+        default,
+        rename = "audioLoops",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub audio_loops: BTreeMap<Id, AudioLoop>,
     #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
@@ -240,6 +270,12 @@ pub struct Node {
     pub x: f64,
     pub y: f64,
     pub color: u8,
+    #[serde(
+        default,
+        rename = "midiSplit",
+        skip_serializing_if = "crate::MidiSplit::is_default"
+    )]
+    pub midi_split: crate::MidiSplit,
 }
 
 impl Node {
@@ -252,8 +288,29 @@ impl Node {
             .find(|output| output.id == id)
     }
 
+    pub fn input(&self) -> Option<Signal> {
+        if self.midi_split.enabled {
+            Some(Signal::Midi)
+        } else {
+            self.kind.input()
+        }
+    }
+
+    pub fn emits_midi(&self) -> bool {
+        self.midi_split.enabled || self.output(Port::Out) == Some(Signal::Midi)
+    }
+
     /// Check membership on the actual node, including disconnected outputs.
     pub fn output(&self, port: Port) -> Option<Signal> {
+        if self.midi_split.enabled {
+            return match port {
+                Port::Remainder => Some(Signal::Midi),
+                Port::MidiGroup(id) if self.midi_split.groups.iter().any(|g| g.id == id) => {
+                    Some(Signal::Midi)
+                }
+                _ => None,
+            };
+        }
         if self.vst_instrument.is_some() {
             return self.vst_bus(port).map(|_| Signal::Audio);
         }
@@ -267,6 +324,14 @@ impl Node {
         [Port::Out, Port::A, Port::B]
             .into_iter()
             .filter(|&port| self.output(port).is_some())
+            .chain(
+                self.midi_split
+                    .groups
+                    .iter()
+                    .filter(|_| self.midi_split.enabled)
+                    .map(|g| Port::MidiGroup(g.id)),
+            )
+            .chain(self.midi_split.enabled.then_some(Port::Remainder))
             .chain(
                 self.vst_instrument
                     .iter()
@@ -307,12 +372,14 @@ impl Node {
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),
+            audio_loops: BTreeMap::new(),
             controls,
             sync,
             bands: Vec::new(),
             x,
             y,
             color: 0,
+            midi_split: Default::default(),
         }
     }
 }

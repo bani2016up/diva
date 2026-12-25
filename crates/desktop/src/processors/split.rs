@@ -148,7 +148,8 @@ impl Workspace {
         };
         body = body.child(
             status
-                .absolute(192., 8.)
+                .absolute(110., 8.)
+                .w(108.)
                 .color(rgb(MUTED))
                 .help(comparison_help(&plot)),
         );

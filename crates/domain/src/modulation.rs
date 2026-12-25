@@ -1,6 +1,6 @@
 //! A control connection ends on a stable parameter identity. An audio Send
 //! is evaluated where the receiving node consumes that connection.
-use crate::{Id, Node, NodeKind, Param, Port, Project, Signal, Target};
+use crate::{Id, Node, NodeKind, Param, Project, Target};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ModulationRange {
@@ -23,7 +23,7 @@ impl Node {
     /// per-sample stream. Synced durations remain continuous in processor units.
     fn accepts_modulation(&self, key: Param) -> bool {
         !key.stepped()
-            && self.kind.output(Port::Out) != Some(Signal::Midi)
+            && !self.emits_midi()
             && (self.kind != NodeKind::Instrument || matches!(key, Param::Pan | Param::Volume))
     }
 

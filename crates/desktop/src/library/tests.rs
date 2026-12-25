@@ -505,6 +505,8 @@ fn registry_fixture_flanger_family_search_pin_and_recall_select_the_exact_implem
         NodeKind::Effect(Effect::Hollow)
     );
     click(&mut rt, "undo");
+    rt.state.files.registry =
+        Registry::with_effects(Library { sounds: vec![] }, Effect::ALL.into_iter().rev());
     show(&mut rt);
     click(&mut rt, "recent-add-hollow");
     assert_eq!(
@@ -560,7 +562,13 @@ fn registry_fixture_each_choice_reopens_in_its_original_slot_after_library_sorti
     ))
     .unwrap();
     files.save_as(s.project(), dir.path(), "Variants").unwrap();
-    for (sort, first) in [(Sort::Name, "add-hollow"), (Sort::Recent, "add-jet")] {
+    let registry =
+        Registry::with_effects(Library { sounds: vec![] }, Effect::ALL.into_iter().rev());
+    for (sort, first) in [
+        (Sort::Default, "add-jet"),
+        (Sort::Name, "add-hollow"),
+        (Sort::Recent, "add-jet"),
+    ] {
         let filter = Filter {
             category: Some("Flanger".into()),
             sort,
@@ -579,5 +587,23 @@ fn registry_fixture_each_choice_reopens_in_its_original_slot_after_library_sorti
                 Some(fx)
             );
         }
+    }
+}
+
+#[test]
+fn midi_splitter_appears_in_both_routing_filters_with_only_one_history_key() {
+    let registry = Registry::default();
+    for category in [None, Some("MIDI routing"), Some("Audio routing")] {
+        let filter = Filter {
+            section: Some(Section::Routing),
+            category: category.map(str::to_string),
+            ..Default::default()
+        };
+        let keys: Vec<_> = filter
+            .results(&registry, "midi split", &[])
+            .into_iter()
+            .map(|i| registry.entries[i].key.as_str())
+            .collect();
+        assert_eq!(keys, ["add-splitter"], "{category:?}");
     }
 }

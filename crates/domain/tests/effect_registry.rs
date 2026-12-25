@@ -32,7 +32,6 @@ fn effect_registry_selectors_and_project_ids_outlive_catalog_order() {
         assert_eq!(fx.selector(), Some(slot));
         assert_eq!(fx.info().id, name);
     }
-    assert_ne!(Effect::ALL[1], Effect::from_selector(1).unwrap());
 }
 
 #[cfg(feature = "registry-fixtures")]

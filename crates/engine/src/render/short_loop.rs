@@ -31,7 +31,7 @@ pub(super) fn check(
             .filter(|c| c.to == id && c.target.is_none())
         {
             // A merged pitch can have several contributions but one attack.
-            for gate in &sequence.gates[&cable.from] {
+            for gate in &sequence.gates[&cable.midi_source()] {
                 let at = clock.at(gate.start)?;
                 if (start..end).contains(&at) {
                     cycle[(at - start) as usize] += ATTACK_AND_RELEASE_NS;

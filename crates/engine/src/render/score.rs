@@ -6,8 +6,8 @@ use crate::{
     clock::Clock,
     schedule::{Sequence, Track, check_density, check_loop_density},
 };
-use diva_domain::{Id, NodeKind, Param, Port, Project, Signal, Target, Time};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
+use std::collections::{BTreeMap, HashSet};
 
 type CableTopology = (Id, Id, Port, Id, u8, Option<Target>);
 
@@ -109,6 +109,7 @@ fn master_inputs(p: &Project) -> HashSet<Id> {
 pub(super) struct Route {
     pub id: Id,
     pub source: usize,
+    pub origin: Option<usize>,
     pub port: Port,
     pub bus: Option<usize>,
     pub disabled: bool,
@@ -118,6 +119,7 @@ pub(super) struct Route {
 
 pub(super) struct Operation {
     pub id: Id,
+    pub origin: Option<usize>,
     pub incoming: Vec<Route>,
     pub modulation: Vec<super::modulation::Destination>,
     pub controls: Parameters,
@@ -161,7 +163,8 @@ impl Audibility {
 }
 
 pub(super) struct Audition {
-    pub destinations: Vec<usize>,
+    /// Instrument operation index and pitches reachable from this Oscillator.
+    pub destinations: Vec<(usize, u128)>,
     pub controls: Parameters,
     pub audible: Audibility,
 }
@@ -221,7 +224,7 @@ impl RoutedMidi {
             for cable in project.connections.iter().filter(|c| c.to == id) {
                 live.insert(cable.from);
                 if instrument && cable.target.is_none() {
-                    *consumers.entry(cable.from).or_default() += 1;
+                    *consumers.entry(cable.midi_source()).or_default() += 1;
                 }
             }
         }
@@ -273,6 +276,7 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) vst_origins: Vec<usize>,
     pub(super) split_updates: Vec<(usize, Vec<crate::dsp::SplitChange>)>,
     pub(super) activity: super::activity::Activity,
     pub(super) click: Option<super::metronome::Click>,
@@ -351,17 +355,21 @@ impl Score {
         switches.dedup();
 
         let mut slots = BTreeMap::new();
-        let mut ops = Vec::new();
+        let mut ops = Vec::<Operation>::new();
+        let mut vst_origins = Vec::new();
         let mut audition = BTreeMap::new();
-        let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
+        // For each output, compile which Oscillator pitches can reach it. A
+        // Combiner merges masks to avoid auditioning a converging route twice.
+        let mut ancestors: BTreeMap<Id, BTreeMap<Id, u128>> = BTreeMap::new();
         for id in midi.order {
             let node = project.node(id).unwrap();
             let mut feeds = project
                 .connections
                 .iter()
                 .filter(|c| c.to == id && c.target.is_none());
-            if node.kind.output(Port::Out) == Some(Signal::Midi) {
-                let sources = if node.kind == NodeKind::Oscillator {
+            if node.emits_midi() {
+                let mut sources = BTreeMap::new();
+                if node.kind == NodeKind::Oscillator {
                     audition.insert(
                         id,
                         Audition {
@@ -370,12 +378,29 @@ impl Score {
                             audible: Audibility::new(project, id, &switches, clock)?,
                         },
                     );
-                    BTreeSet::from([id])
+                    sources.insert(id, u128::MAX);
                 } else {
-                    feeds
-                        .flat_map(|c| ancestors[&c.from].iter().copied())
-                        .collect()
-                };
+                    for edge in feeds {
+                        for (&source, &mask) in &ancestors[&edge.midi_source()] {
+                            *sources.entry(source).or_default() |= mask;
+                        }
+                    }
+                }
+                if node.midi_split.enabled {
+                    for group in &node.midi_split.groups {
+                        let group_mask = group.mask();
+                        ancestors.insert(
+                            group.id,
+                            sources
+                                .iter()
+                                .map(|(&source, &mask)| (source, mask & group_mask))
+                                .collect(),
+                        );
+                        for mask in sources.values_mut() {
+                            *mask &= !group_mask;
+                        }
+                    }
+                }
                 ancestors.insert(id, sources);
                 continue;
             }
@@ -386,23 +411,35 @@ impl Score {
                 Audibility::default()
             };
             let mut part = None;
+            let mut origin = None;
             let mut regions = Vec::new();
             if node.kind == NodeKind::Instrument {
                 if !node.disabled {
+                    let mut onsets = Box::default();
+                    if node.vst_instrument.is_some() && range.is_none() {
+                        origin = Some(vst_origins.len());
+                        vst_origins.push(ops.len());
+                    }
                     let track = feeds
                         .next()
                         .map(|c| {
-                            for source in &ancestors[&c.from] {
+                            for (source, &mask) in &ancestors[&c.midi_source()] {
                                 audition
                                     .get_mut(source)
                                     .unwrap()
                                     .destinations
-                                    .push(ops.len());
+                                    .push((ops.len(), mask));
                             }
-                            midi.tracks[&c.from].clone()
+                            if origin.is_some() {
+                                onsets = midi.sequence.gates[&c.midi_source()]
+                                    .iter()
+                                    .map(|g| g.start)
+                                    .collect();
+                            }
+                            midi.tracks[&c.midi_source()].clone()
                         })
                         .unwrap_or_default();
-                    part = Some(Box::new(Part::new(track)));
+                    part = Some(Box::new(Part::new(track, onsets)));
                 }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
@@ -412,6 +449,7 @@ impl Score {
                     incoming.push(Route {
                         id: cable.id,
                         source: slots[&cable.from],
+                        origin: ops[slots[&cable.from]].origin,
                         port: cable.port,
                         bus: source.vst_bus(cable.port).map(|bus| bus.index as usize),
                         disabled: source.disabled,
@@ -419,6 +457,13 @@ impl Score {
                         parameters: Parameters::connection(project, cable, clock)?,
                     });
                 }
+                // A branch carrying a single Instrument follows that Instrument's
+                // exact attacks. A mix of distinct sources uses the shared clock.
+                let mut sources = incoming.iter().filter(|r| !r.disabled).map(|r| r.origin);
+                origin = sources
+                    .next()
+                    .flatten()
+                    .filter(|&id| sources.all(|s| s == Some(id)));
             }
             let mut controls = Parameters::node(project, node, clock)?;
             let modulation = super::modulation::Destination::compile(
@@ -432,6 +477,7 @@ impl Score {
             slots.insert(id, ops.len());
             ops.push(Operation {
                 id,
+                origin,
                 incoming,
                 modulation,
                 part,
@@ -452,6 +498,7 @@ impl Score {
             end,
             loop_range: midi.loop_range,
             ops,
+            vst_origins,
             audition,
             click: (range.is_none() && project.metronome.enabled)
                 .then(|| super::metronome::Click::new(project, rate)),

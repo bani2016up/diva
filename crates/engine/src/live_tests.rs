@@ -772,3 +772,48 @@ fn master_meter_callback_budget_and_hidden_panel_sample_parity() {
     assert_eq!(meter, other);
     assert!(off == all);
 }
+
+#[test]
+fn midi_splitter_closing_the_audition_path_clears_the_scope_and_spectrum() {
+    let dir = tempdir().unwrap();
+    let (mut p, osc, inst) = reference();
+    let path = collected(&mut p, inst, dir.path());
+    let patches = PatchPaths::from([(inst, path)]);
+    let mut split = Node::new(NodeKind::Splitter, "Gates", 0., 0.);
+    let group = MidiGroup::new("C", vec![PitchRange::one(60)]);
+    let (id, port) = (split.id, Port::MidiGroup(group.id));
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![group],
+    };
+    p.connections.retain(|c| c.from != osc);
+    p.connections.extend([
+        Connection::new(p.node(osc).unwrap(), Port::Out, &split, 0),
+        Connection::new(&split, port, p.node(inst).unwrap(), 0),
+    ]);
+    p.nodes.push(split);
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    let mut status = AudioStatus::default();
+    ui.update(&p, &patches).unwrap();
+    ui.action(Action::Analysis(Analysis::All));
+    ui.action(Action::Audition(osc, 60, 100));
+    let mut buf = [[0.; 2]; 512];
+    for _ in 0..12 {
+        no_heap(|| audio.render(&mut buf));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while status.master.spectrum_db.is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no audition spectrum");
+        ui.poll(&mut status);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    assert!(!status.master.waveform.is_empty());
+    node_mut(&mut p, id).midi_split.groups[0].ranges[0] = PitchRange::one(61);
+    assert_eq!(ui.update(&p, &patches).unwrap(), Edit::Score);
+    no_heap(|| audio.render(&mut buf));
+    ui.poll(&mut status);
+    assert!(buf.iter().all(|s| *s == [0., 0.]));
+    assert!(status.master.spectrum_db.is_empty() && status.master.waveform.is_empty());
+}
+
+mod phrase;

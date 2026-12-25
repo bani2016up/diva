@@ -35,7 +35,7 @@ impl Fixture {
         let cable = p
             .connections
             .iter()
-            .find(|c| p.node(c.from).unwrap().kind.output(c.port) == Some(Signal::Audio))
+            .find(|c| p.node(c.from).unwrap().output(c.port) == Some(Signal::Audio))
             .expect("audio cable")
             .id;
         Self {

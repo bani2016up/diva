@@ -62,7 +62,7 @@ impl Entry {
         };
         match kind {
             NodeKind::MidiCombiner => "2 MIDI → MIDI",
-            NodeKind::Splitter => "Audio → 2 audio",
+            NodeKind::Splitter => "Audio or MIDI",
             _ => match (kind.input(), kind.output(Port::Out)) {
                 (None, Some(Signal::Midi)) => "MIDI out",
                 (None, Some(Signal::Audio)) => "Audio out",
@@ -133,10 +133,19 @@ impl Default for Registry {
 
 impl From<Library> for Registry {
     fn from(library: Library) -> Self {
+        Self::with_effects(library, Effect::ALL)
+    }
+}
+
+impl Registry {
+    pub(super) fn with_effects(
+        library: Library,
+        effects: impl IntoIterator<Item = Effect>,
+    ) -> Self {
         let mut entries: Vec<_> = SOURCES
             .iter()
             .copied()
-            .chain(Effect::ALL.map(Builtin::effect))
+            .chain(effects.into_iter().map(Builtin::effect))
             .chain(ROUTING.iter().copied())
             .map(|b| Entry {
                 key: format!("add-{}", b.id),
@@ -208,9 +217,7 @@ impl From<Library> for Registry {
             categories,
         }
     }
-}
 
-impl Registry {
     /// Replace the installed suffix without moving built-ins or collected banks.
     /// Ambiguous class IDs cannot become valid shortcuts by scan order.
     pub fn set_vst_instruments(&mut self, scan: &diva_vst3::Scan) -> usize {
@@ -326,7 +333,11 @@ impl Filter {
         for (i, entry) in registry.entries.iter().enumerate() {
             if self.section.is_some_and(|s| s != entry.section)
                 || (self.sounds_only && !entry.is_sound())
-                || (self.category.is_some() && self.category != entry.category)
+                || self.category.as_ref().is_some_and(|category| {
+                    let midi_split = category == "MIDI routing"
+                        && matches!(entry.action, Action::Node(NodeKind::Splitter));
+                    !midi_split && Some(category) != entry.category.as_ref()
+                })
             {
                 continue;
             }
@@ -471,8 +482,8 @@ const ROUTING: &[Builtin] = &[
         kind: NodeKind::Splitter,
         section: Section::Routing,
         category: Some("Audio routing"),
-        aliases: "split",
-        description: "Separates an effect and the remainder.",
+        aliases: "split MIDI drum groups pitch range key zones remainder",
+        description: "Splits audio into A/B or MIDI into note groups and Remainder.",
         glyph: ui::SPLITTER,
     },
     Builtin {

@@ -3,6 +3,8 @@
 mod audio_player;
 mod effects;
 mod midi;
+mod midi_split;
+pub(crate) use midi_split::group_notes;
 mod sounds;
 mod split;
 use crate::{Workspace, ui::*};
@@ -72,7 +74,10 @@ impl Workspace {
             NodeKind::MidiCombiner | NodeKind::Arpeggiator => {
                 self.midi_editor(body, node, incoming)
             }
-            NodeKind::Splitter => self.split_editor(body, id),
+            NodeKind::Splitter if node.midi_split.enabled => self.midi_split_editor(body, node, w),
+            NodeKind::Splitter => self
+                .split_editor(body, id)
+                .child(self.split_mode_button(id, false).absolute(w - 114., 3.)),
             NodeKind::Blender => self.blend_editor(body, id, w, h, incoming),
         };
         if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {

@@ -76,22 +76,14 @@ impl SplitPreviewSettings {
             .filter(|n| n.kind == NodeKind::Splitter)
             .ok_or_else(invalid)?;
         let value = |param| {
-            project
-                .value(Target::Node(splitter, param), time)
+            control_value_at(project, Target::Node(splitter, param), time, playback_rate)
                 .ok_or_else(invalid)
         };
-        let selected = control_value_at(
-            project,
-            Target::Node(splitter, Param::Effect),
-            time,
-            playback_rate,
-        )
-        .ok_or_else(invalid)?;
-        let kind = Effect::from_value(selected).ok_or_else(invalid)?;
+        let kind = Effect::from_value(value(Param::Effect)?).ok_or_else(invalid)?;
         let mut controls = Controls::new();
         for &key in kind.params() {
             let target = Target::Node(splitter, key);
-            let raw = control_value_at(project, target, time, playback_rate).ok_or_else(invalid)?;
+            let raw = value(key)?;
             let synced = project.synced(target);
             let mut v = key.physical(raw, synced, project.bpm).ok_or_else(invalid)?;
             if key == Param::Time {

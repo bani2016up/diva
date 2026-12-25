@@ -87,7 +87,10 @@ impl Workspace {
             .scale(zoom)
             .inert();
         if signal == Signal::Midi {
-            return panel.child(self.midi_plot(Some(edge.from), 50., 20.).absolute(2., 0.));
+            return panel.child(
+                self.midi_plot(Some(edge.midi_source()), 50., 20.)
+                    .absolute(2., 0.),
+            );
         }
         if signal == Signal::Modulation {
             return el();
