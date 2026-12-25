@@ -147,7 +147,7 @@ It uses a demo synth, illustrative meters and a separate file format. Save befor
 - Follow **Sub Pulse** into **Reverb** and **Splitter**. Click the fit icon on **Air & Space** to frame the shared effects. Drag a dial vertically to adjust it.
 - Click **Splitter** and switch EQ to Delay. Output A carries the effect. Output B carries the input minus A. Watch Blender recover the input at 0 dB on both channels.
 - Choose **Ungroup** in the **Air & Space** menu. All cables stay connected. Shift-click node headers, then press **⌘G** to create a visual group.
-- Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator**. Click a solid connection to inspect Spectrum + peak and change Send. Combine two MIDI rows with **MIDI Combiner** before one Instrument.
+- Click the dashed connection to **Glass Keys** and choose **Insert Arpeggiator**. Use its [Style and Rate controls](docs/arpeggiator.md) to turn held notes into a pattern. Click a solid connection to inspect Spectrum + peak and change Send. Combine two MIDI rows with **MIDI Combiner** before one Instrument.
 - Pick **Project → Export WAV** to render a selected section, loop or full song with optional tail and normalization.
 - Press **Shift+B** to try **Blank canvas** or return to **Night Drive**. Click an output, then an input. Use **?** for shortcuts.
 
