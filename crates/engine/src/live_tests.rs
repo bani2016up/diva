@@ -772,3 +772,5 @@ fn master_meter_callback_budget_and_hidden_panel_sample_parity() {
     assert_eq!(meter, other);
     assert!(off == all);
 }
+
+mod phrase;
