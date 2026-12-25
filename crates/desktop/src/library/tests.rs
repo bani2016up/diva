@@ -353,3 +353,39 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     key(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.session.is_dirty());
 }
+
+#[test]
+fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
+    let mut rt = workspace((980., 670.));
+    show(&mut rt);
+    section(&mut rt, '3');
+    key(&mut rt, Key::Text("multisample".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-sampler");
+    assert_eq!(
+        rt.state.files.registry.get("add-sampler").unwrap().signal(),
+        "MIDI → Audio"
+    );
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let node = rt.state.project().nodes.last().unwrap();
+    let id = node.id;
+    assert_eq!(node.kind, NodeKind::Instrument);
+    assert!(node.sampler.is_some() && node.layers().is_empty());
+    assert!(rt.find(&format!("in-{id}-0")).is_some());
+    assert!(rt.find(&format!("out-{id}-Out")).is_some());
+    assert!(rt.find(&format!("lane-{id}")).is_none());
+    assert_eq!(rt.state.library_history.recent, ["add-sampler"]);
+    show(&mut rt);
+    key(&mut rt, Key::Text("sampler".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-sampler");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().nodes.last().unwrap().name, "Sampler 2");
+    let filter = Filter {
+        sounds_only: true,
+        ..Default::default()
+    };
+    assert!(
+        filter
+            .results(&rt.state.files.registry, "multisample", &[])
+            .is_empty()
+    );
+}

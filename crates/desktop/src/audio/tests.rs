@@ -492,3 +492,45 @@ fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the
     crate::tests::key(&mut rt, rune::Key::Escape, rune::Mods::NONE);
     assert!(rt.find("master-meter").is_none());
 }
+
+#[test]
+fn sampler_activity_repaints_even_when_a_short_hit_finished_between_polls() {
+    let mut ws = attached();
+    let layer = diva_domain::Id::new();
+    for on in [true, true, false] {
+        let mut status = AudioStatus::default();
+        if on {
+            status.triggered_layers.insert(layer);
+        }
+        ws.audio.as_mut().unwrap().mail.lock().unwrap().status = Some(status);
+        let was = ws.status.triggered_layers.contains(&layer);
+        assert_eq!(ws.read_status(), was != on);
+    }
+}
+
+#[test]
+fn sampler_mailbox_preserves_short_hits_between_ui_reads_but_discards_stale_transport_generations()
+{
+    let mut ws = attached();
+    let mail = ws.audio.as_ref().unwrap().mail.clone();
+    let a = diva_domain::Id::new();
+    let b = diva_domain::Id::new();
+    let hit = |layer| AudioStatus {
+        triggered_layers: [layer].into(),
+        ..Default::default()
+    };
+    mail.lock().unwrap().publish(0, hit(a));
+    mail.lock().unwrap().publish(0, hit(b));
+    mail.lock().unwrap().publish(0, AudioStatus::default());
+    assert!(ws.read_status());
+    assert_eq!(ws.status.triggered_layers, [a, b].into());
+    mail.lock().unwrap().publish(0, AudioStatus::default());
+    assert!(ws.read_status());
+    assert!(ws.status.triggered_layers.is_empty());
+    mail.lock().unwrap().publish(0, hit(a));
+    ws.send_audio(Request::Seek(Time::ONE));
+    mail.lock().unwrap().publish(0, hit(a));
+    mail.lock().unwrap().publish(1, hit(b));
+    ws.read_status();
+    assert_eq!(ws.status.triggered_layers, [b].into());
+}

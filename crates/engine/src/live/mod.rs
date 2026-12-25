@@ -56,6 +56,8 @@ pub struct AudioStatus {
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
     pub voices: BTreeMap<Id, u32>,
+    /// Stable layer IDs for sounding voices and recent short attacks.
+    pub triggered_layers: std::collections::BTreeSet<Id>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,
     pub xruns: u64,
