@@ -1,4 +1,5 @@
 mod bitcrusher;
+mod delay;
 
 use crate::{
     Layout,
