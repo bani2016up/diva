@@ -341,5 +341,35 @@
       "70": "Darbuka Tak",
       "71": "Darbuka Pa"
     }
+  },
+  {
+    "id": "concert-grand",
+    "name": "Concert Grand",
+    "aliases": [
+      "acoustic piano",
+      "grand piano",
+      "concert piano",
+      "VCSL"
+    ],
+    "category": "Keys",
+    "version": "2026-12-21",
+    "sfz": "concert-grand/patch.sfz",
+    "low": 21,
+    "high": 108
+  },
+  {
+    "id": "soft-piano",
+    "name": "Soft Piano",
+    "aliases": [
+      "acoustic piano",
+      "soft pedal",
+      "una corda",
+      "Osiris"
+    ],
+    "category": "Keys",
+    "version": "2026-12-21",
+    "sfz": "soft-piano/patch.sfz",
+    "low": 21,
+    "high": 108
   }
 ]
