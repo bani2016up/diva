@@ -1,9 +1,5 @@
 use diva_domain::*;
 use diva_storage::*;
-include!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../target/cross/storage.rs"
-));
 use std::fs;
 use tempfile::{TempDir, tempdir};
 
