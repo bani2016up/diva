@@ -50,7 +50,9 @@ impl Workspace {
                 let top = H - 4. - (H - 10.) * f32::from(n.velocity) / 127.;
                 let head = (sw - 1.).clamp(2., 6.);
                 let selected = self.piano.stem == Some((id, note));
-                let ink = if selected || self.piano.selection.contains(id, pattern_id, note) {
+                let ink = if self.piano.selection.contains(id, pattern_id, note) {
+                    rgb(ACCENT)
+                } else if selected {
                     rgb(TEXT)
                 } else {
                     tint

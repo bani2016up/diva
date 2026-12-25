@@ -64,10 +64,10 @@ impl Workspace {
             panel
         };
         let count = self.piano.selection.count(id, pattern.id);
-        let name = if count == 0 {
-            "Notes".into()
-        } else {
-            count.to_string()
+        let name = match count {
+            0 => "Notes".into(),
+            1..=99 => format!("{count} sel."),
+            _ => count.to_string(),
         };
         panel
             .child(
@@ -392,7 +392,14 @@ impl Workspace {
             let w = (end - begin).max(1.);
             let paired = self.piano.stem == Some((id, n.id));
             let active = self.active_note(id, roll, n);
-            let fill = if active { rgb(TEXT) } else { color };
+            let selected = self.piano.selection.contains(id, pattern.id, n.id);
+            let fill = if selected {
+                rgb(WELL).mix(color, 0.08)
+            } else if active {
+                rgb(TEXT)
+            } else {
+                color
+            };
             let mut block = el()
                 .key(format!("note-{id}-{}", n.id))
                 .absolute(begin, top)
@@ -412,6 +419,16 @@ impl Workspace {
                 };
                 block = block.child(tiny(pitch_name(n.pitch)).color(ink));
             }
+            if selected {
+                block = block.child(
+                    el().key(format!("selected-{id}-{}", n.id))
+                        .absolute(0., 0.)
+                        .size(w, row_height)
+                        .radius(2.)
+                        .border(1.4, rgb(TEXT))
+                        .inert(),
+                );
+            }
             if active {
                 block = block.border(1., rgb(ACCENT)).child(
                     el().key(format!("sounding-{id}-{}", n.id))
@@ -420,26 +437,15 @@ impl Workspace {
                         .fill(rgb(ACCENT)),
                 );
             }
-            if self.piano.selection.contains(id, pattern.id, n.id) {
-                block = block.child(
-                    el().key(format!("selected-{id}-{}", n.id))
-                        .absolute(0., 0.)
-                        .size(w, row_height)
-                        .radius(2.)
-                        .border(1.6, rgb(TEXT))
-                        .fill(rgb(TEXT).alpha(0.13))
-                        .inert(),
-                );
-            }
             cells = cells.child(block.inert());
         }
-        if let Some([x, y, w, height]) = self
+        let marquee = self
             .piano
             .marquee
             .as_ref()
             .filter(|r| r.osc == id)
-            .and_then(|r| r.rect)
-        {
+            .and_then(|r| r.rect);
+        if let Some([x, y, w, height]) = marquee {
             cells = cells.child(
                 el().key(format!("note-box-{id}"))
                     .absolute(x, y)
@@ -461,7 +467,8 @@ impl Workspace {
                     .inert(),
             );
         }
-        if let Some((pitch, step)) = roll.cursor_cell(steps)
+        if marquee.is_none()
+            && let Some((pitch, step)) = roll.cursor_cell(steps)
             && (roll.base()..roll.base() + 12).contains(&pitch)
         {
             cells = cells.child(
