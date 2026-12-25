@@ -230,7 +230,7 @@ impl Workspace {
 
 #[test]
 fn sampler_layer_automation_labels_follow_order_but_targets_follow_identity() {
-    use diva_domain::{Asset, AssetKind, Node, Project, SampleLayer};
+    use diva_domain::{Asset, AssetKind, Node, Param, Project, SampleLayer};
     let mut project = Project::new("Layers");
     let file = Id::new();
     project.assets.push(Asset {

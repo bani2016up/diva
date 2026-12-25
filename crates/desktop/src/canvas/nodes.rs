@@ -78,7 +78,12 @@ impl Workspace {
     ) -> Node {
         // Placement needs the final bus count. The binding command owns
         // the actual bus identities and the instance state in the edit.
-        let mut node = named_node(self.project(), NodeKind::Instrument, title);
+        let mut node = Node::new(
+            NodeKind::Instrument,
+            unique_name(self.project(), title),
+            0.,
+            0.,
+        );
         node.id = id;
         node.vst_instrument = Some(layout.clone());
         let mut node = at.place(node, self.project(), &self.canvas);
