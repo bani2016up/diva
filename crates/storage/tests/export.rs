@@ -1195,3 +1195,71 @@ mod compensated_registry {
         compare(&files, &a, &b, &[31, 128, 1024, 511]);
     }
 }
+
+#[test]
+fn midi_splitter_exports_the_named_output_and_silences_its_disjoint_remainder_after_reopen() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
+        let path = dir.path().join(name);
+        let options = ExportOptions {
+            format: WaveFormat::Float32,
+            ..two_bars(p)
+        };
+        files
+            .export(
+                p,
+                &path,
+                &options,
+                ExportConsent {
+                    silence: name == "rest.wav",
+                    ..Default::default()
+                },
+                |_| true,
+            )
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    let original = render(&files, &project, "dry.wav");
+    assert!(original.iter().any(|b| *b != 0));
+    let mut split = Node::new(NodeKind::Splitter, "Hits", 100., 0.);
+    let hit = MidiGroup::new("C4", vec![PitchRange::one(60)]);
+    let port = Port::MidiGroup(hit.id);
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![hit],
+    };
+    let input = project
+        .connections
+        .iter_mut()
+        .find(|c| c.to == instrument)
+        .unwrap();
+    input.to = split.id;
+    let cable = Connection::new(&split, port, project.node(instrument).unwrap(), 0);
+    let id = cable.id;
+    project.connections.push(cable);
+    project.nodes.push(split);
+    files.save_as(&project, dir.path(), "Split").unwrap();
+    let (fresh, mut reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened, project);
+    assert!(render(&fresh, &reopened, "hit.wav") == original);
+    reopened
+        .connections
+        .iter_mut()
+        .find(|c| c.id == id)
+        .unwrap()
+        .port = Port::Remainder;
+    let silent = render(&fresh, &reopened, "rest.wav");
+    assert_eq!(silent.len(), original.len());
+    assert!(
+        silent
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|s| f32::from_le_bytes(*s) == 0.)
+    );
+}

@@ -1675,3 +1675,293 @@ fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attac
         assert_eq!(crate::control_value_at(&p, t, at, Some(48000)), Some(120.));
     }
 }
+
+fn drum_split() -> (Project, Id, Id, Id, Id, Id) {
+    let (mut p, osc, kit) = reference();
+    p.connections.retain(|c| c.from != osc);
+    p.patterns[0].notes = [(61, 126), (64, 78), (68, 95), (69, 115), (80, 81)]
+        .into_iter()
+        .map(|(pitch, v)| Note::new(pitch, Time::ZERO, Time::new(1, 4), v))
+        .collect();
+    let mut split = Node::new(NodeKind::Splitter, "Drums", 0., 0.);
+    split.midi_split.enabled = true;
+    let kick = MidiGroup::new("Kick", vec![PitchRange::one(61)]);
+    let snare = MidiGroup::new("Snare", vec![PitchRange::new(64, 68), PitchRange::one(80)]);
+    let (id, low, mid) = (split.id, kick.id, snare.id);
+    split.midi_split.groups.extend([kick, snare]);
+    p.connections.extend([
+        Connection::new(p.node(osc).unwrap(), Port::Out, &split, 0),
+        Connection::new(&split, Port::MidiGroup(low), p.node(kit).unwrap(), 0),
+    ]);
+    p.nodes.push(split);
+    (p, osc, kit, id, low, mid)
+}
+
+#[test]
+fn midi_splitter_partitions_a_chord_and_recombines_it_without_retiming_or_duplicate_attacks() {
+    let (mut p, osc, kit, id, low, mid) = drum_split();
+    let preview = crate::midi_preview(&p).unwrap();
+    let pitches = |id| preview[&id].iter().map(|g| g.pitch).collect::<Vec<_>>();
+    assert_eq!(pitches(low), [61, 61]);
+    assert_eq!(pitches(mid), [64, 68, 80, 64, 68, 80]);
+    assert_eq!(pitches(id), [69, 69]);
+    assert_eq!(sample(&p), [1., -0.5]);
+    let first = Node::new(NodeKind::MidiCombiner, "Drums", 0., 0.);
+    let last = Node::new(NodeKind::MidiCombiner, "All", 0., 0.);
+    let split = p.node(id).unwrap().clone();
+    p.connections.retain(|c| c.to != kit);
+    p.connections.extend([
+        Connection::new(&split, Port::MidiGroup(low), &first, 0),
+        Connection::new(&split, Port::MidiGroup(mid), &first, 1),
+        Connection::new(&first, Port::Out, &last, 0),
+        Connection::new(&split, Port::Remainder, &last, 1),
+        Connection::new(&last, Port::Out, p.node(kit).unwrap(), 0),
+    ]);
+    let combined = last.id;
+    p.nodes.extend([first, last]);
+    let joined = crate::midi_preview(&p).unwrap();
+    assert_eq!(joined[&combined], preview[&osc]);
+    assert_eq!(sample(&p), [5., -2.5]);
+    let mut player = crate::render::Player::new(plan(&p));
+    player.audition(osc, 61, 83);
+    let mut frame = [[0.; 2]; 1];
+    player.render(&mut frame, &mut ()).unwrap();
+    assert_eq!(frame, [[1., -0.5]]);
+}
+
+#[test]
+fn midi_splitter_audition_filters_nested_routes_and_obeys_mute() {
+    let (mut p, osc, kit, id, _, mid) = drum_split();
+    let mut branch = Node::new(NodeKind::Splitter, "High", 0., 0.);
+    branch.midi_split.enabled = true;
+    let highs = MidiGroup::new("Accent", vec![PitchRange::new(68, 80)]);
+    let port = Port::MidiGroup(highs.id);
+    branch.midi_split.groups.push(highs);
+    p.connections.retain(|c| c.to != kit);
+    p.connections.extend([
+        Connection::new(p.node(id).unwrap(), Port::MidiGroup(mid), &branch, 0),
+        Connection::new(&branch, port, p.node(kit).unwrap(), 0),
+    ]);
+    p.nodes.push(branch);
+    for muted in [false, true] {
+        node_mut(&mut p, osc)
+            .controls
+            .insert(Param::Mute, if muted { 1. } else { 0. });
+        let mut player = crate::render::Player::new(plan(&p));
+        for pitch in [61, 64, 68, 69, 80, 127] {
+            player.audition(osc, pitch, 120);
+            let mut frame = [[0.; 2]; 1];
+            player.render(&mut frame, &mut ()).unwrap();
+            let audible = !muted && matches!(pitch, 68 | 80);
+            assert_eq!(frame[0][0], if audible { 1. } else { 0. }, "at {pitch}");
+        }
+    }
+}
+
+#[test]
+fn midi_splitter_live_reroute_releases_held_notes_and_audition_without_late_attacks_or_heap_work() {
+    use crate::{live_tests::no_heap, render::Player};
+    let (p, osc, _, split, _, _) = drum_split();
+    let mut next = p.clone();
+    node_mut(&mut next, split).midi_split.groups[0].ranges = vec![PitchRange::one(69)];
+    assert!(!crate::same_schedule(&p, &next));
+    for running in [true, false] {
+        let mut player = Player::new(plan(&p));
+        let mut score = Score::new(&next, 48_000, None).unwrap();
+        let mut frames = [[0.; 2]; 127];
+        no_heap(|| {
+            if running {
+                player.play();
+            } else {
+                player.audition(osc, 61, 100);
+            }
+            player.render(&mut frames, &mut ()).unwrap();
+        });
+        assert!(frames.iter().all(|s| s[0] == 1.));
+        no_heap(|| {
+            player.refresh(&mut score).unwrap();
+            player.render(&mut frames, &mut ()).unwrap();
+        });
+        assert!(frames.iter().all(|s| s[0] == 0.), "running {running}");
+        no_heap(|| {
+            if running {
+                player.seek(Time::ONE);
+            } else {
+                player.audition(osc, 69, 100);
+            }
+            player.render(&mut frames, &mut ()).unwrap();
+        });
+        assert!(frames.iter().all(|s| s[0] == 1.));
+        if running {
+            player.seek(Time::new(9, 8));
+            player.render(&mut frames, &mut ()).unwrap();
+            assert!(frames.iter().all(|s| s[0] == 0.));
+        }
+    }
+}
+
+#[test]
+fn midi_splitter_uses_the_same_remainder_after_a_loop_and_changes_group_count_live() {
+    let (mut p, _, kit, split, _, _) = drum_split();
+    p.connections.iter_mut().find(|c| c.to == kit).unwrap().port = Port::Remainder;
+    p.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(1, 4),
+    };
+    let mut player = crate::render::Player::new(plan(&p));
+    player.play();
+    let mut frames = vec![[0.; 2]; 24_037];
+    player.render(&mut frames, &mut ()).unwrap();
+    assert!(frames.iter().all(|s| s[0] == 1.));
+    node_mut(&mut p, split)
+        .midi_split
+        .groups
+        .push(MidiGroup::new("Other", vec![PitchRange::one(69)]));
+    let mut score = Score::new(&p, 48_000, None).unwrap();
+    crate::live_tests::no_heap(|| {
+        player.refresh(&mut score).unwrap();
+        player.render(&mut frames, &mut ()).unwrap();
+    });
+    assert!(frames.iter().all(|s| s[0] == 0.));
+}
+
+#[test]
+fn midi_splitter_retains_active_displays_by_id_when_an_unwired_group_disappears() {
+    let (mut p, osc, _, split, low, mid) = drum_split();
+    let mut player = crate::render::Player::new(plan(&p));
+    player.play();
+    let mut frames = [[0.; 2]; 64];
+    player.render(&mut frames, &mut ()).unwrap();
+    let held = player.midi().snapshot();
+    assert_eq!(held[&osc].len(), 5);
+    assert_eq!(held[&low][0].pitch, 61);
+    assert_eq!(held[&mid].len(), 3);
+    assert_eq!(held[&split][0].pitch, 69);
+    node_mut(&mut p, split).midi_split.groups.pop();
+    let mut next = Score::new(&p, 48_000, None).unwrap();
+    crate::live_tests::no_heap(|| player.refresh(&mut next).unwrap());
+    let after = player.midi().snapshot();
+    for key in [osc, low, split] {
+        assert_eq!(after[&key], held[&key]);
+    }
+    assert!(!after.contains_key(&mid));
+}
+
+#[test]
+fn midi_splitter_separate_paths_duplicate_intentionally_and_feed_an_arpeggiator() {
+    let (mut p, osc, _, _, _, _) = drum_split();
+    let mut split = Node::new(NodeKind::Splitter, "Layer", 0., 0.);
+    let layer = MidiGroup::new("Hit", vec![PitchRange::one(61)]);
+    let port = Port::MidiGroup(layer.id);
+    let key = layer.id;
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![layer],
+    };
+    let arp = Node::new(NodeKind::Arpeggiator, "ARP", 0., 0.);
+    let dup = Node::new(NodeKind::Instrument, "Layer", 0., 0.);
+    let arp_key = arp.id;
+    p.connections.extend([
+        Connection::new(p.node(osc).unwrap(), Port::Out, &split, 0),
+        Connection::new(&split, port, &arp, 0),
+        Connection::new(&arp, Port::Out, &dup, 0),
+        Connection::new(&dup, Port::Out, p.master(), 0),
+    ]);
+    p.nodes.extend([split, arp, dup]);
+    let notes = crate::midi_preview(&p).unwrap();
+    assert_eq!(notes[&key].len(), 2);
+    assert!(notes[&arp_key].iter().all(|gate| gate.pitch == 61));
+    assert_eq!(sample(&p), [2., -1.]);
+}
+
+#[test]
+fn midi_splitter_keeps_the_first_arpeggiated_voice_when_the_rest_of_a_chord_moves() {
+    use crate::{live_tests::no_heap, render::Player};
+    let (mut pair, _, kit, split, low, _) = drum_split();
+    pair.patterns[0].notes = vec![
+        Note::new(61, Time::ZERO, Time::ONE, 113),
+        Note::new(63, Time::ZERO, Time::ONE, 94),
+    ];
+    node_mut(&mut pair, split).midi_split.groups[0]
+        .ranges
+        .push(PitchRange::one(63));
+    let arp = Node::new(NodeKind::Arpeggiator, "Arp", 0., 0.);
+    pair.connections.retain(|c| c.to != kit);
+    pair.connections.extend([
+        Connection::new(pair.node(split).unwrap(), Port::MidiGroup(low), &arp, 0),
+        Connection::new(&arp, Port::Out, pair.node(kit).unwrap(), 0),
+    ]);
+    pair.nodes.push(arp);
+    let mut single = pair.clone();
+    node_mut(&mut single, split).midi_split.groups[0]
+        .ranges
+        .pop();
+    for (before, after) in [(&pair, &single), (&single, &pair)] {
+        let mut player = Player::new(plan(before));
+        let mut score = Score::new(after, 48_000, None).unwrap();
+        let mut buffer = vec![[0.; 2]; 12_000];
+        player.play();
+        no_heap(|| player.render(&mut buffer, &mut ()).unwrap());
+        assert_eq!(buffer[11999], [1., -0.5]);
+        no_heap(|| {
+            player.refresh(&mut score).unwrap();
+            player.render(&mut buffer, &mut ()).unwrap();
+        });
+        assert!(buffer.iter().all(|v| v[0] == 1.));
+    }
+}
+
+fn verify_split_gate(before: &Project, after: &Project) {
+    use crate::{live_tests::no_heap, render::Player};
+    let mut player = Player::new(plan(before));
+    let mut score = Score::new(after, 48_000, None).unwrap();
+    let mut buffer = vec![[0.; 2]; 1_024];
+    player.play();
+    no_heap(|| player.render(&mut buffer, &mut ()).unwrap());
+    assert_eq!(buffer[1023], [1., -0.5]);
+    no_heap(|| {
+        player.refresh(&mut score).unwrap();
+        player.render(&mut buffer, &mut ()).unwrap();
+    });
+    assert!(buffer.iter().all(|v| v[0] == 1.));
+}
+#[test]
+fn midi_splitter_removing_one_path_into_two_arpeggiators_keeps_the_other_gate() {
+    let (mut p, osc, kit, split, low, _) = drum_split();
+    p.patterns[0].notes = vec![Note::new(61, Time::ZERO, Time::ONE, 113)];
+    let a = Node::new(NodeKind::Arpeggiator, "A", 0., 0.);
+    let b = Node::new(NodeKind::Arpeggiator, "B", 0., 0.);
+    let mix = Node::new(NodeKind::MidiCombiner, "Mix", 0., 0.);
+    p.connections.retain(|c| c.to != kit);
+    p.connections.extend([
+        Connection::new(p.node(split).unwrap(), Port::MidiGroup(low), &a, 0),
+        Connection::new(p.node(osc).unwrap(), Port::Out, &mix, 0),
+        Connection::new(&a, Port::Out, &mix, 1),
+        Connection::new(&mix, Port::Out, &b, 0),
+        Connection::new(&b, Port::Out, p.node(kit).unwrap(), 0),
+    ]);
+    p.nodes.extend([a, b, mix]);
+    let mut changed = p.clone();
+    node_mut(&mut changed, split).midi_split.groups[0].ranges[0] = PitchRange::one(62);
+    verify_split_gate(&p, &changed);
+    verify_split_gate(&changed, &p);
+}
+
+#[test]
+fn midi_splitter_preserves_a_held_single_note_when_an_arpeggiator_is_bypassed() {
+    let (mut p, osc, kit) = reference();
+    p.patterns[0].notes = vec![Note::new(61, Time::ZERO, Time::ONE, 113)];
+    let arp = Node::new(NodeKind::Arpeggiator, "Arp", 0., 0.);
+    let id = arp.id;
+    p.connections.retain(|c| c.to != kit);
+    p.connections.extend([
+        Connection::new(p.node(osc).unwrap(), Port::Out, &arp, 0),
+        Connection::new(&arp, Port::Out, p.node(kit).unwrap(), 0),
+    ]);
+    p.nodes.push(arp);
+    let mut bypass = p.clone();
+    node_mut(&mut bypass, id).controls.insert(Param::Bypass, 1.);
+    verify_split_gate(&p, &bypass);
+    verify_split_gate(&bypass, &p);
+}
