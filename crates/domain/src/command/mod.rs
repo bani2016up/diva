@@ -21,6 +21,7 @@ pub enum Command {
     SetMetronome(Metronome),
 
     AddNode(Node),
+    UpgradeArpeggiator(Id),
     DeleteNode(Id),
     RenameNode(Id, String),
     MoveNode(Id, f64, f64),
@@ -114,6 +115,7 @@ impl Command {
             Self::SetMetronome(metronome) => p.metronome = metronome,
 
             Self::AddNode(node) => p.add_node(node)?,
+            Self::UpgradeArpeggiator(id) => p.upgrade_arpeggiator(id)?,
             Self::DeleteNode(id) => p.delete_node(id)?,
             Self::RenameNode(id, name) => p.node_mut(id)?.name = name,
             Self::MoveNode(id, x, y) => {

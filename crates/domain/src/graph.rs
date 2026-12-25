@@ -107,7 +107,7 @@ impl NodeKind {
     pub(crate) fn controls(self) -> Controls {
         let keys: &[Param] = match self {
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
-            Self::Arpeggiator => &[Param::Direction, Param::Bypass],
+            Self::Arpeggiator => crate::arpeggiator::CONTROLS,
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
             Self::Instrument => &[
                 Param::Volume,
@@ -260,6 +260,9 @@ impl Node {
     }
 
     pub(crate) fn expected_controls(&self) -> Controls {
+        if self.legacy_arpeggiator() {
+            return [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+        }
         let mut controls = self.kind.controls();
         if self.vst_instrument.is_some() {
             controls.remove(&Param::Attack);

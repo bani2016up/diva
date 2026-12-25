@@ -132,6 +132,7 @@ impl Param {
     pub const fn timing(self) -> Option<TimingSpec> {
         use TimingUnit::*;
         let (unit, default) = match self {
+            Self::ArpRate => (Milliseconds, Division(1, 8)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
             // A quarter-note triplet stays near the original 324 ms and
