@@ -39,6 +39,14 @@ pub enum Signal {
 
 pub type Controls = BTreeMap<Param, f64>;
 
+const MASTER_CONTROLS: &[Param] = &[
+    Param::Volume,
+    Param::Limiter,
+    Param::LimiterDrive,
+    Param::LimiterCeiling,
+    Param::LimiterRelease,
+];
+
 impl NodeKind {
     pub const fn is_audio_source(self) -> bool {
         matches!(self, Self::Instrument | Self::AudioPlayer)
@@ -92,7 +100,7 @@ impl NodeKind {
             ],
             Self::Effect(_) => &[Param::Bypass],
             Self::Splitter => &[Param::Effect, Param::Bypass],
-            Self::Master => &[Param::Volume],
+            Self::Master => MASTER_CONTROLS,
             Self::Blender | Self::MidiCombiner => &[],
         };
         let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
@@ -149,9 +157,33 @@ impl Default for EqBand {
     }
 }
 
-// Older schema 1 EQ and Splitter nodes use the original fixed 5 kHz shelf.
+// Keep the original volume-only representation when all limiter controls are
+// at their defaults. Musical timing and curves have independent bindings.
+fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Result<S::Ok, S::Error> {
+    let omit_limiter = controls.len() == MASTER_CONTROLS.len()
+        && controls.contains_key(&Param::Volume)
+        && MASTER_CONTROLS[1..]
+            .iter()
+            .all(|key| controls.get(key) == Some(&key.spec().default));
+    s.collect_map(
+        controls
+            .iter()
+            .filter(|(key, _)| !omit_limiter || **key == Param::Volume),
+    )
+}
+
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
+    // Only the original schema-1 Master has a single Volume binding. Partial
+    // limiter sets and malformed nodes still fail the exact-key validation.
+    if controls.len() == 1 && controls.contains_key(&Param::Volume) {
+        controls.extend(
+            MASTER_CONTROLS[1..]
+                .iter()
+                .map(|&key| (key, key.spec().default)),
+        );
+    }
+    // Older EQ and Splitter nodes use the original fixed 5 kHz shelf.
     if controls.contains_key(&Param::HighShelf) {
         controls
             .entry(Param::ShelfFrequency)
@@ -180,7 +212,10 @@ pub struct Node {
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
-    #[serde(deserialize_with = "read_node_controls")]
+    #[serde(
+        serialize_with = "write_node_controls",
+        deserialize_with = "read_node_controls"
+    )]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

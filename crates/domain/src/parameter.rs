@@ -34,6 +34,10 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    Limiter,
+    LimiterDrive,
+    LimiterCeiling,
+    LimiterRelease,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +113,10 @@ impl Param {
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Limiter => Spec::discrete("Limiter", &["Off", "On", "Bypass"]),
+            Self::LimiterDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::LimiterCeiling => Spec::range("Ceiling", "dBTP", -12., 0., -1., 1),
+            Self::LimiterRelease => Spec::range("Release", "ms", 5., 6000., 125., 0),
         }
     }
 
