@@ -773,6 +773,8 @@ fn master_meter_callback_budget_and_hidden_panel_sample_parity() {
     assert!(off == all);
 }
 
+mod phrase;
+
 #[test]
 fn automation_write_clock_tracks_unpolled_audio_callbacks_and_discontinuities() {
     let (mut ui, mut audio) = Controller::channel(48000).unwrap();

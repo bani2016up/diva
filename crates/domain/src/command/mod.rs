@@ -3,6 +3,7 @@
 mod arrangement;
 mod automation;
 mod identities;
+mod notes;
 mod passage;
 pub use passage::Passage;
 mod routing;
@@ -44,11 +45,14 @@ pub enum Command {
     RenamePattern(Id, String),
     AddNote(Id, Note),
     EditNote(Id, Note),
+    EditNotes(Id, Vec<Note>),
+    DeleteNotes(Id, Vec<Id>),
     DeleteNote(Id, Id),
     AddPlacement(Placement),
     AddAudioPlacement(AudioPlacement),
     ReplaceRecording(Id, Id),
     SetRecordingOffset(Id, u64),
+    SetAudioLoop(Id, Id, crate::AudioLoop),
     PlaceRange(Id, Id, Time, Time),
     MovePlacements(Vec<Id>, Time),
     CopyPlacements(Vec<Id>, Time),
@@ -178,6 +182,8 @@ impl Command {
                     .ok_or(Error::Missing("note", id))?;
                 *original = note;
             }
+            Self::EditNotes(pattern, notes) => p.pattern_mut(pattern)?.edit_notes(notes)?,
+            Self::DeleteNotes(pattern, ids) => p.pattern_mut(pattern)?.delete_notes(ids)?,
             Self::DeleteNote(pattern, id) => {
                 let notes = &mut p.pattern_mut(pattern)?.notes;
                 let index = notes
@@ -195,6 +201,9 @@ impl Command {
                     slice.offset_nanos = 0;
                     slice.trim_delta = None;
                 }
+            }
+            Self::SetAudioLoop(id, take, region) => {
+                p.node_mut(id)?.audio_loops.insert(take, region);
             }
             Self::SetRecordingOffset(id, nanos) => {
                 let slice = p.audio_placement_mut(id)?;

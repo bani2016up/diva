@@ -211,7 +211,7 @@ impl Workspace {
             return false;
         }
         let selected = self.value(Target::Node(target.owner(), Param::Effect)) as usize;
-        !Effect::ALL[selected].owns(target)
+        !Effect::SPLITTER[selected].owns(target)
     }
 
     pub(super) fn curve_row(&self, axis: Axis, curve: &Curve) -> El {

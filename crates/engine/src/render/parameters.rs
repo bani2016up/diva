@@ -309,21 +309,48 @@ impl Lane {
         }
     }
 
-    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
-        if !self.jumps.is_empty() {
-            let first = self
-                .jumps
-                .partition_point(|&i| self.points[i].0 < window.start);
+    // A ramp can cross a queued wrap or a clock change. Inspect at most
+    // five milliseconds of queued frames, then project the continuing input.
+    fn jump_in_ramp(&self, window: Window, duration: u64) -> Option<(u64, usize)> {
+        let next = |frame| self.jumps.partition_point(|&i| self.points[i].0 < frame);
+        let wrap = window.next_wrap().filter(|(offset, _)| *offset <= duration);
+        let last = wrap.as_ref().map_or(duration, |(offset, _)| offset - 1);
+        // Initial blank delay slots do not represent any scheduled point.
+        let skip = window.preroll();
+        let mut previous = window.at(skip);
+        let mut first = next(previous);
+        for offset in skip..=window.delay.min(duration as usize) {
+            let frame = window.at(offset);
+            if frame < previous {
+                first = next(frame);
+            }
             if let Some(&i) = self.jumps.get(first) {
-                let frame = self.points[i].0;
-                let until = frame - window.start;
-                if until == 0 || (window.moving && until <= duration) {
-                    // A distinct earlier point may round to this same frame.
-                    // Lane::at approaches its first level, then takes the last.
-                    let incoming = self.points[..i].partition_point(|p| p.0 < frame);
-                    return (until, amplitude(self.points[incoming].1));
+                let advance = self.points[i].0.saturating_sub(frame);
+                if advance == 0
+                    || (offset == window.delay && window.moving && advance <= last - offset as u64)
+                {
+                    return Some((offset as u64 + advance, i));
                 }
             }
+            previous = frame;
+        }
+        let (offset, range) = wrap?;
+        let &i = self.jumps.get(next(range.start))?;
+        let frame = self.points[i].0;
+        if frame < range.end && frame - range.start <= duration - offset {
+            return Some((offset + (frame - range.start), i));
+        }
+        None
+    }
+
+    fn ramp_target(&self, window: Window, duration: u64) -> (u64, f32) {
+        if !self.jumps.is_empty()
+            && let Some((until, i)) = self.jump_in_ramp(window, duration)
+        {
+            // A distinct earlier point may round to this same frame.
+            // Lane::at approaches its first level, then takes the last.
+            let incoming = self.points[..i].partition_point(|p| p.0 < self.points[i].0);
+            return (until, amplitude(self.points[incoming].1));
         }
         (duration, self.scheduled_gain(window.at(duration as usize)))
     }
@@ -458,7 +485,7 @@ impl Parameters {
     pub fn resume_gains(&mut self, window: Window, rate: u32) {
         for lane in &mut self.lanes {
             if lane.source == Source::Automated && lane.ramped_gain(window.rendered).is_some() {
-                let origin = lane.origin_at(window.start, window.rendered);
+                let origin = lane.origin_at(window.at(0), window.rendered);
                 lane.transition_from(origin, window, rate);
             }
         }

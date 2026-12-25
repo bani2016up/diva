@@ -38,7 +38,14 @@ fn mono_pan_and_stereo_balance_keep_unity_headroom() {
 
 #[test]
 fn wet_delay_and_signed_remainder_cancel_at_unity_with_reset_on_switch() {
-    let mut split = Splitter::new(RATE, 0);
+    let project = Project::new("Time");
+    let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let ordinary = Splitter::for_node(&project, &node, RATE);
+    assert!(!ordinary.prepared(Effect::Delay) && !ordinary.prepared(Effect::Reverb));
+    node.controls
+        .insert(Param::Effect, Effect::Delay.selector().unwrap() as f64);
+    let mut split = Splitter::for_node(&project, &node, RATE);
+    assert!(split.prepared(Effect::Delay));
     let delay = Controls::from([(Param::Time, 40.), (Param::Feedback, 50.)]);
     for i in 0..6000 {
         let x = impulse(i);
@@ -70,15 +77,23 @@ fn wet_delay_and_signed_remainder_cancel_at_unity_with_reset_on_switch() {
 
 #[test]
 fn each_splitter_preset_and_a_two_stage_chain_recover_the_input() {
-    let mut s1 = Splitter::new(RATE, 0);
-    let mut s2 = Splitter::new(RATE, 0);
+    let project = Project::new("Cascade");
+    let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    node.controls
+        .insert(Param::Effect, Effect::Saturator.selector().unwrap() as f64);
+    let mut s2 = Splitter::for_node(&project, &node, RATE);
     let saturation = Controls::from([(Param::Drive, 9.), (Param::SaturatorMix, 88.)]);
-    for kind in Effect::ALL {
+    for kind in Effect::SPLITTER {
+        node.controls
+            .insert(Param::Effect, kind.selector().unwrap() as f64);
+        let mut s1 = Splitter::for_node(&project, &node, RATE);
+        let mut delay = DelayLine::new(s1.latency());
         let parameters = Node::new(NodeKind::Effect(kind), "Effect", 0., 0.).controls;
         for i in 0..32_000 {
             let x = [(i as f32 * 0.05).cos(), -(i as f32 * 0.017).sin()];
             let (a, b) = s1.process(x, kind, &parameters, false);
             let (c, d) = s2.process(b, Effect::Saturator, &saturation, false);
+            let x = delay.delay(x, s1.latency());
             for channel in 0..2 {
                 let recovered = a[channel] + (c[channel] + d[channel]);
                 assert!((recovered - x[channel]).abs() < 5e-7, "{kind:?} {i}");
@@ -332,4 +347,285 @@ fn comparison_checks_both_precision_thresholds_without_capping_gain() {
     assert_eq!(amplitude(1e-7), 1.);
     assert!(plot.difference >= 1e-10 && plot.sample_difference < 1e-6);
     assert!(!plot.matches_input && !plot.precision_loss);
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_flanger_sound_and_bypass_are_aligned_through_live_switches() {
+    use crate::live_tests::no_heap;
+    let mut p = Project::new("Split");
+    let mut node = Node::new(NodeKind::Splitter, "A + B", 0., 0.);
+    let id = node.id;
+    p.nodes.push(node.clone());
+    let ordinary = Splitter::for_node(&p, &node, RATE);
+    assert_eq!(ordinary.latency(), 0);
+    assert!(!ordinary.prepared(Effect::Hollow) && !ordinary.prepared(Effect::Jet));
+    node.controls
+        .insert(Param::Effect, Effect::Hollow.selector().unwrap() as f64);
+    p.nodes[1] = node.clone();
+    let mut session = Session::new(p).unwrap();
+    let t = Target::Node(id, Param::Effect);
+    session.execute(Command::AddCurve(t)).unwrap();
+    session
+        .execute(Command::SetPoint(
+            t,
+            Time::ONE,
+            Effect::Jet.selector().unwrap() as f64,
+        ))
+        .unwrap();
+    let mut split = Splitter::for_node(session.project(), &node, RATE);
+    assert!(split.prepared(Effect::Hollow) && split.prepared(Effect::Jet));
+    assert_eq!(split.latency(), 11);
+    let mut jets = EffectUnit::new(Effect::Jet, RATE, 0);
+    let mut hollow = EffectUnit::new(Effect::Hollow, RATE, 0);
+    assert_eq!(jets.latency(), 0);
+    assert_eq!(hollow.latency(), 11);
+    let mut offset = DelayLine::new(11);
+    let mut different = 0;
+    no_heap(|| {
+        for i in 0..9000 {
+            let at = |n: usize| [(n as f32 * 0.025).sin(), (n as f32 * 0.064).cos()];
+            let x = at(i);
+            let aligned = if i < 11 { [0.; 2] } else { at(i - 11) };
+            let kind = [Effect::Jet, Effect::Hollow, Effect::Eq][(i / 211) % 3];
+            let bypass = i % 111 < 32;
+            let (a, b) = split.process(x, kind, &node.controls, bypass);
+            if bypass {
+                assert_eq!(a, aligned);
+                assert_eq!(b, [0.; 2]);
+            }
+            for channel in 0..2 {
+                assert!((a[channel] + b[channel] - aligned[channel]).abs() < 1e-6);
+            }
+            let left = offset.delay(jets.process(x, &node.controls, false), 11);
+            let right = hollow.process(x, &node.controls, bypass);
+            if bypass {
+                assert_eq!(right, aligned);
+            } else if (left[0] - right[0]).abs() > 0.05 {
+                different += 1;
+            }
+        }
+    });
+    assert!(different > 1500);
+    for time in [Time::ZERO, Time::ONE] {
+        let preview = splitter_preview(session.project(), id, None, time).unwrap();
+        assert!(preview.matches_input && !preview.precision_loss);
+        assert!(preview.b.iter().any(|x| *x != 0.));
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_new_resources_prepare_outside_the_callback_and_switch_on_existing_curves() {
+    use crate::{
+        PatchPaths,
+        live::{Action, Controller, Edit},
+        live_tests::no_heap,
+    };
+    let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+    let mut p = Project::new("Resources");
+    let split = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let id = split.id;
+    p.connections
+        .push(Connection::new(&split, Port::A, p.master(), 0));
+    p.nodes.push(split);
+    let paths = PatchPaths::new();
+    let mut s = Session::new(p).unwrap();
+    let choice = Target::Node(id, Param::Effect);
+    let mut render = || no_heap(|| audio.render(&mut [[0.; 2]; 128]));
+    assert_eq!(ui.update(s.project(), &paths).unwrap(), Edit::Plan);
+    render();
+    for (value, expected) in [
+        (2., Edit::Score),
+        (Effect::Hollow.selector().unwrap() as f64, Edit::Plan),
+    ] {
+        s.execute(Command::SetValue(choice, value)).unwrap();
+        assert_eq!(ui.update(s.project(), &paths).unwrap(), expected);
+        render();
+    }
+    s.execute(Command::AddCurve(choice)).unwrap();
+    s.execute(Command::SetPoint(
+        choice,
+        Time::new(1, 100),
+        Effect::Jet.selector().unwrap() as f64,
+    ))
+    .unwrap();
+    assert_eq!(ui.update(s.project(), &paths).unwrap(), Edit::Score);
+    render();
+    ui.action(Action::Play);
+    for _ in 0..22 {
+        render();
+    }
+    s.execute(Command::SetValue(
+        choice,
+        Effect::Jet.selector().unwrap() as f64,
+    ))
+    .unwrap();
+    assert_eq!(ui.update(s.project(), &paths).unwrap(), Edit::Score);
+    render();
+    let mut status = crate::AudioStatus::default();
+    ui.poll(&mut status);
+    assert!(status.playing);
+}
+
+#[test]
+fn registry_selectors_reject_incomplete_or_corrupt_projects_without_panicking() {
+    let mut p = Project::new("Invalid index");
+    p.nodes.push(Node::new(NodeKind::Splitter, "Pair", 0., 0.));
+    for selection in [None, Some(-1.), Some(0.5), Some(99.), Some(f64::NAN)] {
+        let mut bad = p.clone();
+        let controls = &mut bad.nodes[1].controls;
+        if let Some(value) = selection {
+            controls.insert(Param::Effect, value);
+        } else {
+            controls.remove(&Param::Effect);
+        }
+        assert!(!crate::same_schedule(&p, &bad));
+        assert!(!crate::same_schedule(&bad, &p));
+        assert!(!crate::same_schedule(&bad, &bad));
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_zero_depth_preserves_each_split_output_on_switch() {
+    let mut p = Project::new("Aligned");
+    let mut n = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    n.controls.insert(Param::HollowDepth, 0.);
+    n.controls.insert(Param::JetDepth, 0.);
+    n.controls
+        .insert(Param::Effect, Effect::Hollow.selector().unwrap() as f64);
+    let mut curve = Curve::new(
+        Target::Node(n.id, Param::Effect),
+        n.controls[&Param::Effect],
+    );
+    curve.points.push(Point::new(
+        Time::ONE,
+        Effect::Jet.selector().unwrap() as f64,
+    ));
+    p.curves.push(curve);
+    p.nodes.push(n.clone());
+    let mut split = Splitter::for_node(&p, &n, RATE);
+    let signal = |i: usize| [(i as f32 * 0.24).sin(), (i as f32 * 0.19).cos()];
+    crate::live_tests::no_heap(|| {
+        for i in 0..240 {
+            let fx = if (i / 20) % 2 == 0 {
+                Effect::Jet
+            } else {
+                Effect::Hollow
+            };
+            let (a, b) = split.process(signal(i), fx, &n.controls, false);
+            assert_eq!(a, if i < 11 { [0.; 2] } else { signal(i - 11) }, "A at {i}");
+            assert_eq!(b, [0.; 2], "B at {i}");
+        }
+    });
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_live_zero_latency_edits_and_unwired_controls_keep_playing() {
+    use crate::{
+        PatchPaths,
+        live::{Action, Controller, Edit},
+        live_tests::no_heap,
+    };
+    for audible in [true, false] {
+        let mut project = Project::new("Live changes");
+        let mut split = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+        let id = split.id;
+        let jet = Effect::Jet.selector().unwrap() as f64;
+        split.controls.insert(Param::Effect, jet);
+        if audible {
+            project
+                .connections
+                .push(Connection::new(&split, Port::A, project.master(), 0));
+        }
+        project.nodes.push(split);
+        let mut session = Session::new(project).unwrap();
+        let mut choices = vec![0., jet, 0.];
+        if !audible {
+            choices.push(Effect::Hollow.selector().unwrap() as f64);
+        }
+        let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+        let paths = PatchPaths::new();
+        ui.update(session.project(), &paths).unwrap();
+        ui.action(Action::Play);
+        no_heap(|| audio.render(&mut [[0.; 2]; 128]));
+        for next in choices {
+            session
+                .execute(Command::SetValue(Target::Node(id, Param::Effect), next))
+                .unwrap();
+            let edit = ui.update(session.project(), &paths).unwrap();
+            no_heap(|| audio.render(&mut [[0.; 2]; 128]));
+            let mut status = crate::AudioStatus::default();
+            ui.poll(&mut status);
+            assert!(status.playing, "{edit:?}, audible {audible}, next {next}");
+            assert_eq!(edit, Edit::Score);
+        }
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_instances_keep_separate_comb_and_alignment_history() {
+    for effect in [Effect::Jet, Effect::Hollow] {
+        let node = Node::new(NodeKind::Effect(effect), "First", 0., 0.);
+        let mut first = EffectUnit::new(effect, RATE, 0);
+        let mut second = EffectUnit::new(effect, RATE, 0);
+        let mut echoed = false;
+        for i in 0..512 {
+            let wet = first.process(impulse(i), &node.controls, false);
+            if i > first.latency() && wet != [0.; 2] {
+                echoed = true;
+            }
+            assert_eq!(second.process([0.; 2], &node.controls, false), [0.; 2]);
+            if i == 8 {
+                second.reset();
+            }
+        }
+        assert!(echoed, "{effect:?}");
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_preview_switches_bypass_and_effect_at_the_same_playback_frame() {
+    use crate::SplitPreviewSettings;
+    let mut project = Project::new("One boundary");
+    project.bpm = 120.;
+    let node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let id = node.id;
+    project.nodes.push(node);
+    let mut session = Session::new(project).unwrap();
+    for (param, before, after) in [
+        (
+            Param::Effect,
+            Effect::Jet.selector().unwrap() as f64,
+            Effect::Hollow.selector().unwrap() as f64,
+        ),
+        (Param::Bypass, 0., 1.),
+    ] {
+        let target = Target::Node(id, param);
+        session.execute(Command::AddCurve(target)).unwrap();
+        session
+            .execute(Command::SetPoint(target, Time::ZERO, before))
+            .unwrap();
+        session
+            .execute(Command::SetPoint(target, Time::ONE, after))
+            .unwrap();
+    }
+    // A quarter frame before the point, playback rounds to the new state.
+    let cursor = Time::new(383_999, 384_000);
+    let capture = |rate| {
+        SplitPreviewSettings::capture_at_rate(session.project(), id, None, cursor, rate)
+            .unwrap()
+            .render()
+            .unwrap()
+    };
+    let stopped = capture(None);
+    assert!(stopped.b.iter().any(|&v| v != 0.));
+    let live = capture(Some(RATE));
+    assert_ne!(stopped.input, live.input);
+    assert!(live.b.iter().all(|&v| v == 0.));
+    assert_eq!(live.a, live.input);
 }

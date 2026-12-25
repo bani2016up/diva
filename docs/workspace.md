@@ -174,6 +174,13 @@ Press **⌘,** and choose **Autosave…**. Select the interval and the number of
 If preferences could not be read, **Apply** stays disabled. Choose and apply an output in **Audio Settings** before editing autosave preferences.
 See [project snapshots](project.md#autosaves) for storage and reopening.
 
+### After an unexpected exit
+
+On launch, check the recovery notice for the song name, UTC save time and any fallback.
+**Save As** keeps the original song intact. **Save** commits the restored edits to the project folder.
+**Discard** prevents automatic reopening. To reconnect a renamed project, choose its folder with **⌘O**.
+See [recovery rules](project.md#recovering-an-interrupted-session) for examples, damaged saves and multiple sessions.
+
 ## Timeline
 
 ![The transport loops Bridge on the Chords row from bar 28 to the start of bar 32](../mockup/timeline.png)
@@ -254,6 +261,8 @@ Highlight sounding pitches and their note bars for the full gate. Keep simultane
 
 The roll shows one bar and octave at a time. Page through a pattern and choose any octave from C−1 through C9. Disable rows above G9. Absolute MIDI pitch never depends on the view.
 
+Start in **Draw** for the gestures below. Press **B** or click the pointer in the Oscillator header to [select and edit chords or phrases](phrase-editing.md).
+
 | Gesture | Result |
 | --- | --- |
 | Choose note grid | Snap to 1/8, 1/16 (default) or 1/32 notes. A 1/16 grid has 16 cells in 4/4, 12 in 3/4 and 14 in 7/8. Changing grids preserves existing notes. |
@@ -303,8 +312,8 @@ Confirming **Offset** or **Window** without changing the displayed text preserve
 A new **Offset** must start before the recording ends, both as entered and when rounded to whole nanoseconds.
 A left trim can still move a placement into its silent tail.
 The recording menu numbers project recordings to distinguish repeated filenames. Placements retain stable asset IDs when those numbers change.
-Each verified recording shows its portion of the waveform. The empty remainder of a short file stays silent.
-A placement starting at or beyond the file end has a blank timeline waveform.
+Each verified recording shows its portion of the waveform. With Loop off, the empty remainder of a short file stays silent.
+Without Loop, a placement starting at or beyond the file end has a blank timeline waveform.
 If a recording is missing or damaged, select its placement to see the stored **Offset** and edit **Window** in bars.
 You can import another recording into the same Audio Player. The original issue stays in **Dependencies** until repaired.
 Direct offset entry requires the verified file duration. Use **Project → Dependencies → Locate** or restore the original copy and choose **Recheck**.
@@ -314,6 +323,16 @@ If export finds a missing file, Diva checks the current project again. Close **D
 Other verified recordings keep their waveforms, placement controls and click placement.
 Playback, audition and export wait until all resources are available. Retry the export after repair.
 Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
+
+### Loop a recording
+
+Select a placement or choose a loaded recording in its Audio Player. Turn on **Loop** to fill each window using that recording on this node.
+Loop starts off. **In** includes the first native frame and **Out** excludes the last boundary. The initial range spans the file.
+The highlighted area shows the region. Drag inside it to set the placement's starting phase. The timeline shows the repeats and their boundaries.
+
+Use **Exact** to preserve attacks. Click it for **Smooth**, a short fade to silence on each side of the join.
+Shorten the placement to stop a repetition early. A left trim keeps the phase of the remaining sound.
+Other recordings on this row and other Audio Players have independent settings. The transport loop can span all of them.
 
 ### Place a pattern
 
