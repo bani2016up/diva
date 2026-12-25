@@ -52,7 +52,9 @@ catalog! {
     Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
         "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
-        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
+        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
+        [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
+         CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Adds harmonics to the signal.", Some(Slot::Saved(4)), true, [Drive, SaturatorMix];
     Delay, "delay", "Delay", "Time & Space", "echo",
@@ -70,6 +72,10 @@ catalog! {
 impl Effect {
     pub const fn params(self) -> &'static [Param] {
         self.info().params
+    }
+
+    pub const fn uses_sidechain(self) -> bool {
+        matches!(self, Self::Compressor)
     }
 
     pub const fn selector(self) -> Option<usize> {

@@ -43,7 +43,14 @@ fn new_and_legacy_compressor_and_splitter_timings_are_distinct() {
         ] {
             let target = Target::Node(id, key(name));
             assert!(original.synced(target));
-            assert_eq!(original.value(target, Time::ZERO), Some(fraction));
+            assert_eq!(
+                original.base_division(target).map(Division::fraction),
+                Some(fraction)
+            );
+            assert_eq!(
+                original.value(target, Time::ZERO),
+                target.param().physical(fraction, true, original.bpm)
+            );
             assert!(!legacy.synced(target));
             assert_eq!(legacy.value(target, Time::ZERO), Some(ms));
         }

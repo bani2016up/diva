@@ -92,7 +92,19 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Compressor),
-            &[(Threshold, -18.), (Ratio, 3.), (Bypass, 0.)],
+            &[
+                (Threshold, -18.),
+                (Ratio, 3.),
+                (CompressorAttack, 2.),
+                (CompressorRelease, 80.),
+                (CompressorKnee, 0.),
+                (CompressorResponse, 0.),
+                (CompressorMakeup, 0.),
+                (CompressorMix, 100.),
+                (SidechainHighPass, 0.),
+                (CompressorLookahead, 0.),
+                (Bypass, 0.),
+            ],
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Saturator),

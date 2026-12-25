@@ -1,4 +1,6 @@
-use crate::{Connection, Error, Id, Node, NodeKind, Param, Port, Project, Signal, Target, Time};
+use crate::{
+    AudioInput, Connection, Error, Id, Node, NodeKind, Param, Port, Project, Signal, Target, Time,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 impl Project {
@@ -32,10 +34,15 @@ impl Project {
                     Signal::Audio => "Connect audio to an effect, Blender, Splitter or Master.",
                 }));
             }
-            if cable.input > u8::from(to.kind == NodeKind::MidiCombiner) {
+            let audio_input = to.audio_input(cable.input);
+            let valid_input = match output {
+                Signal::Audio => audio_input.is_some(),
+                Signal::Midi => cable.input <= u8::from(to.kind == NodeKind::MidiCombiner),
+            };
+            if !valid_input {
                 return Err(invalid("Choose an existing input on the destination."));
             }
-            if !pairs.insert((from.id, cable.port, to.id)) {
+            if !pairs.insert((from.id, cable.port, to.id, audio_input)) {
                 return Err(invalid(
                     "This route already exists. Use a different output or destination.",
                 ));
@@ -185,7 +192,8 @@ impl Project {
                 if midi {
                     (edge.from == next).then_some(edge.to)
                 } else {
-                    (edge.to == next).then_some(edge.from)
+                    (edge.to == next && edge.input == AudioInput::Program.index())
+                        .then_some(edge.from)
                 }
             }));
         }

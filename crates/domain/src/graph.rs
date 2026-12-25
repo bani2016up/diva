@@ -66,6 +66,27 @@ pub enum Signal {
     Audio,
 }
 
+/// Logical destination of an audio cable. Each role has its own aligned sum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[repr(u8)]
+pub enum AudioInput {
+    Program = 0,
+    Sidechain = 1,
+}
+
+impl AudioInput {
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Program => "Program",
+            Self::Sidechain => "Sidechain",
+        }
+    }
+}
+
 pub type Controls = BTreeMap<Param, f64>;
 
 impl NodeKind {
@@ -187,6 +208,12 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
             .entry(Param::ShelfFrequency)
             .or_insert(Param::ShelfFrequency.spec().default);
     }
+    if controls.contains_key(&Param::Threshold) {
+        // Missing sync entries preserve the original fixed millisecond times.
+        for &key in &Effect::Compressor.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
+    }
     if controls.contains_key(&Param::Effect) {
         // Original schema-1 keys remain required. Add only settings belonging
         // to choices introduced after the original five shipped.
@@ -278,6 +305,22 @@ impl Node {
             Some(Signal::Midi)
         } else {
             self.kind.input()
+        }
+    }
+
+    /// Check the port against the node's signal mode, even when it is disconnected.
+    pub fn audio_input(&self, index: u8) -> Option<AudioInput> {
+        if self.input() != Some(Signal::Audio) {
+            return None;
+        }
+        match index {
+            0 => Some(AudioInput::Program),
+            1 if self.kind == NodeKind::Splitter
+                || matches!(self.kind, NodeKind::Effect(fx) if fx.uses_sidechain()) =>
+            {
+                Some(AudioInput::Sidechain)
+            }
+            _ => None,
         }
     }
 
@@ -384,7 +427,7 @@ pub struct Connection {
     pub from: Id,
     pub port: Port,
     pub to: Id,
-    /// MIDI Combiner has inputs 0 and 1. Summing nodes share one input, numbered 0.
+    /// Index into the destination node’s MIDI sockets or `AudioInput` roles.
     pub input: u8,
     pub controls: Controls,
     pub display: Option<SignalDisplay>,
