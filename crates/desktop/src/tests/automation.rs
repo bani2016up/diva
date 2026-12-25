@@ -1030,3 +1030,373 @@ fn midi_splitter_marks_all_dormant_audio_curves_unused_and_restores_them() {
         }
     }
 }
+
+fn select_passage(rt: &mut Runtime<Workspace>, plot: &str, a: f32, b: f32) {
+    modifiers(rt, rune::Mods::SHIFT);
+    at(rt, plot, (a / 32., 0.62), ((b - a) / 32., 0.), false);
+    modifiers(rt, rune::Mods::NONE);
+}
+
+#[test]
+fn automation_passage_duplicate_is_a_single_undo_with_both_sides_of_the_jump() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    let point = rt.state.project().curves[0].points[0].id;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::BendSegment(t, point, 0.67)));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 18., 14.);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.find("passage-range").is_some());
+    key(&mut rt, Key::Command('d'), Mods::CMD);
+    let next = rt.state.project();
+    for i in 0..400 {
+        let t1 = Time::new(1400 + i, 100);
+        let t2 = Time::new(1800 + i, 100);
+        assert!((next.value(t, t2).unwrap() - before.value(t, t1).unwrap()).abs() < 1e-8);
+    }
+    assert_eq!(
+        next.curves[0]
+            .points
+            .iter()
+            .filter(|p| p.time == Time::bars(20))
+            .map(|p| p.value)
+            .collect::<Vec<_>>(),
+        vec![90., 70.]
+    );
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn automation_passage_paste_previews_the_new_boundaries_until_return_or_escape() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    let before = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 14., 18.);
+    key(&mut rt, Key::Command('c'), Mods::CMD);
+    select_passage(&mut rt, &plot, 24., 24.);
+    for confirm in [false, true] {
+        key(&mut rt, Key::Command('v'), Mods::CMD);
+        assert!(rt.find("passage-preview").is_some());
+        assert_eq!(rt.state.project(), &before);
+        assert!(!rt.state.session.can_undo());
+        key(
+            &mut rt,
+            if confirm { Key::Enter } else { Key::Escape },
+            Mods::NONE,
+        );
+        assert!(rt.find("passage-preview").is_none());
+        if !confirm {
+            assert_eq!(rt.state.project(), &before);
+        }
+    }
+    let next = rt.state.project();
+    assert_eq!(next.value(t, Time::bars(26)), Some(70.));
+    assert_eq!(
+        next.value(t, Time::bars(28)),
+        before.value(t, Time::bars(28))
+    );
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn automation_passage_drag_cancel_move_delete_and_preview_past_the_end() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    let before = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 14., 18.);
+    key(&mut rt, Key::Command('c'), Mods::CMD);
+    at(&mut rt, &plot, (15. / 32., 0.62), (6. / 32., 0.), true);
+    assert_eq!(rt.state.project(), &before);
+    select_passage(&mut rt, &plot, 14., 18.);
+    at(&mut rt, &plot, (15. / 32., 0.62), (6. / 32., 0.), false);
+    assert_eq!(rt.state.project().value(t, Time::bars(22)), Some(70.));
+    assert_ne!(rt.state.project().value(t, Time::bars(16)), Some(70.));
+    let moved = rt.state.project().clone();
+    key(&mut rt, Key::Backspace, Mods::NONE);
+    assert_ne!(rt.state.project().value(t, Time::bars(22)), Some(70.));
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &moved);
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+    select_passage(&mut rt, &plot, 30., 30.);
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    assert!(rt.find("passage-preview").is_some());
+    assert_eq!(rt.state.project(), &before);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(rt.state.project(), &before);
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().length, Time::bars(34));
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn automation_passage_snaps_each_edge_from_its_own_pointer_position() {
+    use rune::{Key, Mods};
+    let (mut rt, t, plot) = bend_fixture();
+    // Two bars either side of the jump, each edge just inside its snap cell.
+    select_passage(&mut rt, &plot, 14.11, 17.89);
+    key(&mut rt, Key::Command('d'), Mods::CMD);
+    assert_eq!(rt.state.project().value(t, Time::bars(20)), Some(70.));
+    key(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(rt.state.project().value(t, Time::new(81, 4)), Some(70.));
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(rt.state.project().value(t, Time::bars(20)), Some(70.));
+}
+
+#[test]
+fn automation_passage_blur_dismisses_preview_and_cannot_paste_into_another_lane() {
+    use rune::{Key, Mods};
+    let (rt, _, plot) = bend_fixture();
+    let mut before = rt.state.project().clone();
+    let target = Target::Node(before.master().id, Param::Volume);
+    let next = diva_domain::Curve::new(target, before.base(target).unwrap());
+    let other = format!("curve-{}", next.id);
+    before.curves.push(next);
+    let mut rt = project_window(before.clone());
+    select_passage(&mut rt, &plot, 14., 18.);
+    key(&mut rt, Key::Command('c'), Mods::CMD);
+    select_passage(&mut rt, &plot, 24., 24.);
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    assert!(rt.find("passage-preview").is_some());
+    select_passage(&mut rt, &other, 8., 8.);
+    assert!(rt.find("passage-preview").is_none());
+    key(&mut rt, Key::Command('v'), Mods::CMD);
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|s| s.contains("original automation lane"))
+    );
+    assert_eq!(rt.state.project(), &before);
+    assert!(!rt.state.session.can_undo());
+}
+
+#[test]
+fn automation_passage_duplicate_grows_the_final_range_and_undo_restores_the_song_end() {
+    use rune::{Key, Mods};
+    let (mut rt, _, plot) = bend_fixture();
+    let old = rt.state.project().clone();
+    select_passage(&mut rt, &plot, 28., 31.9999);
+    key(&mut rt, Key::Command('d'), Mods::CMD);
+    assert_eq!(rt.state.project().length, Time::bars(36));
+    key(&mut rt, Key::Command('z'), Mods::CMD);
+    assert_eq!(rt.state.project(), &old);
+}
+
+fn touch_clock(rt: &mut Runtime<Workspace>, frame: u64) {
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.set_capture_stamp(diva_engine::CaptureStamp {
+            frame,
+            elapsed: frame,
+            rate: 48000,
+            run: 1,
+        });
+        s.transport.cursor = Time::new(frame as i64, 96000);
+        tx.instant();
+    });
+    rt.frame(0.);
+}
+
+#[test]
+fn automation_write_node_then_lane_share_an_editable_curve_and_touch_release() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(120.));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let base = before.base(target).unwrap();
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 12000);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    touch_clock(&mut rt, 13200);
+    rt.pointer_move(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    assert_eq!(rt.state.session.project(), &before);
+    assert!(rt.state.value(target) > base);
+    touch_clock(&mut rt, 14400);
+    rt.pointer_up(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    let edited = rt.state.project().clone();
+    let lane = edited
+        .curve(target)
+        .expect("a new lane for the first touch");
+    assert!(lane.override_value.is_none());
+    assert!(lane.value(Time::new(14100, 96000)) > base);
+    assert_eq!(lane.value(Time::new(14400, 96000)), base);
+    assert_eq!(lane.value(Time::new(11999, 96000)), base);
+    touch_clock(&mut rt, 24000);
+    let [x, y, w, h] = rt.presented(&format!("curve-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w * 0.7, y + h / 2.);
+    touch_clock(&mut rt, 25200);
+    rt.pointer_move(x + w * 0.95, y + h / 2.);
+    rt.frame(0.);
+    touch_clock(&mut rt, 28800);
+    rt.pointer_up(x + w * 0.95, y + h / 2.);
+    rt.frame(0.);
+    let recorded = rt.state.project().clone();
+    assert_eq!(recorded.curves.len(), 1);
+    let result = recorded.curve(target).unwrap();
+    assert_eq!(lane.id, result.id);
+    assert!(result.value(Time::new(27000, 96000)) > 90.);
+    assert_eq!(result.value(Time::new(28800, 96000)), base);
+    rt.update(|s, _| s.history(false));
+    assert_eq!(rt.state.project(), &edited);
+    rt.update(|s, _| s.history(false));
+    assert_eq!(rt.state.project(), &before);
+    rt.update(|s, _| {
+        s.history(true);
+        s.history(true);
+    });
+    assert_eq!(rt.state.project(), &recorded);
+}
+
+#[test]
+fn automation_write_escape_or_interrupt_discards_the_take_and_disarm_restores_override() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(120.));
+        s.apply(Command::AddCurve(target));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let fader = format!("curve-{id}-ReverbMix");
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 12000);
+    at(&mut rt, &fader, (0.2, 0.5), (0.55, 0.), true);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.state.preview.is_none());
+    let [x, y, w, h] = rt.presented(&fader).unwrap().0;
+    rt.pointer_down(x + w * 0.7, y + h / 2.);
+    rt.frame(0.);
+    rt.update(|s, _| s.pause());
+    assert!(
+        rt.state.preview.is_none(),
+        "pausing must immediately end monitoring"
+    );
+    rt.pointer_up(x + w * 0.7, y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.project(), &before);
+    assert!(rt.state.preview.is_none());
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 14400);
+    at(&mut rt, &fader, (0.4, 0.5), (0.3, 0.), false);
+    let result = rt.state.project().curve(target).unwrap();
+    assert_eq!(result.points, before.curve(target).unwrap().points);
+    assert!(result.override_value.is_some());
+}
+
+#[test]
+fn automation_write_uses_the_rendered_dial_value_when_the_display_has_stalled() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::Compound(vec![
+            Command::SetTempo(120.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ZERO, 0.),
+            Command::SetPoint(target, Time::ONE, 100.),
+        ]));
+    });
+    rt.frame(0.);
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 48000);
+    rt.update(|s, _| {
+        s.transport.cursor = Time::ZERO;
+    });
+    rt.frame(0.);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    assert_eq!(rt.state.value(target), 0.);
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    rt.update(|s, _| {
+        s.set_capture_stamp(diva_engine::CaptureStamp {
+            frame: 49200,
+            elapsed: 49200,
+            rate: 48000,
+            run: 1,
+        })
+    });
+    rt.pointer_move(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    assert!(rt.state.value(target) > 60.);
+    touch_clock(&mut rt, 50400);
+    rt.pointer_up(x + w / 2., y + h / 2. - 20.);
+    rt.frame(0.);
+    let lane = rt.state.project().curve(target).unwrap();
+    assert_eq!(lane.value(Time::new(1, 2)), 50.);
+    assert!(lane.value(Time::new(50000, 96000)) > 60.);
+    assert!((lane.value(Time::new(50400, 96000)) - 52.5).abs() < 1e-8);
+}
+
+#[test]
+fn automation_write_stopped_edit_stays_manual_and_a_seek_cancels_the_entire_drag() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::SetTempo(120.));
+        s.apply(Command::AddCurve(target));
+    });
+    rt.frame(0.);
+    click(&mut rt, "automation-write");
+    let fader = format!("curve-{id}-ReverbMix");
+    let old = rt.state.project().curve(target).unwrap().points.clone();
+    at(&mut rt, &fader, (0.2, 0.5), (0.5, 0.), false);
+    let before = rt.state.project().clone();
+    assert!(before.curve(target).unwrap().override_value.is_some());
+    assert_eq!(before.curve(target).unwrap().points, old);
+    touch_clock(&mut rt, 12000);
+    let [x, y, w, h] = rt.presented(&fader).unwrap().0;
+    rt.pointer_down(x + w * 0.25, y + h / 2.);
+    rt.frame(0.);
+    assert!(rt.state.preview.is_some());
+    rt.update(|s, _| s.seek(Time::ONE));
+    assert!(rt.state.preview.is_none());
+    rt.pointer_move(x + w * 0.9, y + h / 2.);
+    rt.pointer_up(x + w * 0.9, y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.project(), &before);
+}
+
+#[test]
+fn automation_write_monitors_a_held_dial_but_a_click_without_a_drag_leaves_no_take() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Reverb));
+    let target = Target::Node(id, Param::ReverbMix);
+    rt.update(|s, _| {
+        s.apply(Command::Compound(vec![
+            Command::SetTempo(120.),
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ZERO, 0.),
+            Command::SetPoint(target, Time::ONE, 100.),
+        ]));
+    });
+    rt.frame(0.);
+    let before = rt.state.project().clone();
+    let revision = rt.state.session.revision();
+    click(&mut rt, "automation-write");
+    touch_clock(&mut rt, 24000);
+    let [x, y, w, h] = rt.presented(&format!("node-{id}-ReverbMix")).unwrap().0;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    touch_clock(&mut rt, 48000);
+    assert_eq!(rt.state.value(target), 25.);
+    assert_eq!(rt.state.session.project(), &before);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    rt.frame(0.);
+    assert_eq!(rt.state.value(target), 50.);
+    assert_eq!(rt.state.project(), &before);
+    assert_eq!(rt.state.session.revision(), revision);
+    assert!(rt.state.preview.is_none());
+}

@@ -72,20 +72,29 @@ fn instrument_mix_faders_accept_drag_keyboard_cancel_and_one_step_undo() {
 fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values() {
     for effect in Effect::ALL {
         let (mut rt, id) = processor(NodeKind::Effect(effect));
-        for &p in effect.params() {
-            if p == Param::ShelfFrequency {
+        for (page, keys) in effect.params().chunks(2).enumerate() {
+            if page != 0 {
                 click(&mut rt, &format!("fx-page-{id}"));
-                click(&mut rt, &format!("fx-choose-{id}-ShelfFrequency"));
+                click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
             }
-            let key = control(id, p);
-            let initial = rt.state.value(Target::Node(id, p));
-            drag(&mut rt, &key, 0., -27., false);
-            assert!(
-                rt.state.value(Target::Node(id, p)) > initial,
-                "{effect:?} {p:?}"
-            );
-            click(&mut rt, "undo");
-            assert_eq!(rt.state.value(Target::Node(id, p)), initial);
+            for &p in keys {
+                let key = control(id, p);
+                let initial = rt.state.value(Target::Node(id, p));
+                let spec = p.spec();
+                let dy = if initial > (spec.min + spec.max) / 2. {
+                    96.
+                } else {
+                    -96.
+                };
+                drag(&mut rt, &key, 0., dy, false);
+                assert_ne!(
+                    rt.state.value(Target::Node(id, p)),
+                    initial,
+                    "{effect:?} {p:?}"
+                );
+                click(&mut rt, "undo");
+                assert_eq!(rt.state.value(Target::Node(id, p)), initial);
+            }
         }
         click(&mut rt, &format!("bypass-{id}"));
         assert_eq!(rt.state.value(Target::Node(id, Param::Bypass)), 1.);
@@ -518,4 +527,41 @@ fn arpeggiator_pattern_and_timing_controls_edit_the_real_project() {
             .curve(Target::Node(id, Param::ArpGate))
             .is_some()
     );
+}
+
+#[test]
+fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
+    for kind in [NodeKind::Effect(Effect::Bitcrusher), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Bitcrusher");
+        }
+        click(&mut rt, &format!("fx-page-{id}"));
+        click(&mut rt, &format!("fx-choose-{id}-CrusherHold"));
+        let target = Target::Node(id, Param::CrusherRate);
+        let edit = format!("node-timing-{id}-CrusherRate");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (1, 128)
+        );
+        click(&mut rt, &edit);
+        click(&mut rt, "timing-entry");
+        enter(&mut rt, "7429.125");
+        assert_eq!(rt.state.value(target), 7429.125);
+        assert!(rt.state.project().division(target, Time::ZERO).is_none());
+        click(&mut rt, "undo");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (1, 128)
+        );
+    }
 }

@@ -131,10 +131,19 @@ impl Default for Registry {
 
 impl From<Library> for Registry {
     fn from(library: Library) -> Self {
+        Self::with_effects(library, Effect::ALL)
+    }
+}
+
+impl Registry {
+    pub(super) fn with_effects(
+        library: Library,
+        effects: impl IntoIterator<Item = Effect>,
+    ) -> Self {
         let mut entries: Vec<_> = SOURCES
             .iter()
             .copied()
-            .chain(Effect::ALL.map(Builtin::effect))
+            .chain(effects.into_iter().map(Builtin::effect))
             .chain(ROUTING.iter().copied())
             .map(|b| Entry {
                 key: format!("add-{}", b.id),
@@ -206,9 +215,7 @@ impl From<Library> for Registry {
             categories,
         }
     }
-}
 
-impl Registry {
     /// Replace the installed suffix without moving built-ins or collected banks.
     /// Ambiguous class IDs cannot become valid shortcuts by scan order.
     pub fn set_vst_instruments(&mut self, scan: &diva_vst3::Scan) -> usize {
@@ -408,6 +415,7 @@ impl Builtin {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
+            Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::Delay => "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
             _ => ui::SIGNALS,
         };

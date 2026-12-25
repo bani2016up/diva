@@ -201,6 +201,27 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
     Ok(controls)
 }
 
+/// Source frame limits are independent of project tempo and output sample rate.
+/// A binding is local to one Audio Player and one of its collected recordings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AudioLoop {
+    pub enabled: bool,
+    pub start: u64,
+    pub end: u64,
+    pub smooth: bool,
+}
+
+impl AudioLoop {
+    pub fn whole(frames: u64) -> Self {
+        Self {
+            enabled: false,
+            start: 0,
+            end: frames,
+            smooth: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: Id,
@@ -218,6 +239,12 @@ pub struct Node {
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recordings: Vec<Id>,
+    #[serde(
+        default,
+        rename = "audioLoops",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub audio_loops: BTreeMap<Id, AudioLoop>,
     #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
@@ -333,6 +360,7 @@ impl Node {
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),
+            audio_loops: BTreeMap::new(),
             controls,
             sync,
             bands: Vec::new(),

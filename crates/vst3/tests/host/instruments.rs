@@ -325,9 +325,48 @@ pub(super) fn export(scan: &Scan) {
     files.set_vst_scan(catalog(scan));
     assert_eq!(wave(&files, &opened, 0, 160, 48000), full);
     assert_eq!(wave(&files, &opened, 0, 160, 44100).len(), 147);
+    processed_returns(&files, mix);
     eprintln!(
         "Verified VST3 Instrument WAV export, isolated returns, one Blender mix, Disable and Undo"
     );
+}
+
+// Bypass gives an exact per-frame routing oracle above. Now compare the
+// three independent processor histories with the one-instance Blender mix.
+fn processed_returns(files: &ProjectFiles, mut mix: Mix) {
+    for node in &mut mix.project.nodes {
+        if matches!(node.kind, NodeKind::Effect(_)) {
+            node.controls.insert(Param::Bypass, 0.);
+        }
+    }
+    let separated = [0, 1, 2].map(|bus| wave(files, &mix.solo(bus), 0, 4096, 48000));
+    let combined = wave(files, &mix.project, 0, 4096, 48000);
+    for (index, route) in separated.iter().enumerate() {
+        assert!(
+            route
+                .iter()
+                .enumerate()
+                .any(|(i, &sample)| sample != [signals(i)[index]; 2]),
+            "effect on bus {index} must be audible"
+        );
+    }
+    assert!(
+        separated[1][140..].iter().any(|&sample| sample != [0.; 2]),
+        "the snare reverb must outlive the MIDI gate"
+    );
+    for (frame, sample) in combined.iter().enumerate() {
+        for channel in 0..2 {
+            let sum = separated
+                .iter()
+                .map(|route| route[frame][channel])
+                .sum::<f32>();
+            assert!(
+                (sample[channel] - sum).abs() < 1e-6,
+                "processed returns diverge at frame {frame}, channel {channel}"
+            );
+        }
+    }
+    eprintln!("Verified active Compressor, Reverb and EQ returns sum once through Blender");
 }
 
 use diva_engine::{Live, Offline, PatchPaths};
@@ -595,8 +634,6 @@ pub(super) fn latency() {
     delayed_timeline(&scan, &files);
     disabled_latency(&scan, &files);
     audition_drain(&scan);
-    independent_onsets(&scan, &files);
-    live_score_changes(&scan);
     let mut excessive = mix.project.clone();
     for _ in 0..15 {
         let silent = Node::new(NodeKind::Instrument, "Other", 0., 0.);
@@ -716,6 +753,8 @@ pub(super) fn latency() {
     eprintln!(
         "Verified mono panning, live parallel alignment and trimmed full, selected and short WAV ranges"
     );
+    live_score_changes(&scan);
+    independent_onsets(&scan, &files);
 }
 fn timing_project(scan: &Scan, delayed: bool, at_frame: i64, length: i64) -> (Project, Id, Id) {
     let (mut project, instrument) = bound(scan, usize::from(!delayed));

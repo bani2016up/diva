@@ -3,6 +3,19 @@
 The [project lifecycle](../project.md) defines the manifest, dependency and export contracts.
 `diva-storage` runs on file workers. An editing session hands it a committed project snapshot.
 
+## Crash recovery
+
+The recovery tests include a previously discarded snapshot folder returning after Open and a new session repeating the same musical change.
+They cover two copies with the same song ID exchanging paths, a second manifest beside the selected one and a malformed manual asset path.
+The desktop tests also cover an unavailable local journal, failed Discard followed by retry and manual Save while Autosave is inaccessible.
+
+Run `cargo test --locked -p diva-storage -p diva-desktop recovery`.
+The [storage suite](../../crates/storage/tests/recovery.rs) releases a lock in a separate process by exiting during an unpublished write.
+It checks active sessions, manual save ordering, malformed snapshots, earlier Discard, deliberate reopening of a prior version and unavailable volumes.
+The [Rune suite](../../crates/desktop/src/files/tests/recovery.rs) reopens a changed Night Drive phrase with its notes, automation, routes and collected assets.
+It also covers a renamed folder, a second interruption, the manual dirty flag, a restored example, Save As cancellation and Discard.
+These are simulated crashes on one Mac. The suite does not cut power or certify a storage device.
+
 ## Automatic snapshots
 
 Run `cargo test --locked -p diva-storage -p diva-desktop autosave` and `cargo test --locked -p diva-storage --test recording_manifest`.

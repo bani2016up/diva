@@ -17,7 +17,7 @@ mod validation;
 
 pub use arpeggiator::ArpeggioStyle;
 pub use arrangement::*;
-pub use command::Command;
+pub use command::{Command, Passage};
 pub use effects::*;
 pub use graph::*;
 pub use groove::Groove;
