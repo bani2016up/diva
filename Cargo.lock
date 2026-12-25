@@ -283,6 +283,7 @@ dependencies = [
  "core-foundation-sys",
  "dispatch2",
  "diva-domain",
+ "diva-engine",
  "diva-storage",
  "libloading",
  "objc2",

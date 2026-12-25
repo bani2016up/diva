@@ -810,6 +810,11 @@ fn main() -> std::process::ExitCode {
     processing(&found);
     states(&found);
     instruments::bindings(&found);
+    instruments::export(&found);
+    instruments::playback(&found);
+    instruments::workers(&found);
+    instruments::failed_block();
+    instruments::latency();
     timing(&found);
     std::process::ExitCode::SUCCESS
 }
