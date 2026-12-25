@@ -73,10 +73,18 @@ fn audio_player_cannot_start_a_stale_plan_after_an_unplaced_recording_is_replace
             .into_iter()
             .find(|r| matches!(r, Request::Update(..)))
             .unwrap();
-        let Request::Update(p, paths) = request else {
+        let Request::Update(p, resources) = request else {
             unreachable!()
         };
-        Offline::new(&p, &paths, 48_000, Time::ZERO, Time::ONE, 0.)
+        Offline::with_instruments(
+            &p,
+            &resources.paths,
+            &resources.instruments,
+            48_000,
+            Time::ZERO,
+            Time::ONE,
+            0.,
+        )
     };
     let mut first = prepare(&rt.state).unwrap();
     let mut frame = [[0.; 2]; 1];

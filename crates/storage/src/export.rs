@@ -100,13 +100,21 @@ impl ProjectFiles {
         let target = self.export_path(target, consent.replace)?;
         let parent = target.parent().expect("absolute export destination");
         update(&mut progress, 0.)?;
-        let report = self.check(project);
-        if !report.is_ready() {
+        let report = self.check_for(project, diva_vst3::Mode::Offline);
+        if let Some(first) = report.issues.first() {
+            // An offline restriction must not replace the live dependency report.
+            if report.issues.iter().all(|i| i.asset.is_none()) && self.check(project).is_ready() {
+                return Err(StorageError::OfflinePlugin(format!(
+                    "{} · {}",
+                    first.expected, first.reason
+                )));
+            }
             return Err(StorageError::Unresolved(report.issues));
         }
-        let mut renderer = Offline::new(
+        let mut renderer = Offline::with_instruments(
             project,
             &report.render_paths(),
+            &report.instruments,
             rate,
             start,
             end,

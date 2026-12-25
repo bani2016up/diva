@@ -354,6 +354,131 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     assert!(!rt.state.session.is_dirty());
 }
 
+#[test]
+fn explicit_vst_scan_is_available_without_leaving_the_library() {
+    for size in [(1512., 982.), (960., 640.)] {
+        let mut rt = workspace(size);
+        show(&mut rt);
+        assert!(rt.find("library-scan-vst3").is_some());
+        assert!(rt.find("library-close").is_some());
+        section(&mut rt, '3');
+        assert!(rt.find("library-scan-vst3").is_some());
+    }
+}
+
+fn instrument_scan() -> diva_vst3::Scan {
+    use diva_vst3::{Bus, Class, Direction, Installed, Media, Scan};
+    let mut buses = vec![Bus {
+        media: Media::Event,
+        direction: Direction::Input,
+        index: 0,
+        name: "Notes".into(),
+        channels: 16,
+        auxiliary: false,
+        default_active: true,
+        control_voltage: false,
+        arrangement: None,
+    }];
+    for (index, name) in ["Kick", "Snare", "Overheads"].into_iter().enumerate() {
+        buses.push(Bus {
+            media: Media::Audio,
+            direction: Direction::Output,
+            index: index as u32,
+            name: name.into(),
+            channels: 2,
+            auxiliary: index > 0,
+            default_active: index == 0,
+            control_voltage: false,
+            arrangement: Some(3),
+        });
+    }
+    let class = Class {
+        id: "44495641565354335445535400000002".into(),
+        name: "Drums".into(),
+        vendor: "Studio Tests".into(),
+        version: "1".into(),
+        subcategories: vec!["Instrument".into()],
+        sample32: true,
+        buses,
+    };
+    let mut effect = class.clone();
+    effect.id = "44495641565354335445535400000003".into();
+    effect.name = "Reverb Test".into();
+    effect.subcategories = vec!["Fx".into()];
+    Scan {
+        classes: [class, effect]
+            .map(|class| Installed {
+                module: "/missing/Kit.vst3".into(),
+                class,
+            })
+            .to_vec(),
+        failures: vec![],
+    }
+}
+
+#[test]
+fn scan_refreshes_unique_library_entries_and_explicit_replacement_choices_by_cid() {
+    let mut registry = Registry::from(Library::bundled().unwrap());
+    let scan = instrument_scan();
+    let key = "vst3-44495641565354335445535400000002";
+    for _ in 0..2 {
+        assert_eq!(registry.set_vst_instruments(&scan), 1);
+        assert!(
+            registry
+                .categories(Section::Instruments)
+                .iter()
+                .any(|name| name == "VST3")
+        );
+        let keys = Filter::default().results(&registry, "studio tests vst3", &[]);
+        assert_eq!(keys.len(), 1);
+        assert_eq!(registry.entries[keys[0]].key, key);
+        assert!(registry.get(key).unwrap().description.contains("3 outputs"));
+        assert!(
+            registry
+                .get("vst3-44495641565354335445535400000003")
+                .is_none()
+        );
+        let filter = Mode::Replace(Id::new()).initial_filter();
+        assert_eq!(filter.results(&registry, "vst3", &[]), keys);
+        assert!(registry.sound("studio-kit").is_some());
+    }
+    let mut duplicate = instrument_scan();
+    duplicate.classes.push(duplicate.classes[0].clone());
+    assert_eq!(registry.set_vst_instruments(&duplicate), 0);
+    assert!(registry.get(key).is_none());
+    registry.set_vst_instruments(&scan);
+    registry.set_vst_instruments(&Default::default());
+    assert!(registry.get(key).is_none());
+    assert!(
+        !registry
+            .categories(Section::Instruments)
+            .iter()
+            .any(|name| name == "VST3")
+    );
+    assert!(registry.sound("studio-kit").is_some());
+}
+
+#[test]
+fn a_failed_vst_selection_keeps_the_graph_history_and_recents_unchanged() {
+    let mut rt = workspace((1100., 760.));
+    rt.update(|s, _| {
+        s.files.registry.set_vst_instruments(&instrument_scan());
+    });
+    let before = rt.state.session.snapshot();
+    show(&mut rt);
+    key(&mut rt, Key::Text("vst3".into()), Mods::NONE);
+    click(&mut rt, "vst3-44495641565354335445535400000002");
+    assert_eq!(rt.state.session.snapshot(), before);
+    assert!(!rt.state.session.can_undo());
+    assert!(rt.state.library_history.recent.is_empty());
+    assert!(
+        rt.state
+            .notice
+            .as_deref()
+            .is_some_and(|s| s.contains("not installed"))
+    );
+}
+
 #[cfg(feature = "registry-fixtures")]
 #[test]
 fn registry_fixture_flanger_family_search_pin_and_recall_select_the_exact_implementation() {

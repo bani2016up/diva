@@ -29,6 +29,8 @@ pub enum Command {
     MoveNode(Id, f64, f64),
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
+    BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
+    SetDisabled(Id, bool),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
     Connect(Connection),
@@ -144,6 +146,10 @@ impl Command {
                 }
                 node.color = color;
             }
+            Self::BindVstInstrument(id, layout, requirement) => {
+                p.bind_vst_instrument(id, layout, *requirement)?
+            }
+            Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
