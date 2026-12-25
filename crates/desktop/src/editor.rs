@@ -59,7 +59,7 @@ impl Workspace {
         false
     }
 
-    fn commit(&mut self, prepared: diva_domain::Prepared) -> bool {
+    pub(crate) fn commit(&mut self, prepared: diva_domain::Prepared) -> bool {
         let previous = self.session.project().loop_range;
         // A project opened with an incompatible schedule can require several repairs.
         // Never replace a playable score with one the current device cannot accept.
