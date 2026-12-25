@@ -288,7 +288,7 @@ The [post-V1 VST3 adapter](vst3.md#discovery-and-rendering-contract) accepts pre
 The caller supplies transport, block-relative notes and the mixed input for an Effect.
 Read each audio output of one processing call before advancing the instance.
 Report technical latency and tail length separately. A failed block exposes no output.
-The [native fixture checks](verification/vst3.md) exercise this boundary independently of the V1 render plan.
+The [native fixture checks](verification/vst3.md) exercise the adapter. The [Instrument checks](vst3-instruments.md#verification) also cover the live render plan and WAV export.
 
 ## Changes during playback
 

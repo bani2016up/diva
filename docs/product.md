@@ -57,7 +57,7 @@ V1 is a personal macOS DAW written in Rust. Arrange MIDI through local SFZ Instr
 
 **Outside V1** · Per-placement looping and warping, live audio input and capture, hardware MIDI input, VST hosting, downloads, a store, additional MIDI merge modes and moving automation with placements. Sample files inside SFZ patches are Instrument resources. Distribution, pricing and branding have no bearing on the personal build.
 
-The [post-V1 VST3 host](vst3.md) establishes the macOS adapter. User-facing hosted nodes and editors remain separate work.
+The [post-V1 VST3 host](vst3.md) supports [Instruments with individually routable outputs](vst3-instruments.md) on macOS. Native plugin editors remain separate work.
 
 ## What success feels like
 
