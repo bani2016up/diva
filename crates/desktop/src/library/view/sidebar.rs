@@ -14,6 +14,7 @@ fn section_icon(section: Option<Section>) -> &'static str {
         Some(Section::Instruments) => KEYS,
         Some(Section::AudioFx) => FX,
         Some(Section::Routing) => SPLITTER,
+        Some(Section::Grooves) => SIGNALS,
     }
 }
 
@@ -55,10 +56,13 @@ impl Browser {
         match pin {
             Pin::Entry(key) => {
                 let item = registry.get(key)?;
-                (!self.filter.sounds_only || item.sound().is_some()).then(|| entry_link(item, true))
+                self.filter
+                    .scope
+                    .includes(item)
+                    .then(|| entry_link(item, true))
             }
             Pin::Category(section, name) => {
-                if (self.filter.sounds_only && *section != Section::Instruments)
+                if !self.filter.scope.shows_section(Some(*section))
                     || !registry.categories(*section).contains(name)
                 {
                     return None;
@@ -80,10 +84,10 @@ impl Browser {
     pub(super) fn sidebar(&self, s: &Workspace, h: f32) -> El {
         let rh = ((h - 6.) / 6.).floor().clamp(20., 31.);
         let nav_height = 6.
-            + if self.filter.sounds_only {
-                rh + 28.
-            } else {
-                rh * 6.
+            + match self.mode {
+                Mode::Add(_) => rh * 6.,
+                Mode::Replace(_) => rh + 28.,
+                Mode::Grooves { .. } => rh,
             };
         let keep_nav = h - nav_height >= 56.;
         let mut side = col()
@@ -99,7 +103,7 @@ impl Browser {
             .chain(Section::ALL.map(Some))
             .enumerate()
         {
-            if self.filter.sounds_only && section != Some(Section::Instruments) {
+            if !self.filter.scope.shows_section(section) {
                 continue;
             }
             let active = section == self.filter.section;
@@ -160,7 +164,7 @@ impl Browser {
                     .any(|pin| matches!(pin, Pin::Entry(id) if id == *key))
             })
             .filter_map(|key| registry.get(key))
-            .filter(|entry| !self.filter.sounds_only || entry.sound().is_some())
+            .filter(|entry| self.filter.scope.includes(entry))
             .take(4)
             .peekable();
         if recent.peek().is_some() {

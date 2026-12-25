@@ -1,4 +1,4 @@
-//! One catalog supplies both the canvas and an existing Instrument's sound picker.
+//! Contextual pickers for nodes, Instrument sounds and Oscillator Grooves.
 mod registry;
 #[cfg(test)]
 mod tests;
@@ -6,7 +6,7 @@ mod view;
 
 use crate::{Workspace, canvas::Insertion, files::PatchTarget, layout::TOOLBAR, ui::field};
 use diva_domain::{Id, NodeKind};
-use registry::{Action, Filter, Section, Sort};
+use registry::{Action, Filter, Scope, Section, Sort};
 pub(crate) use registry::{Registry, bank_key};
 use rune::{Key, KeyEvent, Tx};
 use serde::{Deserialize, Serialize};
@@ -32,14 +32,19 @@ pub(crate) struct History {
 enum Mode {
     Add(Insertion),
     Replace(Id),
+    Grooves { osc: Id, pattern: Id },
 }
 
 impl Mode {
     fn initial_filter(self) -> Filter {
-        let sounds_only = matches!(self, Self::Replace(_));
+        let scope = match self {
+            Self::Add(_) => Scope::Add,
+            Self::Replace(_) => Scope::Sounds,
+            Self::Grooves { .. } => Scope::Grooves,
+        };
         Filter {
-            section: sounds_only.then_some(Section::Instruments),
-            sounds_only,
+            section: scope.fixed_section(),
+            scope,
             ..Default::default()
         }
     }
@@ -81,16 +86,16 @@ impl Workspace {
     }
 
     pub(crate) fn open_sound_library(&mut self, id: Id, tx: &mut Tx) {
-        let point = tx
-            .press_point()
-            .map(|p| [p.window().x, p.window().y + 14.])
-            .unwrap_or([32., TOOLBAR + 8.]);
-        self.show_library(Mode::Replace(id), point, tx);
+        self.show_library(Mode::Replace(id), picker_point(tx), tx);
+    }
+
+    pub(crate) fn open_groove_library(&mut self, osc: Id, pattern: Id, tx: &mut Tx) {
+        self.show_library(Mode::Grooves { osc, pattern }, picker_point(tx), tx);
     }
 
     fn show_library(&mut self, mode: Mode, point: [f32; 2], tx: &mut Tx) {
         let current = match mode {
-            Mode::Add(_) => None,
+            Mode::Add(_) | Mode::Grooves { .. } => None,
             Mode::Replace(id) => self.bank(id).map(|sound| bank_key(&sound.id)),
         };
         let mut browser = Browser {
@@ -111,9 +116,13 @@ impl Workspace {
     }
 
     fn close_library(&mut self, tx: &mut Tx) {
-        self.browser = None;
+        let mode = self.browser.take().map(|b| b.mode);
         tx.instant();
-        tx.blur();
+        if let Some(Mode::Grooves { osc, .. }) = mode {
+            tx.focus(format!("roll-{osc}"), false);
+        } else {
+            tx.blur();
+        }
     }
 
     fn clear_library_search(&mut self, tx: &mut Tx) {
@@ -136,14 +145,11 @@ impl Workspace {
 
     fn browse(&mut self, section: Option<Section>, category: Option<String>, tx: &mut Tx) {
         if let Some(b) = &mut self.browser {
-            if b.filter.sounds_only && section.is_some_and(|s| s != Section::Instruments) {
+            let scope = b.filter.scope;
+            if section.is_some() && !scope.shows_section(section) {
                 return;
             }
-            b.filter.section = if b.filter.sounds_only {
-                Some(Section::Instruments)
-            } else {
-                section
-            };
+            b.filter.section = scope.fixed_section().or(section);
             if let Some(section) = b.filter.section {
                 let viewport = format!("library-filters-{section:?}");
                 if let Some(name) = &category {
@@ -217,19 +223,21 @@ impl Workspace {
                     self.record_recent(key.to_owned());
                 }
             }
-            (Action::Sound(sound), mode) => {
-                let target = match mode {
-                    Mode::Add(at) => PatchTarget::New(Box::new(self.node_at(
-                        NodeKind::Instrument,
-                        &sound.name,
-                        at,
-                    ))),
-                    Mode::Replace(id) => PatchTarget::Existing(id),
-                };
+            (Action::Sound(sound), Mode::Add(at)) => {
+                let node = self.node_at(NodeKind::Instrument, &sound.name, at);
                 let sound_id = sound.id.clone();
-                self.assign_sound(target, &sound_id);
+                self.assign_sound(PatchTarget::New(Box::new(node)), &sound_id);
             }
-            (Action::Node(_), Mode::Replace(_)) => (),
+            (Action::Sound(sound), Mode::Replace(id)) => {
+                let sound_id = sound.id.clone();
+                self.assign_sound(PatchTarget::Existing(id), &sound_id);
+            }
+            (Action::Groove(groove), Mode::Grooves { osc, pattern }) => {
+                if self.open_groove_preview(osc, pattern, *groove, tx) {
+                    self.record_recent(key.to_owned());
+                }
+            }
+            _ => (),
         }
     }
 
@@ -240,7 +248,7 @@ impl Workspace {
         match &event.key {
             Key::Escape => self.close_library(tx),
             Key::Command('0') => self.browse(None, None, tx),
-            Key::Command(c @ '1'..='5') => {
+            Key::Command(c @ '1'..='6') => {
                 let section = Section::ALL[*c as usize - '1' as usize];
                 self.browse(Some(section), None, tx);
             }
@@ -257,4 +265,10 @@ impl Workspace {
         }
         true
     }
+}
+
+fn picker_point(tx: &Tx) -> [f32; 2] {
+    tx.press_point()
+        .map(|p| [p.window().x, p.window().y + 14.])
+        .unwrap_or([32., TOOLBAR + 8.])
 }

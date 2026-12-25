@@ -47,6 +47,7 @@ fn grooves_search_pin_and_recall_templates_without_picking_nodes_or_instruments(
     let note = &rt.state.project().pattern(pattern).unwrap().notes[0];
     assert_eq!((note.start, note.velocity), (Time::new(1, 6), 80));
     key(&mut rt, Key::Escape, Mods::NONE);
+    click(&mut rt, "back-to-graph");
     show(&mut rt);
     section(&mut rt, '6');
     assert_eq!(active(&rt), "add-osc");
