@@ -17,7 +17,7 @@ impl Workspace {
     pub fn parameter_button(&self) -> El {
         button("add-parameter", "Add parameter")
             .absolute(181., 4.)
-            .size(112., 28.)
+            .size(96., 28.)
             .fill(rgb(RAISED))
             .child(icon(PLUS, 14., rgb(TEXT)).absolute(7., 7.))
             .child(label("Parameter").absolute(29., 6.))

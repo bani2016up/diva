@@ -706,3 +706,14 @@ An overridden timing parameter is checked against the stopped cursor and the run
 [Partial export](../../crates/storage/tests/export.rs) starts halfway down a ramp after save and reopen. It compares all 960 frames with an unautomated render scaled in dB.
 [Editor tests](../../crates/desktop/src/tests/automation.rs) verify Rune's macOS Control-click hit policy and the primary drag path.
 The [Live reference](https://www.ableton.com/en/live-manual/12/automation-and-editing-envelopes/) uses Option on Mac. Diva reserves Option-drag on a point for jump creation.
+
+### Live automation recording
+
+Run `cargo test --locked --workspace automation_write`.
+The [Rune tests](../../crates/desktop/src/tests/automation.rs) record a Reverb control from its node and its linked row.
+They check undo steps, dial holds, motionless clicks, stale display values, cancellation and ordinary overrides after disarming.
+The [callback test](../../crates/engine/src/live_tests.rs) skips UI polls across five loops and checks that retired outputs invalidate their clock.
+The [take tests](../../crates/engine/tests/automation_write.rs) cover same-frame input, boundary jumps, point edits, repeated EQ bands, Sync steps, gesture limits and serialization.
+The [render test](../../crates/engine/src/render_tests.rs) checks the same return sample with buffers of 1, 63, 256 and 1,024 frames.
+The [export test](../../crates/storage/tests/export.rs) saves and reopens the project, then compares a 960-frame excerpt at 48 kHz against the unedited export.
+The gain follows a ramp from frame 181, holds from frame 437 and returns to the underlying signal at frame 703.

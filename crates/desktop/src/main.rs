@@ -47,6 +47,7 @@ struct Workspace {
     input: rune::TextEdit,
     dock: Dock,
     timeline: timeline::Timeline,
+    writing: controls::AutomationWrite,
     canvas: canvas::Canvas,
     pointer_held: std::rc::Rc<std::cell::Cell<bool>>,
 }
@@ -126,6 +127,7 @@ impl Workspace {
             input: ui::field(""),
             dock: Dock::default(),
             timeline: timeline::Timeline::default(),
+            writing: Default::default(),
             canvas: canvas::Canvas::default(),
             pointer_held: Default::default(),
         }

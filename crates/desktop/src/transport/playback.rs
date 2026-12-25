@@ -9,12 +9,14 @@ pub(super) enum PlaybackOrigin {
 
 impl Workspace {
     pub fn pause(&mut self) {
+        self.cancel_write();
         self.send_audio(Request::Pause);
         self.status.playing = false;
         self.flush_activity();
     }
 
     fn stop(&mut self) {
+        self.cancel_write();
         self.status.playing = false;
         // Stop rewinds the engine itself. A separate seek would erase
         // the completed Master reading before the musician can inspect it.
