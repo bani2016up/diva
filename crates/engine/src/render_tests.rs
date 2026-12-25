@@ -1804,3 +1804,5 @@ fn automation_passage_four_bar_duplicate_renders_both_transitions_after_reopen()
         assert!(out[..384000] == out[384000..]);
     }
 }
+
+mod compressor;
