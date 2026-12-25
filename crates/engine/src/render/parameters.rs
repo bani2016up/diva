@@ -1,5 +1,5 @@
 //! Control-side compilation of automation. Rendering reads immutable point arrays.
-use super::Window;
+use super::{Frame, Window, listen::Tap};
 use crate::{
     EngineError,
     clock::Clock,
@@ -424,9 +424,18 @@ impl Parameters {
         self.get(key)
             .gain(window.at(index), window.rendered + index as u64)
     }
-    pub fn effect_values(&self, window: Window, index: usize) -> impl EffectValues + '_ {
+    pub(super) fn band_index(&self, id: Id) -> Option<usize> {
+        let index = self
+            .band_slots
+            .binary_search_by_key(&id, |(id, _)| *id)
+            .ok()?;
+        Some(self.band_slots[index].1)
+    }
+
+    pub fn effect_values(&self, window: Window, index: usize) -> FrameValues<'_> {
         FrameValues {
             controls: self,
+            monitor: None,
             frame: window.at(index),
             rendered: window.rendered + index as u64,
         }
@@ -471,13 +480,36 @@ impl Parameters {
 }
 
 #[derive(Clone, Copy)]
-struct FrameValues<'a> {
+pub(crate) struct FrameValues<'a> {
+    monitor: Option<(Tap<'a>, usize)>,
     controls: &'a Parameters,
     frame: u64,
     rendered: u64,
 }
 
+impl<'a> FrameValues<'a> {
+    pub(super) fn with_monitor(
+        mut self,
+        tap: Option<Tap<'a>>,
+        effect: diva_domain::Effect,
+        index: usize,
+    ) -> Self {
+        self.monitor = tap.filter(|t| t.matches(effect)).map(|t| (t, index));
+        self
+    }
+}
+
 impl EffectValues for FrameValues<'_> {
+    fn listening_to_band(self, band: Option<usize>) -> bool {
+        self.monitor.is_some_and(|(tap, _)| tap.selected(band))
+    }
+
+    fn monitor(self, sample: Frame) {
+        if let Some((tap, index)) = self.monitor {
+            tap.write(index, sample);
+        }
+    }
+
     fn value(self, key: Param) -> f64 {
         self.controls.at(key, self.frame)
     }

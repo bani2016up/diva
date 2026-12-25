@@ -43,6 +43,14 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
 pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
+
+    /// A fixed monitor uses None. Repeated bands use their prepared index.
+    fn listening_to_band(self, _band: Option<usize>) -> bool {
+        false
+    }
+
+    /// Offer an isolated sample while returning normal audio to the graph.
+    fn monitor(self, _sample: Frame) {}
 }
 
 // A real output can run at the same sample rate as the synthetic comparison.
@@ -117,6 +125,7 @@ diva_domain::effect_catalog! {
 }
 
 pub(crate) struct EffectUnit {
+    pub(crate) kind: Effect,
     processor: Processor,
     dry: DelayLine<Frame>,
     bypass: bool,
@@ -129,6 +138,7 @@ impl EffectUnit {
 
     fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
         Self {
+            kind: effect,
             processor: Processor::prepare(effect, output, bands),
             dry: DelayLine::new(technical_latency(effect, output.hz())),
             bypass: false,
