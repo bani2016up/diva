@@ -15,11 +15,47 @@ pub(crate) struct Topology {
     nodes: Vec<(Id, NodeKind, Option<Id>)>,
     cables: Vec<(Id, Id, Port, Id, u8)>,
     bands: Vec<(Id, Id)>,
+    splitters: Vec<(Id, Option<usize>)>,
 }
 
 impl Topology {
-    pub fn new(p: &Project) -> Self {
+    pub fn same(a: &Project, b: &Project, rate: Option<u32>) -> bool {
+        let first = Self::new(a, rate);
+        first.splitters.iter().all(|(_, delay)| delay.is_some()) && first == Self::new(b, rate)
+    }
+
+    fn new(p: &Project, rate: Option<u32>) -> Self {
+        let mut connected = None;
         Self {
+            splitters: p
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Splitter)
+                .map(|n| {
+                    let delay = crate::dsp::split_choices(p, n).map(|choices| {
+                        // Only the live controller needs an exact device latency.
+                        let Some(rate) = rate else {
+                            return 0;
+                        };
+                        let latency = choices
+                            .into_iter()
+                            .map(|effect| crate::dsp::technical_latency(effect, rate))
+                            .max()
+                            .unwrap_or_default();
+                        if latency == 0
+                            || connected
+                                .get_or_insert_with(|| master_inputs(p))
+                                .contains(&n.id)
+                        {
+                            latency
+                        } else {
+                            // A pruned branch cannot affect the live alignment.
+                            0
+                        }
+                    });
+                    (n.id, delay)
+                })
+                .collect(),
             project: p.id,
             nodes: p
                 .nodes
@@ -38,6 +74,27 @@ impl Topology {
                 .collect(),
         }
     }
+}
+
+fn master_inputs(p: &Project) -> HashSet<Id> {
+    let mut pending: Vec<_> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Master)
+        .map(|n| n.id)
+        .collect();
+    let mut seen = HashSet::new();
+    while let Some(next) = pending.pop() {
+        if seen.insert(next) {
+            pending.extend(
+                p.connections
+                    .iter()
+                    .filter(|c| c.to == next)
+                    .map(|c| c.from),
+            );
+        }
+    }
+    seen
 }
 
 pub(super) struct Route {
@@ -197,12 +254,41 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) split_updates: Vec<(usize, Vec<crate::dsp::SplitChange>)>,
     pub(super) activity: super::activity::Activity,
     pub(super) click: Option<super::metronome::Click>,
     pub(super) audition: BTreeMap<Id, Audition>,
 }
 
 impl Score {
+    /// A score edit can add processors without changing the path delay.
+    /// The control thread builds only those missing from the previous revision.
+    pub fn revision(
+        previous: &Project,
+        project: &Project,
+        rate: u32,
+        recordings: &super::Recordings,
+    ) -> Result<Self, EngineError> {
+        let mut next = Self::with_audio(project, rate, None, recordings)?;
+        for (index, op) in next.ops.iter().enumerate() {
+            let node = project.node(op.id).expect("prepared operation");
+            if node.kind != NodeKind::Splitter {
+                continue;
+            }
+            let prior = previous.node(op.id).expect("matching topology");
+            let changes = crate::dsp::SplitChange::prepare(
+                &crate::dsp::split_choices(previous, prior).expect("validated Splitter"),
+                &crate::dsp::split_choices(project, node).expect("validated Splitter"),
+                rate,
+                node.bands.len(),
+            );
+            if !changes.is_empty() {
+                next.split_updates.push((index, changes));
+            }
+        }
+        Ok(next)
+    }
+
     pub fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
         self.activity.screen()
     }
@@ -338,7 +424,8 @@ impl Score {
             audition,
             click: (range.is_none() && project.metronome.enabled)
                 .then(|| super::metronome::Click::new(project, rate)),
-            topology: Topology::new(project),
+            topology: Topology::new(project, Some(rate)),
+            split_updates: Vec::new(),
         })
     }
 }

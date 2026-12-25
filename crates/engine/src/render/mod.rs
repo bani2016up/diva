@@ -3,6 +3,7 @@
 mod activity;
 mod contributions;
 pub(crate) use activity::MidiScreen;
+mod history;
 mod metronome;
 mod multisample;
 mod offline;
@@ -51,16 +52,24 @@ pub(crate) trait Observer {
 impl Observer for () {}
 
 #[derive(Clone, Copy)]
-pub(crate) struct Window {
+pub(crate) struct Window<'a> {
+    // At a score change, read one history ring using either musical clock.
+    history: Option<(&'a history::History, f64)>,
+    // Gain targets can look past the next transport boundary.
+    loop_range: Option<&'a (u64, u64)>,
+    delay: usize,
     start: u64,
     since: u64,
     moving: bool,
     // Audio frames advance during audition, independently of song time.
     rendered: u64,
 }
-impl Window {
+impl Window<'_> {
     pub fn running(start: u64, since: u64) -> Self {
         Self {
+            history: None,
+            loop_range: None,
+            delay: 0,
             start,
             since,
             moving: true,
@@ -69,15 +78,55 @@ impl Window {
     }
     pub fn frozen(at: u64) -> Self {
         Self {
+            history: None,
+            loop_range: None,
+            delay: 0,
             start: at,
             since: at,
             moving: false,
             rendered: 0,
         }
     }
+    fn delayed(self, delay: usize) -> Self {
+        Self { delay, ..self }
+    }
+
+    fn preroll(self) -> usize {
+        self.history
+            .map_or(self.delay, |(h, _)| h.preroll(self.delay))
+    }
+
+    fn begins_cycle(self, offset: usize) -> bool {
+        let Some((history, _)) = self.history else {
+            return false;
+        };
+        if offset < self.delay {
+            history.prior(self.delay - offset).is_some_and(|s| s.wrap)
+        } else {
+            offset == self.delay && history.wrapping
+        }
+    }
+
+    fn next_wrap(self) -> Option<(u64, std::ops::Range<u64>)> {
+        let &(start, end) = self.loop_range?;
+        if !self.moving || self.start >= end {
+            return None;
+        }
+        let offset = (end - self.start).checked_add(self.delay as u64)?;
+        Some((offset, start..end))
+    }
+
     fn at(self, offset: usize) -> u64 {
-        if self.moving {
-            self.start.saturating_add(offset as u64)
+        if offset < self.delay {
+            self.history
+                .and_then(|(history, rate)| history.position(self.delay - offset, rate))
+                .unwrap_or(self.start)
+        } else if let Some((wrap, range)) = self.next_wrap()
+            && offset as u64 >= wrap
+        {
+            range.start + (offset as u64 - wrap) % (range.end - range.start)
+        } else if self.moving {
+            self.start.saturating_add((offset - self.delay) as u64)
         } else {
             self.start
         }
@@ -125,6 +174,7 @@ struct Processing {
 pub(crate) struct Plan {
     pub score: Score,
     states: Vec<Processing>,
+    history: history::History,
     rendered: u64,
 }
 
@@ -224,7 +274,7 @@ impl Plan {
                         Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
                     }
                     NodeKind::Splitter => {
-                        Stage::Splitter(Box::new(Splitter::new(rate, node.bands.len())))
+                        Stage::Splitter(Box::new(Splitter::for_node(project, node, rate)))
                     }
                     NodeKind::Blender => Stage::Blender,
                     NodeKind::Master => Stage::Master,
@@ -245,8 +295,10 @@ impl Plan {
                 other: [[0.; 2]; BLOCK],
             });
         }
+        let latency = states.last().expect("Master").latency;
         Ok(Self {
             score,
+            history: history::History::new(latency),
             states,
             rendered: 0,
         })
@@ -280,6 +332,7 @@ impl Plan {
 
     pub fn reset(&mut self) {
         self.rendered = 0;
+        self.history.reset();
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             state.stage.reset();
@@ -296,12 +349,38 @@ impl Plan {
         }
     }
 
-    fn resume_gains(&mut self, mut window: Window) {
-        window.rendered = self.rendered;
-        for op in &mut self.score.ops {
-            op.controls.resume_gains(window, self.score.rate);
+    fn wrap(&mut self) {
+        self.release();
+        if self.history.latency() == 0 {
+            self.reset();
+            return;
+        }
+        // Keep the queued samples alive. Each effect resets wet history when
+        // the first frame of the new cycle actually reaches its output.
+        self.score.activity.reset();
+        self.history.wrapping = true;
+        for state in &mut self.states {
+            if state.latency == 0 {
+                state.stage.reset();
+            }
+        }
+    }
+
+    fn resume_gains(&mut self, window: Window) {
+        let window = Window {
+            history: Some((&self.history, self.score.clock.frames_per_bar())),
+            loop_range: self.score.loop_range.as_ref(),
+            rendered: self.rendered,
+            ..window
+        };
+        for (op, state) in self.score.ops.iter_mut().zip(&self.states) {
+            op.controls
+                .resume_gains(window.delayed(state.latency), self.score.rate);
             for route in &mut op.incoming {
-                route.parameters.resume_gains(window, self.score.rate);
+                route.parameters.resume_gains(
+                    window.delayed(self.states[route.source].latency),
+                    self.score.rate,
+                );
             }
         }
     }
@@ -324,23 +403,57 @@ impl Plan {
         if self.score.topology != next.topology || self.score.rate != next.rate {
             return Err(Fault::Topology);
         }
+        for (index, changes) in &mut next.split_updates {
+            let Stage::Splitter(split) = &mut self.states[*index].stage else {
+                return Err(Fault::Topology);
+            };
+            split.update(changes);
+        }
+        // After the score swap, the retired score owns all displaced units.
+        std::mem::swap(&mut self.score.split_updates, &mut next.split_updates);
         // An idle plan has no active notes or gains to transition from.
-        let Some(mut window) = target else {
+        let Some(window) = target else {
             std::mem::swap(&mut self.score, next);
             return Ok(());
         };
-        window.rendered = self.rendered;
+        let window = Window {
+            history: Some((&self.history, next.clock.frames_per_bar())),
+            loop_range: next.loop_range.as_ref(),
+            rendered: self.rendered,
+            ..window
+        };
+        let previous = Window {
+            history: Some((&self.history, self.score.clock.frames_per_bar())),
+            loop_range: self.score.loop_range.as_ref(),
+            start: from,
+            ..window
+        };
         for ((new, old), state) in next
             .ops
             .iter_mut()
             .zip(&self.score.ops)
             .zip(&mut self.states)
         {
-            new.controls
-                .transition(&old.controls, from, window, next.rate);
-            for (a, b) in new.incoming.iter_mut().zip(&old.incoming) {
-                a.parameters
-                    .transition(&b.parameters, from, window, next.rate);
+            new.controls.transition(
+                &old.controls,
+                previous.delayed(state.latency).at(0),
+                window.delayed(state.latency),
+                next.rate,
+            );
+            let input_latency = state.latency - state.stage.latency();
+            for ((a, b), delay) in new
+                .incoming
+                .iter_mut()
+                .zip(&old.incoming)
+                .zip(&state.delays)
+            {
+                let source = input_latency - delay.len();
+                a.parameters.transition(
+                    &b.parameters,
+                    previous.delayed(source).at(0),
+                    window.delayed(source),
+                    next.rate,
+                );
             }
             if let (Stage::Instrument(Some(voice)), Some(a), Some(b)) =
                 (&mut state.stage, &mut new.part, &old.part)
@@ -361,10 +474,15 @@ impl Plan {
     ) -> Result<(), Fault> {
         debug_assert!(out.len() <= BLOCK);
         window.rendered = self.rendered;
+        let frames_per_bar = self.score.clock.frames_per_bar();
+        let timed = Window {
+            history: Some((&self.history, frames_per_bar)),
+            ..window
+        };
         for (i, op) in self.score.ops.iter_mut().enumerate() {
             let (sources, current) = self.states.split_at_mut(i);
             let state = &mut current[0];
-            if let Err(fault) = state.render(op, sources, window, out.len(), observer) {
+            if let Err(fault) = state.render(op, sources, timed, out.len(), observer) {
                 self.reset();
                 out.fill([0.; 2]);
                 return Err(fault);
@@ -374,6 +492,7 @@ impl Plan {
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
         observer.master(out);
+        self.history.finish(window, frames_per_bar, out.len());
         Ok(())
     }
 }
@@ -410,6 +529,7 @@ impl Processing {
         self.main[..len].fill([0.; 2]);
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
             let source = &sources[route.source];
+            let window = window.delayed(source.latency);
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
                 let at = window.at(i);
@@ -430,6 +550,7 @@ impl Processing {
         }
         let frames = &mut self.main[..len];
         let controls = &op.controls;
+        let output_time = window.delayed(self.latency);
         match &mut self.stage {
             Stage::Transfer(_) => return Err(Fault::Topology),
             Stage::Instrument(Some(synth)) => {
@@ -449,21 +570,27 @@ impl Processing {
             }
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let values = controls.effect_values(window, i);
+                    if self.latency > 0 && output_time.begins_cycle(i) {
+                        fx.reset_wet();
+                    }
+                    let values = controls.effect_values(output_time, i);
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let values = controls.effect_values(window, i);
-                    let kind = Effect::ALL[values.value(Param::Effect) as usize];
+                    if self.latency > 0 && output_time.begins_cycle(i) {
+                        split.reset_wet();
+                    }
+                    let values = controls.effect_values(output_time, i);
+                    let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    let gain = controls.gain(Param::Volume, window, i);
+                    let gain = controls.gain(Param::Volume, output_time, i);
                     *sample = sample.map(|v| v * gain);
                 }
             }

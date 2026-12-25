@@ -137,6 +137,22 @@ impl Project {
                                 .is_some_and(|next| next.time > point.time)),
                     "Use a bend between −1 and 1 on a continuous segment with positive duration",
                 )?;
+                if let Some(source) = &point.source {
+                    let spec = curve.target.param().spec();
+                    require(
+                        !curve.stepped()
+                            && source.start >= Time::ZERO
+                            && source.end <= self.length
+                            && spec.accepts(source.from)
+                            && spec.accepts(source.to)
+                            && (-1.0..=1.0).contains(&source.bend)
+                            && curve
+                                .points
+                                .get(index + 1)
+                                .is_some_and(|next| source.matches(point, next)),
+                        "Clipped automation must agree with the original segment",
+                    )?;
+                }
                 add(point.id)?;
             }
         }

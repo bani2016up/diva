@@ -84,7 +84,7 @@ For a valid project with missing, corrupt or incompatible dependencies, show **a
 Defaults are five minutes and 100 copies. The interval menu offers 1, 2, 3, 5, 10, 15, 20, 30 and 60 minutes.
 Retention offers 1, 5, 10, 20, 25, 50, 100, 250, 500 or 1,000 copies. Apply leaves the audio device running.
 
-A project with a reserved folder can autosave before its first manual save. Use **Save As** on a bundled example to give it a folder.
+A project with a reserved folder can autosave before its first manual save. Edited examples use a [private recovery folder](#recovering-an-interrupted-session) until **Save As** gives them a permanent home.
 At each interval Diva considers the last committed revision. It skips clean or unchanged content, previews, playback and navigation.
 A separate worker installs new immutable assets under the project root and verifies the referenced copies.
 It checks each SFZ definition against its complete list of samples and includes.
@@ -105,6 +105,7 @@ Successful Save As starts a new snapshot history in the new folder.
 New projects start at 1. Later manual saves and the first save of a legacy document advance the high 32 bits and reset the low 32 bits.
 Automatic snapshots increment the low bits. A manual save stays newer even when the snapshot folder is offline or the clock changes.
 These optional file fields default to zero for legacy documents. They stay outside the editable model and Undo history.
+Snapshots from an active session also carry an optional opaque `recoverySession` ID. It contains no local path or user information.
 The snapshot filename includes the project ID and both numbers, padded to 20 decimal digits.
 Diva verifies the project, asset paths and both numbers in the file before using it to order or remove snapshots.
 An autosave never changes `project.diva.json`, marks an edit clean or clears Undo or Redo.
@@ -148,6 +149,11 @@ An optional point field `bend` stores a finite number from −1 to 1 for the [ou
 Diva omits zero and reads a missing value as zero, preserving existing linear projects.
 Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
 Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
+
+An optional point field `source` preserves frame rounding on the untouched side of a [passage edit](signal-model.md#automation-passages).
+It records the original segment's song times `start` and `end`, values `from` and `to`, and `bend`.
+A valid source covers the remaining continuous span and agrees with both endpoint values and its normalized shape.
+Changing the segment discards the old anchors. A copied passage uses its own destination times.
 Sync curves require strictly increasing point times. The original mode and base on the node or layer remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
@@ -157,6 +163,9 @@ Missing mode flags default to false. Reject unsupported fractions, mismatched ba
 ### Effect controls
 
 Schema version 1 keeps the existing node keys and numeric Splitter selector values.
+The [effect catalog](verification/effects.md#availability-and-identity) fixes each standalone ID and the meaning of every saved Splitter value.
+Older Splitters receive defaults for missing controls of newly registered choices. Existing values and automation stay intact.
+
 An EQ or Splitter node may store an ordered `bands` array. Each entry has a unique `id` and a `controls` map.
 Each band curve uses the `band` target with the owning node ID, band ID and parameter key in that order.
 A missing or empty array means no additional bands.
@@ -164,6 +173,60 @@ A missing or empty array means no additional bands.
 Older nodes with `highShelf` and no `shelfFrequency` load with the original 5000 Hz setting.
 Their `lowCut`, `highShelf` and existing automation targets remain unchanged.
 The next manual save writes the frequency. Opening a project never rewrites its manifest.
+
+### Recovering an interrupted session
+
+After an unexpected exit, Diva opens the newest complete revision of the interrupted song.
+The notice gives its name, source, UTC save time and any fallback. Playback stays stopped.
+A restored manual save starts clean. A restored automatic copy starts dirty with a fresh history.
+**Save** is the explicit step that updates the manual manifest. **Save As** preserves both versions.
+
+```mermaid
+flowchart TD
+    Start["Native launch"] --> Live{"Session still locked?"}
+    Live -->|Yes| Skip["Leave this window alone"]
+    Live -->|No| Identity{"Folder and project match?"}
+    Identity -->|No| Pending["Keep pending and show how to reconnect"]
+    Identity -->|Yes| Order["Inspect committed saves newest first"]
+    Order --> Check{"Manifest, references and assets valid?"}
+    Check -->|Yes| Open["Open and show revision details"]
+    Check -->|No| Next["Try the next complete save"]
+    Next -->|Another revision| Check
+    Next -->|Only repairable dependencies| Repair["Show dependencies"]
+    Next -->|None readable| Pending
+```
+
+Diva holds an OS file lock on a session marker in `~/Library/Application Support/Diva/Recovery/`.
+It records the project ID, folder identity, manifest name and the latest verified publication order at Open.
+Each session gets a new ID. Only snapshots from that session are automatic recovery candidates, even if a discarded folder reappears later.
+Opening a specific snapshot records that exact choice as an additional starting revision.
+Newer publications from this session take precedence. Unsaved work lost before publication cannot be recovered.
+Normal Close, Quit and confirmed Discard retire the marker. Opening a different project retires it only after the load succeeds.
+If the marker cannot be retired, the current document stays open. Restore access to the Recovery directory and retry.
+If this happens during **Save As**, Diva writes the new copy but keeps editing the original document.
+Retained snapshots remain available through **Open Project…**. Starting from the manual save excludes discarded changes from automatic recovery.
+
+If the snapshot folder is unreadable at Open, manual Save remains available.
+Diva ignores unknown earlier snapshots during recovery. The autosave worker verifies the history before publishing the next snapshot.
+Manual Save, autosave and rotation check the original folder identity and the project ID before changing files.
+A different copy with the same project ID cannot silently replace the working folder.
+If the local Recovery directory is unavailable, explicit Open can still load a valid song. Use **Save As** until tracking is available.
+
+The startup worker skips active sessions and unpublished temporary files. It validates each candidate in isolation.
+The project ID, filename sequence and timestamp must agree for a snapshot.
+Diva prefers a revision with intact project assets. When none has intact assets, it opens the newest structurally valid candidate with the dependency report.
+Missing plugins follow the normal dependency path. A damaged manual file requires **Save As**.
+If several sessions were interrupted, Diva opens one on launch and keeps the others pending.
+
+Reconnect unavailable volumes or choose the renamed folder through **Open Project…**.
+Diva checks the original directory identity before reconnecting a moved folder on the same volume.
+Explicit Open checks the requested manifest name as well as the folder. Selecting a project directory requests `project.diva.json`.
+If a different song now occupies the folder, explicit Open uses that song and leaves the prior recovery pending.
+For a copy on another volume, explicitly open the desired manifest or snapshot. A matching song ID alone cannot identify a moved folder.
+Opening a document already tracked by another process requires **Save As** for an independent copy.
+
+Edited examples and **Blank canvas** use a private folder under `Recovery/Examples/` for snapshots and their collected assets.
+They still require **Save As** for a permanent project folder, including after recovery.
 
 ### Standalone recordings
 

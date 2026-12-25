@@ -142,6 +142,7 @@ impl Sources {
                     .layers()
                     .iter()
                     .any(|layer| !self.unchanged(layer.recording, previous))
+                || crate::dsp::split_choices(project, node) != crate::dsp::split_choices(old, prior)
                 || self.0.get(&id) != previous.0.get(&id)
             {
                 continue;

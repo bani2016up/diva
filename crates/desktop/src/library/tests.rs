@@ -398,3 +398,114 @@ fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
             .is_empty()
     );
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_flanger_family_search_pin_and_recall_select_the_exact_implementation() {
+    use diva_domain::Effect;
+    let mut rt = workspace((1512., 982.));
+    show(&mut rt);
+    section(&mut rt, '4');
+    click(&mut rt, "sounds-Flanger");
+    assert_eq!(active(&rt), "add-hollow");
+    key(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(active(&rt), "add-jet");
+    click(&mut rt, "pin-add-jet");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.project().nodes.last().unwrap().kind,
+        NodeKind::Effect(Effect::Jet)
+    );
+    show(&mut rt);
+    key(&mut rt, Key::Text("hollow".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-hollow");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.project().nodes.last().unwrap().kind,
+        NodeKind::Effect(Effect::Hollow)
+    );
+    click(&mut rt, "undo");
+    rt.state.files.registry =
+        Registry::with_effects(Library { sounds: vec![] }, Effect::ALL.into_iter().rev());
+    show(&mut rt);
+    click(&mut rt, "recent-add-hollow");
+    assert_eq!(
+        rt.state.project().nodes.last().unwrap().kind,
+        NodeKind::Effect(Effect::Hollow)
+    );
+    show(&mut rt);
+    click(&mut rt, "pinned-add-jet");
+    assert_eq!(
+        rt.state.project().nodes.last().unwrap().kind,
+        NodeKind::Effect(Effect::Jet)
+    );
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_each_choice_reopens_in_its_original_slot_after_library_sorting() {
+    use diva_domain::{Command, Effect, Node, Param, Project, Session, Target, Time};
+    use diva_storage::ProjectFiles;
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = ProjectFiles::scratch();
+    let mut s = Session::new(Project::new("Variants")).unwrap();
+    let splitter = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let choice = Target::Node(splitter.id, Param::Effect);
+    s.execute(Command::AddNode(splitter)).unwrap();
+    let registry = Registry::default();
+    let mut keys = vec![];
+    for (name, depth) in [("jet", 31.), ("hollow", 72.)] {
+        let Action::Node(kind @ NodeKind::Effect(fx)) =
+            registry.get(&format!("add-{name}")).unwrap().action
+        else {
+            panic!()
+        };
+        let node = Node::new(kind, "Same display name", 0., 0.);
+        let target = Target::Node(node.id, fx.params()[0]);
+        s.execute(Command::AddNode(node)).unwrap();
+        s.execute(Command::AddCurve(target)).unwrap();
+        s.execute(Command::SetPoint(target, Time::ONE, depth))
+            .unwrap();
+        keys.push((target, kind, depth));
+    }
+    s.execute(Command::AddCurve(choice)).unwrap();
+    s.execute(Command::SetPoint(
+        choice,
+        Time::ZERO,
+        Effect::Jet.selector().unwrap() as f64,
+    ))
+    .unwrap();
+    s.execute(Command::SetPoint(
+        choice,
+        Time::ONE,
+        Effect::Hollow.selector().unwrap() as f64,
+    ))
+    .unwrap();
+    files.save_as(s.project(), dir.path(), "Variants").unwrap();
+    let registry =
+        Registry::with_effects(Library { sounds: vec![] }, Effect::ALL.into_iter().rev());
+    for (sort, first) in [
+        (Sort::Default, "add-jet"),
+        (Sort::Name, "add-hollow"),
+        (Sort::Recent, "add-jet"),
+    ] {
+        let filter = Filter {
+            category: Some("Flanger".into()),
+            sort,
+            ..Default::default()
+        };
+        let rows = filter.results(&registry, "flanger", &["add-jet".into()]);
+        assert_eq!(registry.entries[rows[0]].key, first);
+        let reopened = ProjectFiles::open(files.root().unwrap()).unwrap().1;
+        for &(target, kind, depth) in &keys {
+            assert_eq!(reopened.node(target.owner()).unwrap().kind, kind);
+            assert_eq!(reopened.value(target, Time::ONE), Some(depth));
+        }
+        for (t, fx) in [(Time::ZERO, Effect::Jet), (Time::ONE, Effect::Hollow)] {
+            assert_eq!(
+                Effect::from_selector(reopened.value(choice, t).unwrap() as usize),
+                Some(fx)
+            );
+        }
+    }
+}

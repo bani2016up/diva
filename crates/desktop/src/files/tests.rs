@@ -86,4 +86,5 @@ mod autosave;
 mod dependencies;
 mod export;
 mod lifecycle;
+mod recovery;
 mod sampler;
