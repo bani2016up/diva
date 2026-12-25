@@ -20,8 +20,9 @@ fn render(project: &Project, files: &ProjectFiles) -> Vec<[f32; 2]> {
 }
 
 fn onsets(frames: &[[f32; 2]]) -> Vec<usize> {
-    frames
-        .chunks_exact(96_000)
+    let (bars, remainder) = frames.as_chunks::<96_000>();
+    assert!(remainder.is_empty());
+    bars.iter()
         .map(|bar| bar.iter().position(|v| v[0].abs() > 0.001).unwrap())
         .collect()
 }
