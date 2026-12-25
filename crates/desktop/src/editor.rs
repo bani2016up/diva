@@ -100,7 +100,13 @@ impl Workspace {
         self.notice = None;
         self.piano
             .reconcile(self.session.project(), self.transport.cursor);
-        self.scheduled = diva_engine::midi_preview(self.session.project()).unwrap_or_default();
+        self.scheduled = match diva_engine::midi_preview_with_restarts(self.session.project()) {
+            Ok(preview) => preview,
+            Err(error) => {
+                self.notice = Some(error.to_string());
+                Default::default()
+            }
+        };
         self.comparisons.reconcile(self.session.project());
         self.effect_pages
             .retain(|id, _| self.session.project().node(*id).is_some());

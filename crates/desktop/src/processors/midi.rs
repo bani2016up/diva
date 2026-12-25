@@ -61,6 +61,20 @@ impl Workspace {
                     .key(format!("midi-output-{id}"))
                     .absolute(8., 122.),
             )
+            .child(
+                button(
+                    format!("arp-upgrade-{id}"),
+                    "Upgrade to the clocked Arpeggiator",
+                )
+                .absolute(8., 150.)
+                .size(180., 17.)
+                .fill(rgb(RAISED))
+                .child(small("Upgrade Arpeggiator"))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    tx.instant();
+                    s.apply(Command::UpgradeArpeggiator(id));
+                }),
+            )
     }
 
     pub fn midi_plot(&self, id: Option<Id>, w: f32, h: f32) -> El {
@@ -70,7 +84,7 @@ impl Workspace {
                 .center()
                 .child(small("No MIDI input").color(rgb(MUTED)));
         };
-        let Some(gates) = self.scheduled.get(&id) else {
+        let Some(gates) = self.scheduled.gates.get(&id) else {
             return panel;
         };
         let color = tint(self.project().midi_output_color(id));

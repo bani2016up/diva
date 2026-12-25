@@ -185,6 +185,15 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     click(&mut rt, &format!("bypass-{id}"));
     let gates = diva_engine::midi_preview(rt.state.project()).unwrap();
     assert!(gates[&id].iter().all(|n| n.start == 0.));
+    let legacy = rt.state.project().clone();
+    click(&mut rt, &format!("arp-upgrade-{id}"));
+    let node = rt.state.project().node(id).unwrap();
+    assert!(!node.legacy_arpeggiator());
+    assert_eq!(node.controls[&Param::ArpStyle], 1.);
+    assert_eq!(node.controls[&Param::Bypass], 1.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &legacy);
+    assert!(rt.find(&format!("direction-{id}")).is_some());
 }
 
 #[test]

@@ -441,7 +441,7 @@ const SOURCES: &[Builtin] = &[
         section: Section::MidiFx,
         category: None,
         aliases: "arp arpeggio note processor",
-        description: "Plays chord notes in sequence.",
+        description: "Repeats single notes and chords in rhythmic patterns.",
         glyph: ui::ARP,
     },
     Builtin {

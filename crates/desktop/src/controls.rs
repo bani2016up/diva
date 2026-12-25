@@ -125,6 +125,9 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
+    if param == Param::ArpRepeats && value.round() == 0. {
+        return "∞".into();
+    }
     if param == Param::Pan {
         let side = if value < 0. { "L" } else { "R" };
         return if value.abs() < 0.5 {
