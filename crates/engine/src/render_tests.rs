@@ -1675,3 +1675,5 @@ fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attac
         assert_eq!(crate::control_value_at(&p, t, at, Some(48000)), Some(120.));
     }
 }
+
+mod midi_splitter;

@@ -201,12 +201,17 @@ fn point_handles(axis: Axis, curve: &Curve) -> Vec<(f32, f32, &'static str)> {
 
 impl Workspace {
     fn unused(&self, target: Target) -> bool {
-        if !self
+        let Some(node) = self
             .project()
             .node(target.owner())
-            .is_some_and(|n| n.kind == NodeKind::Splitter)
-            || matches!(target.param(), Param::Effect | Param::Bypass)
-        {
+            .filter(|n| n.kind == NodeKind::Splitter)
+        else {
+            return false;
+        };
+        if node.midi_split.enabled {
+            return true;
+        }
+        if matches!(target.param(), Param::Effect | Param::Bypass) {
             return false;
         }
         let selected = self.value(Target::Node(target.owner(), Param::Effect)) as usize;
