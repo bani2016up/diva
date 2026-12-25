@@ -59,7 +59,8 @@ impl Observer for () {}
 #[derive(Clone, Copy)]
 pub(crate) struct Window<'a> {
     // At a score change, read one history ring using either musical clock.
-    history: Option<(&'a history::History, f64)>,
+    history: Option<(&'a history::History, &'a crate::clock::Clock)>,
+    origin: Option<usize>,
     // Gain targets can look past the next transport boundary.
     loop_range: Option<&'a (u64, u64)>,
     delay: usize,
@@ -73,6 +74,7 @@ impl Window<'_> {
     pub fn running(start: u64, since: u64) -> Self {
         Self {
             history: None,
+            origin: None,
             loop_range: None,
             delay: 0,
             start,
@@ -84,6 +86,7 @@ impl Window<'_> {
     pub fn frozen(at: u64) -> Self {
         Self {
             history: None,
+            origin: None,
             loop_range: None,
             delay: 0,
             start: at,
@@ -92,8 +95,12 @@ impl Window<'_> {
             rendered: 0,
         }
     }
-    fn delayed(self, delay: usize) -> Self {
-        Self { delay, ..self }
+    fn delayed(self, delay: usize, origin: Option<usize>) -> Self {
+        Self {
+            delay,
+            origin,
+            ..self
+        }
     }
 
     fn preroll(self) -> usize {
@@ -124,7 +131,9 @@ impl Window<'_> {
     fn at(self, offset: usize) -> u64 {
         if offset < self.delay {
             self.history
-                .and_then(|(history, rate)| history.position(self.delay - offset, rate))
+                .and_then(|(history, clock)| {
+                    history.position(self.delay - offset, self.origin, *clock)
+                })
                 .unwrap_or(self.start)
         } else if let Some((wrap, range)) = self.next_wrap()
             && offset as u64 >= wrap
@@ -357,13 +366,22 @@ impl Plan {
             });
         }
         let latency = states.last().expect("Master").latency;
+        let mut origins: Vec<_> = score.vst_origins.iter().map(|&i| (i, 0)).collect();
+        for (op, state) in score.ops.iter().zip(&states) {
+            if let Some(origin) = op.origin {
+                origins[origin].1 = origins[origin].1.max(state.latency);
+            }
+        }
+        for &(_, len) in &origins {
+            reserve(len * size_of::<Time>())?;
+        }
         reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
         for (state, delays) in states.iter_mut().zip(layouts) {
             state.delays = delays.into_iter().map(DelayLine::new).collect();
         }
         Ok(Self {
             score,
-            history: history::History::new(latency),
+            history: history::History::new(latency, &origins),
             states,
             rendered: 0,
         })
@@ -433,17 +451,17 @@ impl Plan {
 
     fn resume_gains(&mut self, window: Window) {
         let window = Window {
-            history: Some((&self.history, self.score.clock.frames_per_bar())),
+            history: Some((&self.history, &self.score.clock)),
             loop_range: self.score.loop_range.as_ref(),
             rendered: self.rendered,
             ..window
         };
         for (op, state) in self.score.ops.iter_mut().zip(&self.states) {
             op.controls
-                .resume_gains(window.delayed(state.latency), self.score.rate);
+                .resume_gains(window.delayed(state.latency, op.origin), self.score.rate);
             for route in &mut op.incoming {
                 route.parameters.resume_gains(
-                    window.delayed(self.states[route.source].latency),
+                    window.delayed(self.states[route.source].latency, route.origin),
                     self.score.rate,
                 );
             }
@@ -482,13 +500,13 @@ impl Plan {
             return Ok(());
         };
         let window = Window {
-            history: Some((&self.history, next.clock.frames_per_bar())),
+            history: Some((&self.history, &next.clock)),
             loop_range: next.loop_range.as_ref(),
             rendered: self.rendered,
             ..window
         };
         let previous = Window {
-            history: Some((&self.history, self.score.clock.frames_per_bar())),
+            history: Some((&self.history, &self.score.clock)),
             loop_range: self.score.loop_range.as_ref(),
             start: from,
             ..window
@@ -501,8 +519,8 @@ impl Plan {
         {
             new.controls.transition(
                 &old.controls,
-                previous.delayed(state.latency).at(0),
-                window.delayed(state.latency),
+                previous.delayed(state.latency, old.origin).at(0),
+                window.delayed(state.latency, new.origin),
                 next.rate,
             );
             let input_latency = state.latency - state.stage.latency();
@@ -518,8 +536,8 @@ impl Plan {
                 let source = input_latency - delay.len();
                 a.parameters.transition(
                     &b.parameters,
-                    previous.delayed(source).at(0),
-                    window.delayed(source),
+                    previous.delayed(source, b.origin).at(0),
+                    window.delayed(source, a.origin),
                     next.rate,
                 );
             }
@@ -547,9 +565,8 @@ impl Plan {
             playing: window.moving,
             ..self.score.transport
         };
-        let frames_per_bar = self.score.clock.frames_per_bar();
         let timed = Window {
-            history: Some((&self.history, frames_per_bar)),
+            history: Some((&self.history, &self.score.clock)),
             ..window
         };
         for (i, op) in self.score.ops.iter_mut().enumerate() {
@@ -565,7 +582,7 @@ impl Plan {
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
         observer.master(out);
-        self.history.finish(window, frames_per_bar, out.len());
+        self.history.finish(window, &self.score, out.len());
         Ok(())
     }
 }
@@ -615,7 +632,7 @@ impl Processing {
                 (Some(_), _) => return Err(Fault::Topology),
                 (None, _) => (&source.main, &source.other),
             };
-            let window = window.delayed(source.latency);
+            let window = window.delayed(source.latency, route.origin);
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
                 let at = window.at(i);
@@ -632,7 +649,7 @@ impl Processing {
         }
         let frames = &mut self.main[..len];
         let controls = &op.controls;
-        let output_time = window.delayed(self.latency);
+        let output_time = window.delayed(self.latency, op.origin);
         match &mut self.stage {
             Stage::Transfer(_) => return Err(Fault::Topology),
             Stage::Instrument(Some(synth)) => {

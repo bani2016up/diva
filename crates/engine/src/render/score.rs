@@ -107,6 +107,7 @@ fn master_inputs(p: &Project) -> HashSet<Id> {
 pub(super) struct Route {
     pub id: Id,
     pub source: usize,
+    pub origin: Option<usize>,
     pub port: Port,
     pub bus: Option<usize>,
     pub disabled: bool,
@@ -116,6 +117,7 @@ pub(super) struct Route {
 
 pub(super) struct Operation {
     pub id: Id,
+    pub origin: Option<usize>,
     pub incoming: Vec<Route>,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
@@ -270,6 +272,7 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) vst_origins: Vec<usize>,
     pub(super) split_updates: Vec<(usize, Vec<crate::dsp::SplitChange>)>,
     pub(super) activity: super::activity::Activity,
     pub(super) click: Option<super::metronome::Click>,
@@ -348,7 +351,8 @@ impl Score {
         switches.dedup();
 
         let mut slots = BTreeMap::new();
-        let mut ops = Vec::new();
+        let mut ops = Vec::<Operation>::new();
+        let mut vst_origins = Vec::new();
         let mut audition = BTreeMap::new();
         let mut ancestors: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
         for id in midi.order {
@@ -380,9 +384,15 @@ impl Score {
                 Audibility::default()
             };
             let mut part = None;
+            let mut origin = None;
             let mut regions = Vec::new();
             if node.kind == NodeKind::Instrument {
                 if !node.disabled {
+                    let mut onsets = Box::default();
+                    if node.vst_instrument.is_some() && range.is_none() {
+                        origin = Some(vst_origins.len());
+                        vst_origins.push(ops.len());
+                    }
                     let track = feeds
                         .next()
                         .map(|c| {
@@ -393,10 +403,16 @@ impl Score {
                                     .destinations
                                     .push(ops.len());
                             }
+                            if origin.is_some() {
+                                onsets = midi.sequence.gates[&c.from]
+                                    .iter()
+                                    .map(|g| g.start)
+                                    .collect();
+                            }
                             midi.tracks[&c.from].clone()
                         })
                         .unwrap_or_default();
-                    part = Some(Box::new(Part::new(track)));
+                    part = Some(Box::new(Part::new(track, onsets)));
                 }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
@@ -406,6 +422,7 @@ impl Score {
                     incoming.push(Route {
                         id: cable.id,
                         source: slots[&cable.from],
+                        origin: ops[slots[&cable.from]].origin,
                         port: cable.port,
                         bus: source.vst_bus(cable.port).map(|bus| bus.index as usize),
                         disabled: source.disabled,
@@ -413,10 +430,18 @@ impl Score {
                         parameters: Parameters::connection(project, cable, clock)?,
                     });
                 }
+                // A branch carrying a single Instrument follows that Instrument's
+                // exact attacks. A mix of distinct sources uses the shared clock.
+                let mut sources = incoming.iter().filter(|r| !r.disabled).map(|r| r.origin);
+                origin = sources
+                    .next()
+                    .flatten()
+                    .filter(|&id| sources.all(|s| s == Some(id)));
             }
             slots.insert(id, ops.len());
             ops.push(Operation {
                 id,
+                origin,
                 incoming,
                 part,
                 regions,
@@ -436,6 +461,7 @@ impl Score {
             end,
             loop_range: midi.loop_range,
             ops,
+            vst_origins,
             audition,
             click: (range.is_none() && project.metronome.enabled)
                 .then(|| super::metronome::Click::new(project, rate)),
