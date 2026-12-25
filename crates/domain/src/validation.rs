@@ -94,6 +94,9 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            for group in &node.midi_split.groups {
+                add(group.id)?;
+            }
             if let Some(instrument) = &node.vst_instrument {
                 for output in &instrument.outputs {
                     add(output.id)?;
@@ -219,6 +222,7 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            node.midi_split.validate(node.kind)?;
             controls(&node.controls, node.expected_controls())?;
             require(
                 node.sync

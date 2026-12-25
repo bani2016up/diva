@@ -13,7 +13,8 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local patch or [VST3 Instrument](vst3-instruments.md) |
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
-| Splitter | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
+| Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
+| Splitter in audio mode | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
@@ -29,7 +30,7 @@ flowchart LR
     I -->|Stereo| M["Master"]
 ```
 
-A single Oscillator can connect straight to an Instrument. To layer sources, insert a MIDI Combiner. To combine more than two, chain Combiners. Fan-out supplies identical MIDI copies without a separate MIDI Splitter.
+A single Oscillator can connect straight to an Instrument. To layer sources, insert a MIDI Combiner. To combine more than two, chain Combiners. Fan-out supplies identical MIDI copies. Use [Splitter](midi-splitter.md) to partition notes by pitch.
 
 ### Overlap
 
@@ -82,7 +83,9 @@ Sum left and right independently at unity with floating-point headroom. There is
 
 ## Splitter
 
-A Splitter accepts exactly one audio connection and runs one selected effect. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
+A disconnected Splitter takes its mode from the first incoming cable.
+In [MIDI mode](midi-splitter.md), each note reaches one named group or Remainder.
+In audio mode it accepts exactly one audio connection and runs one selected effect. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
 
 For each channel, evaluate the effect once. Subtract the same signed output samples from the corresponding input samples before any downstream gain or processing.
 

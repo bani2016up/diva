@@ -3,6 +3,7 @@
 mod arrangement;
 mod automation;
 mod identities;
+mod midi_split;
 mod notes;
 mod passage;
 pub use passage::Passage;
@@ -33,6 +34,11 @@ pub enum Command {
     SetDisabled(Id, bool),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
+    SetSplitMidi(Id, bool),
+    AddMidiGroup(Id, crate::MidiGroup),
+    EditMidiGroup(Id, crate::MidiGroup),
+    MoveMidiGroup(Id, Id, usize),
+    RemoveMidiGroup(Id, Id),
     Connect(Connection),
     Disconnect(Id),
     SetDisplay(Id, Option<SignalDisplay>),
@@ -154,7 +160,12 @@ impl Command {
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
             }
-            Self::Connect(cable) => p.connections.push(cable),
+            Self::SetSplitMidi(id, enabled) => p.split_mode(id, enabled)?,
+            Self::AddMidiGroup(id, group) => p.midi_groups(id)?.push(group),
+            Self::EditMidiGroup(id, group) => p.edit_midi_group(id, group)?,
+            Self::MoveMidiGroup(id, group, pos) => p.move_midi_group(id, group, pos)?,
+            Self::RemoveMidiGroup(id, group) => p.remove_midi_group(id, group)?,
+            Self::Connect(cable) => p.connect(cable)?,
             Self::Disconnect(id) => p.disconnect(id)?,
             Self::SetDisplay(id, display) => p.connection_mut(id)?.display = display,
             Self::AddGroup(group) => p.groups.push(group),

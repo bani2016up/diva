@@ -42,6 +42,9 @@ Right-click empty canvas space or press **Shift+A** to [open the node library](d
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
 
+To [route a drum pattern by pitch](docs/midi-splitter.md), connect Oscillator to Splitter.
+Add groups for the kick, snare and hats. Connect each group to its own Instrument.
+
 New Instrument Attack and Release, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
 Delay starts at **1/6**, a quarter-note triplet. During playback choose **1/2** for a half note. At 128 BPM the menu shows 937.5 ms.
 Choose **Free · Keep current value** to hold the duration at the playhead, or enter an exact physical value. Existing projects and starter songs keep their original timing.

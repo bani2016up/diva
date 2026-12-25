@@ -31,6 +31,9 @@ pub enum Port {
     B,
     /// Project identity of one native audio output on an Instrument.
     VstBus(Id),
+    /// A named MIDI Splitter output is independent of its row position.
+    MidiGroup(Id),
+    Remainder,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -252,6 +255,12 @@ pub struct Node {
     pub x: f64,
     pub y: f64,
     pub color: u8,
+    #[serde(
+        default,
+        rename = "midiSplit",
+        skip_serializing_if = "crate::MidiSplit::is_default"
+    )]
+    pub midi_split: crate::MidiSplit,
 }
 
 impl Node {
@@ -264,8 +273,29 @@ impl Node {
             .find(|output| output.id == id)
     }
 
+    pub fn input(&self) -> Option<Signal> {
+        if self.midi_split.enabled {
+            Some(Signal::Midi)
+        } else {
+            self.kind.input()
+        }
+    }
+
+    pub fn emits_midi(&self) -> bool {
+        self.midi_split.enabled || self.output(Port::Out) == Some(Signal::Midi)
+    }
+
     /// Check membership on the actual node, including disconnected outputs.
     pub fn output(&self, port: Port) -> Option<Signal> {
+        if self.midi_split.enabled {
+            return match port {
+                Port::Remainder => Some(Signal::Midi),
+                Port::MidiGroup(id) if self.midi_split.groups.iter().any(|g| g.id == id) => {
+                    Some(Signal::Midi)
+                }
+                _ => None,
+            };
+        }
         if self.vst_instrument.is_some() {
             return self.vst_bus(port).map(|_| Signal::Audio);
         }
@@ -279,6 +309,14 @@ impl Node {
         [Port::Out, Port::A, Port::B]
             .into_iter()
             .filter(|&port| self.output(port).is_some())
+            .chain(
+                self.midi_split
+                    .groups
+                    .iter()
+                    .filter(|_| self.midi_split.enabled)
+                    .map(|g| Port::MidiGroup(g.id)),
+            )
+            .chain(self.midi_split.enabled.then_some(Port::Remainder))
             .chain(
                 self.vst_instrument
                     .iter()
@@ -326,6 +364,7 @@ impl Node {
             x,
             y,
             color: 0,
+            midi_split: Default::default(),
         }
     }
 }
