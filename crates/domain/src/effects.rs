@@ -90,6 +90,9 @@ catalog! {
         "Degrades each repeat with a lower clock rate and reduced resolution.", Some(Slot::Saved(10)), false, LOFI_DELAY;
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    FrequencyShifter, "frequency-shifter", "Frequency Shifter", "Modulation", "frequency shift hz single sideband inharmonic",
+        "Moves partials by a signed frequency offset.", Some(Slot::Saved(18)), false,
+        [ShiftHz, ShiftFine, ShiftStereo, ShiftFeedback, ShiftMix];
     Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
         "Routes channels and adjusts level, stereo image and mono compatibility.",
         Some(Slot::Saved(6)), false,
@@ -243,6 +246,13 @@ impl Effect {
         }
         Self::from_selector(value as usize)
     }
+}
+
+/// Add the fine offset and spread the two channels by the signed stereo amount.
+pub fn frequency_shift_offsets(hz: f64, fine: f64, stereo: f64) -> [f64; 2] {
+    let center = hz + fine;
+    let spread = stereo / 2.;
+    [center - spread, center + spread]
 }
 
 // Cargo can enable this domain feature through a sibling crate. Select extra

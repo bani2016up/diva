@@ -3,6 +3,7 @@
 mod audio_player;
 mod delay;
 mod effects;
+mod frequency_shifter;
 mod midi;
 mod midi_split;
 mod multiband;

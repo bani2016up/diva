@@ -152,6 +152,7 @@ diva_domain::effect_catalog! {
         GuitarCabinet => guitar_cabinet,
         Utility => utility,
         MultibandDynamics => multiband,
+        FrequencyShifter => frequency_shifter,
     } fixtures {
         Jet => jet,
         Hollow => hollow,

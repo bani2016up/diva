@@ -7,6 +7,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::FrequencyShifter => unreachable!("Frequency Shifter displays both signed offsets"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {
@@ -133,6 +134,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 labels[i].into()
             } else if effect.delay_parameters().is_some() {
                 super::delay::PAGES[i].into()
+            } else if effect == Effect::FrequencyShifter {
+                ["Main", "Stereo", "Mix"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -269,6 +272,9 @@ impl Workspace {
         color: rune::Color,
     ) -> El {
         let id = node.id;
+        if effect == Effect::FrequencyShifter {
+            return self.shift_response(id, [w, h], color);
+        }
         let mut shape = Shape::new();
         for n in 1..8 {
             shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));

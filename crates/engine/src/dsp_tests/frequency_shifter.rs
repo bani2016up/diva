@@ -2,24 +2,15 @@ use super::*;
 use crate::{dsp::Frame, live_tests::no_heap};
 use std::f64::consts::TAU;
 
-fn effect() -> Effect {
-    Effect::ALL
-        .into_iter()
-        .find(|effect| effect.info().id == "frequency-shifter")
-        .expect("Frequency Shifter is registered")
-}
-
-fn key(name: &str) -> Param {
-    serde_json::from_value(serde_json::Value::String(name.into())).unwrap()
-}
+const KIND: Effect = Effect::FrequencyShifter;
 
 fn settings(hz: f64, fine: f64, stereo: f64, feedback: f64, mix: f64) -> Controls {
     Controls::from([
-        (key("shiftHz"), hz),
-        (key("shiftFine"), fine),
-        (key("shiftStereo"), stereo),
-        (key("shiftFeedback"), feedback),
-        (key("shiftMix"), mix),
+        (Param::ShiftHz, hz),
+        (Param::ShiftFine, fine),
+        (Param::ShiftStereo, stereo),
+        (Param::ShiftFeedback, feedback),
+        (Param::ShiftMix, mix),
     ])
 }
 
@@ -41,12 +32,11 @@ fn component(signal: &[Frame], channel: usize, hz: f64, rate: u32) -> f64 {
 
 #[test]
 fn frequency_shifter_moves_two_partials_by_the_same_signed_offset() {
-    let kind = effect();
     for rate in [44_100, 48_000] {
         let frames = rate as usize;
         for shift in [-50., 50.] {
             let controls = settings(shift, 0., 0., 0., 100.);
-            let mut effect = EffectUnit::new(kind, rate, 0);
+            let mut effect = EffectUnit::new(KIND, rate, 0);
             let mut shifted = Vec::with_capacity(frames);
             for i in 0..frames + frames / 10 {
                 let x = 0.3 * (phase(i, 200., rate).sin() + phase(i, 400., rate).sin());
@@ -70,9 +60,8 @@ fn frequency_shifter_moves_two_partials_by_the_same_signed_offset() {
 
 #[test]
 fn frequency_shifter_stereo_spread_and_fine_offset_are_independent() {
-    let kind = effect();
     let controls = settings(54., -3.5, 21., 0., 100.);
-    let mut effect = EffectUnit::new(kind, RATE, 0);
+    let mut effect = EffectUnit::new(KIND, RATE, 0);
     let shifted: Vec<_> = (0..100_000)
         .map(|i| effect.process([phase(i, 400., RATE).sin() as f32, 0.], &controls, false))
         .skip(4000)
@@ -91,11 +80,10 @@ fn frequency_shifter_stereo_spread_and_fine_offset_are_independent() {
 
 #[test]
 fn frequency_shifter_folds_at_dc_and_nyquist() {
-    let kind = effect();
     let nyquist = f64::from(RATE) / 2.;
     for (source, shift, expected) in [(200., -500., 300.), (nyquist - 200., 500., nyquist - 300.)] {
         let controls = settings(shift, 0., 0., 0., 100.);
-        let mut unit = EffectUnit::new(kind, RATE, 0);
+        let mut unit = EffectUnit::new(KIND, RATE, 0);
         let output: Vec<_> = (0..52_000)
             .map(|i| unit.process([phase(i, source, RATE).sin() as f32; 2], &controls, false))
             .skip(4000)
@@ -118,20 +106,20 @@ fn percussion(frame: usize) -> Frame {
 
 #[test]
 fn frequency_shifter_zero_bypass_and_splitter_keep_parallel_alignment() {
-    let kind = effect();
     let mut project = Project::new("Parallel percussion");
     let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
-    node.controls.insert(Param::Effect, kind.selector().unwrap() as f64);
+    node.controls
+        .insert(Param::Effect, KIND.selector().unwrap() as f64);
     project.nodes.push(node.clone());
     let mut split = Splitter::for_node(&project, &node, RATE);
-    let mut zero = EffectUnit::new(kind, RATE, 0);
-    let mut distorted = EffectUnit::new(kind, RATE, 0);
+    let mut zero = EffectUnit::new(KIND, RATE, 0);
+    let mut distorted = EffectUnit::new(KIND, RATE, 0);
     let zero_params = settings(0., 0., 0., 0., 100.);
     let mut wet_params = settings(180., 0., 41., 85., 100.);
     let latency = split.latency();
     assert!(latency > 0 && latency < RATE as usize / 50);
     assert_eq!(latency, zero.latency());
-    let shift_hz = key("shiftHz");
+    let shift_hz = Param::ShiftHz;
     let mut modified = false;
     no_heap(|| {
         for i in 0..96_000 {
@@ -141,7 +129,7 @@ fn frequency_shifter_zero_bypass_and_splitter_keep_parallel_alignment() {
             *wet_params.get_mut(&shift_hz).unwrap() = 180. * phase(i, 2., RATE).cos();
             let neutral = zero.process(input, &zero_params, false);
             let shifted = distorted.process(input, &wet_params, bypass);
-            let (a, b) = split.process(input, kind, &wet_params, bypass);
+            let (a, b) = split.process(input, KIND, &wet_params, bypass);
             assert_eq!(neutral, aligned, "{i}");
             assert_eq!(a, shifted, "{i}");
             if bypass {
@@ -159,4 +147,93 @@ fn frequency_shifter_zero_bypass_and_splitter_keep_parallel_alignment() {
         }
     });
     assert!(modified);
+}
+
+#[test]
+fn frequency_shifter_integrates_a_slow_bipolar_offset_without_phase_discontinuity() {
+    let mut unit = EffectUnit::new(KIND, RATE, 0);
+    let mut controls = settings(0., 0., 0., 0., 100.);
+    let mut carrier = 0.;
+    let latency = unit.latency();
+    let end = RATE as usize * 7 / 4;
+    for frame in 0..end {
+        let hz = 11. * phase(frame, 0.5, RATE).sin();
+        *controls.get_mut(&Param::ShiftHz).unwrap() = hz;
+        let x = phase(frame, 400., RATE).sin() as f32 * 0.5;
+        let y = unit.process([x; 2], &controls, false)[0];
+        if frame > 4000 {
+            let expected = 0.5 * (phase(frame - latency, 400., RATE) + carrier).sin();
+            assert!((f64::from(y) - expected).abs() < 0.0002, "frame {frame}");
+        }
+        carrier += TAU * hz / f64::from(RATE);
+    }
+
+    *controls.get_mut(&Param::ShiftHz).unwrap() = 0.;
+    for frame in end..end + 1000 {
+        let x = phase(frame, 400., RATE).sin() as f32 * 0.5;
+        let y = unit.process([x; 2], &controls, false)[0];
+        if frame > end + RATE as usize / 200 {
+            let dry = phase(frame - latency, 400., RATE).sin() as f32 * 0.5;
+            assert_eq!(y, dry);
+        }
+    }
+}
+
+#[test]
+fn frequency_shifter_live_callback_matches_offline_musical_automation() {
+    use crate::{
+        Offline,
+        audio_player_tests::song,
+        live::{Action, Controller},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    let source = project.connections.pop().unwrap().from;
+    let node = Node::new(NodeKind::Effect(KIND), KIND.info().name, 0., 0.);
+    let target = Target::Node(node.id, Param::ShiftHz);
+    project.connections.extend([
+        Connection::new(project.node(source).unwrap(), Port::Out, &node, 0),
+        Connection::new(&node, Port::Out, project.master(), 0),
+    ]);
+    project.nodes.push(node.clone());
+    for &param in KIND.params() {
+        let control = Target::Node(node.id, param);
+        assert!(project.modulation_targets(node.id).any(|p| p == control));
+        assert!(param.timing().is_none());
+    }
+    let mut session = Session::new(project).unwrap();
+    let end = Time::new(1, 4);
+    session
+        .execute(Command::Compound(vec![
+            Command::AddCurve(target),
+            Command::SetPoint(target, Time::ZERO, -50.),
+            Command::SetPoint(target, end, 50.),
+            Command::SetValue(Target::Node(node.id, Param::ShiftFeedback), 32.),
+        ]))
+        .unwrap();
+    let latency = EffectUnit::new(KIND, RATE, 0).latency();
+    for (bpm, len) in [(120., 24_000), (60., 48_000)] {
+        session.execute(Command::SetTempo(bpm)).unwrap();
+        let p = session.project();
+        let midpoint = crate::control_value_at(p, target, Time::new(1, 8), Some(RATE));
+        assert_eq!(midpoint, Some(0.));
+        let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+        ui.update(p, &paths).unwrap();
+        ui.action(Action::Play);
+        let mut live = vec![[f32::NAN; 2]; len + latency];
+        for chunk in live.chunks_mut(71) {
+            no_heap(|| audio.render(chunk));
+        }
+        let mut offline = Offline::new(p, &paths, RATE, Time::ZERO, end, 0.).unwrap();
+        assert_eq!(offline.frames(), len as u64);
+        let mut rendered = vec![[0.; 2]; len];
+        for chunk in rendered.chunks_mut(193) {
+            assert_eq!(offline.read(chunk).unwrap(), chunk.len());
+        }
+        // The end boundary explicitly releases voices during offline export.
+        // Compare the portion where both renderers still run from the score.
+        assert_eq!(&live[latency..len], &rendered[..len - latency]);
+        assert!(rendered.iter().flatten().any(|x| x.abs() > 0.08));
+    }
 }

@@ -199,6 +199,11 @@ pub enum Param {
     MultibandHighRelease,
     MultibandHighGain,
     MultibandHighBypass,
+    ShiftHz,
+    ShiftFine,
+    ShiftStereo,
+    ShiftFeedback,
+    ShiftMix,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -372,6 +377,11 @@ impl Param {
             Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
                 Spec::discrete("Bypass", &["Off", "On"])
             }
+            Self::ShiftHz => Spec::range("Shift", "Hz", -2000., 2000., 50., 2),
+            Self::ShiftFine => Spec::range("Fine", "Hz", -10., 10., 0., 2),
+            Self::ShiftStereo => Spec::range("Stereo", "Hz", -100., 100., 0., 2),
+            Self::ShiftFeedback => Spec::range("Feedback", "%", 0., 85., 0., 1),
+            Self::ShiftMix => Spec::range("Dry/Wet", "%", 0., 100., 100., 0),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),

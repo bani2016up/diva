@@ -513,6 +513,9 @@ impl Builtin {
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
+            Effect::FrequencyShifter => {
+                "M2 18h5m5 0h5M7 6h5m5 0h5M5 14l4-4m-3 0h3v3m6 1 4-4m-3 0h3v3"
+            }
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::Delay
             | Effect::TapeDelay
