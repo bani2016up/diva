@@ -1,5 +1,6 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
+mod arpeggiator;
 mod audio_player;
 mod delay;
 mod effects;
@@ -82,6 +83,9 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)
                     .absolute(8., 149.),
             ),
+            NodeKind::Arpeggiator if !node.legacy_arpeggiator() => {
+                self.arpeggiator(body, id, incoming, w)
+            }
             NodeKind::MidiCombiner | NodeKind::Arpeggiator => {
                 self.midi_editor(body, node, incoming)
             }

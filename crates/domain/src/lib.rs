@@ -1,5 +1,6 @@
 //! Project model, musical rules and the command dispatcher shared by Diva's adapters.
 
+mod arpeggiator;
 mod arrangement;
 mod command;
 mod delay;
@@ -17,6 +18,7 @@ mod timing;
 mod topology;
 mod validation;
 
+pub use arpeggiator::ArpeggioStyle;
 pub use arrangement::*;
 pub use command::{Command, Passage};
 pub use delay::{DelayParameters, DelayStereo, DelayTransition, delay_pattern};

@@ -133,6 +133,9 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
+    if param == Param::ArpRepeats && value.round() == 0. {
+        return "∞".into();
+    }
     if param == Param::Depth {
         return format!("{:+.0}%", value * 100.);
     }

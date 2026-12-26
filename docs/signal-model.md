@@ -9,7 +9,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
 | Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
-| Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
+| Arpeggiator | One MIDI connection | MIDI | Generate [clocked note patterns](arpeggiator.md) while input is held |
 | Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local SFZ patch, [Sampler layers](sampler.md) or [VST3 Instrument](vst3-instruments.md) |
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
@@ -21,7 +21,7 @@ Input counts are maxima. Empty ports are legal. Every project has exactly one Ma
 
 [Modulation](modulation.md) is a third signal type. Its cables connect source outputs to individual continuous parameters. They can fan out, or sum at one parameter, with signed Depth on each cable.
 
-**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Direction and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
+**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Hold, Retrigger and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,14 @@ Use one logical note stream per port. First convert placements, rates, trims, mu
 
 Track each live contribution. Muting or removing one input ends its contribution immediately. Keep sounding while another contribution is held. Unmuting never invents an attack for an earlier start. Overlap is the only V1 mode.
 
-The Arpeggiator orders each group of simultaneous starts by pitch, Up or Down. Divide the shortest duration equally among its notes. Play one pass, retaining each velocity. A single note passes through. Sample direction and bypass at the group onset. Bypass preserves the original notes.
+The [Arpeggiator](arpeggiator.md) sweeps arrivals and releases to track the active pitch set over time.
+Its independent Rate clock generates note attacks, and Gate sets their duration.
+Each new attack has a stable identity derived from the Arpeggiator, step and original contribution.
+Preview, downstream nodes, playback and WAV export use this schedule.
+
+Existing Direction-based Arpeggiators retain the original one-pass behavior.
+They order simultaneous starts by pitch and divide the shortest gate among those notes.
+A single note passes through. Direction and Bypass are sampled at the group's onset.
 
 ## Shared audio paths
 
@@ -274,7 +281,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Owner | Continuous controls and defaults | Stepped controls and defaults |
 | --- | --- | --- |
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
-| Arpeggiator | — | Up / Down (Up), Bypass off |
+| Arpeggiator | Free Rate, Gate, Distance, Steps, Offset, Groove Amount, Repeats, Velocity Target and Free Decay | [Style, Sync Rate and Decay, Hold, Unit, scale, Groove, Retrigger, Velocity and Bypass](arpeggiator.md#arpeggiator). Legacy nodes retain Direction. |
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), sampler Free Attack and Release 0–6000 ms (40 and 640) | Sampler Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
 | Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |

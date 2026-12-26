@@ -72,7 +72,8 @@ impl Rect {
             #[cfg(feature = "registry-fixtures")]
             NodeKind::ModulationFixture { .. } => (168., 96.),
             NodeKind::MidiCombiner => (222., 162.),
-            NodeKind::Arpeggiator => (198., 162.),
+            NodeKind::Arpeggiator if node.legacy_arpeggiator() => (198., 162.),
+            NodeKind::Arpeggiator => (448., 332.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(_) => (150., 146.),

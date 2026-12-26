@@ -135,7 +135,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
 | Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
-| Arpeggiator | Input and output patterns, direction and bypass |
+| Arpeggiator | [Clocked patterns, Hold, transposition, Groove and velocity](arpeggiator.md). Input and output plots and Bypass. |
 | SFZ Instrument | Sound selector, waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Sampler | Layers, key and velocity ranges, region and loop, layer sound, audition, activity and the shared Instrument envelope and mix |
 | Effect | Response or waveform, parameter dials and bypass |
@@ -606,7 +606,7 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 | Drag an Instrument and press Escape before releasing | The node returns to its original location. The timeline stays intact. |
 | Drag the Chords placement at bar 27 into the empty gap | The entrance changes without moving its Oscillator. Overlapping placements snap back in this study. |
 | Zoom into Chords, toggle cells and drag the velocity stems | Placements of MIDI 1 share the changes. Bridge stays independent. The velocity lane can collapse to make room for the grid. |
-| Click the dashed Chords connection and insert an Arpeggiator | Compare the input and output side by side. Switch direction, then bypass the processor. |
+| Click the dashed Chords connection and insert an Arpeggiator | Compare the input and output side by side. Browse Styles, change Rate, then bypass the processor. |
 | Change the Glass Keys color | Chords, Glass Keys, EQ, Delay and their cables follow it. The group tint stays independent. |
 | Disconnect Sub Pulse from Reverb and reconnect it | Reverb returns to neutral when shared. The two incoming cables retain their Instrument colors. |
 | Frame Air & Space and turn a dial | Drag vertically, hold Shift for fine adjustment or double-click to reset. Both effect paths stay visible. |
