@@ -306,7 +306,7 @@ fn lfo_aligns_phase_with_a_delayed_control_input_during_wrap_and_export_drain() 
     };
     let mut player = Player::new(Plan::new(&project, &paths, RATE, None).unwrap());
     player.play();
-    let latency = crate::dsp::technical_latency(Effect::Hollow, RATE);
+    let latency = crate::dsp::technical_latency(Effect::Hollow, RATE, 0);
     let output = read(&mut player, latency + 3 * expected.len(), 487);
     for pass in output[latency..].chunks_exact(expected.len()) {
         assert_eq!(pass, expected);

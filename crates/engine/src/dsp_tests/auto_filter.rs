@@ -54,7 +54,7 @@ fn auto_filter_sweeps_four_responses_and_steepens_the_skirts() {
     let effect = effect();
     assert_eq!(effect.info().name, "Auto Filter");
     assert_eq!(effect.info().category, "EQ & Filters");
-    assert!(effect.selector().is_some());
+    assert_eq!(effect.selector(), Some(30));
     for rate in [44_100, 48_000, 96_000] {
         let mut results = [[0.; 3]; 4];
         for (mode, gains) in results.iter_mut().enumerate() {

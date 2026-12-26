@@ -74,6 +74,8 @@ fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values
         let (mut rt, id) = processor(NodeKind::Effect(effect));
         if effect == Effect::Utility {
             super::utility::exercise_controls(&mut rt, id);
+        } else if effect == Effect::MultibandDynamics {
+            super::multiband::exercise_controls(&mut rt, id);
         } else if effect == Effect::AutoFilter {
             super::auto_filter::exercise_controls(&mut rt, id);
         } else {
@@ -169,7 +171,9 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     let mut p = Project::new("MIDI");
     let source = Node::new(NodeKind::Oscillator, "Phrases", 0., 20.);
     let merge = Node::new(NodeKind::MidiCombiner, "Merge", 598., 110.);
-    let arp = Node::new(NodeKind::Arpeggiator, "Sequence", 964., 110.);
+    let mut arp = Node::new(NodeKind::Arpeggiator, "Sequence", 964., 110.);
+    arp.controls = [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+    arp.sync.clear();
     let mut pattern = Pattern::new("Triad", Time::ONE);
     for pitch in [60, 64, 67] {
         pattern
@@ -200,6 +204,15 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     click(&mut rt, &format!("bypass-{id}"));
     let gates = diva_engine::midi_preview(rt.state.project()).unwrap();
     assert!(gates[&id].iter().all(|n| n.start == 0.));
+    let legacy = rt.state.project().clone();
+    click(&mut rt, &format!("arp-upgrade-{id}"));
+    let node = rt.state.project().node(id).unwrap();
+    assert!(!node.legacy_arpeggiator());
+    assert_eq!(node.controls[&Param::ArpStyle], 1.);
+    assert_eq!(node.controls[&Param::Bypass], 1.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &legacy);
+    assert!(rt.find(&format!("direction-{id}")).is_some());
 }
 
 #[test]
@@ -253,18 +266,7 @@ fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
             }
         }
         assert!(rt.a11y_json().contains("Band 2 · Gain"));
-        if kind == NodeKind::Splitter {
-            // The registered Splitter controls precede the repeated EQ bands.
-            let (x, y) = rt.find("menu-items").unwrap();
-            let mut wheel = rune::WheelEvent::new(0., -2000.);
-            wheel.x = x;
-            wheel.y = y;
-            rt.wheel_event(wheel);
-            for _ in 0..15 {
-                rt.frame(0.03);
-            }
-        }
-        click(&mut rt, &format!("add-{id}-{b}-Gain"));
+        click_menu_item(&mut rt, &format!("add-{id}-{b}-Gain"));
         let other = Target::Band(id, b, Param::Gain);
         assert_ne!(rt.state.project().curve(other).unwrap().id, curve);
         if kind == NodeKind::Splitter {
@@ -568,6 +570,43 @@ fn lfo_destinations_open_the_existing_inspector_and_follow_disconnect_and_undo()
 }
 
 #[test]
+fn arpeggiator_pattern_and_timing_controls_edit_the_real_project() {
+    let (mut rt, id) = processor(NodeKind::Arpeggiator);
+    let initial = rt.state.project().clone();
+    for key in ["midi-input", "midi-output", "arp-pattern", "arp-restart"] {
+        assert!(rt.find(&format!("{key}-{id}")).is_some(), "{key}");
+    }
+    let style = Target::Node(id, Param::ArpStyle);
+    click(&mut rt, &format!("arp-next-{id}"));
+    assert_eq!(rt.state.value(style), 1.);
+    click(&mut rt, &format!("arp-previous-{id}"));
+    assert_eq!(rt.state.project(), &initial);
+    click(&mut rt, &control(id, Param::ArpStyle));
+    click(&mut rt, "arp-choice-ArpStyle-6");
+    assert_eq!(rt.state.value(style), 6.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &initial);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.value(style), 6.);
+    click(&mut rt, &format!("node-timing-{id}-ArpRate"));
+    click(&mut rt, "division-3-16");
+    let rate = Target::Node(id, Param::ArpRate);
+    assert_eq!(
+        rt.state.project().base_division(rate).unwrap().parts(),
+        (3, 16)
+    );
+    click(&mut rt, &control(id, Param::ArpHold));
+    assert_eq!(rt.state.value(Target::Node(id, Param::ArpHold)), 1.);
+    secondary(&mut rt, &control(id, Param::ArpGate));
+    assert!(
+        rt.state
+            .project()
+            .curve(Target::Node(id, Param::ArpGate))
+            .is_some()
+    );
+}
+
+#[test]
 fn saturator_transfer_shows_the_active_curve_and_real_level_change_only_when_available() {
     for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {
         let (mut rt, id) = processor(kind);
@@ -752,6 +791,33 @@ fn envelope_follower_exposes_audio_and_modulation_ports_and_native_timing_contro
 }
 
 #[test]
+fn arpeggiator_velocity_decay_exposes_the_shared_sync_and_free_editor() {
+    let (mut rt, id) = processor(NodeKind::Arpeggiator);
+    let decay = Target::Node(id, Param::ArpDecay);
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 2))
+    );
+    let timing = format!("node-timing-{id}-ArpDecay");
+    click(&mut rt, &timing);
+    click(&mut rt, "division-1-4");
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 4))
+    );
+    let physical = rt.state.value(decay);
+    click(&mut rt, &timing);
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.project().base_division(decay), None);
+    assert_eq!(rt.state.value(decay), physical);
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 4))
+    );
+}
+
+#[test]
 fn delay_native_pages_expose_right_time_mix_and_variant_controls() {
     for kind in [NodeKind::Effect(Effect::RhythmDelay), NodeKind::Splitter] {
         let (mut rt, id) = processor(kind);
@@ -795,4 +861,31 @@ fn delay_native_pages_expose_right_time_mix_and_variant_controls() {
         assert!(rt.a11y_json().contains("Even"));
         assert!(rt.a11y_json().contains("Echo timing"));
     }
+}
+
+#[test]
+fn compressor_opens_timing_and_sidechain_pages_and_exposes_a_meter() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Compressor));
+    let page = format!("fx-page-{id}");
+    click(&mut rt, &page);
+    assert!(rt.a11y_json().contains("Timing · Attack · Release"));
+    click(&mut rt, &format!("fx-choose-{id}-CompressorAttack"));
+    assert!(
+        rt.state
+            .project()
+            .synced(Target::Node(id, Param::CompressorAttack))
+    );
+    assert!(rt.find(&control(id, Param::CompressorRelease)).is_some());
+    click(&mut rt, &page);
+    click(&mut rt, &format!("fx-choose-{id}-SidechainHighPass"));
+    assert!(rt.find(&control(id, Param::CompressorLookahead)).is_some());
+    assert!(rt.a11y_json().contains("Processor audio Sidechain"));
+    rt.update(|ws, tx| {
+        ws.status.compressor_reduction.insert(id, 4.25);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Gain reduction 4.2 dB"));
+    click(&mut rt, &format!("bypass-{id}"));
+    assert!(!rt.a11y_json().contains("Gain reduction 4.2 dB"));
 }

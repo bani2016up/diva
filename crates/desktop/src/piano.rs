@@ -3,6 +3,7 @@
 mod activity;
 mod catalog;
 mod edit;
+mod expression;
 mod groove;
 mod humanize;
 mod note_preview;
@@ -26,7 +27,7 @@ pub struct Piano {
     clipboard: Vec<diva_domain::Note>,
     held: Option<(Id, u8)>,
     stem: Option<(Id, Id)>,
-    velocity_edit: Option<(Id, Roll)>,
+    lane_edit: Option<(Id, Roll)>,
 }
 
 #[derive(Clone, Copy)]
@@ -39,6 +40,7 @@ pub struct Roll {
     select_mode: bool,
     division: u8,
     lane: bool,
+    expression: Option<diva_domain::ExpressionLane>,
     pub audition: bool,
     cursor: Option<(u8, i64)>,
 }
@@ -54,6 +56,7 @@ impl Default for Roll {
             select_mode: false,
             division: 16,
             lane: true,
+            expression: None,
             audition: true,
             cursor: None,
         }
@@ -183,7 +186,7 @@ impl Workspace {
         {
             return rect.roll;
         }
-        if let Some((osc, roll)) = self.piano.velocity_edit
+        if let Some((osc, roll)) = self.piano.lane_edit
             && id == osc
         {
             return roll;

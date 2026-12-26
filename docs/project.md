@@ -77,7 +77,7 @@ Never package plugin binaries, activation data, external content libraries or ma
 
 **Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
 
-For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+For a valid project with missing, corrupt or incompatible dependencies, show **all** detected failures with expected path or product, vendor and version where applicable, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts, while blocking issues remain. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. For a hosted VST3 Instrument or Effect, offer [Replace and Disable](vst3-recovery.md) on each affected instance. A disabled instance keeps its saved dependency and outputs silence. It no longer blocks playback, audition or export of healthy branches. Unsupported hosts and other unresolved assets still block these operations. A clean open starts stopped at bar 1.
 
 ### Autosaves
 
@@ -362,7 +362,7 @@ Closely spaced frames may overlap after rounding. Keep the original node order, 
 
 ## Stereo WAV
 
-Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an isolated offline instance. Export a committed snapshot of the stereo Master after its gain. Include current routing, mute, solo, pre/post sends, effects and active or overridden parameter values. Exclude audition, metronome and display processing.
+Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an isolated offline instance. Export a committed snapshot of the stereo Master after its gain and optional [limiter](verification/master-limiter.md). Include current routing, mute, solo, pre/post sends, effects and active or overridden parameter values. Exclude audition, metronome and display processing.
 
 | Option | V1 behavior |
 | --- | --- |
@@ -371,9 +371,9 @@ Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an is
 | Rate and format | 44.1 or 48 kHz. Interleaved stereo RIFF/WAVE, little-endian 16/24-bit PCM or 32-bit float. |
 | Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render the export range once regardless of transport loop state. Honor enabled source loops. |
 | End | Exclude onsets at end. Release held notes and stop reading recordings there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
-| Peak | Optional normalization uses the maximum absolute sample over both channels to reach −1 dBFS. Leave silence unchanged. This sets no true-peak ceiling. |
+| Peak | Optional normalization uses the maximum absolute sample over both channels to reach −1 dBFS. Leave silence unchanged. This later gain can raise the encoded true peak above the limiter ceiling. |
 | WAV measurement | Show the Master peak before normalization and PCM saturation. Report gated integrated LUFS, maximum true peak in dBTP and maximum sample peak in dBFS for the encoded output, including any tail. |
-| Clipping | Warn on silence or unnormalized PCM peaks above 0 dBFS. Allow cancel or explicit continuation. Round PCM to nearest representable sample with saturation. Float preserves overs. No automatic limiter. |
+| Clipping | Warn on silence or unnormalized PCM peaks above 0 dBFS. Allow cancel or explicit continuation. Round PCM to nearest representable sample with saturation. Float preserves overs. Limiting follows the project’s Master setting. |
 | Destination | Suggest Exports and the project name. Let the musician choose the path. Confirm replacement, show progress and allow cancel. |
 
 Reject empty or reversed bounds, times outside the song, unresolved resources and sizes beyond RIFF capacity before writing. Round total duration including tail to the nearest frame. Align processing latency before trimming. Abort on nonfinite samples or I/O failure. Write a temporary file and publish only a complete result. Existing output and the project stay intact on failure.

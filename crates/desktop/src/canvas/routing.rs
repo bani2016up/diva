@@ -6,7 +6,9 @@ mod modulation;
 mod path;
 use super::{Camera, Geometry};
 use crate::{Workspace, ui::*};
-use diva_domain::{Command, Connection, Id, NodeKind, Param, Port, Project, Signal, Target};
+use diva_domain::{
+    AudioInput, Command, Connection, Id, NodeKind, Param, Port, Project, Signal, Target,
+};
 use path::{Point, Wire};
 use rune::{Cursor, Drag, El, Key, LineCap, Phase, Shape, Tx, canvas, el};
 
@@ -96,7 +98,11 @@ impl Contact {
             ),
             Side::Input(index) => (
                 format!("in-{}-{}", self.node, self.slot),
-                format!("input {}", 1 + index),
+                if node.audio_input(AudioInput::Sidechain.index()).is_some() {
+                    node.audio_input(index).expect("valid input").label().into()
+                } else {
+                    format!("input {}", 1 + index)
+                },
                 false,
             ),
             Side::Parameter(_) => unreachable!("parameter rows have their own view"),
@@ -135,12 +141,19 @@ impl Contact {
                 .fill(if pending { rgb(ACCENT) } else { rgb(WELL) })
                 .border((2. * camera.zoom).max(1.).min(dot / 3.), color)
         };
-        let hit = el()
+        let mut hit = el()
             .key(key)
             .absolute(x - w / 2., y - h / 2.)
             .size(w, h)
             .center()
             .child(face);
+        if self.side == Side::Input(AudioInput::Sidechain.index()) && self.signal == Signal::Audio {
+            hit = hit.child(
+                mono("SC")
+                    .color(rgb(MUTED))
+                    .absolute(w * 0.5 - dot * 0.5 - 16., h * 0.5 - 6.),
+            );
+        }
         self.interactive(hit, title, s, color)
     }
 
@@ -178,7 +191,35 @@ fn contacts(project: &Project, geometry: &Geometry, modulator: Option<Id>) -> Ve
         if let Some(signal) = node.input() {
             let incoming = geometry.incoming(id);
             let combiner = node.kind == NodeKind::MidiCombiner;
-            let count = if combiner { 2 } else { incoming.len().max(1) };
+            let mut sockets = Vec::new();
+            if node.audio_input(AudioInput::Sidechain.index()).is_some() {
+                for input in [AudioInput::Program, AudioInput::Sidechain] {
+                    let start = sockets.len();
+                    let index = input.index();
+                    sockets.extend(
+                        incoming
+                            .iter()
+                            .filter(|edge| edge.input == index)
+                            .map(|edge| (index, Some(*edge))),
+                    );
+                    if start == sockets.len() {
+                        sockets.push((index, None));
+                    }
+                }
+            } else if combiner && incoming.len() < 2 {
+                sockets.extend((0..2).map(|index| {
+                    (
+                        index,
+                        incoming.first().copied().filter(|edge| edge.input == index),
+                    )
+                }));
+            } else {
+                sockets.extend(incoming.iter().map(|edge| (edge.input, Some(*edge))));
+                if sockets.is_empty() {
+                    sockets.push((0, None));
+                }
+            }
+            let count = sockets.len();
             let gap = if count == 1 {
                 single_gap
             } else {
@@ -189,19 +230,7 @@ fn contacts(project: &Project, geometry: &Geometry, modulator: Option<Id>) -> Ve
                 };
                 ((rect.h - 46.) / (count - 1) as f32).min(max)
             };
-            for slot in 0..count {
-                // A lone MIDI cable stays on its chosen input. Once both
-                // are connected, their logical indices travel with the cables.
-                let edge = if combiner && incoming.len() == 1 {
-                    Some(incoming[0]).filter(|e| e.input as usize == slot)
-                } else {
-                    incoming.get(slot).copied()
-                };
-                let index = if combiner {
-                    edge.map_or(slot as u8, |e| e.input)
-                } else {
-                    0
-                };
+            for (slot, (index, edge)) in sockets.into_iter().enumerate() {
                 let offset = if count == 1 {
                     0.
                 } else {

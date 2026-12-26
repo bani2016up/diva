@@ -1,7 +1,7 @@
 use crate::{
     ControllerEdits, Direction, Installed, Media, ParameterPoint, Role,
     activation::{Active, Control},
-    events::Events,
+    events::{Events, NOTE_LIMIT},
     module::check,
     parameters::{self, Changes},
 };
@@ -13,7 +13,7 @@ use std::sync::{
 };
 use vst3::{ComWrapper, Steinberg::Vst::*, Steinberg::*};
 
-use diva_domain::{Id, Requirement, VstParameter};
+use diva_domain::{ExpressionLane, Id, Requirement, VstParameter};
 use std::collections::BTreeMap;
 
 type Frame = [f32; 2];
@@ -47,6 +47,22 @@ pub struct Note {
     pub pitch: u8,
     /// MIDI velocity. Zero releases a held pitch.
     pub velocity: u8,
+}
+
+/// A channel-one MIDI 1.0 polyphonic pressure event at a block-relative frame.
+#[derive(Clone, Copy, Debug)]
+pub struct NotePressure {
+    pub offset: usize,
+    pub pitch: u8,
+    pub pressure: u8,
+}
+
+#[derive(Default)]
+pub struct EventBlock<'a> {
+    pub notes: &'a [Note],
+    pub pressure: &'a [NotePressure],
+    pub parameters: &'a [ParameterPoint],
+    pub mapped_midi: &'a [ParameterPoint],
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -150,6 +166,7 @@ pub struct Instance {
     tail: Tail,
     events: Option<ComWrapper<Events>>,
     inventory: BTreeMap<u32, VstParameter>,
+    midi_mapping: [Option<u32>; 4],
     changes: ComWrapper<Changes>,
     inputs: Buffers,
     outputs: Buffers,
@@ -196,7 +213,33 @@ impl Installed {
             .controller()
             .and_then(|controller| parameters::inventory(controller).ok())
             .unwrap_or_default();
-        let changes = Changes::new(&inventory, setup.max_frames);
+        let event_input = self.class.event_input();
+        let midi_mapping = event_input
+            .and_then(|bus| {
+                let controller = active.plugin.controller()?.cast::<IMidiMapping>()?;
+                Some([64, 129, 1, 128].map(|cc| {
+                    let mut id = 0;
+                    let result = unsafe {
+                        controller.getMidiControllerAssignment(bus as i32, 0, cc, &mut id)
+                    };
+                    (result == kResultOk && id != u32::MAX).then_some(id)
+                }))
+            })
+            .unwrap_or_default();
+        let mut queues = inventory.clone();
+        for id in midi_mapping.into_iter().flatten() {
+            // A plugin can map MIDI to a hidden parameter. Allocate its queue
+            // without making the parameter editable in the project's controls.
+            queues.entry(id).or_insert_with(|| VstParameter {
+                name: String::new(),
+                units: String::new(),
+                default: 0.,
+                value: 0.,
+                steps: 0,
+                automatable: false,
+            });
+        }
+        let changes = Changes::new(&queues, setup.max_frames);
         if let Some(inbox) = active.plugin.inbox() {
             inbox.take();
         }
@@ -207,7 +250,8 @@ impl Installed {
             change: active.plugin.latency_change.clone(),
             tail: active.tail,
             control: Control::new(active, main),
-            events: self.class.event_input().map(Events::new),
+            events: event_input.map(Events::new),
+            midi_mapping,
             inventory,
             changes,
             inputs: Buffers::new(self, Direction::Input, setup.max_frames),
@@ -225,6 +269,17 @@ impl Instance {
 
     pub fn prepared_parameters(&self) -> &BTreeMap<u32, VstParameter> {
         &self.inventory
+    }
+
+    /// Select the queue the plugin assigns to this controller on channel one.
+    pub fn midi_parameter(&self, lane: ExpressionLane) -> Option<u32> {
+        self.midi_mapping[match lane {
+            ExpressionLane::Sustain => 0,
+            ExpressionLane::PitchBend => 1,
+            ExpressionLane::Modulation => 2,
+            ExpressionLane::ChannelPressure => 3,
+            ExpressionLane::NotePressure(_) => return None,
+        }]
     }
 
     /// The main thread can query live controller values while it owns the instance.
@@ -338,6 +393,39 @@ impl Instance {
         notes: &[Note],
         parameters: &[ParameterPoint],
     ) -> Result<(), Fault> {
+        self.process_event_block(
+            time,
+            frames,
+            input,
+            EventBlock {
+                notes,
+                parameters,
+                ..EventBlock::default()
+            },
+            NOTE_LIMIT,
+        )
+    }
+
+    /// MIDI-mapped parameter points win ties with project automation at the
+    /// same sample. Each point list remains ordered by parameter and offset.
+    pub fn process_block(
+        &mut self,
+        time: Transport,
+        frames: usize,
+        input: Option<&[Frame]>,
+        block: EventBlock<'_>,
+    ) -> Result<(), Fault> {
+        self.process_event_block(time, frames, input, block, usize::MAX)
+    }
+
+    fn process_event_block(
+        &mut self,
+        time: Transport,
+        frames: usize,
+        input: Option<&[Frame]>,
+        block: EventBlock<'_>,
+        event_limit: usize,
+    ) -> Result<(), Fault> {
         self.valid = 0;
         if self.change.pending() {
             return Err(Fault::LatencyChanged);
@@ -351,15 +439,23 @@ impl Instance {
         }
         let mut context = time.context(self.setup.sample_rate)?;
         let events = if let Some(list) = &self.events {
-            list.fill(notes, frames, time, self.setup.sample_rate)?;
+            list.fill(
+                block.notes,
+                block.pressure,
+                event_limit,
+                frames,
+                time,
+                self.setup.sample_rate,
+            )?;
             list.as_com_ref::<IEventList>().unwrap().as_ptr()
-        } else if notes.is_empty() {
+        } else if block.notes.is_empty() && block.pressure.is_empty() {
             ptr::null_mut()
         } else {
             return Err(Fault::Event);
         };
 
-        self.changes.fill(parameters, frames)?;
+        self.changes
+            .fill(block.parameters, block.mapped_midi, frames)?;
         self.control.processing(true)?;
         // Descriptor and channel pointer lifetimes cover exactly this call.
         let mut input_channels = [[ptr::null_mut(); 2]; 128];

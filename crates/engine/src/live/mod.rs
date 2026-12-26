@@ -59,6 +59,8 @@ pub struct AudioStatus {
     pub programme: crate::MasterReading,
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
+    /// Positive gain reduction in dB, before makeup and parallel mix.
+    pub compressor_reduction: BTreeMap<Id, f32>,
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
     /// Latest decimated Envelope Follower output by node, oldest point first.
     pub envelopes: BTreeMap<Id, Vec<f32>>,

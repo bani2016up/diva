@@ -32,11 +32,18 @@ fn direct_pair_with_bands(count: usize) -> (Runtime<Workspace>, Id, Id, Id, Id) 
 fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
     let (mut rt, split, blend, _, _) = direct_pair();
     let selector = format!("split-effect-{split}");
+    let cutoff = Target::Node(split, Param::MultibandLowerCrossover);
+    let default_cutoff = rt.state.value(cutoff);
     for effect in Effect::SPLITTER {
         click(&mut rt, &selector);
         click(&mut rt, &format!("split-{effect:?}"));
         if effect == Effect::Utility {
             super::utility::exercise_controls(&mut rt, split);
+        } else if effect == Effect::MultibandDynamics {
+            super::multiband::exercise_controls(&mut rt, split);
+            let name = crate::controls::control_id("crossover", cutoff);
+            at(&mut rt, &name, (0.8, 0.5), (0., 0.), false);
+            assert!(rt.state.value(cutoff) > default_cutoff);
         } else if effect == Effect::AutoFilter {
             super::auto_filter::exercise_controls(&mut rt, split);
         } else {
@@ -54,6 +61,12 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
         }
         assert!(rt.find(&format!("matches-{blend}")).is_some(), "{effect:?}");
     }
+    let saved_cutoff = rt.state.value(cutoff);
+    click(&mut rt, &selector);
+    click(&mut rt, "split-MultibandDynamics");
+    assert_eq!(rt.state.value(cutoff), saved_cutoff);
+    assert!(rt.find(&format!("matches-{blend}")).is_some());
+
     let old = rt.state.value(Target::Node(split, Param::LowCut));
     assert!(old > 90.);
     click(&mut rt, &selector);

@@ -15,7 +15,8 @@ pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
     AutoFilterResponse, MultibandReading, SaturatorReading, SplitPreview, SplitPreviewSettings,
-    guitar_amp_transfer, saturator_transfer, splitter_preview,
+    compressor_output_db, guitar_amp_transfer, pitch_shifter_latency, saturator_transfer,
+    splitter_preview,
 };
 mod render;
 mod sampler;
@@ -23,13 +24,13 @@ mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
     EffectListen, Fault, ModulationReading, Offline, PatchPaths, Player as Live, control_value_at,
-    validate_schedule,
+    inspect_synth, validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
     decode_verified_recording, inspect_patch, inspect_recording,
 };
-pub use schedule::{MidiGate, midi_preview};
+pub use schedule::{MidiGate, MidiPreview, midi_preview, midi_preview_with_restarts};
 
 /// Maximum working block. Hosts may request any number of frames.
 pub const BLOCK: usize = 128;
@@ -72,6 +73,10 @@ pub enum EngineError {
     InvalidRange,
     #[error("The schedule exceeds {limit} MIDI transitions in a processing block")]
     Density { limit: usize },
+    #[error(
+        "Arpeggiator generation exceeds {limit} steps or notes. Turn off Hold, reduce Repeats, or slow the Rate."
+    )]
+    ArpeggiatorLimit { limit: usize },
     #[error("{0}")]
     Definition(#[from] diva_sfz::SfzError),
     #[error("Cannot prepare {path}: {reason}")]
@@ -115,3 +120,5 @@ mod modulation_tests;
 
 #[cfg(test)]
 mod envelope_follower_tests;
+#[cfg(test)]
+mod synth_tests;

@@ -136,7 +136,7 @@ impl Workspace {
     }
 
     fn publish_note_preview(&mut self) {
-        self.scheduled = diva_engine::midi_preview(self.project()).unwrap_or_default();
+        self.refresh_midi_preview();
         self.refresh_audio();
     }
 
