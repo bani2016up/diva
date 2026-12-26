@@ -122,7 +122,19 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Delay),
-            &[(Time, 324.), (Feedback, 42.), (Bypass, 0.)],
+            &[
+                (Time, 324.),
+                (Feedback, 42.),
+                (DelayMix, 100.),
+                (DelayStereo, 0.),
+                (DelayRightTime, 324.),
+                (DelayTransition, 0.),
+                (DelayLowCut, 0.),
+                (DelayHighCut, 0.),
+                (DelayModDepth, 0.),
+                (DelayModRate, 0.8),
+                (Bypass, 0.),
+            ],
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Compressor),
