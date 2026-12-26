@@ -1841,3 +1841,5 @@ fn automation_write_live_render_releases_on_the_same_sample_for_every_buffer_siz
 }
 
 mod compressor;
+
+mod vocoder;

@@ -1451,3 +1451,6 @@ fn automation_write_reopened_partial_wav_matches_the_recording_on_both_boundarie
         assert!((sample - dry[i] * 10f32.powf(db / 20.)).abs() < 1e-6, "{i}");
     }
 }
+
+#[path = "export/vocoder.rs"]
+mod vocoder;

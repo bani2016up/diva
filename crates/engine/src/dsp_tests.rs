@@ -645,3 +645,5 @@ fn registry_fixture_preview_switches_bypass_and_effect_at_the_same_playback_fram
     assert!(live.b.iter().all(|&v| v == 0.));
     assert_eq!(live.a, live.input);
 }
+
+mod vocoder;
