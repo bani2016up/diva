@@ -95,7 +95,7 @@ impl Processor<true> {
 }
 
 impl Class for Controller {
-    type Interfaces = (IEditController, IConnectionPoint);
+    type Interfaces = (IEditController, IConnectionPoint, IMidiMapping);
 }
 
 impl IPluginBaseTrait for Controller {
@@ -240,6 +240,39 @@ macro_rules! controller {
 }
 controller!(Controller);
 controller!(Processor<true>);
+
+pub(super) const MIDI: [u32; 4] = [60_064, 60_129, 60_001, 60_128];
+
+macro_rules! midi_mapping {
+    ($target:ty) => {
+        impl IMidiMappingTrait for $target {
+            unsafe fn getMidiControllerAssignment(
+                &self,
+                bus: i32,
+                channel: i16,
+                cc: i16,
+                out: *mut u32,
+            ) -> tresult {
+                let Some(out) = (unsafe { out.as_mut() }) else {
+                    return kInvalidArgument;
+                };
+                if bus != 0 || channel != 0 {
+                    return kResultFalse;
+                }
+                *out = match cc {
+                    64 => MIDI[0],
+                    129 => MIDI[1],
+                    1 => MIDI[2],
+                    128 => MIDI[3],
+                    _ => return kResultFalse,
+                };
+                kResultOk
+            }
+        }
+    };
+}
+midi_mapping!(Controller);
+midi_mapping!(Processor<true>);
 
 impl IConnectionPointTrait for Controller {
     unsafe fn connect(&self, _: *mut IConnectionPoint) -> tresult {

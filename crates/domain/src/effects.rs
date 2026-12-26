@@ -3,6 +3,7 @@
 use crate::{
     EqBand, Param, Target,
     delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
+    multiband::MULTIBAND,
 };
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +64,8 @@ catalog! {
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
          CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
+    MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
+        "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
         [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
@@ -107,6 +110,12 @@ catalog! {
     ReverbModulated, "reverb-modulated", "Modulated Reverb", "Time & Space", "ambient pad space moving",
         "A wide, moving reverb with a long diffuse tail.", Some(Slot::Saved(14)), false,
         [ModulatedDecay, ModulatedMix, ModulatedPreDelay, ModulatedSize, ModulatedReflections, ModulatedDiffusion, ModulatedLowDecay, ModulatedHighDecay, ModulatedModulation, ModulatedModRate, ModulatedWidth];
+    ChorusClassic, "chorus-classic", "Classic Chorus", "Modulation", "chorus stereo keys guitar widen doubling",
+        "Adds compact stereo movement with two phase-offset delays.", Some(Slot::Saved(18)), false,
+        [ClassicChorusRate, ClassicChorusDepth, ClassicChorusWidth, ClassicChorusMix, ClassicChorusLowCut];
+    ChorusEnsemble, "chorus-ensemble", "Ensemble Chorus", "Modulation", "chorus three voice ensemble pad widen",
+        "Widens sustained sounds with three independently phased voices.", Some(Slot::Saved(19)), false,
+        [EnsembleChorusRate, EnsembleChorusDepth, EnsembleChorusWidth, EnsembleChorusMix, EnsembleChorusLowCut];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];

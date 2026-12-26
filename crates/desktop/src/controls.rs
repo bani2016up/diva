@@ -126,7 +126,13 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
     if value == 0.
         && (param.is_delay_cut()
-            || matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter))
+            || matches!(
+                param,
+                Param::CrusherPreFilter
+                    | Param::CrusherPostFilter
+                    | Param::ClassicChorusLowCut
+                    | Param::EnsembleChorusLowCut
+            ))
     {
         return "Off".into();
     }
@@ -268,6 +274,7 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::HallModRate
         | Param::PlateModRate
         | Param::ModulatedModRate => Some(0.),
+        _ if key.is_multiband_crossover() => Some(0.),
         _ => None,
     }
 }
@@ -450,12 +457,16 @@ impl Workspace {
         if !enabled {
             return control.disabled(true).opacity(0.45);
         }
+        let control = if scope == "crossover" {
+            control
+        } else {
+            control.hover(rgb(BAR))
+        };
         control
             .cursor(pointer)
             .radius(2.)
             .focusable(true)
             .focus_border(self.target_tint(target))
-            .hover(rgb(BAR))
             .on_drag(move |s: &mut Workspace, d, tx| {
                 if d.phase == Phase::Down {
                     tx.focus(id.clone(), false);
@@ -475,6 +486,11 @@ impl Workspace {
                 s.apply(scale.command(target, value));
                 true
             })
+    }
+
+    pub(crate) fn crossover_control(&self, target: Target, width: f32) -> El {
+        self.control("crossover", target, Motion::Horizontal, true)
+            .size(width, 24.)
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {

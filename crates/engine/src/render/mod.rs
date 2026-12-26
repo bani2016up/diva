@@ -72,6 +72,7 @@ pub(crate) trait Observer {
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
+    fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
 }
 impl Observer for () {}
 
@@ -1016,6 +1017,7 @@ impl Processing {
                 }
                 observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
+                observer.multiband(op.id, fx.multiband());
             }
             Stage::Splitter(split) => {
                 let mut minimum = 1f32;
@@ -1037,6 +1039,7 @@ impl Processing {
                 }
                 observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, split.saturator());
+                observer.multiband(op.id, split.multiband());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

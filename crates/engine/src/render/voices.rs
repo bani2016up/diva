@@ -1,7 +1,13 @@
 //! Dispatch logical gates and one temporary audition voice to an Instrument.
+mod expression;
 use super::{Fault, Parameters, Window, contributions::Contributions};
-use crate::{BLOCK, Instrument, dsp::Frame, schedule::Track};
-use diva_domain::{Param, Time};
+use crate::{
+    BLOCK, Instrument,
+    dsp::Frame,
+    schedule::{Track, expression::Prepared},
+};
+use diva_domain::{ExpressionLane, Param, Time};
+use expression::Controllers;
 
 pub(super) enum Voice {
     Sampler(Box<dyn Instrument>),
@@ -15,6 +21,14 @@ impl Voice {
             Self::Sampler(sampler) => sampler.reset(),
             Self::Synth(synth) => synth.reset(),
             Self::Vst(plugin) => plugin.reset(),
+        }
+    }
+
+    fn expression(&mut self, offset: usize, lane: ExpressionLane, value: u16) {
+        match self {
+            Self::Sampler(sampler) => sampler.expression(lane, value),
+            Self::Synth(synth) => synth.expression(lane, value),
+            Self::Vst(plugin) => plugin.expression(offset, lane, value),
         }
     }
 
@@ -87,6 +101,7 @@ impl Voice {
 
 pub(super) struct Part {
     notes: Contributions,
+    controllers: Controllers,
     preview: Option<u8>,
     // Retain the exact bar position only for actual live Instrument attacks.
     // Two paths can round to the same input frame on different sides of a switch.
@@ -95,9 +110,10 @@ pub(super) struct Part {
 }
 
 impl Part {
-    pub fn new(track: Track, onsets: Box<[Time]>) -> Self {
+    pub fn new(track: Track, onsets: Box<[Time]>, expression: Prepared) -> Self {
         Self {
             notes: Contributions::new(track),
+            controllers: Controllers::new(expression),
             preview: None,
             attacks: (!onsets.is_empty()).then(|| Box::new([Time::ZERO; BLOCK])),
             onsets,
@@ -114,21 +130,25 @@ impl Part {
     ) -> Result<(), Fault> {
         self.preview = old.preview;
         self.notes.adopt(Some(&old.notes), previous, from, at)?;
-        for pitch in old.notes.pitches() {
-            if !self.notes.contains(pitch) {
-                synth.note_off(0, pitch);
-            }
-        }
+        let removed = old
+            .notes
+            .pitches()
+            .filter(|&pitch| !self.notes.contains(pitch))
+            .fold(0u128, |mask, pitch| mask | (1 << pitch));
+        self.controllers
+            .adopt(&old.controllers, &self.notes, at, removed, synth);
         Ok(())
     }
 
     pub fn reset(&mut self) {
         self.preview = None;
         self.notes.reset();
+        self.controllers.reset();
     }
 
     pub fn release(&mut self, synth: &mut Voice) {
         self.end_preview(synth);
+        self.controllers.release(synth);
         for pitch in self.notes.pitches() {
             synth.note_off(0, pitch)
         }
@@ -143,7 +163,7 @@ impl Part {
         params: &Parameters,
         frame: u64,
     ) -> bool {
-        if self.notes.contains(pitch) {
+        if self.notes.contains(pitch) || self.controllers.holding(pitch) {
             return false;
         }
         let started = synth.note_on(0, pitch, velocity, params, frame, true);
@@ -165,18 +185,40 @@ impl Part {
         out: &mut [Frame],
     ) -> Result<(), Fault> {
         let mut offset = 0;
+        let length = out.len();
         if let Some(attacks) = &mut self.attacks {
-            attacks[..out.len()].fill(Time::ZERO);
+            attacks[..length].fill(Time::ZERO);
         }
+        let mut render_until = |synth: &mut Voice, next| {
+            if next > offset {
+                synth.render_audio(&mut out[offset..next], params, window, offset);
+                offset = next;
+            }
+        };
         if window.moving {
-            self.notes.advance(window, out.len(), |event| {
-                let next = (event.frame - window.start) as usize;
-                if next > offset {
-                    synth.render_audio(&mut out[offset..next], params, window, offset);
-                    offset = next;
+            let controllers = &mut self.controllers;
+            controllers.chase(window.start, synth);
+            let expression = controllers.track.clone();
+            let mut changes = expression
+                .range(window.start, window.start + length as u64)
+                .iter()
+                .peekable();
+            self.notes.advance(window, length, |event| {
+                while changes.peek().is_some_and(|change| {
+                    (
+                        change.at,
+                        matches!(change.lane, ExpressionLane::NotePressure(_)),
+                    ) < (event.frame, true)
+                }) {
+                    let change = changes.next().expect("next expression event");
+                    let next = (change.at - window.start) as usize;
+                    render_until(synth, next);
+                    controllers.apply(next, change.lane, change.value, synth);
                 }
+                let next = (event.frame - window.start) as usize;
+                render_until(synth, next);
                 if event.velocity == 0 {
-                    synth.note_off(next, event.pitch);
+                    controllers.key_released(next, event, synth);
                 } else {
                     if let Some(attacks) = &mut self.attacks
                         && event.frame == event.first
@@ -187,18 +229,26 @@ impl Part {
                         self.preview = None;
                         synth.note_off(next, event.pitch);
                     }
-                    synth.note_on(
+                    controllers.before_attack(next, event.pitch, synth);
+                    if synth.note_on(
                         next,
                         event.pitch,
                         event.velocity,
                         params,
                         event.frame,
                         false,
-                    );
+                    ) {
+                        controllers.after_attack(next, event.pitch, synth);
+                    }
                 }
             })?;
+            for change in changes {
+                let next = (change.at - window.start) as usize;
+                render_until(synth, next);
+                controllers.apply(next, change.lane, change.value, synth);
+            }
         }
-        synth.render_audio(&mut out[offset..], params, window, offset);
+        render_until(synth, length);
         Ok(())
     }
 }

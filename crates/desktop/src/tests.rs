@@ -378,6 +378,8 @@ pub(crate) fn at(
     rt.frame(0.);
 }
 mod automation;
+mod chorus;
+mod multiband;
 mod night_drive;
 mod playback;
 mod processors;

@@ -2,6 +2,7 @@
 
 mod arpeggiator;
 mod arrangement;
+mod chorus;
 mod command;
 mod delay;
 mod effects;
@@ -12,6 +13,7 @@ mod lfo;
 mod midi_split;
 mod model;
 mod modulation;
+mod multiband;
 mod parameter;
 mod sampler;
 mod synth;
@@ -22,6 +24,7 @@ mod validation;
 
 pub use arpeggiator::ArpeggioStyle;
 pub use arrangement::*;
+pub use chorus::{ChorusParameters, ChorusVoice};
 pub use command::{Command, Passage};
 pub use delay::{DelayParameters, DelayStereo, DelayTransition, delay_pattern};
 pub use effects::*;
@@ -32,6 +35,7 @@ pub use lfo::LfoShape;
 pub use midi_split::*;
 pub use model::*;
 pub use modulation::*;
+pub use multiband::{MultibandBand, MultibandParameters};
 pub use parameter::*;
 pub use sampler::*;
 pub use synth::SynthPreset;

@@ -28,6 +28,8 @@ pub trait Instrument: Send {
         true
     }
     fn note_off(&mut self, pitch: u8);
+    /// A patch may have no modulation or pressure destinations.
+    fn expression(&mut self, _lane: diva_domain::ExpressionLane, _value: u16) {}
     fn render(&mut self, out: &mut [[f32; 2]]);
     fn active_voices(&self) -> u32;
     /// Return the current display mask and consume new starts since the
@@ -190,6 +192,11 @@ impl Instrument for Sampler {
     fn note_off(&mut self, pitch: u8) {
         if pitch <= 127 {
             self.voices.note_off(pitch);
+        }
+    }
+    fn expression(&mut self, lane: diva_domain::ExpressionLane, value: u16) {
+        if lane.accepts(value) {
+            self.voices.expression(lane, value);
         }
     }
     fn render(&mut self, out: &mut [[f32; 2]]) {
