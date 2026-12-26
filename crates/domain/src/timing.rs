@@ -171,7 +171,7 @@ impl Param {
             // A quarter-note triplet stays near the original 324 ms and
             // fits the 380 ms stopped audition at the initial 124 BPM.
             p if p.is_delay_time() => (Milliseconds, Division(1, 6)),
-            p if p.is_delay_mod_rate() => (Hertz, Division(1, 1)),
+            p if p.is_delay_mod_rate() => (Hertz, Division(1, 2)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             _ => return None,
