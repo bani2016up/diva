@@ -341,7 +341,7 @@ impl Registry {
     pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
         self.entries
             .iter()
-            .filter(|e| matches!(e.action, Action::Node(_)))
+            .filter(|e| matches!(e.action, Action::Node(_) | Action::Sampler))
             .map(|e| e.key.as_str())
     }
 
