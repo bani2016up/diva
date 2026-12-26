@@ -5,6 +5,9 @@ use diva_domain::{Id, Project};
 
 const RENDER_AND_RESET_NS: u128 = 3_700;
 const ATTACK_AND_RELEASE_NS: u128 = 2_600;
+const LAYER_RENDER_AND_RESET_NS: u128 = 1_000;
+const LAYER_ATTACK_NS: u128 = 300;
+const LAYER_START_NS: u128 = 125;
 
 pub(super) fn check(
     project: &Project,
@@ -20,21 +23,38 @@ pub(super) fn check(
     let mut costs = [0; BLOCK];
     let cycle = &mut costs[..(end - start) as usize];
     for &id in live_order {
-        if project.node(id).unwrap().patch.is_none() {
+        let node = project.node(id).unwrap();
+        let reset = if node.sampler.is_some() {
+            LAYER_RENDER_AND_RESET_NS
+        } else if node.patch.is_some() {
+            RENDER_AND_RESET_NS
+        } else {
             continue;
-        }
+        };
         // Even a silent assigned Instrument renders and resets at every wrap.
-        cycle[cycle.len() - 1] += RENDER_AND_RESET_NS;
+        cycle[cycle.len() - 1] += reset;
         for cable in project
             .connections
             .iter()
             .filter(|c| c.to == id && c.target.is_none())
         {
             // A merged pitch can have several contributions but one attack.
-            for gate in &sequence.gates[&cable.from] {
+            for gate in &sequence.gates[&cable.midi_source()] {
                 let at = clock.at(gate.start)?;
                 if (start..end).contains(&at) {
-                    cycle[(at - start) as usize] += ATTACK_AND_RELEASE_NS;
+                    let attack = if node.sampler.is_some() {
+                        // Every matching layer starts, even if a later attack
+                        // steals its voice before any samples can be rendered.
+                        let matches = node
+                            .layers()
+                            .iter()
+                            .filter(|layer| layer.matches(gate.pitch, gate.velocity))
+                            .count();
+                        LAYER_ATTACK_NS + matches as u128 * LAYER_START_NS
+                    } else {
+                        ATTACK_AND_RELEASE_NS
+                    };
+                    cycle[(at - start) as usize] += attack;
                 }
             }
         }

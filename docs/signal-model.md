@@ -7,13 +7,14 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
 | Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
-| Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Read a recording at its original speed |
+| Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
-| Instrument | One MIDI connection | Stereo audio | Render notes with a local patch |
-| Effect | Any number of audio connections | Stereo audio | Sum inputs, then run EQ, Reverb, Delay, Compressor or Saturator once |
+| Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local SFZ patch, [Sampler layers](sampler.md) or [VST3 Instrument](vst3-instruments.md) |
+| Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
-| Splitter | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
+| Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
+| Splitter in audio mode | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
@@ -31,7 +32,7 @@ flowchart LR
     I -->|Stereo| M["Master"]
 ```
 
-A single Oscillator can connect straight to an Instrument. To layer sources, insert a MIDI Combiner. To combine more than two, chain Combiners. Fan-out supplies identical MIDI copies without a separate MIDI Splitter.
+A single Oscillator can connect straight to an Instrument. To layer sources, insert a MIDI Combiner. To combine more than two, chain Combiners. Fan-out supplies identical MIDI copies. Use [Splitter](midi-splitter.md) to partition notes by pitch.
 
 ### Overlap
 
@@ -84,7 +85,9 @@ Sum left and right independently at unity with floating-point headroom. There is
 
 ## Splitter
 
-A Splitter accepts exactly one audio connection and runs one selected effect. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
+A disconnected Splitter takes its mode from the first incoming cable.
+In [MIDI mode](midi-splitter.md), each note reaches one named group or Remainder.
+In audio mode it accepts exactly one audio connection and runs one selected effect. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
 
 For each channel, evaluate the effect once. Subtract the same signed output samples from the corresponding input samples before any downstream gain or processing.
 
@@ -104,7 +107,9 @@ Input x ──┬──▶ Effect F ──┬────────▶ A = F(x
 
 To build three paths, feed B from the first Splitter to the second. The three leaves are A1, A2 and B2. At unity gain their sum is A1 + (A2 + B2) = A1 + B1 = x. Further stages follow the same rule. A single node with more outputs is deferred.
 
-The preview uses a short mono test signal and simplified effects. The native engine must align channels and account for processing latency before subtraction. An intentional echo stays part of the effect. See [latency compensation](audio-engine.md#keeping-parallel-paths-aligned) and [WAV tails](project.md#stereo-wav).
+The native preview runs a short test signal through the selected processor at 8 kHz.
+The engine aligns the dry signal before subtraction. An intentional echo stays part of the effect.
+See [latency compensation](audio-engine.md#keeping-parallel-paths-aligned) and [WAV tails](project.md#stereo-wav).
 
 ## Visual groups
 
@@ -135,11 +140,12 @@ B plays for one second, then its row contributes silence until bar 3. Downstream
 Changing the middle placement to A leaves both neighbors and the routing intact.
 Changing a recording resets that placement's offset to zero and preserves its musical window.
 
-A left trim advances the offset by the removed time at the current tempo and meter. Dragging back restores material up to source time zero.
+A left trim advances the offset by the removed time in source seconds. Dragging back restores material up to source time zero.
 The right edge changes only the window. Both edges leave the original file intact.
-Tempo or meter edits move the musical boundaries while playback keeps its natural pitch and speed.
-Stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
-There is no automatic stretch, repeat or wrap at file end. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
+The conversion uses the current meter and the song tempo with Warp off. With [Warp](audio-warp.md) on, it uses Source BPM instead.
+Tempo edits move the musical boundaries. Warp also changes the time taken to play the same source span.
+With Loop off, stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
+With [Loop](workspace.md#loop-a-recording) on, the source cycles within its selected frames until the window ends. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
 
 For example, take a two-bar recording window at 124 BPM in 4/4. These positions count bars from zero.
 
@@ -232,6 +238,32 @@ In Night Drive, the Volume curve rises between bars 9 and 13. Seeking to bar 11 
 
 Changing the shared Reverb's Decay affects both Glass Keys and Sub Pulse. To change only Glass Keys, bind its own control or a control upstream of the merge. A curve follows project time across every placement and gap.
 
+#### Automation passages
+
+A passage covers a **half-open** interval of one target in song time. Placing or trimming clips does not move automation.
+The first value leaves the start boundary. The last anchor approaches the end boundary.
+Every jump strictly inside the passage keeps both sides. A paste keeps the destination’s incoming value at the start and its outgoing value at the end.
+The end therefore belongs to the next range, including for two consecutive duplicates.
+
+Cutting a ramp uses its value and normalized shape at the cut. The exterior retains the original frame anchors, including when a cut falls between samples.
+Pasting translates the selected shape to its new musical position. Playback rounds the new anchors at the current rate.
+A continuous deletion connects the two exterior anchors with a straight segment. A stepped deletion holds the previous step.
+Clearing a complete lane returns it to its original base without removing the automation row.
+Moving clears the original range before replacing the destination, even when they overlap. Moved points keep their IDs. Copies receive new IDs.
+An active manual override stays in place. Editing the underlying points never changes an override.
+
+#### Touch recording
+
+Each take addresses one stable target. A successful release adds or reveals its lane, clears its override and splices the recorded passages as one command.
+The press frame belongs to the new passage. The release frame belongs to the previous curve.
+A gesture inside a single audio block writes at least one frame. Later input stamped on the same frame replaces earlier input.
+The untouched portions of bends and both sides of boundary jumps follow the passage rules above.
+
+Continuous values interpolate linearly. A gap longer than 100 ms holds the last value until the next event.
+Stepped values and synchronized note divisions always hold. Redundant steps and interior points on a straight line are omitted.
+Before a loop the introductory section runs once. Each frame inside a loop keeps only its latest recorded value, including partial final passes.
+Arming and unfinished previews are transient. Only the resulting curve and points enter the project.
+
 ### Parameter registry
 
 Every adjustable musical control must register its ID, units, range or choices, default, display precision and interpolation. Expose all registered controls through **+ Parameter**, including the following V1 set.
@@ -240,7 +272,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | --- | --- | --- |
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
 | Arpeggiator | — | Up / Down (Up), Bypass off |
-| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), Free Attack and Release 0–6000 ms (40 and 640) | Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
+| Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), sampler Free Attack and Release 0–6000 ms (40 and 640) | Sampler Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
+| Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
@@ -249,10 +282,12 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/6 by default, Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
 | Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
+| [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
 
-The [effect registry](../crates/domain/src/graph.rs) lists fixed keys in `Effect::params` and repeated keys in `EqBand::PARAMS`.
+The [effect registry](../crates/domain/src/effects.rs) lists fixed keys in `Effect::params`.
+[EQ bands](../crates/domain/src/graph.rs) declare repeated keys in `EqBand::PARAMS`.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
 EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate in parameter units before display rounding.
 The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
@@ -263,6 +298,11 @@ EQ or Splitter
 ├─ Node ID + band A → Frequency, Gain ← curve for band A
 └─ Node ID + band B → Frequency, Gain ← independent curve for band B
 ```
+
+Each [Sampler layer](project.md#sampler-data) has independent targets. Curves address the Instrument ID, layer ID and parameter.
+The voice reads them at note onset. Instrument Attack and Release follow the same rule.
+Each layer has its own Decay. In Sync it follows a whole-note fraction, while Free uses milliseconds. Sustain is a percentage in both modes.
+Root, range and frame markers edit the mapping. The editor's layer selection and audition values are local to the current view.
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, placement settings, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 
@@ -281,7 +321,8 @@ At bar 2 it reads 0%. Each endpoint keeps its own ID. Stepped parameters have on
 | Interaction | Effective value | Points |
 | --- | --- | --- |
 | Play or seek with active curve | Evaluate at song time | Unchanged |
-| Turn linked control or row fader | Manual override, curve inactive until re-enabled | Preserved |
+| Turn linked control or row fader with recording off | Manual override, curve inactive until re-enabled | Preserved |
+| Drag an armed control during playback | Monitor the gesture and resume automation on release | Replace only the touched interval |
 | Edit points directly | Follow the edited curve if active. Keep an existing override otherwise. | Explicit edit only |
 | Re-enable automation | Resume all inactive curves at current time, including hidden rows. Row menu resumes one. | Preserved |
 | Hide row | Preserve active or inactive state | Preserved |
@@ -314,4 +355,5 @@ The registry describes the timing contract. Reverb currently exposes Decay and M
 
 ## Instrument identity
 
-Instruments and Audio Players each have one audio output. The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two sources have the same tint. Group colors are independent.
+SFZ Instruments and Audio Players each have one audio output. A [VST3 Instrument](vst3-instruments.md) has one numbered output per native audio bus.
+The outgoing cable shows the signal at the chosen tap after send gain. No extra output node is required. Shared processors remain neutral. Source identity follows actual connectivity even when two sources have the same tint. Group colors are independent.

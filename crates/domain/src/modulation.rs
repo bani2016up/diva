@@ -1,6 +1,6 @@
 //! A control connection ends on a stable parameter identity. An audio Send
 //! is evaluated where the receiving node consumes that connection.
-use crate::{Id, Node, NodeKind, Param, Port, Project, Signal, Target};
+use crate::{Id, Node, NodeKind, Param, Project, Target};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ModulationRange {
@@ -23,7 +23,7 @@ impl Node {
     /// per-sample stream. Synced durations remain continuous in processor units.
     fn accepts_modulation(&self, key: Param) -> bool {
         !key.stepped()
-            && self.kind.output(Port::Out) != Some(Signal::Midi)
+            && !self.emits_midi()
             && (self.kind != NodeKind::Instrument || matches!(key, Param::Pan | Param::Volume))
     }
 
@@ -50,8 +50,9 @@ impl Project {
     /// to its cable, even if several cables arrive from the same source.
     pub fn modulation_targets(&self, id: Id) -> impl Iterator<Item = Target> + '_ {
         let local = self.node(id).into_iter().flat_map(|node| {
-            node.targets()
-                .filter(move |t| node.accepts_modulation(t.param()))
+            node.targets().filter(move |target| {
+                !matches!(target, Target::Layer(..)) && node.accepts_modulation(target.param())
+            })
         });
         let sends = self.connections.iter().filter_map(move |c| {
             (c.to == id && c.target.is_none() && c.controls.contains_key(&Param::Send))

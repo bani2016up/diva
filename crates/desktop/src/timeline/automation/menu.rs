@@ -5,7 +5,7 @@ use rune::{El, Tx};
 impl Workspace {
     pub fn target_name(&self, target: Target) -> String {
         match target {
-            Target::Node(id, _) | Target::Band(id, _, _) => self
+            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => self
                 .project()
                 .node(id)
                 .map(|n| n.name.clone())
@@ -17,7 +17,7 @@ impl Workspace {
     pub fn parameter_button(&self) -> El {
         button("add-parameter", "Add parameter")
             .absolute(181., 4.)
-            .size(112., 28.)
+            .size(96., 28.)
             .fill(rgb(RAISED))
             .child(icon(PLUS, 14., rgb(TEXT)).absolute(7., 7.))
             .child(label("Parameter").absolute(29., 6.))
@@ -82,6 +82,11 @@ impl Workspace {
     pub fn full_parameter_name(&self, target: Target) -> String {
         let mut name = target.param().spec().name.to_owned();
         if let Some(node) = self.project().node(target.owner()) {
+            if let Target::Layer(_, layer, _) = target
+                && let Some(index) = node.layers().iter().position(|l| l.id == layer)
+            {
+                name = format!("Layer {} · {name}", index + 1);
+            }
             if let Target::Band(_, band, _) = target
                 && let Some(index) = node.bands.iter().position(|b| b.id == band)
             {
@@ -221,4 +226,36 @@ impl Workspace {
         }
         bar.child(resume)
     }
+}
+
+#[test]
+fn sampler_layer_automation_labels_follow_order_but_targets_follow_identity() {
+    use diva_domain::{Asset, AssetKind, Node, Param, Project, SampleLayer};
+    let mut project = Project::new("Layers");
+    let file = Id::new();
+    project.assets.push(Asset {
+        id: file,
+        kind: AssetKind::Recording,
+        path: format!("Assets/{file}/hit.wav"),
+        bytes: 48,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    });
+    let mut node = Node::sampler("Kit", 0., 0.);
+    let first = SampleLayer::new(file, 2);
+    let next = SampleLayer::new(file, 2);
+    let (a, b) = (first.id, next.id);
+    let id = node.id;
+    node.sampler.as_mut().unwrap().layers.extend([first, next]);
+    project.nodes.push(node);
+    let mut ws = Workspace::for_project(project);
+    let first = Target::Layer(id, a, Param::Tune);
+    let second = Target::Layer(id, b, Param::Tune);
+    let key = control_id("add", second);
+    assert_ne!(control_id("add", first), key);
+    assert_eq!(ws.target_name(second), "Kit");
+    assert_eq!(ws.full_parameter_name(second), "Layer 2 · Tune");
+    assert!(ws.apply(Command::DeleteSampleLayer(id, a)));
+    assert_eq!(ws.full_parameter_name(second), "Layer 1 · Tune");
+    assert_eq!(control_id("add", second), key);
 }

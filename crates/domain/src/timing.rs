@@ -1,6 +1,7 @@
 //! Musical durations are fractions of a whole note, independent of bars and meter.
-use crate::Param;
+use crate::{Controls, Error, Meter, Param, Time};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Persist the fraction itself. Menu order and display aliases can change independently.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -35,6 +36,40 @@ impl Division {
 
     pub fn parts(self) -> (u8, u8) {
         (self.0, self.1)
+    }
+
+    /// Move a pattern boundary by a percentage of the distance to the nearest
+    /// grid line. Restart at each downbeat and resolve ties towards the later line.
+    pub fn quantize(self, at: Time, meter: Meter, percent: u8) -> Result<Time, Error> {
+        if at < Time::ZERO || percent > 100 {
+            return Err(Error::Invalid(
+                "Use a nonnegative position and 0–100% strength",
+            ));
+        }
+        if meter.beats == 0 || !matches!(meter.denominator, 4 | 8) {
+            return Err(Error::Invalid(
+                "Use a positive meter in quarters or eighths",
+            ));
+        }
+        // Express both the step and bar in whole ticks. In 7/8, for example,
+        // the last eighth-note triplet ends at the bar line after half a step.
+        let step = i128::from(self.0) * i128::from(meter.denominator);
+        let bar = i128::from(self.1) * i128::from(meter.beats);
+        let den = i128::from(at.den());
+        let local = i128::from(at.num() % at.den()) * bar;
+        let left = local / (den * step) * step;
+        let right = (left + step).min(bar);
+        let nearest = if 2 * local < den * (left + right) {
+            left
+        } else {
+            right
+        };
+
+        // The intermediate delta may not fit in Time. Combine before reducing.
+        // Products are bounded by i64::MAX × 255 × 128 × 100.
+        let amount = i128::from(percent);
+        let num = i128::from(at.num()) * bar * 100 + (nearest * den - local) * amount;
+        Ok(Time::reduce(num, den * bar * 100)?)
     }
 
     /// The scalar representation used by the shared automation editor.
@@ -127,6 +162,13 @@ pub struct TimingSpec {
     pub default: Division,
 }
 
+pub(crate) fn default_sync(controls: &Controls) -> BTreeMap<Param, Division> {
+    controls
+        .keys()
+        .filter_map(|&key| Some((key, key.timing()?.default)))
+        .collect()
+}
+
 impl Param {
     /// Opt in by musical role. Both the editor and score compiler use this registry.
     pub const fn timing(self) -> Option<TimingSpec> {
@@ -134,11 +176,14 @@ impl Param {
         let (unit, default) = match self {
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
+            // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
+            Self::AmpDecay => (Milliseconds, Division(3, 64)),
             // A quarter-note triplet stays near the original 324 ms and
             // fits the 380 ms stopped audition at the initial 124 BPM.
             Self::Time => (Milliseconds, Division(1, 6)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
+            Self::CrusherRate => (Hertz, Division(1, 128)),
             _ => return None,
         };
         Some(TimingSpec { unit, default })

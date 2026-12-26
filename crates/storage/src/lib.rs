@@ -7,7 +7,7 @@ mod waveform;
 
 pub use assets::{DependencyIssue, DependencyReport};
 pub use export::{ExportConsent, ExportOptions, ExportReport};
-pub use project::{Autosave, MANIFEST, ProjectFiles};
+pub use project::{Autosave, MANIFEST, ProjectFiles, Recovered, Recovery};
 pub use wave::WaveFormat;
 pub use waveform::RecordingWaveform;
 

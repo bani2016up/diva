@@ -54,8 +54,34 @@ impl Workspace {
     }
 
     pub fn focus_node(&mut self, id: Id) {
-        let layout = Geometry::new(self.project());
-        if let Some(camera) = layout.focus(self.project(), id, self.canvas.size.get()) {
+        self.focus_frame(id, false);
+    }
+
+    pub(super) fn fit_node(&mut self, id: Id) {
+        self.focus_frame(id, true);
+    }
+
+    fn focus_frame(&mut self, id: Id, explicit: bool) {
+        let geometry = Geometry::new(self.project());
+        let width = self.canvas.size.get()[0];
+        let window = (width, self.canvas.window_height.get());
+        let layout = super::Layout::new(window, self.dock);
+        let size = [width, layout.canvas_height()];
+        if let Some(mut camera) = geometry.focus(self.project(), id, size) {
+            let compact = explicit
+                && !self.dock.folded
+                && camera.zoom < 0.9
+                && self
+                    .project()
+                    .node(id)
+                    .is_some_and(|node| node.sampler.is_some());
+            if compact {
+                let mut dock = self.dock;
+                dock.folded = true;
+                let height = super::Layout::new(window, dock).canvas_height();
+                camera = geometry.nodes[&id].camera([width, height], 2.4);
+            }
+            self.canvas.sampler_fit = compact.then_some(id);
             self.canvas.members.clear();
             self.canvas.previous.get_or_insert(self.canvas.camera());
             self.canvas.manual = Some(camera);
@@ -175,8 +201,10 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
         .hover_group();
     let title_width = match node.kind {
         NodeKind::Oscillator => 124.,
+        NodeKind::Instrument if node.sampler.is_some() => rect.w - 220.,
         NodeKind::Instrument => 114.,
-        NodeKind::AudioPlayer => rect.w - 118.,
+        NodeKind::Splitter if !node.midi_split.enabled => 108.,
+        NodeKind::Splitter | NodeKind::AudioPlayer => rect.w - 118.,
         _ => rect.w - 2.,
     };
     let title = el()
@@ -188,7 +216,9 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 .color(color)
                 .absolute(28., (header - 15.) / 2.)
                 .w(
-                    if node.kind.is_audio_source() || node.kind == NodeKind::Oscillator {
+                    if node.kind.is_audio_source()
+                        || matches!(node.kind, NodeKind::Oscillator | NodeKind::Splitter)
+                    {
                         title_width - 30.
                     } else {
                         rect.w - 57.
@@ -199,7 +229,7 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
     let distant = zoom < 0.98 && !ws.canvas.focused;
     let focus = move |s: &mut Workspace, tx: &mut Tx| {
         tx.instant();
-        s.focus_node(id);
+        s.fit_node(id);
     };
     let bar = el()
         .absolute(0., 0.)

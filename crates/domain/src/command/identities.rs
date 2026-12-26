@@ -66,6 +66,12 @@ impl Command {
                     }
                 }
                 claim(node.id, Claim::Exclusive)?;
+                for layer in node.layers() {
+                    claim(layer.id, Claim::Exclusive)?;
+                }
+                for group in &node.midi_split.groups {
+                    claim(group.id, Claim::Exclusive)?;
+                }
                 for band in &node.bands {
                     claim(band.id, Claim::Exclusive)?;
                 }
@@ -79,7 +85,16 @@ impl Command {
                     claim(note.id, Claim::Exclusive)?;
                 }
             }
+            Self::AddSampleLayer(_, layer, asset) | Self::EditSampleLayer(_, layer, asset) => {
+                if matches!(self, Self::AddSampleLayer(..)) {
+                    claim(layer.id, Claim::Exclusive)?;
+                }
+                if let Some(asset) = asset {
+                    claim(asset.id, Claim::Asset(asset))?;
+                }
+            }
             Self::AddBand(_, band) => claim(band.id, Claim::Exclusive)?,
+            Self::AddMidiGroup(_, group) => claim(group.id, Claim::Exclusive)?,
             Self::AddGroup(group) => claim(group.id, Claim::Exclusive)?,
             Self::AddNote(_, note) => claim(note.id, Claim::Exclusive)?,
             Self::AddPlacement(slice) => claim(slice.id, Claim::Exclusive)?,

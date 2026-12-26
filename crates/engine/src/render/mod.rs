@@ -8,6 +8,7 @@ mod hosted;
 mod metronome;
 mod modulation;
 pub use modulation::ModulationReading;
+mod multisample;
 mod offline;
 mod parameters;
 mod player;
@@ -55,6 +56,7 @@ pub(crate) trait Observer {
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn lfo_phase(&mut self, _id: Id, _phase: f64) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
+    fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
 }
@@ -63,7 +65,8 @@ impl Observer for () {}
 #[derive(Clone, Copy)]
 pub(crate) struct Window<'a> {
     // At a score change, read one history ring using either musical clock.
-    history: Option<(&'a history::History, f64)>,
+    history: Option<(&'a history::History, &'a crate::clock::Clock)>,
+    origin: Option<usize>,
     // Gain targets can look past the next transport boundary.
     loop_range: Option<&'a (u64, u64)>,
     delay: usize,
@@ -77,6 +80,7 @@ impl Window<'_> {
     pub fn running(start: u64, since: u64) -> Self {
         Self {
             history: None,
+            origin: None,
             loop_range: None,
             delay: 0,
             start,
@@ -88,6 +92,7 @@ impl Window<'_> {
     pub fn frozen(at: u64) -> Self {
         Self {
             history: None,
+            origin: None,
             loop_range: None,
             delay: 0,
             start: at,
@@ -96,8 +101,12 @@ impl Window<'_> {
             rendered: 0,
         }
     }
-    fn delayed(self, delay: usize) -> Self {
-        Self { delay, ..self }
+    fn delayed(self, delay: usize, origin: Option<usize>) -> Self {
+        Self {
+            delay,
+            origin,
+            ..self
+        }
     }
 
     fn preroll(self) -> usize {
@@ -138,7 +147,9 @@ impl Window<'_> {
     fn at(self, offset: usize) -> u64 {
         if offset < self.delay {
             self.history
-                .and_then(|(history, rate)| history.position(self.delay - offset, rate))
+                .and_then(|(history, clock)| {
+                    history.position(self.delay - offset, self.origin, *clock)
+                })
                 .unwrap_or(self.start)
         } else if let Some((wrap, range)) = self.next_wrap()
             && offset as u64 >= wrap
@@ -266,7 +277,11 @@ impl Plan {
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, |node| {
-            if node.vst_instrument.is_some() {
+            if let Some(map) = &node.sampler {
+                Ok(Some(Voice::Sampler(Box::new(
+                    multisample::Multisample::new(map, recordings, rate)?,
+                ))))
+            } else if node.vst_instrument.is_some() {
                 let plugin = hosted::Hosted::prepare(
                     &instruments[&node.id],
                     node,
@@ -320,6 +335,18 @@ impl Plan {
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
         let mut states: Vec<Processing> = Vec::with_capacity(score.ops.len());
+        // Count all alignment buffers and the shared output clock before
+        // allocating delay lines. Many routes can repeat one plugin's delay.
+        let mut layouts = Vec::with_capacity(score.ops.len());
+        let mut budget = 128_usize * 1024 * 1024;
+        let mut reserve = |bytes| -> Result<(), EngineError> {
+            budget = budget.checked_sub(bytes).ok_or_else(|| {
+                EngineError::Dependency(
+                    "Latency compensation exceeds 128 MiB. Reduce parallel routes or choose a lower-latency Instrument.".into(),
+                )
+            })?;
+            Ok(())
+        };
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
             let stage = if node.disabled {
@@ -355,34 +382,68 @@ impl Plan {
                     .iter()
                     .map(|m| m.incoming_latency(&states, native)),
             );
-            let (latency, delays) = alignment(&paths);
+            let (latency, mut delays) = alignment(&paths);
+            delays.truncate(op.incoming.len());
+            for (route, frames) in op.incoming.iter().zip(&mut delays) {
+                // A disabled bus keeps its connection and silent meter.
+                if route.disabled {
+                    *frames = 0;
+                }
+                reserve(*frames * size_of::<Frame>())?;
+            }
+            let control_delays: Vec<_> = op
+                .modulation
+                .iter()
+                .flat_map(|destination| destination.delay_lengths(&states, latency, native))
+                .collect();
+            for frames in &control_delays {
+                reserve(*frames * size_of::<modulation::Sample>())?;
+            }
             let buses = if node.kind.is_audio_source() && latency != 0 {
                 node.vst_instrument.as_ref().map_or(1, |v| v.outputs.len())
             } else {
                 0
             };
+            reserve(latency * buses * size_of::<Frame>())?;
+            layouts.push((delays, control_delays, vec![latency; buses]));
             states.push(Processing {
                 latency: latency + native,
                 stage,
-                delays: delays
-                    .into_iter()
-                    .take(op.incoming.len())
-                    .map(DelayLine::new)
-                    .collect(),
-                control_delays: op
-                    .modulation
-                    .iter()
-                    .flat_map(|m| m.delays(&states, latency, native))
-                    .collect(),
-                source_delays: (0..buses).map(|_| DelayLine::new(latency)).collect(),
+                delays: Vec::new(),
+                control_delays: Vec::new(),
+                source_delays: Vec::new(),
                 main: [[0.; 2]; BLOCK],
                 other: [[0.; 2]; BLOCK],
             });
         }
         let latency = states.last().expect("Master").latency;
+        let mut origins: Vec<_> = score.vst_origins.iter().map(|&i| (i, 0)).collect();
+        for (op, state) in score.ops.iter().zip(&states) {
+            if let Some(origin) = op.origin {
+                origins[origin].1 = origins[origin].1.max(state.latency);
+            }
+            for route in &op.incoming {
+                if let Some(origin) = route.origin
+                    && route.parameters.modulated(Param::Send)
+                {
+                    // A modulated Send reads after its alignment delay.
+                    let input_latency = state.latency - state.stage.latency();
+                    origins[origin].1 = origins[origin].1.max(input_latency);
+                }
+            }
+        }
+        for &(_, len) in &origins {
+            reserve(len * size_of::<Time>())?;
+        }
+        reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
+        for (state, (audio, control, source)) in states.iter_mut().zip(layouts) {
+            state.delays = audio.into_iter().map(DelayLine::new).collect();
+            state.control_delays = control.into_iter().map(DelayLine::new).collect();
+            state.source_delays = source.into_iter().map(DelayLine::new).collect();
+        }
         Ok(Self {
             score,
-            history: history::History::new(latency),
+            history: history::History::new(latency, &origins),
             states,
             rendered: 0,
         })
@@ -455,21 +516,24 @@ impl Plan {
 
     fn resume_gains(&mut self, window: Window) {
         let window = Window {
-            history: Some((&self.history, self.score.clock.frames_per_bar())),
+            history: Some((&self.history, &self.score.clock)),
             loop_range: self.score.loop_range.as_ref(),
             rendered: self.rendered,
             ..window
         };
         for (op, state) in self.score.ops.iter_mut().zip(&self.states) {
             op.controls
-                .resume_gains(window.delayed(state.latency), self.score.rate);
+                .resume_gains(window.delayed(state.latency, op.origin), self.score.rate);
             for route in &mut op.incoming {
                 route.parameters.resume_gains(
-                    window.delayed(if route.parameters.modulated(Param::Send) {
-                        state.latency - state.stage.latency()
-                    } else {
-                        self.states[route.source].latency
-                    }),
+                    window.delayed(
+                        if route.parameters.modulated(Param::Send) {
+                            state.latency - state.stage.latency()
+                        } else {
+                            self.states[route.source].latency
+                        },
+                        route.origin,
+                    ),
                     self.score.rate,
                 );
             }
@@ -508,13 +572,13 @@ impl Plan {
             return Ok(());
         };
         let window = Window {
-            history: Some((&self.history, next.clock.frames_per_bar())),
+            history: Some((&self.history, &next.clock)),
             loop_range: next.loop_range.as_ref(),
             rendered: self.rendered,
             ..window
         };
         let previous = Window {
-            history: Some((&self.history, self.score.clock.frames_per_bar())),
+            history: Some((&self.history, &self.score.clock)),
             loop_range: self.score.loop_range.as_ref(),
             start: from,
             ..window
@@ -527,8 +591,8 @@ impl Plan {
         {
             new.controls.transition(
                 &old.controls,
-                previous.delayed(state.latency).at(0),
-                window.delayed(state.latency),
+                previous.delayed(state.latency, old.origin).at(0),
+                window.delayed(state.latency, new.origin),
                 next.rate,
             );
             let input_latency = state.latency - state.stage.latency();
@@ -538,6 +602,9 @@ impl Plan {
                 .zip(&old.incoming)
                 .zip(&state.delays)
             {
+                if a.disabled {
+                    continue;
+                }
                 let source = if a.parameters.modulated(Param::Send) {
                     input_latency
                 } else {
@@ -545,18 +612,19 @@ impl Plan {
                 };
                 a.parameters.transition(
                     &b.parameters,
-                    previous.delayed(source).at(0),
-                    window.delayed(source),
+                    previous.delayed(source, b.origin).at(0),
+                    window.delayed(source, a.origin),
                     next.rate,
                 );
             }
             if let (Stage::Instrument(Some(voice)), Some(a), Some(b)) =
                 (&mut state.stage, &mut new.part, &old.part)
             {
-                a.adopt(b, window.start, voice)?;
+                a.adopt(b, &self.score.activity, from, window.start, voice)?;
             }
         }
-        next.activity.adopt(&self.score.activity, window.start)?;
+        next.activity
+            .adopt(&self.score.activity, from, window.start)?;
         std::mem::swap(&mut self.score, next);
         Ok(())
     }
@@ -574,9 +642,8 @@ impl Plan {
             playing: window.moving,
             ..self.score.transport
         };
-        let frames_per_bar = self.score.clock.frames_per_bar();
         let timed = Window {
-            history: Some((&self.history, frames_per_bar)),
+            history: Some((&self.history, &self.score.clock)),
             ..window
         };
         for (i, op) in self.score.ops.iter_mut().enumerate() {
@@ -592,7 +659,7 @@ impl Plan {
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
         observer.master(out);
-        self.history.finish(window, frames_per_bar, out.len());
+        self.history.finish(window, &self.score, out.len());
         Ok(())
     }
 }
@@ -650,9 +717,11 @@ impl Processing {
                 (None, _) => (&source.main, &source.other),
             };
             let modulated = route.parameters.modulated(Param::Send);
-            let gain_time =
-                window.delayed(source.latency + if modulated { delay.len() } else { 0 });
-            let window = window.delayed(source.latency);
+            let gain_time = window.delayed(
+                source.latency + if modulated { delay.len() } else { 0 },
+                route.origin,
+            );
+            let window = window.delayed(source.latency, route.origin);
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
                 let at = window.at(i);
@@ -680,7 +749,7 @@ impl Processing {
         }
         let frames = &mut self.main[..len];
         let controls = &op.controls;
-        let output_time = window.delayed(self.latency);
+        let output_time = window.delayed(self.latency, op.origin);
         match &mut self.stage {
             Stage::Transfer(_) => return Err(Fault::Topology),
             Stage::Instrument(Some(synth)) => {
@@ -699,6 +768,9 @@ impl Processing {
                             self.source_delays.first_mut(),
                         );
                         observer.voices(op.id, sampler.active_voices());
+                        if let Some((mask, starts)) = sampler.take_layer_activity() {
+                            observer.layers(op.id, mask, starts);
+                        }
                     }
                     Voice::Vst(plugin) => {
                         plugin.process(op, output_time, len, transport, &mut self.source_delays)?

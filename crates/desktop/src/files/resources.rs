@@ -1,4 +1,6 @@
 //! Prepare a collected patch or recording before the one global editing command becomes visible.
+mod sampler;
+
 use super::{Dialog, Files, Task, Workspace};
 use diva_domain::{Command, Id, Node, Project, Session};
 use diva_storage::{DependencyIssue, DependencyReport, ProjectFiles, StorageError};
@@ -26,12 +28,29 @@ fn bindings(p: &Project) -> impl Iterator<Item = (Id, Id)> + '_ {
         node.patch
             .iter()
             .map(|patch| patch.id)
-            .chain(node.recordings.iter().copied())
+            .chain(node.recording_ids())
             .map(move |resource| (node.id, resource))
     })
 }
 
-fn same_bindings(before: &Project, after: &Project) -> bool {
+// The dependency dialog also names layers with a region past EOF.
+// A marker drag within the verified file never needs a new decode.
+fn invalid_regions<'a>(
+    project: &'a Project,
+    report: &'a DependencyReport,
+) -> impl Iterator<Item = (Id, usize)> + 'a {
+    project.nodes.iter().flat_map(move |node| {
+        node.layers()
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, layer)| {
+                let wave = report.waveforms.get(&layer.recording)?;
+                (!layer.valid_region(wave.info.frames)).then_some((node.id, i))
+            })
+    })
+}
+
+fn same_bindings(before: &Project, after: &Project, report: &DependencyReport) -> bool {
     fn instruments(
         project: &Project,
     ) -> impl Iterator<Item = (Id, &diva_domain::VstInstrument, bool)> {
@@ -43,6 +62,7 @@ fn same_bindings(before: &Project, after: &Project) -> bool {
     before.requirements == after.requirements
         && bindings(before).eq(bindings(after))
         && instruments(before).eq(instruments(after))
+        && invalid_regions(before, report).eq(invalid_regions(after, report))
 }
 
 impl Files {
@@ -64,7 +84,7 @@ impl Files {
                     .all(|r| project.vst_node(r).is_some_and(|node| node.disabled))
                     && bindings(project).next().is_none()
             },
-            |known| same_bindings(known, project),
+            |known| same_bindings(known, project, &self.dependencies),
         )
     }
 }
@@ -109,7 +129,7 @@ impl Workspace {
         mut report: DependencyReport,
         explicit: bool,
     ) {
-        if !same_bindings(&snapshot, self.session.project()) {
+        if !same_bindings(&snapshot, self.session.project(), &report) {
             self.check_dependencies(explicit);
             return;
         }
@@ -321,13 +341,26 @@ impl Candidate {
         command: Command,
         import_failed: impl Fn(&DependencyIssue) -> bool,
     ) -> Result<Self, StorageError> {
+        Self::validate(files, project, command, |issue| {
+            import_failed(issue).then(|| path.clone())
+        })
+    }
+
+    fn validate(
+        files: ProjectFiles,
+        project: &Project,
+        command: Command,
+        rejected_source: impl Fn(&DependencyIssue) -> Option<PathBuf>,
+    ) -> Result<Self, StorageError> {
         let draft = Session::new(project.clone())?
             .prepare(command.clone())?
             .snapshot();
         let report = files.check(&draft);
         // Preserve the full report. An older missing take can share the same node.
-        if let Some(issue) = report.issues.iter().find(|issue| import_failed(issue)) {
-            return Err(StorageError::Asset(path, issue.reason.clone()));
+        for issue in &report.issues {
+            if let Some(path) = rejected_source(issue) {
+                return Err(StorageError::Asset(path, issue.reason.clone()));
+            }
         }
         Ok(Self {
             files,

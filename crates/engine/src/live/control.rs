@@ -29,6 +29,7 @@ pub(crate) struct Controller {
     reader: SpectrumReader,
     current: Option<Revision>,
     requested_resets: u64,
+    requested_activity_resets: u64,
     clearing_meter: bool,
     rate: u32,
 }
@@ -50,6 +51,7 @@ impl Controller {
                 reader,
                 current: None,
                 requested_resets: 0,
+                requested_activity_resets: 0,
                 clearing_meter: false,
                 rate,
             },
@@ -79,7 +81,13 @@ impl Controller {
 
     pub fn action(&mut self, action: Action) {
         // An overflow is reported in the next status, including for infallible UI actions.
-        if self.send(Message::Transport(action)).is_ok() && matches!(action, Action::ResetMeter) {
+        if self.send(Message::Transport(action)).is_err() {
+            return;
+        }
+        if action.clears_activity() {
+            self.requested_activity_resets = self.requested_activity_resets.wrapping_add(1);
+        }
+        if matches!(action, Action::ResetMeter) {
             self.requested_resets = self.requested_resets.wrapping_add(1);
             self.clearing_meter = true;
         }
@@ -190,6 +198,7 @@ impl Controller {
     pub fn poll(&mut self, status: &mut AudioStatus) {
         self.retire();
         let progress = &self.progress;
+        status.capture_clock = Some(super::CaptureClock::new(Arc::clone(progress), self.rate));
         status.position = f64::from_bits(progress.position.load(Relaxed));
         status.playing = progress.playing.load(Relaxed);
         status.skipped_analysis = progress.skipped.load(Relaxed);
@@ -200,6 +209,7 @@ impl Controller {
         status.lfo_phases.clear();
         status.midi.clear();
         status.voices.clear();
+        status.triggered_layers.clear();
         let Some(current) = &self.current else {
             status.programme = crate::MasterReading::default();
             status.programme_held = false;
@@ -231,6 +241,23 @@ impl Controller {
         status
             .voices
             .extend(levels.instruments().map(|id| (id, levels.voices(id))));
+        // Suppress stale hits between queueing a transport change and
+        // applying it. Do not consume fresh starts until the reset lands.
+        if progress
+            .activity_resets
+            .load(std::sync::atomic::Ordering::Acquire)
+            == self.requested_activity_resets
+        {
+            for (id, mut mask) in levels.take_layer_activity().filter(|(_, mask)| *mask != 0) {
+                let layers = current.project.node(id).unwrap().layers();
+                while mask != 0 {
+                    status
+                        .triggered_layers
+                        .insert(layers[mask.trailing_zeros() as usize].id);
+                    mask &= mask - 1;
+                }
+            }
+        }
         status.midi = current.midi.snapshot();
         for (source, plot) in self.reader.snapshot(progress.epoch.load(Relaxed)) {
             let reading = match source {

@@ -341,5 +341,81 @@
       "70": "Darbuka Tak",
       "71": "Darbuka Pa"
     }
+  },
+  {
+    "id": "concert-grand",
+    "name": "Concert Grand",
+    "aliases": [
+      "acoustic piano",
+      "grand piano",
+      "concert piano",
+      "VCSL"
+    ],
+    "category": "Keys",
+    "version": "2026-12-21",
+    "sfz": "concert-grand/patch.sfz",
+    "low": 21,
+    "high": 108
+  },
+  {
+    "id": "soft-piano",
+    "name": "Soft Piano",
+    "aliases": [
+      "acoustic piano",
+      "soft pedal",
+      "una corda",
+      "Osiris"
+    ],
+    "category": "Keys",
+    "version": "2026-12-21",
+    "sfz": "soft-piano/patch.sfz",
+    "low": 21,
+    "high": 108
+  },
+  {
+    "id": "hollow-bass",
+    "name": "Hollow Bass",
+    "aliases": [
+      "five-string bass",
+      "hollowbody",
+      "fingerstyle",
+      "Darkblack"
+    ],
+    "category": "Bass",
+    "version": "2026-12-25",
+    "sfz": "hollow-bass/patch.sfz",
+    "low": 23,
+    "high": 64
+  },
+  {
+    "id": "growl-bass",
+    "name": "Growl Bass",
+    "aliases": [
+      "electric bass",
+      "jazz bass",
+      "growlybass",
+      "rattle"
+    ],
+    "category": "Bass",
+    "version": "2026-12-25",
+    "sfz": "growl-bass/patch.sfz",
+    "low": 25,
+    "high": 63
+  },
+  {
+    "id": "upright-bass",
+    "name": "Upright Bass",
+    "aliases": [
+      "double bass",
+      "acoustic bass",
+      "contrabass",
+      "pizzicato",
+      "Meatbass"
+    ],
+    "category": "Bass",
+    "version": "2026-12-25",
+    "sfz": "upright-bass/patch.sfz",
+    "low": 21,
+    "high": 60
   }
 ]

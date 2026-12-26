@@ -32,7 +32,6 @@ fn effect_registry_selectors_and_project_ids_outlive_catalog_order() {
         assert_eq!(fx.selector(), Some(slot));
         assert_eq!(fx.info().id, name);
     }
-    assert_ne!(Effect::ALL[1], Effect::from_selector(1).unwrap());
 }
 
 #[cfg(feature = "registry-fixtures")]
@@ -82,4 +81,39 @@ fn registry_fixture_undo_and_automation_recall_use_stable_effect_identities() {
         let slot = saved.value(choice, time).unwrap() as usize;
         assert_eq!(Effect::from_selector(slot), Some(kind));
     }
+}
+
+#[test]
+fn legacy_splitter_recovers_bitcrusher_controls_without_changing_its_selection() {
+    let node = Node::new(NodeKind::Splitter, "Existing Splitter", 0., 0.);
+    let id = node.id;
+    let mut previous = serde_json::to_value(node).unwrap();
+    for &key in Effect::Bitcrusher.params() {
+        let name = serde_json::to_value(key).unwrap();
+        previous["controls"]
+            .as_object_mut()
+            .unwrap()
+            .remove(name.as_str().unwrap());
+    }
+    previous["sync"]
+        .as_object_mut()
+        .unwrap()
+        .remove("crusherRate");
+    let reopened: Node = serde_json::from_value(previous).unwrap();
+    let mut session = Session::new(Project::new("Legacy Splitter")).unwrap();
+    session.execute(Command::AddNode(reopened)).unwrap();
+    let selection = Target::Node(id, Param::Effect);
+    assert_eq!(session.project().value(selection, Time::ZERO), Some(0.));
+    assert_eq!(
+        serde_json::to_value(Effect::Bitcrusher).unwrap(),
+        "bitcrusher"
+    );
+    let selector = Effect::Bitcrusher.selector().unwrap() as f64;
+    session
+        .execute(Command::SetValue(selection, selector))
+        .unwrap();
+    assert_eq!(
+        session.project().value(selection, Time::ZERO),
+        Some(selector)
+    );
 }

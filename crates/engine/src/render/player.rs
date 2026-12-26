@@ -5,6 +5,7 @@ use diva_domain::{Id, Param, Time};
 
 struct Preview {
     source: Id,
+    pitch: u8,
     remaining: u64,
 }
 
@@ -61,6 +62,9 @@ impl Player {
     }
 
     pub fn play(&mut self) {
+        if self.drain != 0 {
+            self.pause();
+        }
         if self.cursor >= self.plan.score.end {
             self.jump(0);
         }
@@ -116,6 +120,21 @@ impl Player {
         }
     }
 
+    fn finish_pass(&mut self, cycle: Option<(u64, u64)>) {
+        self.preview = None;
+        if let Some((start, _)) = cycle {
+            self.plan.wrap();
+            self.programme_held = false;
+            self.cursor = start;
+            self.since = start;
+        } else if self.plan.history.latency() != 0 {
+            self.plan.release();
+            self.drain = self.plan.history.latency();
+        } else {
+            self.pause();
+        }
+    }
+
     /// The native VST3 harness runs on the main thread. Compile its test
     /// score here, then exercise the same handoff used by the live callback.
     #[cfg(feature = "vst3-test")]
@@ -135,11 +154,38 @@ impl Player {
 
     /// Keep the musical position, including the boundary that rejects late attacks.
     pub(crate) fn refresh(&mut self, next: &mut Score) -> Result<(), Fault> {
+        // A pitch edit can close a path while a preview note is held.
+        // Release the old audition without attacking in the new destination.
+        if let Some(preview) = &self.preview {
+            let bit = 1u128 << preview.pitch;
+            let source = preview.source;
+            let active = |(index, mask): &(usize, u128)| (*mask & bit != 0).then_some(*index);
+            let previous = &self.plan.score.audition[&source].destinations;
+            if next.audition.get(&source).is_none_or(|new| {
+                previous
+                    .iter()
+                    .filter_map(active)
+                    .ne(new.destinations.iter().filter_map(active))
+            }) {
+                self.release();
+            }
+        }
         let old = &self.plan.score;
         let convert = |frame| (old.clock.bars(frame) * next.clock.frames_per_bar()).round() as u64;
-        let at = convert(self.cursor).min(next.end);
+        let converted = convert(self.cursor);
+        let at = converted.min(next.end);
         let since = convert(self.since);
         let follow = old.loop_range != next.loop_range;
+        // A faster clock may round the next input frame onto a boundary.
+        // A normal wrap or drain keeps the samples already inside processors.
+        let rounded_end = self.playing
+            && self.drain == 0
+            && old.clock.frames_per_bar() != next.clock.frames_per_bar()
+            && match (old.loop_range, next.loop_range) {
+                (Some((_, before)), Some((_, end))) => self.cursor < before && converted == end,
+                (None, None) => self.cursor < old.end && converted == next.end,
+                _ => false,
+            };
         let target = if self.playing {
             Some(Window::running(at, since))
         } else if self.preview.is_some() {
@@ -150,10 +196,14 @@ impl Player {
         self.plan.refresh(next, self.cursor, target)?;
         self.cursor = at;
         self.since = since;
+        if rounded_end {
+            self.finish_pass(self.plan.score.loop_range);
+            return Ok(());
+        }
         if follow {
             self.follow_loop();
         }
-        if self.cursor == self.plan.score.end {
+        if self.cursor == self.plan.score.end && self.drain == 0 {
             self.pause();
         }
         Ok(())
@@ -186,27 +236,33 @@ impl Player {
         if pitch > 127 || velocity == 0 || !source.audible.at(self.cursor) {
             return;
         }
-        let scaled = scale_velocity(
-            velocity,
-            source.controls.at(Param::VelocityScale, self.cursor),
-        );
-        for &index in &source.destinations {
+        let scaled = source
+            .oscillator
+            .as_ref()
+            .map_or(velocity.min(127), |controls| {
+                scale_velocity(velocity, controls.at(Param::VelocityScale, self.cursor))
+            });
+        for &(index, mask) in &source.destinations {
+            if (mask & (1u128 << pitch)) == 0 {
+                continue;
+            }
             let op = &mut self.plan.score.ops[index];
             if op.audible(self.cursor)
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
             {
-                let attack = || op.controls.at(Param::Attack, self.cursor) as f32;
-                if !op
-                    .part
-                    .as_mut()
-                    .unwrap()
-                    .preview(synth, pitch, scaled, attack)
-                {
+                if !op.part.as_mut().unwrap().preview(
+                    synth,
+                    pitch,
+                    scaled,
+                    &op.controls,
+                    self.cursor,
+                ) {
                     continue;
                 }
                 self.programme_held |= self.playing;
                 self.preview = Some(Preview {
                     source: id,
+                    pitch,
                     remaining: (u64::from(self.plan.score.rate) * 380 + 500) / 1000,
                 });
             }
@@ -223,7 +279,12 @@ impl Player {
             }
         }
         if !self.playing {
-            self.plan.reset();
+            // The audible end of the preview can follow release. The song
+            // cursor and programme meter stay stopped for this whole pass.
+            self.drain = self.plan.history.latency();
+            if self.drain == 0 {
+                self.plan.reset();
+            }
         }
     }
 
@@ -245,9 +306,10 @@ impl Player {
                 .loop_range
                 .filter(|&(_, end)| self.cursor < end);
             let limit = cycle.map_or(self.plan.score.end, |(_, end)| end);
-            let window = if self.drain != 0 {
+            let draining = self.drain != 0;
+            let window = if draining {
                 size = size.min(self.drain);
-                Window::frozen(self.cursor.saturating_sub(1))
+                Window::frozen(self.cursor.saturating_sub(u64::from(self.playing)))
             } else if self.playing {
                 size = size.min((limit - self.cursor) as usize);
                 Window::running(self.cursor, self.since)
@@ -275,7 +337,7 @@ impl Player {
                 out.fill([0.; 2]);
                 return Err(fault);
             }
-            if self.playing || self.drain != 0 {
+            if self.playing {
                 let output = &mut out[offset..offset + size];
                 if !self.programme_held {
                     observer.programme(output);
@@ -288,6 +350,7 @@ impl Player {
                 );
             }
             if self.playing
+                && !draining
                 && let Err(fault) = self.plan.score.activity.observe(window, size)
             {
                 self.pause();
@@ -301,7 +364,7 @@ impl Player {
                     self.release();
                 }
             }
-            if self.drain != 0 {
+            if draining {
                 self.drain -= size;
                 if self.drain == 0 {
                     self.pause();
@@ -309,19 +372,7 @@ impl Player {
             } else if self.playing {
                 self.cursor += size as u64;
                 if self.cursor == limit {
-                    self.preview = None;
-                    if let Some((start, _)) = cycle {
-                        self.plan.wrap();
-                        self.programme_held = false;
-                        self.cursor = start;
-                        self.since = start;
-                    } else if self.plan.history.latency() != 0 {
-                        self.plan.release();
-                        self.playing = false;
-                        self.drain = self.plan.history.latency();
-                    } else {
-                        self.pause();
-                    }
+                    self.finish_pass(cycle);
                 }
             }
         }

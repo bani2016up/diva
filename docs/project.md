@@ -4,7 +4,7 @@ V1 lets a musician save a song manually, move its folder and deliver a stereo WA
 
 ## Identity and commands
 
-Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, EQ bands, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A fixed node parameter uses `(node_id, parameter_key)`. An EQ band parameter uses `(node_id, band_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
+Use opaque, immutable, project-local IDs for nodes, connections, patterns, placements, notes, groups, EQ bands, Sampler layers, curves, points, patches and assets. Ports and parameters have stable keys within their owner. A fixed node parameter uses `(node_id, parameter_key)`. An EQ band parameter uses `(node_id, band_id, parameter_key)`. A Sampler layer uses `(node_id, layer_id, parameter_key)`. A send or tap uses `(connection_id, parameter_key)`. Names, list positions and visible row numbers never act as keys.
 
 | Edit | Identity and consequences |
 | --- | --- |
@@ -67,7 +67,8 @@ Set `kind` to `VST3`, `productId` to the stable nonzero class ID and `nodes` to 
 Record the product name, vendor and version. The `state` string contains a versioned JSON object.
 It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.
 A missing `control_voltage` field defaults to false for an older bus record. The host rechecks the installed layout before activation.
-Preserve unresolved data unchanged. The V1 graph still blocks unresolved hosted requirements.
+Preserve unresolved data unchanged. Each [hosted Instrument](vst3-instruments.md#save-reopen-and-disable) stores persistent output IDs alongside the native layout.
+Disabled Instruments keep their requirements and connections without blocking playback.
 Never package plugin binaries, activation data, external content libraries or machine-specific paths.
 
 **Import** copies the entire referenced SFZ tree, nested includes and sample files into Assets. Resolve paths from their definition context. Preserve or rewrite references so moving the root works. Validate the copied patch with the original library unavailable. Distinct banks with equal filenames must coexist. Reject missing or uncollectable files before activating a patch. Keep the previous patch and graph on failure.
@@ -84,7 +85,7 @@ For a valid project with missing, corrupt or incompatible dependencies, show **a
 Defaults are five minutes and 100 copies. The interval menu offers 1, 2, 3, 5, 10, 15, 20, 30 and 60 minutes.
 Retention offers 1, 5, 10, 20, 25, 50, 100, 250, 500 or 1,000 copies. Apply leaves the audio device running.
 
-A project with a reserved folder can autosave before its first manual save. Use **Save As** on a bundled example to give it a folder.
+A project with a reserved folder can autosave before its first manual save. Edited examples use a [private recovery folder](#recovering-an-interrupted-session) until **Save As** gives them a permanent home.
 At each interval Diva considers the last committed revision. It skips clean or unchanged content, previews, playback and navigation.
 A separate worker installs new immutable assets under the project root and verifies the referenced copies.
 It checks each SFZ definition against its complete list of samples and includes.
@@ -105,6 +106,7 @@ Successful Save As starts a new snapshot history in the new folder.
 New projects start at 1. Later manual saves and the first save of a legacy document advance the high 32 bits and reset the low 32 bits.
 Automatic snapshots increment the low bits. A manual save stays newer even when the snapshot folder is offline or the clock changes.
 These optional file fields default to zero for legacy documents. They stay outside the editable model and Undo history.
+Snapshots from an active session also carry an optional opaque `recoverySession` ID. It contains no local path or user information.
 The snapshot filename includes the project ID and both numbers, padded to 20 decimal digits.
 Diva verifies the project, asset paths and both numbers in the file before using it to order or remove snapshots.
 An autosave never changes `project.diva.json`, marks an edit clean or clears Undo or Redo.
@@ -136,7 +138,7 @@ Use **Save As** to keep both versions. With a healthy manual manifest, **Save** 
 
 ### Musical timing
 
-Schema version 1 keeps the original parameter keys. Each node stores its physical values in `controls`.
+Schema version 1 keeps the original parameter keys. Each node and Sampler layer stores its physical values in `controls`.
 An optional `sync` map selects [musical durations](signal-model.md#musical-durations-and-repetition-rates) by key.
 For example, `"sync": {"time": [1, 12]}` selects an eighth-note triplet.
 Absent entries select Free. Older projects and the authored Night Drive and First Light arrangements keep their physical settings and curves.
@@ -148,7 +150,12 @@ An optional point field `bend` stores a finite number from −1 to 1 for the [ou
 Diva omits zero and reads a missing value as zero, preserving existing linear projects.
 Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
 Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
-Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
+
+An optional point field `source` preserves frame rounding on the untouched side of a [passage edit](signal-model.md#automation-passages).
+It records the original segment's song times `start` and `end`, values `from` and `to`, and `bend`.
+A valid source covers the remaining continuous span and agrees with both endpoint values and its normalized shape.
+Changing the segment discards the old anchors. A copied passage uses its own destination times.
+Sync curves require strictly increasing point times. The original mode and base on the node or layer remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
 Re-enabling automation clears both override fields and resumes the original mode at the playhead.
@@ -157,6 +164,9 @@ Missing mode flags default to false. Reject unsupported fractions, mismatched ba
 ### Effect controls
 
 Schema version 1 keeps the existing node keys and numeric Splitter selector values.
+The [effect catalog](verification/effects.md#availability-and-identity) fixes each standalone ID and the meaning of every saved Splitter value.
+Older Splitters receive defaults for missing controls of newly registered choices. Existing values and automation stay intact.
+
 An EQ or Splitter node may store an ordered `bands` array. Each entry has a unique `id` and a `controls` map.
 Each band curve uses the `band` target with the owning node ID, band ID and parameter key in that order.
 A missing or empty array means no additional bands.
@@ -164,6 +174,60 @@ A missing or empty array means no additional bands.
 Older nodes with `highShelf` and no `shelfFrequency` load with the original 5000 Hz setting.
 Their `lowCut`, `highShelf` and existing automation targets remain unchanged.
 The next manual save writes the frequency. Opening a project never rewrites its manifest.
+
+### Recovering an interrupted session
+
+After an unexpected exit, Diva opens the newest complete revision of the interrupted song.
+The notice gives its name, source, UTC save time and any fallback. Playback stays stopped.
+A restored manual save starts clean. A restored automatic copy starts dirty with a fresh history.
+**Save** is the explicit step that updates the manual manifest. **Save As** preserves both versions.
+
+```mermaid
+flowchart TD
+    Start["Native launch"] --> Live{"Session still locked?"}
+    Live -->|Yes| Skip["Leave this window alone"]
+    Live -->|No| Identity{"Folder and project match?"}
+    Identity -->|No| Pending["Keep pending and show how to reconnect"]
+    Identity -->|Yes| Order["Inspect committed saves newest first"]
+    Order --> Check{"Manifest, references and assets valid?"}
+    Check -->|Yes| Open["Open and show revision details"]
+    Check -->|No| Next["Try the next complete save"]
+    Next -->|Another revision| Check
+    Next -->|Only repairable dependencies| Repair["Show dependencies"]
+    Next -->|None readable| Pending
+```
+
+Diva holds an OS file lock on a session marker in `~/Library/Application Support/Diva/Recovery/`.
+It records the project ID, folder identity, manifest name and the latest verified publication order at Open.
+Each session gets a new ID. Only snapshots from that session are automatic recovery candidates, even if a discarded folder reappears later.
+Opening a specific snapshot records that exact choice as an additional starting revision.
+Newer publications from this session take precedence. Unsaved work lost before publication cannot be recovered.
+Normal Close, Quit and confirmed Discard retire the marker. Opening a different project retires it only after the load succeeds.
+If the marker cannot be retired, the current document stays open. Restore access to the Recovery directory and retry.
+If this happens during **Save As**, Diva writes the new copy but keeps editing the original document.
+Retained snapshots remain available through **Open Project…**. Starting from the manual save excludes discarded changes from automatic recovery.
+
+If the snapshot folder is unreadable at Open, manual Save remains available.
+Diva ignores unknown earlier snapshots during recovery. The autosave worker verifies the history before publishing the next snapshot.
+Manual Save, autosave and rotation check the original folder identity and the project ID before changing files.
+A different copy with the same project ID cannot silently replace the working folder.
+If the local Recovery directory is unavailable, explicit Open can still load a valid song. Use **Save As** until tracking is available.
+
+The startup worker skips active sessions and unpublished temporary files. It validates each candidate in isolation.
+The project ID, filename sequence and timestamp must agree for a snapshot.
+Diva prefers a revision with intact project assets. When none has intact assets, it opens the newest structurally valid candidate with the dependency report.
+Missing plugins follow the normal dependency path. A damaged manual file requires **Save As**.
+If several sessions were interrupted, Diva opens one on launch and keeps the others pending.
+
+Reconnect unavailable volumes or choose the renamed folder through **Open Project…**.
+Diva checks the original directory identity before reconnecting a moved folder on the same volume.
+Explicit Open checks the requested manifest name as well as the folder. Selecting a project directory requests `project.diva.json`.
+If a different song now occupies the folder, explicit Open uses that song and leaves the prior recovery pending.
+For a copy on another volume, explicitly open the desired manifest or snapshot. A matching song ID alone cannot identify a moved folder.
+Opening a document already tracked by another process requires **Save As** for an independent copy.
+
+Edited examples and **Blank canvas** use a private folder under `Recovery/Examples/` for snapshots and their collected assets.
+They still require **Save As** for a permanent project folder, including after recovery.
 
 ### Standalone recordings
 
@@ -180,14 +244,15 @@ flowchart LR
 
 The example abbreviates UUIDs. The manifest keeps `schemaVersion = 1`.
 A standalone asset has `kind: "recording"`, an empty `patches` list, `id`, `path`, `bytes` and `checksum`.
-Each consuming node lists its loaded asset IDs once in `recordings`. Playback settings belong to that consumer.
-Audio Players and Instruments without an SFZ patch accept this list. Loading an SFZ patch clears the Instrument list.
+Audio Players and unassigned Instruments list loaded asset IDs once in `recordings`.
+Loading an SFZ patch clears that Instrument list. VST3 Instruments reference an installed plugin.
+[Sampler layers](#sampler-data) refer to the same asset type directly. Playback settings belong to each consumer.
 An empty list is omitted, preserving the [SFZ-only fixture](../crates/storage/tests/fixtures/sfz-v1.json).
 Older applications reject the new asset kind. Missing IDs, duplicate bindings and unreferenced recordings are structural errors.
 
 1. On a file worker, use `ProjectFiles::collect_recording` on a candidate copy of the active file state.
    Check the source size and SHA-256 against the staged copy. [Validate the audio](audio-engine.md#preparing-recordings) there.
-2. Use `SetRecordings(node_id, recording_ids, new_assets)` to replace the node's list.
+2. Use `SetRecordings(node_id, recording_ids, new_assets)` to replace the node's list, or a layer command for a Sampler.
    Combine new imports and consumer edits into one command. Discard failed or stale candidates.
    Check the new recording by asset ID. Retain the complete report, including unresolved files on the same node.
 3. Resolve recordings through `ProjectFiles::check` and `DependencyReport.recordings[asset_id]` from the first read.
@@ -198,7 +263,42 @@ Older applications reject the new asset kind. Missing IDs, duplicate bindings an
 
 [Portable recording checks](verification/storage.md#standalone-recordings) cover offline relocation and a separate handoff procedure for a second Mac.
 
+### Sampler data
+
+**Use a Diva build with Sampler support to open and save these projects.**
+Older schema 1 builds can silently ignore `sampler` and show an empty Instrument.
+This can happen when an Audio Player also uses every recording and the project has no layer automation.
+Saving from such a build can erase the mappings. Keep a separate copy before trying an older build.
+
+An Instrument with a `sampler` object stores its recording references in `sampler.layers`. This form excludes an SFZ patch and the separate `recordings` list.
+Other Instruments omit `sampler`. An empty Sampler has an empty layer array.
+Each [layer](sampler.md#editing-and-persistence) has a project-unique ID and refers to one Recording asset ID.
+Several layers may use the same asset. Deleting the last layer leaves an empty Instrument and releases any unshared recording.
+
+| Key | Stored value |
+| --- | --- |
+| `id`, `recording` | Layer and asset IDs |
+| `root`, `keys`, `velocity` | MIDI root, two inclusive key bounds and two inclusive velocity bounds |
+| `start`, `end` | Nonnegative native frame positions, end exclusive |
+| `loopRange` | Optional forward loop containing `start`, `end` and `crossfade` in frames |
+| `controls` | `tune` in cents, `layerGain` in dB, `ampDecay` in milliseconds and `sustain` in percent |
+| `sync` | Optional [timing map](#musical-timing). New layers store `{"ampDecay": [3, 64]}`. A missing entry preserves Free milliseconds and existing Free curves. |
+
+`AddSampleLayer`, `EditSampleLayer` and `DeleteSampleLayer` operate on a single Instrument. New imports travel in the same command as their binding.
+A layer target includes the Instrument ID, layer ID and parameter. Removing a layer removes its curves. Undo restores those identities.
+Use `ProjectFiles::collect_recording_with_info` to initialize a layer from the frame count of the staged copy.
+A missing recording lists each affected Instrument once. A region outside a verified file blocks playback and export but keeps the waveform available.
+Repair the region in the Sampler. Locate is for missing or damaged files.
+Replacing a recording keeps that layer’s mode, physical values, curves and overrides. Only `ampDecay` accepts a layer division.
+
 ### Audio Player data
+
+An Audio Player can store `audioLoops`, keyed by loaded recording ID. Omission keeps every binding in one-shot mode.
+Each entry records `enabled`, `start`, `end` and `smooth`. Bounds are native source frames with an exclusive end.
+An enabled region must fit the decoded file. Removing the binding drops its settings. Undo restores them.
+An Audio Player can store `audioWarps` independently, also keyed by loaded recording ID. Omission keeps playback at its original speed.
+Entries contain `enabled`, `sourceBpm` and `firstBeat`, a native frame index. Removing the binding drops both its Loop and Warp settings.
+`offsetNanos` measures elapsed source time from the [effective source origin](audio-warp.md#timing), including complete turns after a left trim.
 
 An `audioPlayer` node owns its list of loaded recording IDs. Its single row uses the optional top-level `audioPlacements` array.
 An empty array is omitted. Existing MIDI `placements` keep their original representation.
@@ -220,12 +320,13 @@ See [recording gestures](workspace.md#place-a-recording) and [round-trip checks]
 #### Reversible left trims
 
 Playback and export read only `offsetNanos`. The editor uses `trimDelta` to preserve the exact musical displacement across saves, moves, copies and repeats.
-A right trim leaves both values intact. A new manual offset, tempo or meter clears the displacement and keeps the selected source time in nanoseconds.
+A right trim leaves both values intact. A new manual offset or meter clears the displacement and preserves the selected source time.
+Changing the song tempo also clears the displacement for unwarped placements. A Warp edit clears it when the effective source seconds per bar change.
 A placement saved with only `offsetNanos` starts with that value as its base.
 A trim of 1.25 bars uses `"trimDelta": {"num": 5, "den": 4}`. Both components are signed 64-bit integers. The denominator must be positive.
 
 ```text
-nanos(bars)     = round(bars × secondsPerBar × 1,000,000,000)
+nanos(bars)     = round(bars × sourceSecondsPerBar × 1,000,000,000)
 baseNanos       = offsetNanos − nanos(trimDelta)
 nextDelta       = trimDelta + (newStart − start)
 nextOffsetNanos = baseNanos + nanos(nextDelta)
@@ -268,7 +369,7 @@ Use the [same renderer](audio-engine.md#one-block-of-audio) as playback in an is
 | Range | Full song, loop bounds even when disabled, selection span including gaps, or custom start and exclusive end. Selection sets time only. All audible rows participate. |
 | Defaults | Prefer selection, then enabled loop, otherwise full song. Use 48 kHz, 24-bit PCM, no normalization and zero tail. |
 | Rate and format | 44.1 or 48 kHz. Interleaved stereo RIFF/WAVE, little-endian 16/24-bit PCM or 32-bit float. |
-| Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render once regardless of loop state. |
+| Start | Start from reset processors. Evaluate controls at the boundary. Include MIDI onsets at start. Omit earlier onsets and preroll. Read active recordings from the matching source frame. Render the export range once regardless of transport loop state. Honor enabled source loops. |
 | End | Exclude onsets at end. Release held notes and stop reading recordings there. With zero tail, stop exactly there. Otherwise render releases and effects for 0–30 additional seconds, holding final controls. |
 | Peak | Optional normalization uses the maximum absolute sample over both channels to reach −1 dBFS. Leave silence unchanged. This sets no true-peak ceiling. |
 | WAV measurement | Show the Master peak before normalization and PCM saturation. Report gated integrated LUFS, maximum true peak in dBTP and maximum sample peak in dBFS for the encoded output, including any tail. |

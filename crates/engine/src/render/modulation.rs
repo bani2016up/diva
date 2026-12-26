@@ -3,7 +3,7 @@
 mod lfo;
 
 use super::{Fault, Frame, Observer, Parameters, Processing, Stage, Window, score::Route};
-use crate::{BLOCK, EngineError, clock::Clock, dsp::DelayLine};
+use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, ModulationRange, Node, Param, Project, Target};
 use std::collections::BTreeMap;
 
@@ -169,6 +169,7 @@ impl Destination {
         for (target, paths) in groups {
             let slot = match target {
                 Target::Node(..) => Slot::Node,
+                Target::Layer(..) => unreachable!("Sampler layers are sampled when a note starts"),
                 Target::Band(_, band, _) => Slot::Band(
                     node.bands
                         .iter()
@@ -223,16 +224,16 @@ impl Destination {
             .saturating_sub(self.stage_delay(latency))
     }
 
-    pub fn delays<'a>(
+    pub fn delay_lengths<'a>(
         &'a self,
         states: &'a [Processing],
         input: usize,
         latency: usize,
-    ) -> impl Iterator<Item = DelayLine<Sample>> + 'a {
+    ) -> impl Iterator<Item = usize> + 'a {
         let timestamp = input + self.stage_delay(latency);
         self.paths
             .iter()
-            .map(move |path| DelayLine::new(timestamp - states[path.source].latency))
+            .map(move |path| timestamp - states[path.source].latency)
     }
 }
 
@@ -248,7 +249,14 @@ impl Processing {
         let mut delays = self.control_delays.iter_mut();
         let stage = self.stage.latency();
         for destination in &mut op.modulation {
-            let window = window.delayed(self.latency - stage + destination.stage_delay(stage));
+            let origin = match destination.slot {
+                Slot::Send(index) => op.incoming[index].origin,
+                _ => op.origin,
+            };
+            let window = window.delayed(
+                self.latency - stage + destination.stage_delay(stage),
+                origin,
+            );
             let params = destination.parameters(&mut op.controls, &mut op.incoming);
             let key = destination.key;
             let block = params.modulation_block(key, len);

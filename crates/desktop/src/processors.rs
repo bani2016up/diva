@@ -5,11 +5,15 @@ mod effects;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
+mod midi_split;
+mod sampler;
+pub(crate) use midi_split::group_notes;
 mod sounds;
 mod split;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
+pub(crate) use sampler::SamplerEditor;
 pub use split::{Comparisons, direct_splitter};
 
 pub(super) fn small(value: impl Into<String>) -> El {
@@ -38,6 +42,7 @@ impl Workspace {
                     self.compact_range(Target::Node(id, Param::FixtureLevel), w - 16.)
                         .absolute(8., 52.),
                 ),
+            NodeKind::Instrument if node.sampler.is_some() => self.sampler_view(body, node, w),
             NodeKind::Instrument => match &node.vst_instrument {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, id, incoming.len()),
@@ -75,7 +80,10 @@ impl Workspace {
             NodeKind::MidiCombiner | NodeKind::Arpeggiator => {
                 self.midi_editor(body, node, incoming)
             }
-            NodeKind::Splitter => self.split_editor(body, id),
+            NodeKind::Splitter if node.midi_split.enabled => self.midi_split_editor(body, node, w),
+            NodeKind::Splitter => self
+                .split_editor(body, id)
+                .child(self.split_mode_button(id, false).absolute(w - 114., 3.)),
             NodeKind::Blender => self.blend_editor(body, id, w, h, incoming),
         };
         if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {
