@@ -34,7 +34,7 @@ impl Edit {
     ) -> Self {
         if before != after
             || old.assets != new.assets
-            || old.requirements != new.requirements
+            || !diva_vst3::same_processing_state(&old.requirements, &new.requirements)
             || !Topology::same(old, new, rate)
             || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
                 a.patch != b.patch
@@ -42,6 +42,7 @@ impl Edit {
                     || a.recordings != b.recordings
                     || a.disabled != b.disabled
                     || a.vst_instrument != b.vst_instrument
+                    || a.vst_effect != b.vst_effect
                     || !a.same_sampler_mapping(b)
             })
         {
@@ -86,6 +87,7 @@ impl Edit {
             // Output identity and pitch membership matter, row order and labels do not.
             let (left, right) = (&a.midi_split, &b.midi_split);
             if a.sync != b.sync
+                || a.vst_parameters != b.vst_parameters
                 || left.enabled != right.enabled
                 || (left.enabled
                     && left != right

@@ -102,6 +102,21 @@ impl Project {
         add(self.id)?;
         for node in &self.nodes {
             add(node.id)?;
+            require(
+                node.vst_parameters.is_empty() || node.is_vst_hosted(),
+                "VST3 bindings require a hosted node",
+            )?;
+            require(
+                node.vst_parameters.len() <= 4096
+                    && node.vst_parameters.values().all(|p| {
+                        (0. ..=1.).contains(&p.value)
+                            && (0. ..=1.).contains(&p.default)
+                            && p.name.len() <= 512
+                            && p.units.len() <= 512
+                            && p.steps <= i32::MAX as u32
+                    }),
+                "Invalid VST3 parameter binding",
+            )?;
             for layer in node.layers() {
                 add(layer.id)?;
             }
@@ -194,7 +209,7 @@ impl Project {
                 "Only Instruments can load patches",
             )?;
             require(
-                !node.disabled || node.vst_instrument.is_some(),
+                !node.disabled || node.is_vst_hosted(),
                 "Only hosted nodes can be disabled",
             )?;
             if let Some(instrument) = &node.vst_instrument {
@@ -213,6 +228,18 @@ impl Project {
                         }),
                     "Invalid VST3 output indices or channel layout",
                 )?;
+            }
+            require(
+                (node.kind == NodeKind::VstEffect) == node.vst_effect.is_some(),
+                "A VST3 Effect needs a dedicated main input and output",
+            )?;
+            if let Some(effect) = &node.vst_effect {
+                require(
+                    effect.input.valid() && effect.output.valid(),
+                    "Invalid VST3 Effect main bus layout",
+                )?;
+            }
+            if node.is_vst_hosted() {
                 let mut requirements = self
                     .requirements
                     .iter()
@@ -220,7 +247,7 @@ impl Project {
                 require(
                     requirements.next().is_some_and(|r| r.nodes == [node.id])
                         && requirements.next().is_none(),
-                    "A VST3 Instrument needs one instance requirement",
+                    "A hosted VST3 needs one instance requirement",
                 )?;
             }
             for (&take, region) in &node.audio_loops {
@@ -414,6 +441,12 @@ impl Project {
                 self.base(curve.target) == Some(curve.base)
                     && curve.synced == self.base_division(curve.target).is_some(),
                 "The parameter binding or curve base is invalid",
+            )?;
+            require(
+                curve.vst_steps == 0
+                    || (matches!(curve.target, crate::Target::Vst3(..))
+                        && curve.vst_steps <= i32::MAX as u32),
+                "Invalid VST3 automation step count",
             )?;
             let key = curve.target.param();
             let accepts = |value, synced| {
