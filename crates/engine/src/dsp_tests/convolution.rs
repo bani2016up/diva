@@ -502,6 +502,7 @@ fn convolution_live_song_end_keeps_the_captured_tail_and_final_predelay() {
     capture[45_000] = [4096; 2];
     let (mut p, paths) = fixture(dir.path(), RATE, true, &capture);
     p.length = Time::ONE;
+    p.loop_range.end = Time::ONE;
     for clip in &mut p.audio_placements {
         clip.start = Time::new(1, 2);
     }
