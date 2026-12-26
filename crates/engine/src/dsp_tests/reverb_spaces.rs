@@ -81,17 +81,16 @@ fn reverb_spaces_have_distinct_early_and_late_behavior() {
 #[test]
 fn reverb_spaces_move_only_the_wet_path_and_clear_its_history() {
     for fx in SPACES.map(effect) {
-        let common = &[("Mix", 100.), ("Modulation", 0.)];
-        let now = render(fx, &[&common[..], &[("Pre-delay", 0.)]].concat(), 5000);
-        let mut settings = [&common[..], &[("Pre-delay", 24.)]].concat();
-        let later = render(fx, &settings, 5000);
+        let wet_at = |pre_delay| [("Mix", 100.), ("Modulation", 0.), ("Pre-delay", pre_delay)];
+        let now = render(fx, &wet_at(0.), 5000);
+        let later = render(fx, &wet_at(24.), 5000);
         let offset = 1152;
         assert_eq!(first(&later), first(&now) + offset, "{fx:?}");
         assert_eq!(later[offset..], now[..5000 - offset], "{fx:?}");
 
         let mut unit = EffectUnit::new(fx, RATE, 0);
         assert_eq!(unit.latency(), 0, "{fx:?}");
-        let mut values = controls(fx, &settings);
+        let mut values = controls(fx, &wet_at(24.));
         unit.process(impulse(0), &values, false);
         assert_eq!(unit.process(impulse(0), &values, true), impulse(0));
         for _ in 0..5000 {
@@ -103,8 +102,7 @@ fn reverb_spaces_move_only_the_wet_path_and_clear_its_history() {
             assert_eq!(unit.process([0.; 2], &values, false), [0.; 2]);
         }
 
-        settings.extend([("Mix", 0.)]);
-        values = controls(fx, &settings);
+        values.insert(key(fx, "Mix"), 0.);
         assert_eq!(unit.process(impulse(0), &values, false), impulse(0));
 
         let mono = render(fx, &[("Mix", 100.), ("Width", 0.)], 10_000);
@@ -211,17 +209,18 @@ fn reverb_spaces_shared_returns_sum_and_stop_clears_the_tank() {
     let mut single = project.clone();
     single.connections.retain(|c| c.id != second_send_id);
 
-    let play = |project| {
+    let play = |project, block| {
         let mut player = Player::new(plan(project));
         player.play();
         let mut capture = vec![[0.; 2]; 42_000];
-        for chunk in capture.chunks_mut(271) {
+        for chunk in capture.chunks_mut(block) {
             player.render(chunk, &mut ()).unwrap();
         }
         (player, capture)
     };
-    let (mut player, shared) = play(&project);
-    let (_, one) = play(&single);
+    let (mut player, shared) = play(&project, 271);
+    assert_eq!(shared, play(&project, 1024).1);
+    let (_, one) = play(&single, 271);
     assert_eq!(shared[0], [0.; 2]);
     assert!(energy(&shared[24_000..28_000]) > 1e-4);
     assert!(energy(&shared[37_000..]) < energy(&shared[24_000..28_000]) / 20.);
@@ -239,6 +238,27 @@ fn reverb_spaces_shared_returns_sum_and_stop_clears_the_tank() {
     player.play();
     player.render(&mut after_stop, &mut ()).unwrap();
     assert_eq!(after_stop, [[0.; 2]; 2000]);
+}
+
+#[test]
+fn reverb_spaces_splitter_preview_covers_long_pre_delay_without_moving_dry() {
+    let kind = effect("reverb-plate");
+    let keys = kind.reverb_keys().unwrap();
+    let mut node = Node::new(NodeKind::Splitter, "Predelayed plate", 0., 0.);
+    node.controls
+        .insert(Param::Effect, kind.selector().unwrap() as f64);
+    node.sync.remove(&keys.pre_delay);
+    node.controls.insert(keys.pre_delay, 6000.);
+    node.controls.insert(keys.mix, 100.);
+    let id = node.id;
+    let mut project = Project::new("Long pre-delay");
+    project.nodes.push(node);
+    let preview = splitter_preview(&project, id, None, Time::ZERO).unwrap();
+    assert_eq!(preview.input.len(), 52_000);
+    assert!(preview.a[..48_000].iter().all(|sample| *sample == 0.));
+    assert!(preview.a[48_000..].iter().any(|sample| sample.abs() > 0.01));
+    assert_eq!(preview.b[..48_000], preview.input[..48_000]);
+    assert!(preview.matches_input);
 }
 
 #[test]
