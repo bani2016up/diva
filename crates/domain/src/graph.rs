@@ -187,6 +187,12 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
             .entry(Param::ShelfFrequency)
             .or_insert(Param::ShelfFrequency.spec().default);
     }
+    if controls.contains_key(&Param::Time) && controls.contains_key(&Param::Feedback) {
+        // The original keys identify Delay controls even in a legacy Splitter.
+        for &key in &Effect::Delay.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
+    }
     if controls.contains_key(&Param::Effect) {
         // Original schema-1 keys remain required. Add only settings belonging
         // to choices introduced after the original five shipped.

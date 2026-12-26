@@ -1,4 +1,4 @@
-use diva_domain::{Effect, Node, NodeKind, Param, Project, Session};
+use diva_domain::{Division, Effect, Node, NodeKind, Param, Project, Session};
 
 #[test]
 fn old_delay_and_splitter_get_wet_only_jump_defaults() {
@@ -43,7 +43,17 @@ fn new_delay_algorithms_have_distinct_saved_choices_and_sync_by_default() {
         let node = Node::new(NodeKind::Effect(kind), name, 0., 0.);
         assert_eq!(node.sync.len(), 3);
         for (&key, &division) in &node.sync {
-            assert_eq!(key.timing().unwrap().default, division);
+            let timing = key.timing().unwrap();
+            assert_eq!(timing.default, division);
+            for &division in Division::ALL {
+                for bpm in [40., 240.] {
+                    let free = timing.unit.resolve(Some(division), 0., bpm);
+                    assert!(
+                        key.spec().accepts(free),
+                        "{key:?} {division:?} {bpm} → {free}"
+                    );
+                }
+            }
         }
         let mut project = Project::new(name);
         project.nodes.push(node);

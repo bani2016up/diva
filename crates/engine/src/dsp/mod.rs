@@ -1,4 +1,5 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
+mod delay;
 mod eq;
 mod preview;
 mod splitter;
@@ -89,12 +90,13 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            Delay(Box<delay::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
             match effect {
-                Effect::Eq => 0,
+                Effect::Eq | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => 0,
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -103,6 +105,7 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -110,6 +113,7 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::Delay(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -117,6 +121,7 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::Delay(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -126,7 +131,6 @@ macro_rules! processors {
 
 diva_domain::effect_catalog! {
     processors {
-        Delay => delay,
         Reverb => reverb,
         Compressor => compressor,
         Saturator => saturator,

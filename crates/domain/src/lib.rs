@@ -2,6 +2,7 @@
 
 mod arrangement;
 mod command;
+mod delay;
 mod effects;
 mod graph;
 mod history;
@@ -15,6 +16,7 @@ mod validation;
 
 pub use arrangement::*;
 pub use command::{Command, Passage};
+pub use delay::{DelayParameters, DelayStereo, DelayTransition, delay_pattern};
 pub use effects::*;
 pub use graph::*;
 pub use history::{Prepared, Session};
