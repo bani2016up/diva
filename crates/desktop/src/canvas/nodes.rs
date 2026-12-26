@@ -147,7 +147,7 @@ impl Workspace {
             self.project()
                 .connections
                 .iter()
-                .filter(|c| c.to == id)
+                .filter(|c| c.to == id && c.target.is_none())
                 .count(),
         );
         let camera = self.canvas.camera();

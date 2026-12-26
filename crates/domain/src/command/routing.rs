@@ -43,10 +43,22 @@ impl Project {
         Ok(())
     }
 
+    /// Remove parameter cables with their destinations, including any depth
+    /// curves. A parameter on a surviving node keeps its independent curve.
+    pub(super) fn remove_routes(&mut self, mut removed: HashSet<Id>) {
+        self.connections.retain(|c| {
+            if c.target.is_some_and(|t| removed.contains(&t.owner())) {
+                removed.insert(c.id);
+            }
+            !removed.contains(&c.id)
+        });
+        self.curves
+            .retain(|curve| !removed.contains(&curve.target.owner()));
+    }
+
     pub(super) fn disconnect(&mut self, id: Id) -> Result<(), Error> {
         self.connection_mut(id)?;
-        self.connections.retain(|c| c.id != id);
-        self.curves.retain(|curve| curve.target.owner() != id);
+        self.remove_routes(HashSet::from([id]));
         Ok(())
     }
 
@@ -56,15 +68,13 @@ impl Project {
         }
         self.nodes.retain(|node| node.id != id);
         let mut removed = HashSet::from([id]);
-        self.connections.retain(|c| {
-            if c.from == id || c.to == id {
-                removed.insert(c.id);
-                return false;
-            }
-            true
-        });
-        self.curves
-            .retain(|curve| !removed.contains(&curve.target.owner()));
+        removed.extend(
+            self.connections
+                .iter()
+                .filter(|c| c.from == id || c.to == id)
+                .map(|c| c.id),
+        );
+        self.remove_routes(removed);
         self.placements.retain(|slice| slice.oscillator != id);
         self.audio_placements.retain(|slice| slice.player != id);
         self.groups.retain_mut(|group| {

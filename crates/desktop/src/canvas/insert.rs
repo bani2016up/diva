@@ -49,7 +49,7 @@ impl Workspace {
             .values()
             .chain(geometry.groups.values())
             .any(|r| x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
-            && !Routes::new(self.project(), &geometry, camera).contains(point, camera)
+            && !Routes::new(self.project(), &geometry, camera, None).contains(point, camera)
     }
 
     pub fn add_node_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {

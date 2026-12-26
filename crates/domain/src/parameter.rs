@@ -15,6 +15,9 @@ pub enum Param {
     Attack,
     Release,
     Send,
+    Depth,
+    #[cfg(feature = "registry-fixtures")]
+    FixtureLevel,
     Tap,
     LowCut,
     HighShelf,
@@ -69,6 +72,58 @@ pub enum Param {
     AmpDecay,
     Sustain,
     Vst3Normalized,
+    DelayMix,
+    DelayStereo,
+    DelayRightTime,
+    DelayTransition,
+    DelayLowCut,
+    DelayHighCut,
+    DelayModDepth,
+    DelayModRate,
+    TapeDelayTime,
+    TapeDelayFeedback,
+    TapeDelayMix,
+    TapeDelayStereo,
+    TapeDelayRightTime,
+    TapeDelayTransition,
+    TapeDelayLowCut,
+    TapeDelayHighCut,
+    TapeDelayModDepth,
+    TapeDelayModRate,
+    TapeDelayDrive,
+    DiffuseDelayTime,
+    DiffuseDelayFeedback,
+    DiffuseDelayMix,
+    DiffuseDelayStereo,
+    DiffuseDelayRightTime,
+    DiffuseDelayTransition,
+    DiffuseDelayLowCut,
+    DiffuseDelayHighCut,
+    DiffuseDelayModDepth,
+    DiffuseDelayModRate,
+    DiffuseDelayDiffusion,
+    RhythmDelayTime,
+    RhythmDelayFeedback,
+    RhythmDelayMix,
+    RhythmDelayStereo,
+    RhythmDelayRightTime,
+    RhythmDelayTransition,
+    RhythmDelayLowCut,
+    RhythmDelayHighCut,
+    RhythmDelayModDepth,
+    RhythmDelayModRate,
+    RhythmDelayPattern,
+    LofiDelayTime,
+    LofiDelayFeedback,
+    LofiDelayMix,
+    LofiDelayStereo,
+    LofiDelayRightTime,
+    LofiDelayTransition,
+    LofiDelayLowCut,
+    LofiDelayHighCut,
+    LofiDelayModDepth,
+    LofiDelayModRate,
+    LofiDelayWear,
     SynthCutoff,
     SynthMotion,
 }
@@ -111,6 +166,11 @@ impl Spec {
         }
     }
 
+    /// Apply a sum of signed full-span offsets once, in processor units.
+    pub fn modulated(self, base: f64, offset: f64) -> f64 {
+        (base + (self.max - self.min) * offset).clamp(self.min, self.max)
+    }
+
     pub fn accepts(self, value: f64) -> bool {
         (self.min..=self.max).contains(&value) && (self.choices.is_empty() || value.fract() == 0.)
     }
@@ -134,6 +194,9 @@ impl Param {
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
             Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
             Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
+            Self::Depth => Spec::range("Depth", "", -1., 1., 0.25, 3),
+            #[cfg(feature = "registry-fixtures")]
+            Self::FixtureLevel => Spec::range("Level", "", -1., 1., 1., 3),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
@@ -143,8 +206,69 @@ impl Param {
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
-            Self::Time => Spec::range("Time", "ms", 1., 6000., 324., 0),
-            Self::Feedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::Time
+            | Self::TapeDelayTime
+            | Self::DiffuseDelayTime
+            | Self::RhythmDelayTime
+            | Self::LofiDelayTime => Spec::range("Time", "ms", 1., 6000., 324., 0),
+            Self::Feedback
+            | Self::TapeDelayFeedback
+            | Self::DiffuseDelayFeedback
+            | Self::RhythmDelayFeedback
+            | Self::LofiDelayFeedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::DelayMix
+            | Self::TapeDelayMix
+            | Self::DiffuseDelayMix
+            | Self::RhythmDelayMix
+            | Self::LofiDelayMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::DelayStereo
+            | Self::TapeDelayStereo
+            | Self::DiffuseDelayStereo
+            | Self::RhythmDelayStereo
+            | Self::LofiDelayStereo => Spec::discrete("Stereo", crate::DelayStereo::CHOICES),
+            Self::DelayRightTime
+            | Self::TapeDelayRightTime
+            | Self::DiffuseDelayRightTime
+            | Self::RhythmDelayRightTime
+            | Self::LofiDelayRightTime => Spec::range("Right time", "ms", 1., 6000., 324., 0),
+            Self::DelayTransition => Spec {
+                default: 0.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DiffuseDelayTransition
+            | Self::RhythmDelayTransition
+            | Self::LofiDelayTransition => Spec {
+                default: 1.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::TapeDelayTransition => Spec {
+                default: 2.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DelayLowCut
+            | Self::TapeDelayLowCut
+            | Self::DiffuseDelayLowCut
+            | Self::RhythmDelayLowCut
+            | Self::LofiDelayLowCut => Spec::range("Low cut", "Hz", 0., 4000., 0., 0),
+            Self::DelayHighCut
+            | Self::TapeDelayHighCut
+            | Self::DiffuseDelayHighCut
+            | Self::RhythmDelayHighCut
+            | Self::LofiDelayHighCut => Spec::range("High cut", "Hz", 0., 20_000., 0., 0),
+            Self::DelayModDepth
+            | Self::TapeDelayModDepth
+            | Self::DiffuseDelayModDepth
+            | Self::RhythmDelayModDepth
+            | Self::LofiDelayModDepth => Spec::range("Mod depth", "%", 0., 100., 0., 1),
+            Self::DelayModRate
+            | Self::TapeDelayModRate
+            | Self::DiffuseDelayModRate
+            | Self::RhythmDelayModRate
+            | Self::LofiDelayModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.8, 2),
+            Self::TapeDelayDrive => Spec::range("Drive", "dB", 0., 18., 6., 1),
+            Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
+            Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
+            Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),

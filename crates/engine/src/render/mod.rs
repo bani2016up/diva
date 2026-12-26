@@ -11,6 +11,8 @@ mod listen;
 pub use listen::EffectListen;
 use listen::Monitor;
 mod metronome;
+mod modulation;
+pub use modulation::ModulationReading;
 mod multisample;
 mod offline;
 mod parameters;
@@ -61,6 +63,7 @@ pub enum Fault {
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
@@ -163,6 +166,7 @@ enum Stage {
     Transfer(Slot),
     Instrument(Option<Voice>),
     AudioPlayer,
+    Modulator(Box<modulation::Generator>),
     Effect(EffectUnit),
     VstEffect(Box<hosted_effect::Effect>),
     Silent,
@@ -203,6 +207,7 @@ impl Stage {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
             Self::Effect(fx) => fx.reset(),
+            Self::Modulator(source) => source.reset(),
             Self::VstEffect(fx) => fx.reset(),
             Self::Splitter(s) => s.reset(),
             _ => (),
@@ -215,6 +220,9 @@ struct Processing {
     latency: usize,
     tail: usize,
     delays: Vec<DelayLine<Frame>>,
+    control_delays: Vec<DelayLine<modulation::Sample>>,
+    // A delayed detector may arrive after an audio source's native output.
+    source_delays: Vec<DelayLine<Frame>>,
     main: [Frame; BLOCK],
     // Pre-Volume at Instruments, the signed remainder at Splitters.
     other: [Frame; BLOCK],
@@ -390,6 +398,9 @@ impl Plan {
                 match node.kind {
                     NodeKind::Instrument | NodeKind::VstEffect => factory(node)?,
                     NodeKind::AudioPlayer => Stage::AudioPlayer,
+                    kind if kind.output(Port::Out) == Some(diva_domain::Signal::Modulation) => {
+                        Stage::Modulator(modulation::Generator::new(node, rate)?)
+                    }
                     NodeKind::Effect(kind) => {
                         Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
                     }
@@ -401,7 +412,7 @@ impl Plan {
                     _ => unreachable!("MIDI nodes compile into Instrument schedules"),
                 }
             };
-            let paths: Vec<_> = op
+            let mut paths: Vec<_> = op
                 .incoming
                 .iter()
                 .map(|feed| {
@@ -412,7 +423,14 @@ impl Plan {
                     }
                 })
                 .collect();
+            let native = stage.latency();
+            paths.extend(
+                op.modulation
+                    .iter()
+                    .map(|m| m.incoming_latency(&states, native)),
+            );
             let (latency, mut delays) = alignment(&paths);
+            delays.truncate(op.incoming.len());
             for (route, frames) in op.incoming.iter().zip(&mut delays) {
                 // A disabled bus keeps its connection and silent meter.
                 if route.disabled {
@@ -420,8 +438,22 @@ impl Plan {
                 }
                 reserve(*frames * size_of::<Frame>())?;
             }
+            let control_delays: Vec<_> = op
+                .modulation
+                .iter()
+                .flat_map(|destination| destination.delay_lengths(&states, latency, native))
+                .collect();
+            for frames in &control_delays {
+                reserve(*frames * size_of::<modulation::Sample>())?;
+            }
+            let buses = if !node.disabled && node.kind.is_audio_source() && latency != 0 {
+                node.vst_instrument.as_ref().map_or(1, |v| v.outputs.len())
+            } else {
+                0
+            };
+            reserve(latency * buses * size_of::<Frame>())?;
             if node.kind == NodeKind::VstEffect {
-                reserve(stage.latency() * size_of::<Frame>())?;
+                reserve(native * size_of::<Frame>())?;
             }
             let tail = op
                 .incoming
@@ -432,16 +464,14 @@ impl Plan {
                 .unwrap_or(0)
                 .saturating_add(stage.tail())
                 .min(rate as usize * 30);
-            layouts.push(delays);
+            layouts.push((delays, control_delays, vec![latency; buses]));
             states.push(Processing {
-                latency: if node.disabled {
-                    0
-                } else {
-                    latency + stage.latency()
-                },
+                latency: if node.disabled { 0 } else { latency + native },
                 tail: if node.disabled { 0 } else { tail },
                 stage,
                 delays: Vec::new(),
+                control_delays: Vec::new(),
+                source_delays: Vec::new(),
                 main: [[0.; 2]; BLOCK],
                 other: [[0.; 2]; BLOCK],
             });
@@ -452,6 +482,15 @@ impl Plan {
             if let Some(origin) = op.origin {
                 origins[origin].1 = origins[origin].1.max(state.latency);
             }
+            for route in &op.incoming {
+                if let Some(origin) = route.origin
+                    && route.parameters.modulated(Param::Send)
+                {
+                    // A modulated Send reads after its alignment delay.
+                    let input_latency = state.latency - state.stage.latency();
+                    origins[origin].1 = origins[origin].1.max(input_latency);
+                }
+            }
         }
         for &(_, len) in &origins {
             reserve(len * size_of::<Time>())?;
@@ -460,8 +499,10 @@ impl Plan {
         if needs_monitor {
             reserve(size_of::<Monitor>() + latency * size_of::<Option<Frame>>())?;
         }
-        for (state, delays) in states.iter_mut().zip(layouts) {
-            state.delays = delays.into_iter().map(DelayLine::new).collect();
+        for (state, (audio, control, source)) in states.iter_mut().zip(layouts) {
+            state.delays = audio.into_iter().map(DelayLine::new).collect();
+            state.control_delays = control.into_iter().map(DelayLine::new).collect();
+            state.source_delays = source.into_iter().map(DelayLine::new).collect();
             if let Stage::VstEffect(fx) = &mut state.stage {
                 fx.allocate_dry_delay();
             }
@@ -514,7 +555,10 @@ impl Plan {
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             state.stage.reset();
-            for delay in &mut state.delays {
+            for delay in &mut state.control_delays {
+                delay.reset();
+            }
+            for delay in state.delays.iter_mut().chain(&mut state.source_delays) {
                 delay.reset()
             }
             if let Some(part) = &mut op.part {
@@ -556,7 +600,14 @@ impl Plan {
                 .resume_gains(window.delayed(state.latency, op.origin), self.score.rate);
             for route in &mut op.incoming {
                 route.parameters.resume_gains(
-                    window.delayed(self.states[route.source].latency, route.origin),
+                    window.delayed(
+                        if route.parameters.modulated(Param::Send) {
+                            state.latency - state.stage.latency()
+                        } else {
+                            self.states[route.source].latency
+                        },
+                        route.origin,
+                    ),
                     self.score.rate,
                 );
             }
@@ -628,7 +679,11 @@ impl Plan {
                 if a.disabled {
                     continue;
                 }
-                let source = input_latency - delay.len();
+                let source = if a.parameters.modulated(Param::Send) {
+                    input_latency
+                } else {
+                    input_latency - delay.len()
+                };
                 a.parameters.transition(
                     &b.parameters,
                     previous.delayed(source, b.origin).at(0),
@@ -703,11 +758,15 @@ fn mix_source(
     window: Window,
     frames: &mut [Frame],
     other: &mut [Frame],
+    mut delay: Option<&mut DelayLine<Frame>>,
 ) {
     for (i, post) in frames.iter_mut().enumerate() {
         let at = window.at(i);
+        if let Some(line) = &mut delay {
+            *post = line.delay(*post, line.len());
+        }
         let pre = if op.audible(at) {
-            balance(*post, layout, op.controls.at(Param::Pan, at))
+            balance(*post, layout, op.controls.sample(Param::Pan, window, i))
         } else {
             [0.; 2]
         };
@@ -728,6 +787,9 @@ impl Processing {
         tap: Option<listen::Tap<'_>>,
     ) -> Result<(), Fault> {
         self.main[..len].fill([0.; 2]);
+        if !op.modulation.is_empty() && len != 0 {
+            self.modulate(op, sources, window, len, observer)?;
+        }
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
             let source = &sources[route.source];
             if route.disabled {
@@ -742,6 +804,11 @@ impl Processing {
                 (Some(_), _) => return Err(Fault::Topology),
                 (None, _) => (&source.main, &source.other),
             };
+            let modulated = route.parameters.modulated(Param::Send);
+            let gain_time = window.delayed(
+                source.latency + if modulated { delay.len() } else { 0 },
+                route.origin,
+            );
             let window = window.delayed(source.latency, route.origin);
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
@@ -749,9 +816,20 @@ impl Processing {
                 let secondary = route.port == Port::B
                     || (route.tap && route.parameters.at(Param::Tap, at) == 1.);
                 let input = if secondary { other[i] } else { main[i] };
-                let gain = route.parameters.gain(Param::Send, window, i);
+                let gain = route.parameters.gain(Param::Send, gain_time, i);
+                // A modulated Send needs its aligned detector sample. Keep the
+                // original pre-delay gain and meter timing for all other sends.
+                let input = if modulated {
+                    delay.delay(input, delay.len())
+                } else {
+                    input
+                };
                 *frame = input.map(|v| v * gain);
-                let aligned = delay.delay(*frame, delay.len());
+                let aligned = if modulated {
+                    *frame
+                } else {
+                    delay.delay(*frame, delay.len())
+                };
                 self.main[i][0] += aligned[0];
                 self.main[i][1] += aligned[1];
             }
@@ -769,28 +847,55 @@ impl Processing {
                     .render(synth, controls, window, frames)?;
                 match synth {
                     Voice::Sampler(sampler) => {
-                        mix_source(op, sampler.layout(), window, frames, &mut self.other);
+                        mix_source(
+                            op,
+                            sampler.layout(),
+                            output_time,
+                            frames,
+                            &mut self.other,
+                            self.source_delays.first_mut(),
+                        );
                         observer.voices(op.id, sampler.active_voices());
                         if let Some((mask, starts)) = sampler.take_layer_activity() {
                             observer.layers(op.id, mask, starts);
                         }
                     }
                     Voice::Synth(synth) => {
-                        mix_source(op, synth.layout(), window, frames, &mut self.other);
+                        mix_source(
+                            op,
+                            synth.layout(),
+                            output_time,
+                            frames,
+                            &mut self.other,
+                            self.source_delays.first_mut(),
+                        );
                         observer.voices(op.id, synth.active_voices());
                     }
-                    Voice::Vst(plugin) => {
-                        plugin.process(op, window, output_time, len, transport)?
-                    }
+                    Voice::Vst(plugin) => plugin.process(
+                        op,
+                        window,
+                        output_time,
+                        len,
+                        transport,
+                        &mut self.source_delays,
+                    )?,
                 }
             }
+            Stage::Modulator(source) => source.render(controls, output_time, frames)?,
             Stage::VstEffect(fx) => {
                 let input_time = window.delayed(self.latency - fx.latency(), op.origin);
                 fx.process(frames, controls, input_time, output_time, transport)?;
             }
             Stage::AudioPlayer => {
                 recordings::render(&op.regions, window, frames);
-                mix_source(op, crate::Layout::Stereo, window, frames, &mut self.other);
+                mix_source(
+                    op,
+                    crate::Layout::Stereo,
+                    output_time,
+                    frames,
+                    &mut self.other,
+                    self.source_delays.first_mut(),
+                );
             }
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {

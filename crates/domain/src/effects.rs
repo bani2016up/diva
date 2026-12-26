@@ -1,6 +1,9 @@
 //! Stable project identities and control ownership. Library order can change
 //! independently of the append-only Splitter selector stored in automation.
-use crate::{EqBand, Param, Target};
+use crate::{
+    EqBand, Param, Target,
+    delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy)]
@@ -24,10 +27,15 @@ pub struct EffectInfo {
     pub warm: bool,
 }
 
+macro_rules! effect_parameters {
+    ([$($param:ident),+ $(,)?]) => { &[$(Param::$param),+] };
+    ($params:ident) => { $params };
+}
+
 macro_rules! catalog {
     ($($(#[$attr:meta])* $kind:ident, $id:literal, $name:literal, $category:literal,
         $aliases:literal, $description:literal, $slot:expr, $warm:literal,
-        [$($param:ident),+ $(,)?];)*) => {
+        $params:tt;)*) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
         pub enum Effect {
             $($(#[$attr])* #[serde(rename=$id)] $kind,)*
@@ -40,7 +48,7 @@ macro_rules! catalog {
                     $($(#[$attr])* Self::$kind => &EffectInfo{
                         id:$id, name:$name, category:$category, aliases:$aliases,
                         description:$description, selector:$slot, warm:$warm,
-                        params:&[$(Param::$param),+],
+                        params:effect_parameters!($params),
                     },)*
                 }
             }
@@ -62,7 +70,15 @@ catalog! {
         [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
             CrusherDrive, CrusherTrim, CrusherJitter];
     Delay, "delay", "Delay", "Time & Space", "echo",
-        "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
+        "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, DELAY;
+    TapeDelay, "tape-delay", "Tape Delay", "Time & Space", "tape echo drive flutter",
+        "Rounds and darkens each repeat with a driven feedback loop.", Some(Slot::Saved(7)), false, TAPE_DELAY;
+    DiffuseDelay, "diffuse-delay", "Diffuse Delay", "Time & Space", "diffuse delay smeared ambient echo",
+        "Spreads each repeat into a stereo cloud of reflections.", Some(Slot::Saved(8)), false, DIFFUSE_DELAY;
+    RhythmDelay, "rhythm-delay", "Rhythm Delay", "Time & Space", "rhythm multi tap swing echo",
+        "Adds weighted taps to each echo cycle.", Some(Slot::Saved(9)), false, RHYTHM_DELAY;
+    LofiDelay, "lofi-delay", "Lo-Fi Delay", "Time & Space", "lo-fi lofi digital degraded echo",
+        "Degrades each repeat with a lower clock rate and reduced resolution.", Some(Slot::Saved(10)), false, LOFI_DELAY;
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
     Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
