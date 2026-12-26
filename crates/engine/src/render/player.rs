@@ -134,11 +134,13 @@ impl Player {
             self.programme_held = false;
             self.cursor = start;
             self.since = start;
-        } else if self.plan.history.latency() != 0 {
-            self.plan.release();
-            self.drain = self.plan.history.latency();
         } else {
-            self.pause();
+            self.drain = self.plan.drain_frames();
+            if self.drain == 0 {
+                self.pause();
+            } else {
+                self.plan.release();
+            }
         }
     }
 
@@ -288,7 +290,7 @@ impl Player {
         if !self.playing {
             // The audible end of the preview can follow release. The song
             // cursor and programme meter stay stopped for this whole pass.
-            self.drain = self.plan.history.latency();
+            self.drain = self.plan.drain_frames();
             if self.drain == 0 {
                 self.plan.reset();
             }

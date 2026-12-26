@@ -10,11 +10,13 @@ mod saturator;
 mod sounds;
 mod split;
 mod utility;
+mod vst;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Effect, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
 pub(crate) use sampler::SamplerEditor;
 pub use split::{Comparisons, direct_splitter};
+pub(crate) use vst::HostedEditor;
 
 pub(super) fn small(value: impl Into<String>) -> El {
     label(value).font(TextStyle::new(10.5, 500.))
@@ -74,6 +76,7 @@ impl Workspace {
                 };
                 body.child(controls.absolute(0., top))
             }
+            NodeKind::VstEffect => self.vst_effect(body, node, w),
             NodeKind::Master => self.master_levels(body, id, w, incoming).child(
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)
                     .absolute(8., 149.),
@@ -87,8 +90,40 @@ impl Workspace {
                 .child(self.split_mode_button(id, false).absolute(w - 114., 3.)),
             NodeKind::Blender => self.blend_editor(body, id, w, h, incoming),
         };
-        if matches!(node.kind, NodeKind::Effect(_) | NodeKind::Arpeggiator) {
+        if matches!(
+            node.kind,
+            NodeKind::Effect(_) | NodeKind::VstEffect | NodeKind::Arpeggiator
+        ) {
             body = body.child(self.bypass(id).absolute(2., 2.));
+        }
+        body
+    }
+
+    fn vst_effect(&self, mut body: El, node: &Node, w: f32) -> El {
+        let product = self
+            .project()
+            .vst_requirement(node.id)
+            .expect("validated effect");
+        let layout = node.vst_effect.as_ref().expect("validated effect buses");
+        let identity = format!("VST3 · {} · {}", product.vendor, product.version);
+        let channel_label = |channels| if channels == 1 { "Mono" } else { "Stereo" };
+        let layout = format!(
+            "{} → {}",
+            channel_label(layout.input.channels),
+            channel_label(layout.output.channels)
+        );
+        body = body
+            .child(label(&identity).help(identity).w(w - 16.).absolute(8., 37.))
+            .child(small(layout).color(rgb(MUTED)).absolute(8., 61.))
+            .child(self.vst_editor_buttons(node.id, 100., w - 16.));
+        if node.disabled {
+            body = body.child(
+                small("Disabled")
+                    .color(rgb(MUTED))
+                    .help("This Effect outputs silence while disabled")
+                    .key(format!("vst-disabled-{}", node.id))
+                    .absolute(8., 81.),
+            );
         }
         body
     }
@@ -141,6 +176,7 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::Volume), 126.)
                     .absolute(132., 61.),
             );
+        body = body.child(self.vst_editor_buttons(id, 93., 240.));
         if node.disabled {
             body = body.child(
                 el().key(format!("vst-disabled-{id}"))
