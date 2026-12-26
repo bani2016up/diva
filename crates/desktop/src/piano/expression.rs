@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{Workspace, menu::Menu, ui::*};
 use diva_domain::{Command, ExpressionLane as Lane, ExpressionPoint, Id, Pattern, Time};
-use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Shape, Tx, canvas, el};
+use rune::{Cursor, El, Key, KeyEvent, Phase, Shape, Tx, canvas, el};
 
 const H: f32 = 54.;
 const TOP: f32 = 5.;
