@@ -1,4 +1,5 @@
 mod bitcrusher;
+mod guitar;
 
 use crate::{
     Layout,
