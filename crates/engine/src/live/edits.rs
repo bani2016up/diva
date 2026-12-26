@@ -38,6 +38,7 @@ impl Edit {
             || !Topology::same(old, new, rate)
             || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
                 a.patch != b.patch
+                    || a.synth != b.synth
                     || a.recordings != b.recordings
                     || a.disabled != b.disabled
                     || a.vst_instrument != b.vst_instrument

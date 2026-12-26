@@ -96,7 +96,7 @@ impl Api {
     }
 }
 
-pub(super) struct Synth {
+pub(crate) struct Synth {
     api: &'static Api,
     handle: NonNull<c_void>,
 }
@@ -172,6 +172,12 @@ impl Synth {
             }
             (self.api.on)(ptr, 0, pitch.into(), velocity.into());
         }
+    }
+
+    pub fn cc(&mut self, offset: usize, cc: u8, value: f32) {
+        debug_assert!(offset < BLOCK);
+        // SAFETY: A normalized value in the next sub-block and exclusive handle ownership.
+        unsafe { (self.api.cc)(self.handle.as_ptr(), offset as c_int, cc.into(), value) }
     }
 
     pub fn note_off(&mut self, pitch: u8) {

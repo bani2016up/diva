@@ -30,6 +30,7 @@ Seeking and wrapping the loop clear sounding notes and apply the controller stat
 | Instrument | Available response |
 | --- | --- |
 | Bundled and imported SFZ | Receives the pedal, bend, CC1 and both kinds of pressure. The default bend range is ±2 semitones. SFZ regions can override it. Modulation and pressure need matching patch definitions. |
+| Factory synths | Circuit Bass, Pulse Lead and Drift Pad respond to sustain and ±2 semitones of bend. Their preset definitions have no destinations for CC1 or pressure. |
 | Sampler | Sustain and ±2 semitones of bend affect sounding layers. The current Sampler has no destinations for CC1 or pressure. |
 | VST3 Instrument | Receives pitch-specific pressure events. Channel controls use the plug-in's MIDI mappings on channel 1 when present. Diva holds key releases for sustain even without a pedal mapping. The plug-in chooses its bend range and pressure response. |
 

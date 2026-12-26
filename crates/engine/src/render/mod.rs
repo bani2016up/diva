@@ -21,6 +21,8 @@ mod recordings;
 pub(crate) use recordings::Recordings;
 mod score;
 mod short_loop;
+mod synth;
+pub use synth::inspect_synth;
 mod voices;
 pub use offline::Offline;
 pub use parameters::control_value_at;
@@ -324,6 +326,9 @@ impl Plan {
                     let plugin = hosted::Hosted::prepare(installed, node, requirement, mode, rate)?;
                     Ok(Stage::Instrument(Some(Voice::Vst(Box::new(plugin)))))
                 }
+            } else if let Some(preset) = node.synth {
+                let synth = synth::PresetSynth::new(preset, rate)?;
+                Ok(Stage::Instrument(Some(Voice::Synth(Box::new(synth)))))
             } else if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
                 Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
@@ -854,6 +859,17 @@ impl Processing {
                         if let Some((mask, starts)) = sampler.take_layer_activity() {
                             observer.layers(op.id, mask, starts);
                         }
+                    }
+                    Voice::Synth(synth) => {
+                        mix_source(
+                            op,
+                            synth.layout(),
+                            output_time,
+                            frames,
+                            &mut self.other,
+                            self.source_delays.first_mut(),
+                        );
+                        observer.voices(op.id, synth.active_voices());
                     }
                     Voice::Vst(plugin) => plugin.process(
                         op,

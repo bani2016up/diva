@@ -125,7 +125,12 @@ impl Sequence {
         switches.sort_unstable();
         switches.dedup();
         for id in project.topological_order()? {
-            let inputs = || project.connections.iter().filter(|c| c.to == id);
+            let inputs = || {
+                project
+                    .connections
+                    .iter()
+                    .filter(|c| c.to == id && c.target.is_none())
+            };
             let node = project.node(id).unwrap();
             let mut notes = match node.kind {
                 NodeKind::Oscillator => {

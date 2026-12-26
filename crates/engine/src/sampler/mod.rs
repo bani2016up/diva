@@ -1,5 +1,5 @@
 //! Local sample preparation and voice ownership. The graph only sees an Instrument.
-mod native;
+pub(crate) mod native;
 use crate::EngineError;
 use diva_sfz::Bank;
 use std::path::Path;
@@ -103,6 +103,18 @@ fn envelope_controls(text: &str) -> Option<[u8; 2]> {
 const ENVELOPE_SECONDS: f32 = 9.6;
 const ENVELOPE_MS: f32 = ENVELOPE_SECONDS * 1000.;
 
+pub(crate) fn envelope_events(
+    [attack, release]: [u8; 2],
+    attack_ms: f32,
+    release_ms: f32,
+) -> [(u8, f32); 2] {
+    [
+        (attack, (attack_ms / ENVELOPE_MS).clamp(0., 1.)),
+        // sfizz treats zero as a 50 ms fade. Use its shortest exponential release.
+        (release, release_ms.clamp(6., ENVELOPE_MS) / ENVELOPE_MS),
+    ]
+}
+
 fn patch_text(text: &str, [attack, release]: [u8; 2]) -> String {
     // Preload sample data off the audio thread. User controls own the two envelope
     // stages at note onset. Preserve velocity layers, looping, mapping and variations.
@@ -171,16 +183,10 @@ impl Instrument for Sampler {
         {
             return;
         }
-        let [a, r] = self.controls;
         self.voices.note_on(
             pitch,
             velocity,
-            [
-                (a, (attack_ms / ENVELOPE_MS).clamp(0., 1.)),
-                // Zero in sfizz 1.2.3 starts a 50 ms linear fade. The shortest
-                // exponential release is 6 ms and leaves other voices untouched.
-                (r, release_ms.clamp(6., ENVELOPE_MS) / ENVELOPE_MS),
-            ],
+            envelope_events(self.controls, attack_ms, release_ms),
         )
     }
     fn note_off(&mut self, pitch: u8) {

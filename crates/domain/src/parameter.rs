@@ -144,6 +144,8 @@ pub enum Param {
     LofiDelayModDepth,
     LofiDelayModRate,
     LofiDelayWear,
+    SynthCutoff,
+    SynthMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,6 +202,8 @@ impl Param {
             Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
             Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
             Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::SynthCutoff => Spec::range("Cutoff", "%", 0., 100., 51., 0),
+            Self::SynthMotion => Spec::range("Motion", "%", 0., 100., 22., 0),
             Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
