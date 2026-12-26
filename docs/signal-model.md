@@ -15,7 +15,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
 | Splitter in audio mode | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
-| Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
+| Master | Any number of audio connections | Device or WAV | Collect the stereo mix, apply Master Volume and optionally limit true peaks |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
 
@@ -80,10 +80,11 @@ flowchart LR
 
 ### Stereo mixing
 
-[Live Master](workspace.md#master-meters) observes the post-gain stereo mix before the metronome.
-Its loudness and true-peak calculations neither limit the output nor change graph latency.
+[Live Master](workspace.md#master-meters) observes the stereo mix after Master Volume and the optional limiter, before the metronome.
+The loudness and true-peak meters are passive.
 
-Sum left and right independently at unity with floating-point headroom. There is no automatic attenuation, crossfeed or limiter. Convert a gain in dB to amplitude with `10^(dB/20)`. Master starts at −3 dB in Night Drive and 0 dB in new native projects.
+Sum left and right independently at unity with floating-point headroom. Convert gain in dB to amplitude with `10^(dB/20)`.
+Master starts at −3 dB in Night Drive and 0 dB in new native projects. The [Master limiter](verification/master-limiter.md) is off by default.
 
 - Instrument and Audio Player pan precede Volume. Audio Player duplicates a mono recording into stereo before applying balance. For mono, use equal-power coefficients `cos(θ), sin(θ)` with `θ = (pan + 100) × π / 400`. For stereo balance, leave the favored side unchanged. Multiply the other side by `cos(|pan| × π / 200)`.
 - Every audio connection has one send gain, initially 0 dB. Instrument and Audio Player connections can tap **Pre** after pan before Volume, or **Post** after Volume (default). Both respect the source mute and solo. Other connections use their source output. A Blender fader edits that same connection gain exactly once.
@@ -294,7 +295,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
-| Master | Volume −30…+6 dB (0) | — |
+| Master | Volume −30…+6 dB (0) | Limiter Off / On / Bypass (Off), Drive 0…24 dB (0), Ceiling −12…0 dBTP (−1), Release 5…6000 ms in Free or Sync (1/16) |
 
 The [effect registry](../crates/domain/src/effects.rs) lists fixed keys in `Effect::params`.
 [EQ bands](../crates/domain/src/graph.rs) declare repeated keys in `EqBand::PARAMS`.

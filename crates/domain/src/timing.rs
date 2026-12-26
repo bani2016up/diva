@@ -178,6 +178,7 @@ impl Param {
             Self::ArpDecay => (Milliseconds, Division(1, 2)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
+            Self::LimiterRelease => (Milliseconds, Division(1, 16)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),
             // A quarter-note triplet stays near the original 324 ms and

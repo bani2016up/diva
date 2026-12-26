@@ -71,6 +71,7 @@ pub struct Canvas {
     focused: bool,
     pub pan_tool: bool,
     pub meter_open: bool,
+    pub(crate) limiter_open: bool,
     pub manual: Option<Camera>,
     previous: Option<Camera>,
     pan_start: Option<Camera>,
