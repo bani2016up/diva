@@ -1,3 +1,4 @@
+#[path = "export/utility.rs"]
 mod utility;
 
 use diva_domain::*;
@@ -5,6 +6,9 @@ use diva_storage::*;
 use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
+
+#[path = "export/grooves.rs"]
+mod grooves;
 
 struct Phrase {
     files: ProjectFiles,

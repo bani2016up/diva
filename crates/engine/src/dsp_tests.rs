@@ -86,7 +86,8 @@ fn each_splitter_preset_and_a_two_stage_chain_recover_the_input() {
     node.controls
         .insert(Param::Effect, Effect::Saturator.selector().unwrap() as f64);
     let mut s2 = Splitter::for_node(&project, &node, RATE);
-    let saturation = Controls::from([(Param::Drive, 9.), (Param::SaturatorMix, 88.)]);
+    let mut saturation = Node::new(NodeKind::Effect(Effect::Saturator), "Effect", 0., 0.).controls;
+    saturation.extend([(Param::Drive, 9.), (Param::SaturatorMix, 88.)]);
     for kind in Effect::SPLITTER {
         node.controls
             .insert(Param::Effect, kind.selector().unwrap() as f64);
@@ -203,7 +204,12 @@ fn linked_compressor_preserves_stereo_ratio_and_saturator_blends_in_parallel() {
     assert!((y[1] + 0.35 * y[0]).abs() < 1e-6);
     assert_eq!(compressor.process(x, &dynamics, true), x);
     let mut saturation = EffectUnit::new(Effect::Saturator, RATE, 0);
-    let drive = |mix| Controls::from([(Param::Drive, 18.), (Param::SaturatorMix, mix)]);
+    let drive = |mix| {
+        let mut controls =
+            Node::new(NodeKind::Effect(Effect::Saturator), "Effect", 0., 0.).controls;
+        controls.extend([(Param::Drive, 18.), (Param::SaturatorMix, mix)]);
+        controls
+    };
     assert_eq!(saturation.process(x, &drive(0.), false), x);
     assert_eq!(saturation.process(x, &drive(100.), true), x);
     let wet = saturation.process(x, &drive(100.), false);

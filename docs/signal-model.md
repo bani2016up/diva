@@ -7,7 +7,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
 | Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
-| Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Read a recording at its original speed |
+| Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
 | Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local patch or [VST3 Instrument](vst3-instruments.md) |
@@ -141,9 +141,10 @@ B plays for one second, then its row contributes silence until bar 3. Downstream
 Changing the middle placement to A leaves both neighbors and the routing intact.
 Changing a recording resets that placement's offset to zero and preserves its musical window.
 
-A left trim advances the offset by the removed time at the current tempo and meter. Dragging back restores material up to source time zero.
+A left trim advances the offset by the removed time in source seconds. Dragging back restores material up to source time zero.
 The right edge changes only the window. Both edges leave the original file intact.
-Tempo or meter edits move the musical boundaries while playback keeps its natural pitch and speed.
+The conversion uses the current meter and the song tempo with Warp off. With [Warp](audio-warp.md) on, it uses Source BPM instead.
+Tempo edits move the musical boundaries. Warp also changes the time taken to play the same source span.
 With Loop off, stop at the earlier of the exclusive placement end and the file end. Any remaining window is silent.
 With [Loop](workspace.md#loop-a-recording) on, the source cycles within its selected frames until the window ends. A seek or transport loop reads the matching [source frame](audio-engine.md#audio-player-scheduling).
 
@@ -280,7 +281,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | Delay, Tape Delay, Diffuse Delay, Rhythm Delay, Lo-Fi Delay | Free Time and Right time 1–6000 ms (324), Feedback 0–95% (42), Mix 0–100% (100), Stereo, Time move, feedback cuts, modulation | Sync Time and Right time 1/6, Sync Mod rate 1/2, Linked, Bypass off. See [Delay controls](verification/delay.md). |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
-| Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
+| [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
