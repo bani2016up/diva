@@ -1,8 +1,10 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
+mod biquad;
 mod delay;
 mod eq;
 pub(crate) mod master_limiter;
 mod preview;
+mod reverb_space;
 mod splitter;
 pub(crate) mod true_peak;
 use crate::Layout;
@@ -10,6 +12,7 @@ pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub(crate) use eq::EqChange;
 pub use eq::EqResponse;
+pub use guitar_amp::guitar_amp_transfer;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
@@ -96,12 +99,15 @@ macro_rules! processors {
         enum Processor {
             Eq(Box<eq::Eq>),
             Delay(Box<delay::Processor>),
+            ReverbSpace(Box<reverb_space::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
             match effect {
-                Effect::Eq | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => 0,
+                Effect::Eq
+                | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
+                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -111,6 +117,9 @@ macro_rules! processors {
                 match effect {
                     Effect::Eq => Self::Eq(Box::new(eq::Eq::new(output, bands))),
                     Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
+                    Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                        Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -119,6 +128,7 @@ macro_rules! processors {
                 match self {
                     Self::Eq(eq) => eq.reset(),
                     Self::Delay(unit) => unit.reset(),
+                    Self::ReverbSpace(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -127,6 +137,7 @@ macro_rules! processors {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::Delay(unit) => unit.process(input, aligned, controls),
+                    Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -140,6 +151,8 @@ diva_domain::effect_catalog! {
         Compressor => compressor,
         Saturator => saturator,
         Bitcrusher => bitcrusher,
+        GuitarAmp => guitar_amp,
+        GuitarCabinet => guitar_cabinet,
         Utility => utility,
     } fixtures {
         Jet => jet,

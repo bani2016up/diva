@@ -167,6 +167,7 @@ fn place(element: El, rect: Rect, camera: Camera) -> El {
 fn glyph(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Oscillator => OSC,
+        NodeKind::Lfo => LFO_WAVE,
         NodeKind::Instrument => INST,
         NodeKind::AudioPlayer => SIGNALS,
         #[cfg(feature = "registry-fixtures")]

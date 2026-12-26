@@ -29,6 +29,8 @@ An Instrument holding project recordings cannot switch directly. Adding or bindi
 
 ## Save, reopen and disable
 
+See [VST3 dependency recovery](vst3-recovery.md) for per-instance Disable, Enable and Replace.
+
 Each node saves its own class requirement and [initial component and controller state](vst3.md#state-and-editor-boundary).
 Its `vstInstrument.outputs` array stores a project ID, native index, name, channel count and speaker mask per output.
 The cable references that ID through `Port::VstBus`. The plugin bundle and scan paths stay on the Mac.

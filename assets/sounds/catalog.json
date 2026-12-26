@@ -164,6 +164,26 @@
     "high": 86
   },
   {
+    "id": "direct-electric-guitar",
+    "name": "Direct Electric Guitar",
+    "aliases": ["guitar di", "unprocessed guitar", "bridge pickup"],
+    "category": "Guitar",
+    "version": "2026-12-26",
+    "sfz": "direct-electric-guitar/patch.sfz",
+    "low": 35,
+    "high": 86
+  },
+  {
+    "id": "archtop-acoustic",
+    "name": "Archtop Acoustic",
+    "aliases": ["acoustic guitar", "shinyguitar", "steel string"],
+    "category": "Guitar",
+    "version": "2026-12-26",
+    "sfz": "archtop-acoustic/patch.sfz",
+    "low": 40,
+    "high": 84
+  },
+  {
     "id": "finger-bass",
     "name": "Finger Bass",
     "category": "Bass",

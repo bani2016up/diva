@@ -5,6 +5,8 @@ mod audio_player;
 mod delay;
 mod effects;
 pub(crate) mod eq;
+mod lfo;
+pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
 mod sampler;
@@ -35,6 +37,7 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            NodeKind::Lfo => self.lfo_view(body, node, w),
             #[cfg(feature = "registry-fixtures")]
             NodeKind::ModulationFixture { .. } => body
                 .child(
@@ -111,7 +114,10 @@ impl Workspace {
             .vst_requirement(node.id)
             .expect("validated effect");
         let layout = node.vst_effect.as_ref().expect("validated effect buses");
-        let identity = format!("VST3 · {} · {}", product.vendor, product.version);
+        let identity = format!(
+            "VST3 · {} · {} · {}",
+            product.name, product.vendor, product.version
+        );
         let channel_label = |channels| if channels == 1 { "Mono" } else { "Stereo" };
         let layout = format!(
             "{} → {}",

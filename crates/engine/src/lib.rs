@@ -14,8 +14,8 @@ mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
-    EqResponse, SaturatorReading, SplitPreview, SplitPreviewSettings, saturator_transfer,
-    splitter_preview,
+    EqResponse, SaturatorReading, SplitPreview, SplitPreviewSettings, guitar_amp_transfer,
+    saturator_transfer, splitter_preview,
 };
 mod render;
 mod sampler;
@@ -97,6 +97,8 @@ mod dsp_tests;
 mod fixtures;
 #[cfg(test)]
 mod graphical_eq_tests;
+#[cfg(test)]
+mod lfo_tests;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
