@@ -78,7 +78,7 @@ impl Workspace {
             snap: self.timeline.snap.into(),
         };
         let dock = layout
-            .timeline(self.dock)
+            .timeline(self.visible_dock())
             .child(el().absolute(103., 8.).size(1., 20.).fill(rgb(LINE)))
             .child(
                 label(count_label(axis.length.floor(), "bar", "bars"))
@@ -92,7 +92,7 @@ impl Workspace {
                     .size(width, 1.)
                     .fill(rgb(LINE)),
             );
-        if self.dock.folded {
+        if self.visible_dock().folded {
             return dock.child(self.overview(axis));
         }
         let height = layout.dock - TOOLS - RULER;
