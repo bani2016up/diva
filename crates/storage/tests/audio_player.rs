@@ -215,7 +215,7 @@ fn reopened_keyed_compressor_exports_the_same_automated_bass_duck_at_each_block_
         .unwrap();
     let (files, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
     assert_eq!(&project, session.project());
-    let paths = files.check(&project).paths;
+    let paths = files.check(&project).render_paths();
     for rate in [44_100, 48_000] {
         let opts = ExportOptions {
             rate,
@@ -242,7 +242,9 @@ fn reopened_keyed_compressor_exports_the_same_automated_bass_duck_at_each_block_
             for block in out.chunks_mut(size) {
                 assert_eq!(reader.read(block).unwrap(), block.len());
             }
-            assert_eq!(out, encoded, "rate {rate} block {size}");
+            for (frame, (actual, expected)) in out.iter().zip(&encoded).enumerate() {
+                assert_eq!(actual, expected, "rate {rate} block {size} frame {frame}");
+            }
         }
     }
 }

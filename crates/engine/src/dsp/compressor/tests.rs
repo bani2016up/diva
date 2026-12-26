@@ -10,40 +10,48 @@ fn controls() -> Controls {
 
 #[test]
 fn legacy_peak_when_reopened_in_free_mode_matches_every_sample_bit() {
-    let mut fx = EffectUnit::new(Effect::Compressor, RATE, 0);
-    let mut settings = controls();
-    let mut envelope = 0.;
-    let mut bypass = false;
-    for i in 0..96_000 {
-        let t = i as f32 / RATE as f32;
-        let x = [(t * 156.7).sin() * 0.6, (t * 72.3).cos() * 0.7];
-        let db = f64::from((t * 7.).sin()) * 4. - 21.;
-        let ratio = f64::from((t * 19.).cos()) + 4.;
-        settings.extend([(Param::Threshold, db), (Param::Ratio, ratio)]);
-        let next = i % 36_000 >= 30_000;
-        if next != bypass {
-            envelope = 0.;
-            bypass = next;
-        }
-        let expected = if bypass {
-            x
-        } else {
-            let peak = x[0].abs().max(x[1].abs());
-            let time = if peak > envelope { 0.002 } else { 0.080 };
-            let coefficient = 1. - (-1. / (RATE as f32 * time)).exp();
-            envelope += coefficient * (peak - envelope);
-            let threshold = amplitude(db);
-            if envelope <= threshold {
+    for rate in [44_100, RATE, 96_000] {
+        // Force preparation-time expf. Constant folding can round the release
+        // coefficient differently from the runtime coefficient on macOS.
+        let rate = std::hint::black_box(rate);
+        let mut fx = EffectUnit::new(Effect::Compressor, rate, 0);
+        let mut settings = controls();
+        let mut envelope = 0.;
+        let mut bypass = false;
+        let time_constant = |seconds: f32| 1. - (-1. / (rate as f32 * seconds)).exp();
+        let attack = time_constant(0.002);
+        let release = time_constant(0.080);
+        for i in 0..2 * rate {
+            let t = i as f32 / rate as f32;
+            let x = [(t * 156.7).sin() * 0.6, (t * 72.3).cos() * 0.7];
+            let db = f64::from((t * 7.).sin()) * 4. - 21.;
+            let ratio = f64::from((t * 19.).cos()) + 4.;
+            settings.extend([(Param::Threshold, db), (Param::Ratio, ratio)]);
+            let next = i % (rate * 3 / 4) >= rate * 5 / 8;
+            if next != bypass {
+                envelope = 0.;
+                bypass = next;
+            }
+            let expected = if bypass {
                 x
             } else {
-                let gain = (envelope / threshold).powf(1. / ratio as f32 - 1.);
-                x.map(|value| value * gain)
-            }
-        };
-        assert_eq!(
-            fx.process(x, &settings, bypass).map(f32::to_bits),
-            expected.map(f32::to_bits)
-        );
+                let peak = x[0].abs().max(x[1].abs());
+                let coefficient = if peak > envelope { attack } else { release };
+                envelope += coefficient * (peak - envelope);
+                let threshold = amplitude(db);
+                if envelope <= threshold {
+                    x
+                } else {
+                    let gain = (envelope / threshold).powf(1. / ratio as f32 - 1.);
+                    x.map(|value| value * gain)
+                }
+            };
+            assert_eq!(
+                fx.process(x, &settings, bypass).map(f32::to_bits),
+                expected.map(f32::to_bits),
+                "legacy output at {rate} Hz, sample {i}"
+            );
+        }
     }
 }
 
@@ -218,7 +226,10 @@ fn response_modes_keep_distinct_envelopes_on_matched_drums_and_vocal_proxy() {
                     .zip(output)
                     .map(|(a, b)| (a - b).abs())
                     .fold(0., f32::max);
-                assert!(difference > 0.001, "{drums}: identical response {index}");
+                assert!(
+                    difference > 0.001,
+                    "{drums}: response {index} differs by {difference}"
+                );
             }
         }
     }

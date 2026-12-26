@@ -138,8 +138,11 @@ fn live_status_reports_compression_before_makeup_and_clears_on_bypass() {
     let dir = tempfile::tempdir().unwrap();
     let paths = PatchPaths::from([(instrument, collected(&mut project, instrument, dir.path()))]);
     let mut fx = Node::new(NodeKind::Effect(Effect::Compressor), "Compressor", 0., 0.);
-    fx.controls
-        .extend([(Param::CompressorMakeup, 12.), (Param::CompressorMix, 0.)]);
+    fx.controls.extend([
+        (Param::CompressorMakeup, 12.),
+        (Param::CompressorMix, 0.),
+        (Param::Threshold, -36.),
+    ]);
     let id = fx.id;
     project.connections.pop();
     project.connections.extend([
@@ -154,7 +157,8 @@ fn live_status_reports_compression_before_makeup_and_clears_on_bypass() {
     no_heap(|| callback.render(&mut out));
     let mut status = AudioStatus::default();
     control.poll(&mut status);
-    assert!(status.compressor_reduction[&id] > 4.);
+    let reduction = status.compressor_reduction[&id];
+    assert!(reduction > 4., "measured reduction {reduction} dB");
     node_mut(&mut project, id)
         .controls
         .insert(Param::Bypass, 1.);

@@ -97,6 +97,11 @@ impl TimeCoefficients {
         }
     }
 
+    fn fixed(ms: f64, seconds: f32, rate: u32) -> Self {
+        let weight = 1. - (-1. / (rate as f32 * seconds)).exp();
+        Self { ms, weight }
+    }
+
     fn at(&mut self, ms: f64, rate: u32) -> f32 {
         if self.ms != ms {
             self.ms = ms;
@@ -132,8 +137,8 @@ impl Processor {
             envelope: 0.,
             energy: 0.,
             history: 0.,
-            attack: TimeCoefficients::new(),
-            release: TimeCoefficients::new(),
+            attack: TimeCoefficients::fixed(2., 0.002, rate),
+            release: TimeCoefficients::fixed(80., 0.080, rate),
             history_attack: TimeCoefficients::new(),
             history_release: TimeCoefficients::new(),
             low: [0.; 2],
@@ -188,6 +193,7 @@ impl Processor {
         let release = self.release.at(release_ms, self.rate);
         let weighting = |rising, attack| if rising { attack } else { release };
         if matches!(mode, Response::Rms) {
+            self.history = 0.;
             let attack = self.attack.at(attack_ms, self.rate);
             let power = 0.5 * (detector[0] * detector[0] + detector[1] * detector[1]);
             self.energy += weighting(power > self.energy, attack) * (power - self.energy);
@@ -226,12 +232,12 @@ impl Processor {
         let attack = self.attack.at(attack_ms, self.rate);
         self.envelope += weighting(detect > self.envelope, attack) * (detect - self.envelope);
         self.energy = self.envelope * self.envelope;
-        if matches!(mode, Response::Bus) {
-            // Weight the shorter history during both onset and recovery to
-            // retain the leading edge, including with identical L/R samples.
-            0.85 * self.envelope + 0.15 * self.history
-        } else {
-            self.envelope.max(self.history)
+        // Vary the blend over onset as well as recovery. The Level history
+        // has time to charge only on sustained input, then decays slowly.
+        match mode {
+            Response::Bus => 0.85 * self.envelope + 0.15 * self.history,
+            Response::Level => 0.65 * self.envelope + 0.35 * self.history,
+            _ => self.envelope,
         }
     }
 
