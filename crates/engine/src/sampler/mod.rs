@@ -13,9 +13,28 @@ pub enum Layout {
 pub trait Instrument: Send {
     fn layout(&self) -> Layout;
     fn note_on(&mut self, pitch: u8, velocity: u8, attack_ms: f32, release_ms: f32);
+    /// Implementations with editable layers read per-layer automation at
+    /// onset and report whether any layer started. Existing Instruments
+    /// accept the note and use only their shared envelope controls.
+    fn note_on_with_layers(
+        &mut self,
+        pitch: u8,
+        velocity: u8,
+        attack_ms: f64,
+        release_ms: f64,
+        _controls: &dyn Fn(usize, diva_domain::Param) -> f64,
+    ) -> bool {
+        self.note_on(pitch, velocity, attack_ms as f32, release_ms as f32);
+        true
+    }
     fn note_off(&mut self, pitch: u8);
     fn render(&mut self, out: &mut [[f32; 2]]);
     fn active_voices(&self) -> u32;
+    /// Return the current display mask and consume new starts since the
+    /// previous render. Each bit refers to a slot in prepared layer order.
+    fn take_layer_activity(&mut self) -> Option<(u64, u64)> {
+        None
+    }
     fn reset(&mut self);
 }
 

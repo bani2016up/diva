@@ -111,6 +111,8 @@ impl Workspace {
         self.scheduled = diva_engine::midi_preview(self.session.project()).unwrap_or_default();
         self.comparisons.reconcile(self.session.project());
         self.reconcile_eq();
+        self.samplers
+            .retain(|id, _| self.session.project().node(*id).is_some());
         self.effect_pages
             .retain(|id, _| self.session.project().node(*id).is_some());
         self.clean_members();

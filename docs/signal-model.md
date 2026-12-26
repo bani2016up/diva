@@ -2,7 +2,7 @@
 
 A project has a directed graph and a timeline. A **node** performs a musical operation. A **port** accepts or emits a signal. A **connection** runs from one output port to a compatible input port.
 
-## Two kinds of signal
+## Signal types
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
@@ -10,7 +10,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
-| Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local patch or [VST3 Instrument](vst3-instruments.md) |
+| Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local SFZ patch, [Sampler layers](sampler.md) or [VST3 Instrument](vst3-instruments.md) |
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
@@ -18,6 +18,8 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
+
+[Modulation](modulation.md) is a third signal type. Its cables connect source outputs to individual continuous parameters. They can fan out, or sum at one parameter, with signed Depth on each cable.
 
 **Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Direction and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
 
@@ -274,6 +276,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
 | Arpeggiator | — | Up / Down (Up), Bypass off |
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), sampler Free Attack and Release 0–6000 ms (40 and 640) | Sampler Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
+| Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off, original filters enabled |
@@ -281,7 +284,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/6 by default, Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
-| Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
+| [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
@@ -298,6 +301,11 @@ EQ or Splitter
 ├─ Node ID + band A → Frequency, Gain, Q, … ← curves for band A
 └─ Node ID + band B → Frequency, Gain, Q, … ← independent curves for band B
 ```
+
+Each [Sampler layer](project.md#sampler-data) has independent targets. Curves address the Instrument ID, layer ID and parameter.
+The voice reads them at note onset. Instrument Attack and Release follow the same rule.
+Each layer has its own Decay. In Sync it follows a whole-note fraction, while Free uses milliseconds. Sustain is a percentage in both modes.
+Root, range and frame markers edit the mapping. The editor's layer selection and audition values are local to the current view.
 
 Mixer controls, switches, algorithm selectors and any future exposed sound controls follow the same rule. Note content, placement settings, patch loading, graph structure, transport, project settings and display choices are separate edits. Splitter retains each effect's controls and curves while another effect is selected. Evaluate the selected processor only.
 

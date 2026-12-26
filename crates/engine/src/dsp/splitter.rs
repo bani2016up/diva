@@ -1,6 +1,6 @@
 //! Processor and delay storage are prepared on the control thread.
 //! A selector change at a sample boundary only resets wet state.
-use super::{DelayLine, EffectUnit, EffectValues, Frame, RenderRate};
+use super::{DelayLine, EffectUnit, EffectValues, Frame, RenderRate, SaturatorReading};
 use diva_domain::{Effect, Node, NodeKind, Param, Project, Target};
 
 /// Include every possible stepped selection, even under a manual override.
@@ -129,6 +129,12 @@ impl Splitter {
 
     pub fn latency(&self) -> usize {
         self.alignment.len()
+    }
+
+    pub fn saturator(&self) -> Option<SaturatorReading> {
+        let slot = (self.current == Some(Effect::Saturator))
+            .then(|| Effect::Saturator.selector().unwrap())?;
+        self.effects[slot].as_ref()?.saturator()
     }
 
     pub fn reset(&mut self) {

@@ -8,6 +8,7 @@ use diva_domain::{Effect, Param};
 pub(crate) use eq::EqChange;
 pub use eq::EqResponse;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 
 pub(crate) type Frame = [f32; 2];
@@ -176,6 +177,13 @@ impl EffectUnit {
 
     pub fn latency(&self) -> usize {
         self.dry.len()
+    }
+
+    pub fn saturator(&self) -> Option<SaturatorReading> {
+        match &self.processor {
+            Processor::Saturator(unit) if !self.bypass => unit.reading(),
+            _ => None,
+        }
     }
 
     pub fn reset(&mut self) {

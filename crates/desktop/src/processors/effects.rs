@@ -19,12 +19,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
                 };
                 (out + 48.) / 48.
             }
-            Effect::Saturator => {
-                let drive = 10_f32.powf(value(Param::Drive) / 20.);
-                let input = 2. * x - 1.;
-                let wet = (drive * input).tanh();
-                0.5 + 0.46 * (input + (wet - input) * value(Param::SaturatorMix) / 100.)
-            }
+            Effect::Saturator => unreachable!("Saturator has its own transfer plot"),
             Effect::Bitcrusher => {
                 let input = 2. * x - 1.;
                 let mut wet = input * 10_f32.powf(value(Param::CrusherDrive) / 20.);
@@ -178,6 +173,44 @@ impl Workspace {
                     }),
             );
         }
+        let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
+        let plot = if effect == Effect::Saturator {
+            let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
+            let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
+            super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else {
+            self.effect_response(node, effect, w, h, color)
+        };
+        body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
+        if effect == Effect::Eq {
+            body = body.child(
+                button(format!("eq-open-{id}"), "Open graphical EQ")
+                    .absolute(11., 9.)
+                    .size((w - 6.).min(58.), 20.)
+                    .fill(rgb(RAISED))
+                    .child(super::small("Edit EQ"))
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| s.open_eq(id, tx)),
+            );
+        }
+        let spacing = (width - 4.) / page.targets.len() as f32;
+        for (i, &target) in page.targets.iter().enumerate() {
+            body = body.child(
+                self.dial(target, spacing - 4.)
+                    .absolute(4. + spacing * i as f32, height - 62.),
+            );
+        }
+        body
+    }
+
+    fn effect_response(
+        &self,
+        node: &Node,
+        effect: Effect,
+        w: f32,
+        h: f32,
+        color: rune::Color,
+    ) -> El {
+        let id = node.id;
         let mut shape = Shape::new();
         for n in 1..8 {
             shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));
@@ -209,37 +242,14 @@ impl Workspace {
                 .collect()
         };
         shape = shape.stroke(points, 1.5, color);
-        let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
-        body = body.child(
-            el().absolute(8., 6.)
-                .size(w, h)
-                .clip_soft(2.)
-                .fill(rgb(WELL))
-                .label(if effect == Effect::Bitcrusher {
-                    "Bit depth transfer"
-                } else {
-                    "Control response"
-                })
-                .opacity(if bypass { 0.4 } else { 1. })
-                .child(canvas(shape).absolute(0., 0.).size(w, h)),
-        );
-        if effect == Effect::Eq {
-            body = body.child(
-                button(format!("eq-open-{id}"), "Open graphical EQ")
-                    .absolute(11., 9.)
-                    .size((w - 6.).min(58.), 20.)
-                    .fill(rgb(RAISED))
-                    .child(super::small("Edit EQ"))
-                    .on_press(move |s: &mut Workspace, tx: &mut Tx| s.open_eq(id, tx)),
-            );
-        }
-        let spacing = (width - 4.) / page.targets.len() as f32;
-        for (i, &target) in page.targets.iter().enumerate() {
-            body = body.child(
-                self.dial(target, spacing - 4.)
-                    .absolute(4. + spacing * i as f32, height - 62.),
-            );
-        }
-        body
+        el().size(w, h)
+            .clip_soft(2.)
+            .fill(rgb(WELL))
+            .label(if effect == Effect::Bitcrusher {
+                "Bit depth transfer"
+            } else {
+                "Control response"
+            })
+            .child(canvas(shape).absolute(0., 0.).size(w, h))
     }
 }

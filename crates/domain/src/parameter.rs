@@ -15,6 +15,9 @@ pub enum Param {
     Attack,
     Release,
     Send,
+    Depth,
+    #[cfg(feature = "registry-fixtures")]
+    FixtureLevel,
     Tap,
     LowCut,
     HighShelf,
@@ -50,6 +53,14 @@ pub enum Param {
     EqQ,
     EqRange,
     EqThreshold,
+    SaturatorCurve,
+    SaturatorOutput,
+    SaturatorBass,
+    SaturatorTreble,
+    SaturatorBand,
+    SaturatorCrossover,
+    SaturatorLowDrive,
+    SaturatorQuality,
     UtilityInvertLeft,
     UtilityInvertRight,
     UtilityChannel,
@@ -63,6 +74,10 @@ pub enum Param {
     UtilityGain,
     UtilityBalance,
     UtilityMute,
+    Tune,
+    LayerGain,
+    AmpDecay,
+    Sustain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +118,11 @@ impl Spec {
         }
     }
 
+    /// Apply a sum of signed full-span offsets once, in processor units.
+    pub fn modulated(self, base: f64, offset: f64) -> f64 {
+        (base + (self.max - self.min) * offset).clamp(self.min, self.max)
+    }
+
     pub fn accepts(self, value: f64) -> bool {
         (self.min..=self.max).contains(&value) && (self.choices.is_empty() || value.fract() == 0.)
     }
@@ -111,6 +131,10 @@ impl Spec {
 impl Param {
     pub const fn spec(self) -> Spec {
         match self {
+            Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
+            Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
+            Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
@@ -120,6 +144,9 @@ impl Param {
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
             Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
             Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
+            Self::Depth => Spec::range("Depth", "", -1., 1., 0.25, 3),
+            #[cfg(feature = "registry-fixtures")]
+            Self::FixtureLevel => Spec::range("Level", "", -1., 1., 1., 3),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
@@ -145,6 +172,16 @@ impl Param {
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
+            Self::SaturatorCurve => {
+                Spec::discrete("Curve", &["Tanh", "Soft", "Hard", "Tube", "Tape", "Fold"])
+            }
+            Self::SaturatorOutput => Spec::range("Output", "dB", -36., 12., 0., 1),
+            Self::SaturatorBass => Spec::range("Bass", "dB", -9., 9., 0., 1),
+            Self::SaturatorTreble => Spec::range("Treble", "dB", -9., 9., 0., 1),
+            Self::SaturatorBand => Spec::discrete("Band", &["Full", "Low", "High", "Split"]),
+            Self::SaturatorCrossover => Spec::range("Crossover", "Hz", 60., 4000., 300., 0),
+            Self::SaturatorLowDrive => Spec::range("Low drive", "dB", -24., 24., 0., 1),
+            Self::SaturatorQuality => Spec::discrete("Quality", &["Direct", "AA"]),
             Self::CrusherDepth => Spec {
                 default: 8.,
                 ..Spec::discrete(
@@ -196,18 +233,25 @@ pub enum Target {
     Connection(Id, Param),
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
+    Layer(Id, Id, Param),
 }
 
 impl Target {
     pub fn owner(self) -> Id {
         match self {
-            Self::Node(id, _) | Self::Connection(id, _) | Self::Band(id, _, _) => id,
+            Self::Node(id, _)
+            | Self::Connection(id, _)
+            | Self::Band(id, _, _)
+            | Self::Layer(id, _, _) => id,
         }
     }
 
     pub fn param(self) -> Param {
         match self {
-            Self::Node(_, key) | Self::Connection(_, key) | Self::Band(_, _, key) => key,
+            Self::Node(_, key)
+            | Self::Connection(_, key)
+            | Self::Band(_, _, key)
+            | Self::Layer(_, _, key) => key,
         }
     }
 }

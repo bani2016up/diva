@@ -130,6 +130,9 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
+    if param == Param::Depth {
+        return format!("{:+.0}%", value * 100.);
+    }
     if param == Param::UtilityGain && value == spec.min {
         return "−∞ dB".into();
     }
@@ -234,7 +237,9 @@ impl ControlScale {
 
 pub fn control_id(scope: &str, target: Target) -> String {
     match target {
-        Target::Band(id, band, key) => format!("{scope}-{id}-{band}-{key:?}"),
+        Target::Band(id, part, key) | Target::Layer(id, part, key) => {
+            format!("{scope}-{id}-{part}-{key:?}")
+        }
         _ => format!("{scope}-{}-{:?}", target.owner(), target.param()),
     }
 }
@@ -247,14 +252,20 @@ enum Motion {
 
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
+        if target.param() == Param::Depth {
+            return rgb(MODULATION);
+        }
         tint(match target {
-            Target::Node(id, _) | Target::Band(id, _, _) => self.project().branch_color(id),
+            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => {
+                self.project().branch_color(id)
+            }
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }
 
     pub fn add_curve(&mut self, target: Target, tx: &mut Tx) {
         tx.instant();
+        self.canvas.leave_sampler_fit();
         self.dock.folded = false;
         self.apply(Command::AddCurve(target));
         if let Some(curve) = self.project().curve(target) {

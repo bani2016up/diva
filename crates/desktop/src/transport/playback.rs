@@ -89,6 +89,7 @@ impl Workspace {
 
     pub fn flush_activity(&mut self) {
         self.status.voices.clear();
+        self.status.triggered_layers.clear();
         self.status.midi.clear();
         self.status.equalizer = None;
         for reading in

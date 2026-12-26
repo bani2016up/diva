@@ -55,7 +55,9 @@ catalog! {
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
-        "Adds harmonics to the signal.", Some(Slot::Saved(4)), true, [Drive, SaturatorMix];
+        "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
+        [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
+            SaturatorBand, SaturatorCrossover, SaturatorLowDrive, SaturatorQuality];
     Bitcrusher, "bitcrusher", "Bitcrusher", "Distortion", "quantize digital sampler downsample alias lo-fi",
         "Reduces bit depth and holds samples at a lower rate.", Some(Slot::Saved(5)), false,
         [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
@@ -96,7 +98,7 @@ impl Effect {
         match target {
             Target::Node(_, key) => self.params().contains(&key),
             Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
-            Target::Connection(..) => false,
+            Target::Connection(..) | Target::Layer(..) => false,
         }
     }
 

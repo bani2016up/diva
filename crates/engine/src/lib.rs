@@ -13,13 +13,17 @@ mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
-pub use dsp::{EqResponse, SplitPreview, SplitPreviewSettings, splitter_preview};
+pub use dsp::{
+    EqResponse, SaturatorReading, SplitPreview, SplitPreviewSettings, saturator_transfer,
+    splitter_preview,
+};
 mod render;
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
-    EffectListen, Fault, Offline, PatchPaths, Player as Live, control_value_at, validate_schedule,
+    EffectListen, Fault, ModulationReading, Offline, PatchPaths, Player as Live, control_value_at,
+    validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
@@ -88,6 +92,8 @@ mod live_tests;
 #[cfg(test)]
 mod loop_tests;
 #[cfg(test)]
+mod multisample_tests;
+#[cfg(test)]
 mod render_tests;
 #[cfg(test)]
 mod sampler_tests;
@@ -97,3 +103,6 @@ mod schedule_tests;
 mod tempo_sync_tests;
 #[cfg(test)]
 mod transport_tests;
+
+#[cfg(test)]
+mod modulation_tests;

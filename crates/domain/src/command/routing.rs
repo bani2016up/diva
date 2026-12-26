@@ -42,10 +42,22 @@ impl Project {
         Ok(())
     }
 
+    /// Remove parameter cables with their destinations, including any depth
+    /// curves. A parameter on a surviving node keeps its independent curve.
+    pub(super) fn remove_routes(&mut self, mut removed: HashSet<Id>) {
+        self.connections.retain(|c| {
+            if c.target.is_some_and(|t| removed.contains(&t.owner())) {
+                removed.insert(c.id);
+            }
+            !removed.contains(&c.id)
+        });
+        self.curves
+            .retain(|curve| !removed.contains(&curve.target.owner()));
+    }
+
     pub(super) fn disconnect(&mut self, id: Id) -> Result<(), Error> {
         self.connection_mut(id)?;
-        self.connections.retain(|c| c.id != id);
-        self.curves.retain(|curve| curve.target.owner() != id);
+        self.remove_routes(HashSet::from([id]));
         Ok(())
     }
 
@@ -55,15 +67,13 @@ impl Project {
         }
         self.nodes.retain(|node| node.id != id);
         let mut removed = HashSet::from([id]);
-        self.connections.retain(|c| {
-            if c.from == id || c.to == id {
-                removed.insert(c.id);
-                return false;
-            }
-            true
-        });
-        self.curves
-            .retain(|curve| !removed.contains(&curve.target.owner()));
+        removed.extend(
+            self.connections
+                .iter()
+                .filter(|c| c.from == id || c.to == id)
+                .map(|c| c.id),
+        );
+        self.remove_routes(removed);
         self.placements.retain(|slice| slice.oscillator != id);
         self.audio_placements.retain(|slice| slice.player != id);
         self.groups.retain_mut(|group| {
@@ -96,6 +106,7 @@ impl Project {
         let node = self.node_mut(id)?;
         if node.kind != NodeKind::Instrument
             || node.vst_instrument.is_some()
+            || node.sampler.is_some()
             || !node.recordings.is_empty()
         {
             return Err(Error::Invalid("Choose an empty or SFZ Instrument"));
@@ -134,7 +145,7 @@ impl Project {
         files: Vec<Asset>,
     ) -> Result<(), Error> {
         let node = self.node_mut(id)?;
-        if node.kind != NodeKind::Instrument {
+        if node.kind != NodeKind::Instrument || node.sampler.is_some() {
             return Err(Error::Invalid("Choose an Instrument to change its patch"));
         }
         if files.iter().any(|asset| asset.kind == AssetKind::Recording) {
@@ -164,6 +175,62 @@ impl Project {
         self.add_assets(files)
     }
 
+    fn sampler_layers_mut(&mut self, id: Id) -> Result<&mut Vec<crate::SampleLayer>, Error> {
+        Ok(&mut self
+            .node_mut(id)?
+            .sampler
+            .as_mut()
+            .ok_or(Error::Invalid("Choose a Sampler"))?
+            .layers)
+    }
+
+    pub(super) fn sample_layer_mut(
+        &mut self,
+        id: Id,
+        layer: Id,
+    ) -> Result<&mut crate::SampleLayer, Error> {
+        self.sampler_layers_mut(id)?
+            .iter_mut()
+            .find(|l| l.id == layer)
+            .ok_or(Error::Missing("layer", layer))
+    }
+
+    pub(super) fn set_sample_layer(
+        &mut self,
+        id: Id,
+        layer: crate::SampleLayer,
+        asset: Option<Asset>,
+        add: bool,
+    ) -> Result<(), Error> {
+        if let Some(file) = asset {
+            if file.kind != AssetKind::Recording || file.id != layer.recording {
+                return Err(Error::Invalid("Choose a recording for this layer"));
+            }
+            self.add_assets(vec![file])?;
+        }
+        if add {
+            self.sampler_layers_mut(id)?.push(layer);
+        } else {
+            let previous = self.sample_layer_mut(id, layer.id)?;
+            if previous.controls != layer.controls || previous.sync != layer.sync {
+                return Err(Error::Invalid("Use the layer controls to edit its sound"));
+            }
+            *previous = layer;
+        }
+        Ok(())
+    }
+
+    pub(super) fn delete_sample_layer(&mut self, id: Id, layer: Id) -> Result<(), Error> {
+        let layers = self.sampler_layers_mut(id)?;
+        let at = layers
+            .iter()
+            .position(|l| l.id == layer)
+            .ok_or(Error::Missing("layer", layer))?;
+        layers.remove(at);
+        self.curves.retain(|curve| !matches!(curve.target, crate::Target::Layer(owner, l, _) if owner == id && l == layer));
+        Ok(())
+    }
+
     fn add_assets(&mut self, files: Vec<Asset>) -> Result<(), Error> {
         for asset in files {
             if let Some(original) = self.assets.iter().find(|a| a.id == asset.id) {
@@ -189,11 +256,7 @@ impl Project {
             .iter()
             .filter_map(|node| node.patch.as_ref().map(|patch| patch.id))
             .collect();
-        let recordings: HashSet<_> = self
-            .nodes
-            .iter()
-            .flat_map(|node| node.recordings.iter().copied())
-            .collect();
+        let recordings: HashSet<_> = self.nodes.iter().flat_map(Node::recording_ids).collect();
         self.assets.retain_mut(|asset| {
             if asset.kind == AssetKind::Recording {
                 return recordings.contains(&asset.id);

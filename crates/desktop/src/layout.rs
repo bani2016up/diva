@@ -92,9 +92,10 @@ impl Layout {
                             .child(icon(if dock.folded { NEXT } else { DOWN }, 16., rgb(MUTED)))
                             .child(label("Timeline")),
                     )
-                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                         tx.instant();
-                        s.dock.folded = !s.dock.folded;
+                        s.canvas.leave_sampler_fit();
+                        s.dock.folded = !dock.folded;
                     }),
             )
     }
@@ -116,14 +117,19 @@ impl Layout {
                         d.data = self.dock;
                         s.dock.previous = Some((s.dock.folded, s.dock.height));
                     }
-                    Phase::Move => s.dock.set(d.data - d.dy, self.height),
-                    Phase::Up => {
-                        if let Some(original) = s.dock.previous.take() {
-                            if d.cancelled() {
-                                (s.dock.folded, s.dock.height) = original;
-                            } else {
-                                s.dock.set(d.data - d.dy, self.height);
-                            }
+                    Phase::Move | Phase::Up => {
+                        let Some(original) = s.dock.previous else {
+                            return;
+                        };
+                        if d.phase == Phase::Up {
+                            s.dock.previous = None;
+                        }
+                        // A click must never persist the temporary height used by Sampler Fit.
+                        if d.cancelled() || d.dy == 0. {
+                            (s.dock.folded, s.dock.height) = original;
+                        } else {
+                            s.canvas.leave_sampler_fit();
+                            s.dock.set(d.data - d.dy, self.height);
                         }
                     }
                 }
@@ -135,6 +141,7 @@ impl Layout {
                     _ => return false,
                 };
                 tx.instant();
+                s.canvas.leave_sampler_fit();
                 s.dock.set(self.dock + delta, self.height);
                 true
             })

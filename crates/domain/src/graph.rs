@@ -22,6 +22,12 @@ pub enum NodeKind {
     Blender,
     Splitter,
     Master,
+    /// Deterministic sources are available only in the registry test build.
+    #[cfg(feature = "registry-fixtures")]
+    ModulationFixture {
+        audio: bool,
+        bipolar: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -64,6 +70,7 @@ pub struct VstInstrument {
 pub enum Signal {
     Midi,
     Audio,
+    Modulation,
 }
 
 pub type Controls = BTreeMap<Param, f64>;
@@ -79,6 +86,8 @@ impl NodeKind {
 
     pub const fn input(self) -> Option<Signal> {
         match self {
+            #[cfg(feature = "registry-fixtures")]
+            Self::ModulationFixture { audio: false, .. } => None,
             Self::Oscillator | Self::AudioPlayer => None,
             Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
             _ => Some(Signal::Audio),
@@ -87,6 +96,8 @@ impl NodeKind {
 
     pub const fn output(self, port: Port) -> Option<Signal> {
         match (self, port) {
+            #[cfg(feature = "registry-fixtures")]
+            (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -109,6 +120,8 @@ impl NodeKind {
 
     pub(crate) fn controls(self) -> Controls {
         let keys: &[Param] = match self {
+            #[cfg(feature = "registry-fixtures")]
+            Self::ModulationFixture { .. } => &[Param::FixtureLevel],
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
             Self::Arpeggiator => &[Param::Direction, Param::Bypass],
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
@@ -143,7 +156,9 @@ impl NodeKind {
 
     pub(crate) fn sends(self, port: Port) -> Controls {
         let mut controls = Controls::new();
-        if self.output(port) == Some(Signal::Audio) {
+        if self.output(port) == Some(Signal::Modulation) {
+            controls.insert(Param::Depth, Param::Depth.spec().default);
+        } else if self.output(port) == Some(Signal::Audio) {
             controls.insert(Param::Send, Param::Send.spec().default);
             if self.is_audio_source() {
                 controls.insert(Param::Tap, Param::Tap.spec().default);
@@ -153,7 +168,7 @@ impl NodeKind {
     }
 }
 
-// Older schema 1 EQ and Splitter nodes use the original fixed 5 kHz shelf.
+// Fill controls added since the original schema 1 effects shipped.
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
     if controls.contains_key(&Param::HighShelf) {
@@ -162,6 +177,11 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
             Param::EqCutBypass,
             Param::EqShelfBypass,
         ] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
+    }
+    if controls.contains_key(&Param::SaturatorMix) {
+        for &key in &Effect::Saturator.params()[2..] {
             controls.entry(key).or_insert(key.spec().default);
         }
     }
@@ -227,6 +247,8 @@ pub struct Node {
     pub name: String,
     pub kind: NodeKind,
     pub patch: Option<Patch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampler: Option<crate::SamplerMap>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -355,24 +377,29 @@ impl Node {
     /// Discover every automatable target, including inactive Splitter settings.
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
-        fixed.chain(self.bands.iter().flat_map(|band| {
-            band.controls
-                .keys()
-                .map(|&key| Target::Band(self.id, band.id, key))
-        }))
+        fixed
+            .chain(self.bands.iter().flat_map(|band| {
+                band.controls
+                    .keys()
+                    .map(|&key| Target::Band(self.id, band.id, key))
+            }))
+            .chain(self.layers().iter().flat_map(|layer| {
+                layer
+                    .controls
+                    .keys()
+                    .map(|&key| Target::Layer(self.id, layer.id, key))
+            }))
     }
 
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
         let controls = kind.controls();
-        let sync = controls
-            .keys()
-            .filter_map(|&key| Some((key, key.timing()?.default)))
-            .collect();
+        let sync = crate::timing::default_sync(&controls);
         Self {
             id: Id::new(),
             name: name.into(),
             kind,
             patch: None,
+            sampler: None,
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),
@@ -406,11 +433,21 @@ pub struct Connection {
     pub to: Id,
     /// MIDI Combiner has inputs 0 and 1. Summing nodes share one input, numbered 0.
     pub input: u8,
+    /// A named parameter input replaces the numbered socket for Modulation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Target>,
     pub controls: Controls,
     pub display: Option<SignalDisplay>,
 }
 
 impl Connection {
+    pub fn modulation(from: &Node, to: &Node, target: Target, depth: f64) -> Self {
+        let mut cable = Self::new(from, Port::Out, to, 0);
+        cable.target = Some(target);
+        cable.controls.insert(Param::Depth, depth);
+        cable
+    }
+
     pub fn new(from: &Node, port: Port, to: &Node, input: u8) -> Self {
         Self {
             id: Id::new(),
@@ -418,6 +455,7 @@ impl Connection {
             port,
             to: to.id,
             input,
+            target: None,
             controls: from.kind.sends(port),
             display: None,
         }

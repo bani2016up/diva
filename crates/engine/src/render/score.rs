@@ -9,11 +9,13 @@ use crate::{
 use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
 use std::collections::{BTreeMap, HashSet};
 
+type CableTopology = (Id, Id, Port, Id, u8, Option<Target>);
+
 #[derive(PartialEq, Clone)]
 pub(crate) struct Topology {
     pub(super) project: Id,
     nodes: Vec<(Id, NodeKind, Option<Id>, bool)>,
-    cables: Vec<(Id, Id, Port, Id, u8)>,
+    cables: Vec<CableTopology>,
     splitters: Vec<(Id, Option<usize>)>,
 }
 
@@ -71,7 +73,7 @@ impl Topology {
             cables: p
                 .connections
                 .iter()
-                .map(|c| (c.id, c.from, c.port, c.to, c.input))
+                .map(|c| (c.id, c.from, c.port, c.to, c.input, c.target))
                 .collect(),
         }
     }
@@ -113,6 +115,7 @@ pub(super) struct Operation {
     pub id: Id,
     pub origin: Option<usize>,
     pub incoming: Vec<Route>,
+    pub modulation: Vec<super::modulation::Destination>,
     pub controls: Parameters,
     pub part: Option<Box<Part>>,
     pub regions: Vec<super::recordings::Region>,
@@ -154,9 +157,9 @@ impl Audibility {
 }
 
 pub(super) struct Audition {
-    /// Instrument operation index and pitches reachable from this Oscillator.
+    /// Instrument operation index and pitches reachable from this source.
     pub destinations: Vec<(usize, u128)>,
-    pub controls: Parameters,
+    pub oscillator: Option<Parameters>,
     pub audible: Audibility,
 }
 
@@ -214,7 +217,7 @@ impl RoutedMidi {
             let instrument = node.kind == NodeKind::Instrument;
             for cable in project.connections.iter().filter(|c| c.to == id) {
                 live.insert(cable.from);
-                if instrument {
+                if instrument && cable.target.is_none() {
                     *consumers.entry(cable.midi_source()).or_default() += 1;
                 }
             }
@@ -364,7 +367,10 @@ impl Score {
         let mut ancestors: BTreeMap<Id, BTreeMap<Id, u128>> = BTreeMap::new();
         for id in midi.order {
             let node = project.node(id).unwrap();
-            let mut feeds = project.connections.iter().filter(|c| c.to == id);
+            let mut feeds = project
+                .connections
+                .iter()
+                .filter(|c| c.to == id && c.target.is_none());
             if node.emits_midi() {
                 let mut sources = BTreeMap::new();
                 if node.kind == NodeKind::Oscillator {
@@ -372,7 +378,7 @@ impl Score {
                         id,
                         Audition {
                             destinations: Vec::new(),
-                            controls: Parameters::node(project, node, clock)?,
+                            oscillator: Some(Parameters::node(project, node, clock)?),
                             audible: Audibility::new(project, id, &switches, clock)?,
                         },
                     );
@@ -437,6 +443,16 @@ impl Score {
                             midi.tracks[&c.midi_source()].clone()
                         })
                         .unwrap_or_default();
+                    if node.sampler.is_some() {
+                        audition.insert(
+                            id,
+                            Audition {
+                                destinations: vec![(ops.len(), u128::MAX)],
+                                oscillator: None,
+                                audible: Audibility::new(project, id, &switches, clock)?,
+                            },
+                        );
+                    }
                     part = Some(Box::new(Part::new(track, onsets)));
                 }
             } else if node.kind == NodeKind::AudioPlayer {
@@ -463,15 +479,25 @@ impl Score {
                     .flatten()
                     .filter(|&id| sources.all(|s| s == Some(id)));
             }
+            let mut controls = Parameters::node(project, node, clock)?;
+            let modulation = super::modulation::Destination::compile(
+                project,
+                node,
+                &slots,
+                &mut controls,
+                &mut incoming,
+                clock,
+            )?;
             slots.insert(id, ops.len());
             ops.push(Operation {
                 id,
                 origin,
                 incoming,
+                modulation,
                 part,
                 regions,
                 audible,
-                controls: Parameters::node(project, node, clock)?,
+                controls,
             });
         }
         let activity = if range.is_none() {

@@ -32,6 +32,7 @@ struct Workspace {
     snap_to_nodes: bool,
     menu_handle: Option<rune::AppHandle<Workspace>>,
     comparisons: processors::Comparisons,
+    samplers: std::collections::BTreeMap<Id, processors::SamplerEditor>,
     effect_listen: Option<diva_engine::EffectListen>,
     eq: processors::eq::Editor,
     effect_pages: std::collections::BTreeMap<Id, diva_domain::Target>,
@@ -113,6 +114,7 @@ impl Workspace {
             snap_to_nodes: true,
             menu_handle: None,
             comparisons: Default::default(),
+            samplers: Default::default(),
             effect_listen: None,
             eq: Default::default(),
             effect_pages: Default::default(),
@@ -143,7 +145,7 @@ impl Workspace {
 }
 
 fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
-    let layout = Layout::new(cx.window_size(), s.dock);
+    let layout = Layout::new(cx.window_size(), s.visible_dock());
     let mut surface = el()
         .w_full()
         .h_full()

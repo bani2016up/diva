@@ -5,13 +5,16 @@ mod effects;
 pub(crate) mod eq;
 mod midi;
 mod midi_split;
+mod sampler;
 pub(crate) use midi_split::group_notes;
+mod saturator;
 mod sounds;
 mod split;
 mod utility;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Effect, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
+pub(crate) use sampler::SamplerEditor;
 pub use split::{Comparisons, direct_splitter};
 
 pub(super) fn small(value: impl Into<String>) -> El {
@@ -28,6 +31,18 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            #[cfg(feature = "registry-fixtures")]
+            NodeKind::ModulationFixture { .. } => body
+                .child(
+                    label("Modulation out")
+                        .absolute(8., 33.)
+                        .color(rgb(MODULATION)),
+                )
+                .child(
+                    self.compact_range(Target::Node(id, Param::FixtureLevel), w - 16.)
+                        .absolute(8., 52.),
+                ),
+            NodeKind::Instrument if node.sampler.is_some() => self.sampler_view(body, node, w),
             NodeKind::Instrument => match &node.vst_instrument {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, id, incoming.len()),
