@@ -167,3 +167,54 @@ fn live_status_reports_compression_before_makeup_and_clears_on_bypass() {
     control.poll(&mut status);
     assert!(!status.compressor_reduction.contains_key(&id));
 }
+
+#[test]
+fn live_keyed_compressor_matches_the_wav_renderer_after_alignment() {
+    use crate::{audio_player_tests::song, render::Player};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = song(dir.path());
+    project.loop_range.enabled = false;
+    let program = project
+        .nodes
+        .iter()
+        .find(|node| node.kind == NodeKind::AudioPlayer)
+        .unwrap();
+    let mut trigger = Node::new(NodeKind::AudioPlayer, "Key", 0., 0.);
+    let recording = program.recordings[1];
+    trigger.recordings.push(recording);
+    let mut fx = Node::new(NodeKind::Effect(Effect::Compressor), "Compressor", 0., 0.);
+    fx.controls.insert(Param::Threshold, -24.);
+    fx.controls.insert(Param::CompressorLookahead, 3.);
+    project.connections.pop();
+    project.connections.extend([
+        Connection::new(program, Port::Out, &fx, 0),
+        Connection::new(&trigger, Port::Out, &fx, 1),
+        Connection::new(&fx, Port::Out, project.master(), 0),
+    ]);
+    project.audio_placements.push(AudioPlacement::new(
+        trigger.id,
+        recording,
+        Time::new(1, 16),
+        Time::new(1, 8),
+    ));
+    project.nodes.extend([fx, trigger]);
+    let mut offline =
+        Offline::new(&project, &paths, 48_000, Time::ZERO, Time::new(1, 2), 0.).unwrap();
+    let mut wave = vec![[0.; 2]; offline.frames() as usize];
+    for block in wave.chunks_mut(511) {
+        assert_eq!(offline.read(block).unwrap(), block.len());
+    }
+    let latency = 480;
+    for size in [31, 128, 509] {
+        let mut player = Player::new(Plan::new(&project, &paths, 48_000, None).unwrap());
+        player.play();
+        let mut actual = vec![[f32::NAN; 2]; latency + wave.len()];
+        for block in actual.chunks_mut(size) {
+            player.render(block, &mut ()).unwrap();
+        }
+        assert!(actual[..latency].iter().all(|&frame| frame == [0.; 2]));
+        for (frame, (live, offline)) in actual[latency..].iter().zip(&wave).enumerate() {
+            assert_eq!(live, offline, "block size {size}, frame {frame}");
+        }
+    }
+}

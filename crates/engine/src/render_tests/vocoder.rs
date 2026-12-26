@@ -131,6 +131,39 @@ fn vocoder_keeps_roles_distinct_and_aligns_both_at_the_graph_boundary() {
     assert!(aligned[..latency].iter().all(|&frame| frame == [0.; 2]));
     assert_frames(&aligned[latency..], &wet[..wet.len() - latency]);
 
+    #[cfg(feature = "registry-fixtures")]
+    {
+        let mut controlled = delayed.clone();
+        let mut source = Node::new(
+            NodeKind::ModulationFixture {
+                audio: false,
+                bipolar: false,
+            },
+            "Mix control",
+            0.,
+            0.,
+        );
+        source.controls.insert(Param::FixtureLevel, 1.);
+        let target = Target::Node(id, Param::VocoderMix);
+        let destination = controlled.node(id).unwrap();
+        assert!(
+            controlled
+                .modulation_targets(id)
+                .any(|param| param == target)
+        );
+        let route = Connection::modulation(&source, destination, target, -1.);
+        controlled.nodes.push(source);
+        controlled.connections.push(route);
+        controlled.validate().unwrap();
+        let modulated = render(&controlled, 109);
+        let mut bypassed = delayed.clone();
+        node_mut(&mut bypassed, id)
+            .controls
+            .insert(Param::Bypass, 1.);
+        assert_frames(&modulated, &render(&bypassed, 111));
+        assert_ne!(modulated[4000], aligned[4000]);
+    }
+
     for p in [&mut project, &mut delayed] {
         node_mut(p, id).controls.insert(Param::Bypass, 1.);
         let dry_parallel = Connection::new(p.node(carrier).unwrap(), Port::Out, p.master(), 0);

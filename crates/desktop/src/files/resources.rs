@@ -70,7 +70,7 @@ fn same_bindings(before: &Project, after: &Project, report: &DependencyReport) -
             )
         })
     }
-    before.requirements == after.requirements
+    diva_vst3::same_processing_state(&before.requirements, &after.requirements)
         && bindings(before).eq(bindings(after))
         && plugins(before).eq(plugins(after))
         && invalid_regions(before, report).eq(invalid_regions(after, report))

@@ -7,6 +7,8 @@ The [host checks](verification/vst3.md) cover native test plugins on Apple Silic
 The [#13 adapter](https://github.com/bani2016up/diva/issues/13) powers [VST3 Instruments](vst3-instruments.md) and [VST3 Effects](vst3-effects.md) in the Library and render plan.
 Opening a project never loads an executable named by its manifest.
 
+See [editors and automation](vst3-editors.md) for native windows, fallback controls and saved parameter bindings.
+
 ## Decision
 
 Use Rust bindings and Core Foundation for macOS 13 or later.

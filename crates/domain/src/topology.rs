@@ -14,6 +14,7 @@ impl Project {
         let mut outgoing = HashMap::<Id, Vec<Id>>::new();
         let mut pairs = HashSet::new();
         let mut occupied = HashSet::new();
+        let mut destinations = HashMap::<Id, HashSet<Target>>::new();
         for cable in &self.connections {
             let from = nodes
                 .get(&cable.from)
@@ -26,28 +27,47 @@ impl Project {
                 return Err(invalid("Choose a different node to avoid a self-link."));
             }
             let Some(output) = from.output(cable.port) else {
-                return Err(invalid("Start at a valid MIDI or audio output."));
+                return Err(invalid("Start at a MIDI, audio or Modulation output."));
             };
-            if to.input() != Some(output) {
-                return Err(invalid(match output {
-                    Signal::Midi => "Connect MIDI to an Instrument before routing audio.",
-                    Signal::Audio => "Connect audio to an effect, Blender, Splitter or Master.",
-                }));
-            }
-            let audio_input = to.audio_input(cable.input);
-            let valid_input = match output {
-                Signal::Audio => audio_input.is_some(),
-                Signal::Midi => cable.input <= u8::from(to.kind == NodeKind::MidiCombiner),
+            let audio_input = match output {
+                Signal::Audio => to.audio_input(cable.input),
+                _ => None,
             };
-            if !valid_input {
-                return Err(invalid("Choose an existing input on the destination."));
+            if output == Signal::Modulation {
+                let targets = destinations
+                    .entry(to.id)
+                    .or_insert_with(|| self.modulation_targets(to.id).collect());
+                if cable.input != 0 || !cable.target.is_some_and(|t| targets.contains(&t)) {
+                    return Err(invalid(
+                        "Choose a continuous Modulation input on this destination.",
+                    ));
+                }
+            } else {
+                if cable.target.is_some() {
+                    return Err(invalid("Only a Modulation output can feed a parameter."));
+                }
+                if to.input() != Some(output) {
+                    return Err(invalid(match output {
+                        Signal::Midi => "Connect MIDI to an Instrument before routing audio.",
+                        Signal::Audio => "Connect audio to an effect, Blender, Splitter or Master.",
+                        Signal::Modulation => unreachable!(),
+                    }));
+                }
+                let valid_input = match output {
+                    Signal::Audio => audio_input.is_some(),
+                    Signal::Midi => cable.input <= u8::from(to.kind == NodeKind::MidiCombiner),
+                    Signal::Modulation => unreachable!(),
+                };
+                if !valid_input {
+                    return Err(invalid("Choose an existing input on the destination."));
+                }
             }
-            if !pairs.insert((from.id, cable.port, to.id, audio_input)) {
+            if !pairs.insert((from.id, cable.port, to.id, audio_input, cable.target)) {
                 return Err(invalid(
                     "This route already exists. Use a different output or destination.",
                 ));
             }
-            if !occupied.insert((to.id, cable.input)) {
+            if cable.target.is_none() && !occupied.insert((to.id, cable.input)) {
                 match to.kind {
                     NodeKind::Instrument | NodeKind::Arpeggiator => {
                         return Err(invalid("Insert a MIDI Combiner to merge multiple inputs."));
@@ -189,6 +209,9 @@ impl Project {
                 continue;
             }
             pending.extend(self.connections.iter().filter_map(|edge| {
+                if edge.target.is_some() {
+                    return None;
+                }
                 if midi {
                     (edge.from == next).then_some(edge.to)
                 } else {
@@ -207,6 +230,7 @@ impl Project {
         match self.node(cable.from)?.output(cable.port)? {
             Signal::Midi => self.branch_color(cable.to),
             Signal::Audio => self.branch_color(cable.from),
+            Signal::Modulation => None,
         }
     }
 }
@@ -224,10 +248,12 @@ fn port_error(from: &Node, to: &Node, cable: &Connection, reason: &'static str) 
             .map_or_else(|| "Missing output".to_owned(), crate::VstBus::label),
         port => format!("{port:?}"),
     };
+    let input = cable.target.map_or_else(
+        || format!("input {}", u16::from(cable.input) + 1),
+        |t| t.param().spec().name.to_owned(),
+    );
     Error::Routing(format!(
-        "{} {output} → {} input {}. {reason}",
-        from.name,
-        to.name,
-        u16::from(cable.input) + 1
+        "{} {output} → {} {input}. {reason}",
+        from.name, to.name
     ))
 }

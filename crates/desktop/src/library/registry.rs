@@ -77,6 +77,8 @@ impl Entry {
             _ => match (kind.input(), kind.output(Port::Out)) {
                 (None, Some(Signal::Midi)) => "MIDI out",
                 (None, Some(Signal::Audio)) => "Audio out",
+                (None, Some(Signal::Modulation)) => "Modulation out",
+                (Some(Signal::Audio), Some(Signal::Modulation)) => "Audio → Modulation",
                 (Some(Signal::Midi), Some(Signal::Midi)) => "MIDI → MIDI",
                 (Some(Signal::Midi), Some(Signal::Audio)) => "MIDI → Audio",
                 (Some(Signal::Audio), Some(Signal::Audio)) => "Audio → Audio",
@@ -512,7 +514,11 @@ impl Builtin {
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::Vocoder => "M3 16v-5m4 8V7m5 14V3m5 16V9m4 7v-4",
-            Effect::Delay => "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
+            Effect::Delay
+            | Effect::TapeDelay
+            | Effect::DiffuseDelay
+            | Effect::RhythmDelay
+            | Effect::LofiDelay => "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
             _ => ui::SIGNALS,
         };
         Self {

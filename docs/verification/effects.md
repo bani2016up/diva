@@ -15,6 +15,10 @@ A Splitter reconstructs its Program signal by recombining its two stereo outputs
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
+| Tape Delay | `tape-delay` | 7 | Yes | Yes | 0 frames |
+| Diffuse Delay | `diffuse-delay` | 8 | Yes | Yes | 0 frames |
+| Rhythm Delay | `rhythm-delay` | 9 | Yes | Yes | 0 frames |
+| Lo-Fi Delay | `lofi-delay` | 10 | Yes | Yes | 0 frames |
 | Reverb | `reverb` | 1 | Yes | Yes | 0 frames |
 | [Vocoder](vocoder.md) | `vocoder` | — | Yes | — | 0 frames |
 
@@ -91,3 +95,5 @@ cargo test --locked --offline --workspace
 - [Transport tests](../../crates/engine/src/transport_tests.rs) cover loop wraps and playback shorter than the processing delay.
 - [WAV tests](../../crates/storage/tests/export.rs) compare aligned samples across different block sizes and automation changes.
 - [Starter song checks](release.md) give the expected render hashes for First Light and Night Drive.
+
+[Delay controls and comparisons](delay.md) cover tempo, stereo routing, and the five algorithms.

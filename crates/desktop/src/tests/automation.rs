@@ -4,15 +4,30 @@ use diva_domain::{Command, Connection, Effect, Node, NodeKind, Param, Port, Targ
 
 fn add(rt: &mut Runtime<Workspace>, id: Id, key: Param) -> Id {
     click(rt, "add-parameter");
-    click(rt, &format!("parameter-owner-{id}"));
-    click(rt, &format!("add-{id}-{key:?}"));
+    click_menu_item(rt, &format!("parameter-owner-{id}"));
+    click_menu_item(rt, &format!("add-{id}-{key:?}"));
     rt.state
         .project()
         .curves
         .iter()
         .find(|c| c.target.owner() == id && c.target.param() == key)
-        .expect("curve")
+        .unwrap_or_else(|| panic!("missing curve after clicking {key:?} on {id}"))
         .id
+}
+
+fn click_menu_item(rt: &mut Runtime<Workspace>, key: &str) {
+    let [x, y, width, height] = rt.presented("menu-items").unwrap().0;
+    let (_, position) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    if !(y..y + height).contains(&position) {
+        let mut wheel = rune::WheelEvent::new(0., y + height / 2. - position);
+        wheel.x = x + width / 2.;
+        wheel.y = y + height / 2.;
+        rt.wheel_event(wheel);
+        for _ in 0..15 {
+            rt.frame(0.03);
+        }
+    }
+    click(rt, key);
 }
 
 #[test]

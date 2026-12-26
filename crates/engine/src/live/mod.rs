@@ -61,6 +61,7 @@ pub struct AudioStatus {
     pub signals: BTreeMap<Id, MeterReading>,
     /// Positive gain reduction in dB, before makeup and parallel mix.
     pub compressor_reduction: BTreeMap<Id, f32>,
+    pub modulation: BTreeMap<Id, crate::ModulationReading>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     /// Linear envelopes of the modulator filter bank for each live Vocoder.
     pub vocoders: BTreeMap<Id, crate::VocoderReading>,

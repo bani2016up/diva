@@ -12,6 +12,23 @@ impl Scan {
         sample_rate: u32,
         max_frames: usize,
     ) -> Result<Command, String> {
+        self.bind_effect_with_parameters(product, node, sample_rate, max_frames)
+            .map(|(command, _)| command)
+    }
+
+    pub fn bind_effect_with_parameters(
+        &self,
+        product: &str,
+        node: Id,
+        sample_rate: u32,
+        max_frames: usize,
+    ) -> Result<
+        (
+            Command,
+            std::collections::BTreeMap<u32, diva_domain::VstParameter>,
+        ),
+        String,
+    > {
         let installed = self.unique(product)?;
         let setup = Setup {
             role: Role::Effect,
@@ -21,8 +38,11 @@ impl Scan {
         };
         let layout = installed.effect_layout(setup.mode)?;
         let requirement = installed.prepare(node, setup)?.requirement()?;
-        installed.restore(node, setup, &requirement)?;
-        Ok(Command::BindVstEffect(node, layout, Box::new(requirement)))
+        let restored = installed.restore(node, setup, &requirement)?;
+        Ok((
+            Command::BindVstEffect(node, layout, Box::new(requirement)),
+            restored.prepared_parameters().clone(),
+        ))
     }
 }
 
