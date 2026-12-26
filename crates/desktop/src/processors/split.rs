@@ -120,6 +120,7 @@ impl Workspace {
                     "Splitter effect",
                     match effect {
                         Effect::ReverbModulated => "Mod. Reverb",
+                        Effect::ThroughZeroFlanger => "Through-Zero",
                         _ => choices[index],
                     },
                     119.,
