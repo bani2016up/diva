@@ -2,6 +2,8 @@
 
 Select **Edit EQ** on an EQ node or a Splitter whose effect is EQ. The editor stays on the canvas while the song runs. Transport, Undo, and the automation timeline remain available.
 
+![The native EQ during playback with measured input and output spectra and a dynamic cut at 820 Hz](screenshots/graphical-eq.png)
+
 | Action | Gesture |
 | --- | --- |
 | Add a bell at a precise point | Double-click the graph |
