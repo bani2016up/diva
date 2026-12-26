@@ -884,7 +884,12 @@ impl Processing {
             }
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    if self.latency > 0 && output_time.begins_cycle(i) {
+                    // Through-Zero's delayed dry frame already contains the
+                    // wrapped signal. Keep the matching wet history in phase.
+                    if self.latency > 0
+                        && fx.kind != Effect::ThroughZeroFlanger
+                        && output_time.begins_cycle(i)
+                    {
                         fx.reset_wet();
                     }
                     let values = controls
@@ -897,11 +902,14 @@ impl Processing {
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    if self.latency > 0 && output_time.begins_cycle(i) {
-                        split.reset_wet();
-                    }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
+                    if self.latency > 0
+                        && kind != Effect::ThroughZeroFlanger
+                        && output_time.begins_cycle(i)
+                    {
+                        split.reset_wet();
+                    }
                     let values = values.with_monitor(tap, kind, i);
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);

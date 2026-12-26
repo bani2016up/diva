@@ -54,6 +54,23 @@ fn flanger_variants_keep_separate_keys_and_musical_timing() {
                 2.
             );
         }
+        for bpm in [40., 240.] {
+            for division in base.sync_divisions() {
+                let ms = base.physical(division.fraction(), true, bpm).unwrap();
+                assert!(base.spec().accepts(ms));
+            }
+        }
+        let target = Target::Node(id, base);
+        let too_long = Division::try_from([1, 4]).unwrap();
+        assert!(
+            session
+                .execute(Command::SetDivision(target, too_long))
+                .is_err()
+        );
+        assert_eq!(
+            session.project().base_division(target),
+            Some(node.sync[&base])
+        );
         let target = Target::Node(id, position);
         assert!(fx.owns(target));
         assert!(!position.stepped());

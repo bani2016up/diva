@@ -21,7 +21,7 @@ impl Workspace {
 
     fn control_division(&self, target: Target) -> Option<Division> {
         if self.project().synced(target) {
-            Division::from_fraction(self.control_value(target))
+            target.param().sync_division(self.control_value(target))
         } else {
             None
         }
@@ -176,6 +176,7 @@ pub fn parameter_value(param: Param, value: f64) -> String {
 pub struct ControlScale {
     spec: Spec,
     synced: bool,
+    divisions: &'static [Division],
     steps: u32,
     logarithmic_offset: Option<f64>,
 }
@@ -185,6 +186,7 @@ impl ControlScale {
         Self {
             spec: key.spec(),
             synced,
+            divisions: key.sync_divisions(),
             steps: 0,
             logarithmic_offset: None,
         }
@@ -197,8 +199,8 @@ impl ControlScale {
 
     pub fn normalized(self, value: f64) -> f32 {
         if self.synced {
-            let i = Division::ALL.partition_point(|d| d.fraction() < value);
-            return i as f32 / (Division::ALL.len() - 1) as f32;
+            let i = self.divisions.partition_point(|d| d.fraction() < value);
+            return i as f32 / (self.divisions.len() - 1) as f32;
         }
         let spec = self.spec;
         if let Some(offset) = self.logarithmic_offset {
@@ -212,8 +214,8 @@ impl ControlScale {
     pub fn scaled(self, ratio: f32) -> f64 {
         let ratio = ratio.clamp(0., 1.);
         if self.synced {
-            let index = (ratio * (Division::ALL.len() - 1) as f32).round() as usize;
-            return Division::ALL[index].fraction();
+            let index = (ratio * (self.divisions.len() - 1) as f32).round() as usize;
+            return self.divisions[index].fraction();
         }
         let spec = self.spec;
         let ratio = f64::from(ratio);
@@ -233,7 +235,7 @@ impl ControlScale {
     fn nudge(self, value: f64, sign: f64) -> f64 {
         if self.synced {
             return self
-                .scaled(self.normalized(value) + sign as f32 / (Division::ALL.len() - 1) as f32);
+                .scaled(self.normalized(value) + sign as f32 / (self.divisions.len() - 1) as f32);
         }
         let spec = self.spec;
         let step = if self.steps == 0 {
@@ -246,7 +248,10 @@ impl ControlScale {
 
     fn command(self, target: Target, value: f64) -> Command {
         if self.synced {
-            let division = Division::from_fraction(value).expect("a registered division");
+            let division = target
+                .param()
+                .sync_division(value)
+                .expect("a registered division");
             Command::SetDivision(target, division)
         } else {
             Command::SetValue(target, value)
@@ -264,7 +269,11 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::RoomModRate
         | Param::HallModRate
         | Param::PlateModRate
-        | Param::ModulatedModRate => Some(0.),
+        | Param::ModulatedModRate
+        | Param::FlangerBaseDelay
+        | Param::ThroughZeroFlangerBaseDelay
+        | Param::FlangerRate
+        | Param::ThroughZeroFlangerRate => Some(0.),
         _ if key.is_multiband_crossover() => Some(0.),
         _ => None,
     }
@@ -357,7 +366,10 @@ impl Workspace {
             && self.project().synced(target)
         {
             let default = timing::fraction(timing.default);
-            return format!("Sync · 1/128 to 1/1 · Default {default} · Stepped");
+            let divisions = key.sync_divisions();
+            let first = timing::fraction(divisions[0]);
+            let last = timing::fraction(divisions[divisions.len() - 1]);
+            return format!("Sync · {first} to {last} · Default {default} · Stepped");
         }
         let default = parameter_value(key, self.control_default(target));
         if key.stepped() {

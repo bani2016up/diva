@@ -2,6 +2,7 @@
 mod biquad;
 mod delay;
 mod eq;
+mod flanger;
 mod preview;
 mod reverb_space;
 mod splitter;
@@ -96,6 +97,7 @@ macro_rules! processors {
         enum Processor {
             Eq(eq::Eq),
             Delay(Box<delay::Processor>),
+            Flanger(Box<flanger::Processor>),
             ReverbSpace(Box<reverb_space::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
@@ -105,6 +107,7 @@ macro_rules! processors {
                 Effect::Eq
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
                 | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
+                Effect::Flanger | Effect::ThroughZeroFlanger => flanger::Processor::latency(effect, rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -117,6 +120,9 @@ macro_rules! processors {
                     Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
                         Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
                     }
+                    Effect::Flanger | Effect::ThroughZeroFlanger => {
+                        Self::Flanger(Box::new(flanger::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -125,6 +131,7 @@ macro_rules! processors {
                 match self {
                     Self::Eq(eq) => eq.reset(),
                     Self::Delay(unit) => unit.reset(),
+                    Self::Flanger(unit) => unit.reset(),
                     Self::ReverbSpace(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
@@ -134,6 +141,7 @@ macro_rules! processors {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::Delay(unit) => unit.process(input, aligned, controls),
+                    Self::Flanger(unit) => unit.process(input, aligned, controls),
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }

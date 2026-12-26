@@ -1,3 +1,5 @@
+#[path = "export/flanger.rs"]
+mod flanger;
 #[path = "export/multiband.rs"]
 mod multiband;
 #[path = "export/utility.rs"]

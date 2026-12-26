@@ -44,8 +44,9 @@ fn controls(actual: &Controls, expected: Controls) -> Check {
 
 fn timing(controls: &Controls, sync: &BTreeMap<crate::Param, Division>) -> Check {
     require(
-        sync.keys()
-            .all(|key| controls.contains_key(key) && key.timing().is_some()),
+        sync.iter().all(|(key, division)| {
+            controls.contains_key(key) && key.sync_divisions().contains(division)
+        }),
         "Unexpected tempo-synced parameter",
     )
 }
@@ -441,7 +442,7 @@ impl Project {
             let key = curve.target.param();
             let accepts = |value, synced| {
                 if synced {
-                    key.timing().is_some() && Division::from_fraction(value).is_some()
+                    key.sync_division(value).is_some()
                 } else {
                     key.spec().accepts(value)
                 }
