@@ -259,3 +259,89 @@ fn replacing_a_vst3_keeps_only_compatible_ports_and_parameter_mappings() {
         original.connection(route)
     );
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn replacing_a_vst3_removes_only_modulation_of_disconnected_sends() {
+    use diva_domain::{Connection, Param, Port};
+
+    let mut session = Session::new(Project::new("Recover modulated sends")).unwrap();
+    let id = instance(&mut session);
+    let project = session.project();
+    let instrument = project.node(id).unwrap();
+    let master = project.master();
+    let player = Node::new(NodeKind::AudioPlayer, "Healthy parallel source", 0., 0.);
+    let source = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: true,
+        },
+        "Control",
+        0.,
+        0.,
+    );
+    let old_route = Connection::new(
+        instrument,
+        instrument.output_ports().next().unwrap(),
+        master,
+        0,
+    );
+    let retained_route = Connection::new(&player, Port::Out, master, 0);
+    let old_send = Target::Connection(old_route.id, Param::Send);
+    let kept_send = Target::Connection(retained_route.id, Param::Send);
+    let removed = Connection::modulation(&source, master, old_send, 0.25);
+    let retained = Connection::modulation(&source, master, kept_send, -0.5);
+    let old_depth = Target::Connection(removed.id, Param::Depth);
+    let kept_depth = Target::Connection(retained.id, Param::Depth);
+    let ids = (old_route.id, removed.id, retained_route.id, retained.id);
+    session
+        .execute(Command::Compound(vec![
+            Command::AddNode(player),
+            Command::AddNode(source),
+            Command::Connect(old_route),
+            Command::Connect(retained_route),
+            Command::Connect(removed),
+            Command::Connect(retained),
+            Command::AddCurve(old_send),
+            Command::AddCurve(old_depth),
+            Command::SetPoint(old_depth, Time::ONE, 0.75),
+            Command::AddCurve(kept_depth),
+            Command::SetDisabled(id, true),
+        ]))
+        .unwrap();
+    let before = session.snapshot();
+    let mut replacement = before.vst_requirement(id).unwrap().clone();
+    replacement.product_id = "22334455667788990011223344556677".into();
+    let binding = Command::BindVstInstrument(
+        id,
+        VstInstrument {
+            outputs: vec![VstBus {
+                id: Id::new(),
+                index: 0,
+                name: "Mono".into(),
+                channels: 1,
+                arrangement: 1 << 19,
+            }],
+        },
+        Box::new(replacement),
+    );
+    let prepared = session
+        .prepare(Command::ReplaceVst(Box::new(binding), Default::default()))
+        .unwrap();
+    let after = prepared.project();
+    for removed in [ids.0, ids.1] {
+        assert!(after.connection(removed).is_none());
+    }
+    for retained in [ids.2, ids.3] {
+        assert_eq!(after.connection(retained), before.connection(retained));
+    }
+    assert!(after.curve(old_send).is_none());
+    assert!(after.curve(old_depth).is_none());
+    assert_eq!(after.curve(kept_depth), before.curve(kept_depth));
+    session.commit(prepared).unwrap();
+    let replaced = session.snapshot();
+    assert!(session.undo());
+    assert_eq!(session.snapshot(), before);
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), replaced);
+}
