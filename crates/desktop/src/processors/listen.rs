@@ -1,6 +1,6 @@
 use crate::Workspace;
 use diva_engine::EffectListen;
-use rune::{El, Key, Phase, Tx};
+use rune::{El, Key, Phase};
 
 impl Workspace {
     pub(super) fn hold_to_listen(&self, button: El, listen: EffectListen, enabled: bool) -> El {

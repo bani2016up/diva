@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Effect, Target};
+use diva_domain::{Effect, NodeKind, Target};
 use diva_engine::{EffectListen, GateReading, GateState};
 
 #[test]
@@ -16,6 +16,9 @@ fn gate_editor_exposes_timing_detector_and_temporary_listen_in_both_layouts() {
         let [_, _, range, attack, hold, release, hp, lp] = effect.params() else {
             unreachable!("gate test settings");
         };
+        let accessibility = rt.a11y_json();
+        assert!(accessibility.contains("Processor audio Program"));
+        assert!(accessibility.contains("Processor audio Sidechain"));
         let page = format!("fx-page-{id}");
         click(&mut rt, &page);
         for title in [
