@@ -65,6 +65,7 @@ pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn compressor(&mut self, _id: Id, _gain: Option<f32>) {}
+    fn gate(&mut self, _id: Id, _reading: Option<crate::GateReading>) {}
     fn lfo_phase(&mut self, _id: Id, _phase: f64) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
     fn envelope(&mut self, _id: Id, _values: impl ExactSizeIterator<Item = f32>) {}
@@ -1123,6 +1124,7 @@ impl Processing {
                 }
                 observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
+                observer.gate(op.id, fx.gate());
                 observer.multiband(op.id, fx.multiband());
                 if fx.kind == Effect::Vocoder {
                     observer.vocoder(op.id, fx.vocoder());
@@ -1148,6 +1150,7 @@ impl Processing {
                 }
                 observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, split.saturator());
+                observer.gate(op.id, split.gate());
                 observer.multiband(op.id, split.multiband());
             }
             Stage::Master => {

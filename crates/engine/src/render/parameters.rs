@@ -16,6 +16,8 @@ pub(crate) fn is_ramped_gain(key: Param) -> bool {
             | Param::Gain
             | Param::LimiterDrive
             | Param::UtilityGain
+            | Param::GateRange
+            | Param::DrumGateRange
             | Param::ConvolutionGain
             | Param::VocoderLevel
     ) || key.is_multiband_output()

@@ -6,7 +6,9 @@ mod master;
 mod modulation;
 mod spectrum;
 mod vocoder;
-use crate::{MultibandReading, SaturatorReading, VocoderReading, dsp::Frame, render::Observer};
+use crate::{
+    GateReading, MultibandReading, SaturatorReading, VocoderReading, dsp::Frame, render::Observer,
+};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use envelope::ENVELOPE_TRACE_POINTS;
 pub use master::{MasterMeter, MasterReading};
@@ -100,6 +102,7 @@ pub(crate) struct Published {
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
     compressor_gains: BTreeMap<Id, AtomicU32>,
+    gates: BTreeMap<Id, AtomicU64>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
     multiband: BTreeMap<Id, AtomicU64>,
@@ -116,6 +119,12 @@ impl Published {
                     (20. * f32::from_bits(bits).max(f32::MIN_POSITIVE).log10()).abs(),
                 )
             })
+        })
+    }
+
+    pub fn gates(&self) -> impl Iterator<Item = (Id, GateReading)> + '_ {
+        self.gates.iter().filter_map(|(&id, slot)| {
+            GateReading::unpack(slot.load(Relaxed)).map(|reading| (id, reading))
         })
     }
 
@@ -295,6 +304,12 @@ impl Levels {
                     .insert(node.id, vocoder::Snapshot::default());
             }
             if !node.disabled
+                && (matches!(node.kind, NodeKind::Effect(effect) if effect.is_gate())
+                    || (node.kind == NodeKind::Splitter && !node.midi_split.enabled))
+            {
+                published.gates.insert(node.id, AtomicU64::new(0));
+            }
+            if !node.disabled
                 && (node.kind == NodeKind::Effect(Effect::Compressor)
                     || (node.kind == NodeKind::Splitter && !node.midi_split.enabled))
             {
@@ -442,6 +457,7 @@ impl Levels {
             .saturators
             .values()
             .chain(self.published.multiband.values())
+            .chain(self.published.gates.values())
         {
             reading.store(0, Relaxed);
         }
@@ -464,6 +480,12 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn gate(&mut self, id: Id, reading: Option<GateReading>) {
+        if let Some(slot) = self.levels.published.gates.get(&id) {
+            slot.store(reading.map_or(0, GateReading::pack), Relaxed);
+        }
+    }
+
     fn multiband(&mut self, id: Id, reading: Option<MultibandReading>) {
         if let Some(slot) = self.levels.published.multiband.get(&id) {
             // Publish all three signed centidecibel readings together.
