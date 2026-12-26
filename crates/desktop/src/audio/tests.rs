@@ -637,6 +637,40 @@ fn sampler_audition_at_both_window_sizes_uses_the_graph_and_indicates_all_matchi
 }
 
 #[test]
+fn effect_listen_is_a_temporary_command_without_history_or_project_data() {
+    use diva_domain::{Effect, Node, NodeKind};
+    let mut s = attached();
+    let node = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+    let target = diva_engine::EffectListen {
+        node: node.id,
+        effect: Effect::Eq,
+        band: None,
+    };
+    assert!(s.apply(Command::AddNode(node)));
+    let snapshot = s.project().clone();
+    pending(&s);
+    s.listen_effect(Some(target));
+    s.listen_effect(Some(target));
+    assert_eq!(s.effect_listen, Some(target));
+    assert_eq!(s.project(), &snapshot);
+    assert!(matches!(pending(&s).as_slice(), [Request::ListenEffect(Some(t))] if *t == target));
+    s.listen_effect(None);
+    assert!(matches!(
+        pending(&s).as_slice(),
+        [Request::ListenEffect(None)]
+    ));
+    s.listen_effect(Some(target));
+    s.history(false);
+    assert!(s.project().node(target.node).is_none());
+    assert_eq!(s.effect_listen, None);
+    assert!(
+        pending(&s)
+            .iter()
+            .any(|r| matches!(r, Request::ListenEffect(None)))
+    );
+}
+
+#[test]
 fn quantize_publishes_the_audible_preview_and_restores_the_original_on_cancel() {
     let n = diva_domain::Note::new(60, Time::new(1, 10), Time::new(1, 4), 112);
     let (mut rt, id, _) = crate::tests::piano::keyboard(vec![n], 1);

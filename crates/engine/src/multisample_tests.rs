@@ -1012,13 +1012,21 @@ fn multisample_shared_pcm_keeps_each_instruments_region_voices_and_mix_independe
 }
 
 #[test]
-fn multisample_reads_native_frames_when_the_same_recording_is_warped_in_audio_player() {
+fn multisample_reads_native_frames_through_utility_alongside_warped_audio() {
     let mut kit = Kit::new();
     kit.add_frames(1, RATE, 8192, [0, 127], [1, 127], 60);
     kit.note(60, 127, 0, 8);
     node_mut(&mut kit.p, kit.sampler)
         .controls
         .insert(Param::Pan, -100.);
+    let mut utility = Node::new(NodeKind::Effect(Effect::Utility), "Invert sampler", 0., 0.);
+    utility.controls.insert(Param::UtilityInvertLeft, 1.);
+    kit.p.connections[1] =
+        Connection::new(kit.p.node(kit.sampler).unwrap(), Port::Out, &utility, 0);
+    kit.p
+        .connections
+        .push(Connection::new(&utility, Port::Out, kit.p.master(), 0));
+    kit.p.nodes.push(utility);
     let recording = kit.layers()[0].recording;
     let mut audio_player = Node::new(NodeKind::AudioPlayer, "Warped layer source", 0., 0.);
     audio_player.recordings.push(recording);
@@ -1044,8 +1052,9 @@ fn multisample_reads_native_frames_when_the_same_recording_is_warped_in_audio_pl
 
     let frames = kit.render(32);
     for (i, frame) in frames[..8].iter().enumerate() {
-        assert!((frame[0] - LEVEL * (i + 1) as f32).abs() < 1e-6);
+        assert!((frame[0] + LEVEL * (i + 1) as f32).abs() < 1e-6);
     }
-    assert!(frames[8..].iter().all(|frame| frame[0] == 0.));
+    // Hard pan uses cosine, so the warped path leaves roundoff on the left.
+    assert!(frames[8..].iter().all(|frame| frame[0].abs() < 1e-6));
     assert!(frames.iter().any(|frame| frame[1] != 0.));
 }

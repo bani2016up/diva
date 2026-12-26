@@ -34,6 +34,7 @@ pub(crate) enum Request {
     ResetClip,
     ResetMeter,
     Audition(diva_domain::Id, u8, u8),
+    ListenEffect(Option<diva_engine::EffectListen>),
     Release,
     ListDevices,
     SelectDevice(DeviceSettings),
@@ -69,7 +70,10 @@ impl Mailbox {
         self.preparation_error.is_none()
             || !matches!(
                 request,
-                Request::Play | Request::PlayFrom(_) | Request::Audition(..)
+                Request::Play
+                    | Request::PlayFrom(_)
+                    | Request::Audition(..)
+                    | Request::ListenEffect(Some(_))
             )
     }
 
@@ -135,7 +139,25 @@ impl Workspace {
         }
     }
 
+    /// A hold gesture owns one temporary tap. Never publish it to project history.
+    pub(crate) fn listen_effect(&mut self, target: Option<diva_engine::EffectListen>) {
+        if self.effect_listen != target {
+            self.effect_listen = target;
+            self.send_audio(Request::ListenEffect(target));
+        }
+    }
+
     pub(crate) fn send_audio(&mut self, request: Request) {
+        if matches!(
+            request,
+            Request::Pause
+                | Request::Stop
+                | Request::Clear
+                | Request::Seek(_)
+                | Request::PlayFrom(_)
+        ) {
+            self.effect_listen = None;
+        }
         let Some(bridge) = self.audio.as_mut() else {
             return;
         };
@@ -147,6 +169,7 @@ impl Workspace {
         let mut mail = bridge.mail.lock().expect("audio mailbox");
         mail.push(request);
         if mail.overflow {
+            self.effect_listen = None;
             self.output.reject_if_applying(QUEUE_FULL);
             self.notice = Some(QUEUE_FULL.into());
             self.status.playing = false;
@@ -191,6 +214,16 @@ impl Workspace {
     }
 
     pub fn refresh_audio(&mut self) {
+        if let Some(target) = self.effect_listen
+            && (self.project().node(target.node).is_none_or(|node| {
+                target
+                    .band
+                    .is_some_and(|id| !node.bands.iter().any(|b| b.id == id))
+            }) || (target.effect == diva_domain::Effect::Utility
+                && !self.utility_listen_enabled(target.node)))
+        {
+            self.listen_effect(None);
+        }
         if !self.files.ready() || !self.check_live_schedule() {
             if let Some(bridge) = &mut self.audio {
                 bridge.detached = true;
@@ -269,6 +302,7 @@ impl Workspace {
             || old.programme_held != status.programme_held
             || old.master.clip != status.master.clip
             || old.master.peak_db != status.master.peak_db
+            || old.saturators != status.saturators
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()

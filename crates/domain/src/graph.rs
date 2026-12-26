@@ -207,13 +207,18 @@ impl Default for EqBand {
     }
 }
 
-// Older schema 1 EQ and Splitter nodes use the original fixed 5 kHz shelf.
+// Fill controls added since the original schema 1 effects shipped.
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
     if controls.contains_key(&Param::HighShelf) {
         controls
             .entry(Param::ShelfFrequency)
             .or_insert(Param::ShelfFrequency.spec().default);
+    }
+    if controls.contains_key(&Param::SaturatorMix) {
+        for &key in &Effect::Saturator.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
     }
     if controls.contains_key(&Param::Effect) {
         // Original schema-1 keys remain required. Add only settings belonging
