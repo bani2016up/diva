@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Effect, MultibandBand, Param, Target, Time};
+use diva_domain::{Effect, MultibandBand, NodeKind, Param, Target, Time};
 use rune::{Key, Mods};
 
 #[test]
