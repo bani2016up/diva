@@ -1,0 +1,16 @@
+Diva Direct Electric Guitar, mapping version 2026-12-26
+
+Source: FSBS Electric Guitar Direct, release 2022-09-11, FreePats project.
+https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+https://github.com/freepats/electric-guitar-FSBS-direct/releases/download/2022-09-11/EGuitarFSBS-direct-SFZ%2BFLAC-20220911.7z
+Archive SHA-256: 7ab2a4551bb8847342d6fd10cc56e0642fcaf43f3be8d665269c4dc9bfbbd599
+
+The upstream release includes CC0 1.0 terms for the sound bank.
+See ../CC0.txt and https://creativecommons.org/publicdomain/zero/1.0/.
+These are bridge pickup recordings through an instrument input.
+Source sample stems identify the original files. In local names, s replaces #.
+Diva chose two timely attacks from each original region, retained the key map,
+and changed the mapping to deterministic alternating picks. Soft and strong
+source layers cover keys 35–65. Higher keys have one recorded dynamic.
+Diva trimmed lead-in and tails, faded the boundaries, and encoded 16-bit mono
+FLAC at the original 48 kHz. The new SFZ sets velocity and gain for amp input.

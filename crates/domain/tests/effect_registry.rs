@@ -117,3 +117,87 @@ fn legacy_splitter_recovers_bitcrusher_controls_without_changing_its_selection()
         Some(selector)
     );
 }
+
+#[test]
+fn reverb_spaces_keep_independent_parameters_and_timing_in_old_splitters() {
+    let spaces: Vec<_> = Effect::ALL
+        .into_iter()
+        .filter(|fx| fx.info().id.starts_with("reverb-"))
+        .collect();
+    assert_eq!(
+        spaces.iter().map(|fx| fx.info().id).collect::<Vec<_>>(),
+        [
+            "reverb-room",
+            "reverb-hall",
+            "reverb-plate",
+            "reverb-modulated"
+        ]
+    );
+    assert_eq!(
+        spaces
+            .iter()
+            .map(|fx| fx.selector().unwrap())
+            .collect::<Vec<_>>(),
+        [11, 12, 13, 14]
+    );
+    let split = Node::new(NodeKind::Splitter, "Existing Splitter", 0., 0.);
+    let id = split.id;
+    let mut old = serde_json::to_value(split).unwrap();
+    let selected = Target::Node(id, Param::Effect);
+    old["controls"]["effect"] = 1.into();
+    for &space in &spaces {
+        assert_eq!(space.params().len(), 11);
+        for &param in space.params() {
+            let name = serde_json::to_value(param).unwrap();
+            let name = name.as_str().unwrap();
+            old["controls"].as_object_mut().unwrap().remove(name);
+            if let Some(sync) = old["sync"].as_object_mut() {
+                sync.remove(name);
+            }
+        }
+    }
+    let mut session = Session::new(Project::new("Legacy Splitter")).unwrap();
+    session
+        .execute(Command::AddNode(serde_json::from_value(old).unwrap()))
+        .unwrap();
+    assert_eq!(session.project().value(selected, Time::ZERO), Some(1.));
+    assert_eq!(
+        session
+            .project()
+            .value(Target::Node(id, Param::ReverbMix), Time::ZERO),
+        Some(38.)
+    );
+    assert_eq!(Effect::from_selector(1), Some(Effect::Reverb));
+    for space in spaces {
+        for &param in space.params() {
+            let target = Target::Node(id, param);
+            assert_eq!(session.project().base(target), Some(param.spec().default));
+            if ["Pre-delay", "Decay", "Mod rate"].contains(&param.spec().name) {
+                let timing = param.timing().expect("time and rate support Sync");
+                for bpm in [40., 240.] {
+                    for &division in Division::ALL {
+                        let time = timing.unit.resolve(Some(division), 0., bpm);
+                        assert!(
+                            param.spec().accepts(time),
+                            "{param:?} {division:?} {bpm} BPM"
+                        );
+                    }
+                }
+                let fresh = Node::new(NodeKind::Effect(space), "Space", 0., 0.);
+                assert_eq!(fresh.sync.get(&param), Some(&timing.default));
+                assert_eq!(session.project().division(target, Time::ZERO), None);
+                session
+                    .execute(Command::SetDivision(target, timing.default))
+                    .unwrap();
+                assert_eq!(
+                    session.project().division(target, Time::ZERO),
+                    Some(timing.default)
+                );
+                assert!(session.undo());
+                assert_eq!(session.project().division(target, Time::ZERO), None);
+            } else {
+                assert!(param.timing().is_none());
+            }
+        }
+    }
+}

@@ -126,12 +126,21 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
     if value == 0.
         && (param.is_delay_cut()
-            || matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter))
+            || matches!(
+                param,
+                Param::CrusherPreFilter
+                    | Param::CrusherPostFilter
+                    | Param::ClassicChorusLowCut
+                    | Param::EnsembleChorusLowCut
+            ))
     {
         return "Off".into();
     }
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
+    }
+    if param == Param::ArpRepeats && value.round() == 0. {
+        return "∞".into();
     }
     if param == Param::Depth {
         return format!("{:+.0}%", value * 100.);
@@ -177,7 +186,7 @@ pub struct ControlScale {
     spec: Spec,
     synced: bool,
     steps: u32,
-    logarithmic: bool,
+    logarithmic_offset: Option<f64>,
 }
 
 impl ControlScale {
@@ -186,7 +195,7 @@ impl ControlScale {
             spec: key.spec(),
             synced,
             steps: 0,
-            logarithmic: false,
+            logarithmic_offset: None,
         }
     }
 
@@ -201,9 +210,10 @@ impl ControlScale {
             return i as f32 / (Division::ALL.len() - 1) as f32;
         }
         let spec = self.spec;
-        if self.logarithmic {
-            let value = value.clamp(spec.min, spec.max);
-            return ((value / spec.min).ln() / (spec.max / spec.min).ln()) as f32;
+        if let Some(offset) = self.logarithmic_offset {
+            let min = spec.min + offset;
+            let value = value.clamp(spec.min, spec.max) + offset;
+            return ((value / min).ln() / ((spec.max + offset) / min).ln()) as f32;
         }
         ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
     }
@@ -216,8 +226,9 @@ impl ControlScale {
         }
         let spec = self.spec;
         let ratio = f64::from(ratio);
-        let raw = if self.logarithmic {
-            spec.min * (spec.max / spec.min).powf(ratio)
+        let raw = if let Some(offset) = self.logarithmic_offset {
+            let min = spec.min + offset;
+            min * ((spec.max + offset) / min).powf(ratio) - offset
         } else {
             spec.min + ratio * (spec.max - spec.min)
         };
@@ -249,6 +260,22 @@ impl ControlScale {
         } else {
             Command::SetValue(target, value)
         }
+    }
+}
+
+fn log_dial_offset(key: Param) -> Option<f64> {
+    match key {
+        Param::RoomPreDelay
+        | Param::HallPreDelay
+        | Param::PlatePreDelay
+        | Param::ModulatedPreDelay => Some(1.),
+        Param::CrusherRate
+        | Param::RoomModRate
+        | Param::HallModRate
+        | Param::PlateModRate
+        | Param::ModulatedModRate => Some(0.),
+        _ if key.is_multiband_crossover() => Some(0.),
+        _ => None,
     }
 }
 
@@ -299,7 +326,9 @@ impl Workspace {
     fn control_scale(&self, target: Target) -> ControlScale {
         let key = target.param();
         let mut scale = ControlScale::new(key, self.project().synced(target));
-        scale.logarithmic = key == Param::CrusherRate && !scale.synced;
+        if !scale.synced {
+            scale.logarithmic_offset = log_dial_offset(key);
+        }
         scale.with_steps(self.project().vst_parameter(target).map_or(0, |p| p.steps))
     }
 
@@ -308,14 +337,19 @@ impl Workspace {
             return parameter.default;
         }
         let key = target.param();
+        let node = self.project().node(target.owner());
+        let synth = node.and_then(|node| node.synth);
         if let Some(timing) = key.timing()
             && self.project().synced(target)
         {
-            return timing.default.fraction();
+            return synth
+                .and_then(|preset| preset.default_division(key))
+                .unwrap_or(timing.default)
+                .fraction();
         }
-        self.project()
-            .node(target.owner())
-            .map_or(key.spec().default, |n| n.kind.control_default(key))
+        synth
+            .and_then(|preset| preset.control_default(key))
+            .unwrap_or_else(|| node.map_or(key.spec().default, |n| n.kind.control_default(key)))
     }
 
     pub fn parameter_details(&self, target: Target) -> String {
@@ -333,10 +367,10 @@ impl Workspace {
         }
         let key = target.param();
         let spec = key.spec();
-        if let Some(timing) = key.timing()
-            && self.project().synced(target)
-        {
-            let default = timing::fraction(timing.default);
+        if key.timing().is_some() && self.project().synced(target) {
+            let division = Division::from_fraction(self.control_default(target))
+                .expect("known control division");
+            let default = timing::fraction(division);
             return format!("Sync · 1/128 to 1/1 · Default {default} · Stepped");
         }
         let default = parameter_value(key, self.control_default(target));
@@ -349,7 +383,7 @@ impl Workspace {
         } else {
             parameter_value(key, step)
         };
-        let scale = if key == Param::CrusherRate {
+        let scale = if log_dial_offset(key).is_some() {
             "Logarithmic dial · Linear automation"
         } else {
             "Linear"
@@ -423,12 +457,16 @@ impl Workspace {
         if !enabled {
             return control.disabled(true).opacity(0.45);
         }
+        let control = if scope == "crossover" {
+            control
+        } else {
+            control.hover(rgb(BAR))
+        };
         control
             .cursor(pointer)
             .radius(2.)
             .focusable(true)
             .focus_border(self.target_tint(target))
-            .hover(rgb(BAR))
             .on_drag(move |s: &mut Workspace, d, tx| {
                 if d.phase == Phase::Down {
                     tx.focus(id.clone(), false);
@@ -448,6 +486,11 @@ impl Workspace {
                 s.apply(scale.command(target, value));
                 true
             })
+    }
+
+    pub(crate) fn crossover_control(&self, target: Target, width: f32) -> El {
+        self.control("crossover", target, Motion::Horizontal, true)
+            .size(width, 24.)
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {

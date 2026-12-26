@@ -1,5 +1,6 @@
 //! The only boundary to the sfizz 1.2.3 C API. One synth has one owner throughout its life.
 use crate::{BLOCK, EngineError};
+use diva_domain::ExpressionLane as Lane;
 use libloading::Library;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,9 @@ struct Api {
     regions: Query,
     voices: Query,
     cc: unsafe extern "C" fn(Handle, c_int, c_int, f32),
+    bend: unsafe extern "C" fn(Handle, c_int, f32),
+    channel_pressure: unsafe extern "C" fn(Handle, c_int, c_int),
+    note_pressure: Note,
     on: Note,
     off: Note,
     render: unsafe extern "C" fn(Handle, *mut *mut f32, c_int, c_int),
@@ -79,6 +83,9 @@ impl Api {
                 regions: *lib.get(c"sfizz_get_num_regions")?,
                 voices: *lib.get(c"sfizz_get_num_active_voices")?,
                 cc: *lib.get(c"sfizz_automate_hdcc")?,
+                bend: *lib.get(c"sfizz_send_hd_pitch_wheel")?,
+                channel_pressure: *lib.get(c"sfizz_send_channel_aftertouch")?,
+                note_pressure: *lib.get(c"sfizz_send_poly_aftertouch")?,
                 on: *lib.get(c"sfizz_send_note_on")?,
                 off: *lib.get(c"sfizz_send_note_off")?,
                 render: *lib.get(c"sfizz_render_block")?,
@@ -89,7 +96,7 @@ impl Api {
     }
 }
 
-pub(super) struct Synth {
+pub(crate) struct Synth {
     api: &'static Api,
     handle: NonNull<c_void>,
 }
@@ -167,9 +174,32 @@ impl Synth {
         }
     }
 
+    pub fn cc(&mut self, offset: usize, cc: u8, value: f32) {
+        debug_assert!(offset < BLOCK);
+        // SAFETY: A normalized value in the next sub-block and exclusive handle ownership.
+        unsafe { (self.api.cc)(self.handle.as_ptr(), offset as c_int, cc.into(), value) }
+    }
+
     pub fn note_off(&mut self, pitch: u8) {
         // SAFETY: A valid MIDI pitch is released on the exclusive render thread.
         unsafe { (self.api.off)(self.handle.as_ptr(), 0, pitch.into(), 0) }
+    }
+
+    pub fn expression(&mut self, lane: Lane, value: u16) {
+        let ptr = self.handle.as_ptr();
+        // SAFETY: Model validation bounds MIDI data; the engine splits the
+        // render at event frames, so every native event has zero offset here.
+        unsafe {
+            match lane {
+                Lane::Sustain => (self.api.cc)(ptr, 0, 64, f32::from(value) / 127.),
+                Lane::Modulation => (self.api.cc)(ptr, 0, 1, f32::from(value) / 127.),
+                Lane::PitchBend => (self.api.bend)(ptr, 0, Lane::bend(value) as f32),
+                Lane::ChannelPressure => (self.api.channel_pressure)(ptr, 0, value.into()),
+                Lane::NotePressure(pitch) => {
+                    (self.api.note_pressure)(ptr, 0, pitch.into(), value.into())
+                }
+            }
+        }
     }
 
     pub fn reset(&mut self) {

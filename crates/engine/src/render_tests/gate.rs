@@ -134,7 +134,7 @@ fn gate_audition_offers_only_filtered_key_while_preserving_the_original_graph() 
     #[derive(Default)]
     struct Capture(Vec<[f32; 2]>);
     impl Observer for Capture {
-        fn programme(&mut self, frames: &[[f32; 2]]) {
+        fn programme(&mut self, frames: &[[f32; 2]], _reduction: Option<&[f32]>) {
             self.0.extend_from_slice(frames);
         }
     }

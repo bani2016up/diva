@@ -539,3 +539,162 @@ fn missing_vst_instruments_offer_an_explicit_scan_and_disabled_ones_do_not_block
         Some("saved")
     );
 }
+
+#[test]
+fn missing_vst_nodes_offer_individual_recovery_from_the_dependency_panel() {
+    use diva_domain::{VstEffect, VstEffectBus};
+
+    let (mut rt, instrument) = missing_vst_instrument();
+    let node = Node::new(NodeKind::VstEffect, "Insert", 550., 48.);
+    let effect = node.id;
+    let bus = |name: &str| VstEffectBus {
+        index: 0,
+        name: name.into(),
+        channels: 2,
+        arrangement: 3,
+    };
+    rt.update(|s, _| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::AddNode(node),
+            Command::BindVstEffect(
+                effect,
+                VstEffect {
+                    input: bus("Input"),
+                    output: bus("Output"),
+                },
+                Box::new(Requirement {
+                    kind: "VST3".into(),
+                    product_id: "22334455667788990011223344556677".into(),
+                    vendor: "Example FX".into(),
+                    name: "Missing processor".into(),
+                    version: "2.1".into(),
+                    nodes: vec![effect],
+                    state: Some("effect state".into()),
+                }),
+            ),
+        ])));
+    });
+    drain(&mut rt);
+    let initial = rt.state.session.snapshot();
+    let missing = &rt.state.files.dependencies.issues;
+    assert_eq!(missing.len(), 2);
+    assert_eq!(missing[1].nodes, [effect]);
+    assert!(
+        missing[1]
+            .expected
+            .contains("Missing processor · Example FX")
+    );
+    assert_eq!(missing[1].version, "2.1");
+
+    click(&mut rt, &format!("dependency-replace-{effect}"));
+    assert!(rt.find("vst-replacement-library").is_some());
+    assert!(rt.find("import-sfz").is_none());
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find("file-dependencies").is_some());
+    assert_eq!(rt.state.session.snapshot(), initial);
+
+    for id in [effect, instrument] {
+        click(&mut rt, &format!("dependency-disable-{id}"));
+        drain(&mut rt);
+        let mut original = initial.node(id).unwrap().clone();
+        original.disabled = true;
+        assert_eq!(*rt.state.project().node(id).unwrap(), original);
+    }
+    assert!(rt.state.files.ready());
+    assert_eq!(rt.state.project().requirements, initial.requirements);
+    assert_eq!(rt.state.project().connections, initial.connections);
+    assert_eq!(rt.state.project().curves, initial.curves);
+    let disabled = rt.state.session.snapshot();
+
+    click(&mut rt, &format!("dependency-enable-{effect}"));
+    assert!(rt.find("file-error").is_some());
+    assert_eq!(rt.state.session.snapshot(), disabled);
+    assert!(rt.state.files.ready());
+}
+
+#[test]
+fn missing_vst_replacement_does_not_change_sound_picker_scope_or_enabled_state() {
+    use diva_domain::SynthPreset;
+    use diva_vst3::{Bus, Class, Direction, Installed, Media, Scan};
+    use std::sync::Arc;
+
+    let (mut rt, affected) = missing_vst_instrument();
+    click(&mut rt, "file-close");
+    let new_class = "22334455667788990011223344556677";
+    let audio = |direction, name: &str| Bus {
+        media: Media::Audio,
+        direction,
+        index: 0,
+        name: name.into(),
+        channels: 2,
+        arrangement: Some(3),
+        auxiliary: false,
+        default_active: true,
+        control_voltage: false,
+    };
+    let scan = Arc::new(Scan {
+        classes: vec![Installed {
+            module: "/missing/Hybrid.vst3".into(),
+            class: Class {
+                id: new_class.into(),
+                name: "Recovery Probe".into(),
+                vendor: "Example".into(),
+                version: "1".into(),
+                subcategories: vec!["Instrument".into(), "Fx".into()],
+                sample32: true,
+                buses: vec![
+                    Bus {
+                        media: Media::Event,
+                        direction: Direction::Input,
+                        index: 0,
+                        name: "Notes".into(),
+                        channels: 16,
+                        arrangement: None,
+                        auxiliary: false,
+                        default_active: true,
+                        control_voltage: false,
+                    },
+                    audio(Direction::Input, "Input"),
+                    audio(Direction::Output, "Output"),
+                ],
+            },
+        }],
+        failures: vec![],
+    });
+    let ordinary = Node::new(NodeKind::Instrument, "Synth", 550., 48.);
+    let ordinary_id = ordinary.id;
+    rt.update(|s, tx| {
+        assert_eq!(s.files.registry.set_vst_plugins(&scan), 2);
+        s.files.project.set_vst_scan(scan);
+        assert!(s.apply(Command::AddNode(ordinary)));
+        s.open_sound_library(ordinary_id, tx);
+    });
+    rt.frame(0.);
+    key(&mut rt, Key::Text("Pulse Lead".into()), Mods::NONE);
+    assert!(rt.find("synth-pulse-lead").is_some());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.project().node(ordinary_id).unwrap().synth,
+        Some(SynthPreset::PulseLead)
+    );
+
+    rt.update(|s, tx| {
+        s.return_to_dependencies();
+        tx.instant();
+    });
+    rt.frame(0.);
+    let before = rt.state.session.snapshot();
+    let revision = rt.state.session.revision();
+    click(&mut rt, &format!("dependency-replace-{affected}"));
+    key(&mut rt, Key::Text("Pulse Lead".into()), Mods::NONE);
+    assert!(rt.find("synth-pulse-lead").is_none());
+    click(&mut rt, "library-clear");
+    key(&mut rt, Key::Text("Recovery Probe".into()), Mods::NONE);
+    assert!(rt.find(&format!("vst3-{new_class}")).is_some());
+    assert!(rt.find(&format!("vst3-effect-{new_class}")).is_none());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("file-error").is_some());
+    assert_eq!(rt.state.session.snapshot(), before);
+    assert_eq!(rt.state.session.revision(), revision);
+    assert!(!rt.state.project().node(affected).unwrap().disabled);
+}

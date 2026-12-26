@@ -20,6 +20,21 @@ pub fn click(rt: &mut Runtime<Workspace>, key: &str) {
     rt.frame(0.);
 }
 
+fn click_menu_item(rt: &mut Runtime<Workspace>, key: &str) {
+    let [x, y, width, height] = rt.presented("menu-items").unwrap().0;
+    let (_, position) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    if !(y..y + height).contains(&position) {
+        let mut wheel = rune::WheelEvent::new(0., y + height / 2. - position);
+        wheel.x = x + width / 2.;
+        wheel.y = y + height / 2.;
+        rt.wheel_event(wheel);
+        for _ in 0..15 {
+            rt.frame(0.03);
+        }
+    }
+    click(rt, key);
+}
+
 pub fn add_at(rt: &mut Runtime<Workspace>, kind: &str, x: f32, y: f32) -> Id {
     let before = rt.state.project().nodes.len();
     rt.pointer_move(x, y);
@@ -363,7 +378,9 @@ pub(crate) fn at(
     rt.frame(0.);
 }
 mod automation;
+mod chorus;
 mod gate;
+mod multiband;
 mod night_drive;
 mod playback;
 mod processors;
@@ -397,4 +414,6 @@ fn the_native_window_controls_cannot_cover_project_or_fit() {
     }
 }
 
+mod master_limiter;
+mod pitch_shifter;
 mod utility;

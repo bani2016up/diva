@@ -218,3 +218,70 @@ fn live_keyed_compressor_matches_the_wav_renderer_after_alignment() {
         }
     }
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn modulation_and_audio_sidechain_use_independent_aligned_inputs() {
+    let (mut project, fx, _, key_cable) = fixture(NodeKind::Effect(Effect::Compressor));
+    let target = Target::Node(fx, Param::CompressorMix);
+    let send_target = Target::Connection(key_cable, Param::Send);
+    let delay = Node::new(
+        NodeKind::Effect(Effect::Hollow),
+        "Eleven-frame path",
+        0.,
+        0.,
+    );
+    let program = project
+        .connections
+        .iter()
+        .position(|c| c.to == fx && c.input == 0)
+        .unwrap();
+    let original = &project.connections[program];
+    let into_delay = Connection::new(
+        project.node(original.from).unwrap(),
+        original.port,
+        &delay,
+        0,
+    );
+    let mut aligned = Connection::new(&delay, Port::Out, project.node(fx).unwrap(), 0);
+    aligned
+        .controls
+        .insert(Param::Send, original.controls[&Param::Send]);
+    project.connections[program] = aligned;
+    project.connections.push(into_delay);
+    project.nodes.push(delay);
+    node_mut(&mut project, fx)
+        .controls
+        .insert(Param::CompressorMix, 0.);
+    let dry = render(&project, 128);
+    let mut control = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: false,
+        },
+        "Control",
+        0.,
+        0.,
+    );
+    control.controls.insert(Param::FixtureLevel, 1.);
+    let destination = project.node(fx).unwrap();
+    let routes = [
+        Connection::modulation(&control, destination, target, 0.5),
+        Connection::modulation(&control, destination, send_target, -0.125),
+    ];
+    let mut modulated = project.clone();
+    modulated.connections.extend(routes);
+    modulated.nodes.push(control);
+    let mut state = Session::new(project).unwrap();
+    state
+        .execute(Command::Compound(vec![
+            Command::SetValue(target, 50.),
+            Command::SetValue(send_target, -7.5),
+        ]))
+        .unwrap();
+    let expected = render(state.project(), 128);
+    assert_ne!(expected[11_999], dry[11_999]);
+    for (frame, (actual, expected)) in render(&modulated, 37).iter().zip(&expected).enumerate() {
+        assert_eq!(actual, expected, "frame {frame}");
+    }
+}

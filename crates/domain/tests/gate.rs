@@ -15,10 +15,11 @@ fn gate_variants_own_independent_controls_and_synced_durations() {
     let splitter = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
     let split = splitter.id;
     project.nodes.push(splitter);
-    for (name, prefix) in [("gate", "gate"), ("drum-gate", "drumGate")] {
+    for (name, prefix, slot) in [("gate", "gate", 24), ("drum-gate", "drumGate", 25)] {
         let fx = effect(name);
         assert!(fx.uses_sidechain());
-        assert_eq!(Effect::from_selector(fx.selector().unwrap()), Some(fx));
+        assert_eq!(fx.selector(), Some(slot));
+        assert_eq!(Effect::from_selector(slot), Some(fx));
         let node = Node::new(NodeKind::Effect(fx), fx.info().name, 0., 0.);
         for (suffix, division, milliseconds) in [
             ("Attack", [1, 128], 15.625),

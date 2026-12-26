@@ -247,7 +247,7 @@ impl Workspace {
         let dragging = self.pointer_held.get()
             || self.piano.note_edit.is_some()
             || self.piano.marquee.is_some()
-            || self.piano.velocity_edit.is_some();
+            || self.piano.lane_edit.is_some();
         let blocked = dragging || tx.key_repeat();
         let action = match &event.key {
             Key::Text(s) if event.mods == Mods::NONE && s.eq_ignore_ascii_case("b") => {

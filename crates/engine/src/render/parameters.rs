@@ -14,10 +14,11 @@ pub(crate) fn is_ramped_gain(key: Param) -> bool {
         Param::Volume
             | Param::Send
             | Param::Gain
+            | Param::LimiterDrive
             | Param::UtilityGain
             | Param::GateRange
             | Param::DrumGateRange
-    )
+    ) || key.is_multiband_output()
 }
 
 /// Return the editor value in whole-note fractions or the control's physical units.

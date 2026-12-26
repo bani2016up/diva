@@ -241,7 +241,10 @@ impl Controller {
         status.compressor_reduction.clear();
         status.gates.clear();
         status.modulation.clear();
+        status.envelopes.clear();
+        status.lfo_phases.clear();
         status.saturators.clear();
+        status.multiband.clear();
         status.midi.clear();
         status.voices.clear();
         status.triggered_layers.clear();
@@ -269,8 +272,11 @@ impl Controller {
         }
         status.master = levels.master();
         status.modulation.extend(levels.modulation());
+        status.envelopes.extend(levels.envelopes());
+        status.lfo_phases.extend(levels.lfo_phases());
         status.saturators.extend(levels.saturators());
         status.gates.extend(levels.gates());
+        status.multiband.extend(levels.multiband());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));

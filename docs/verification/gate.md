@@ -1,6 +1,6 @@
 # Gate and Drum Gate
 
-**Gate** uses a linear opening ramp, suitable for cleaning recordings and fading into exposed syllables. **Drum Gate** brings up the first part of the opening ramp faster. This preserves more of the strike at the same Attack setting. Both entries share the same detector, hold and release rules. Their settings remain independent in a Splitter.
+**Gate** uses a linear opening ramp, suitable for cleaning recordings and fading into exposed syllables. **Drum Gate** brings up the first part of the opening ramp faster. This preserves more of the strike at the same Attack setting. Both entries share the same detector, hold and release rules. Their settings remain independent in a Splitter. The saved Splitter selectors are 24 for Gate and 25 for Drum Gate.
 
 ```mermaid
 flowchart LR

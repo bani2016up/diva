@@ -1,0 +1,10 @@
+<global>
+ampeg_attack_oncc73=9.6 ampeg_release_oncc72=9.6
+ampeg_decay=0.36 ampeg_sustain=66 amp_veltrack=78
+<region>
+sample=*saw oscillator=on volume=-14
+fil_type=lpf_2p cutoff=145 resonance=4.8 cutoff_oncc74=6100 cutoff_smoothcc74=8
+fil_veltrack=850 fileg_depth=2900 fileg_attack=0.005 fileg_decay=0.13 fileg_sustain=0
+lfo01_freq=3.1 lfo01_cutoff_oncc76=1550 lfo01_cutoff_smoothcc76=12
+<region>
+sample=*sine oscillator=on transpose=-12 volume=-16

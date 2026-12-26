@@ -40,7 +40,10 @@ fn comparison_plot(
     color: Color,
     scale: f32,
 ) -> El {
-    let count = if effect == Effect::Reverb || effect.delay_parameters().is_some() {
+    let count = if effect == Effect::Reverb
+        || effect.delay_parameters().is_some()
+        || effect.reverb_keys().is_some()
+    {
         samples.len()
     } else {
         1260
@@ -104,10 +107,10 @@ impl Workspace {
         let effect = Effect::SPLITTER[index];
         let choices = Param::Effect.spec().choices;
         let tint = self.target_tint(target);
-        let controls = if effect == Effect::Utility {
-            self.utility_panel(id, 159., true)
-        } else {
-            self.fx_controls(id, effect, 159., 130.)
+        let controls = match effect {
+            Effect::Utility => self.utility_panel(id, 159., true),
+            Effect::MultibandDynamics => self.multiband_panel(id, 159., 135.),
+            _ => self.fx_controls(id, effect, 159., 130.),
         };
         body = body
             .child(self.bypass(id).absolute(5., 33.))
@@ -115,7 +118,10 @@ impl Workspace {
                 dropdown(
                     format!("split-effect-{id}"),
                     "Splitter effect",
-                    choices[index],
+                    match effect {
+                        Effect::ReverbModulated => "Mod. Reverb",
+                        _ => choices[index],
+                    },
                     119.,
                 )
                 .absolute(32., 32.)
