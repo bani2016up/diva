@@ -18,9 +18,11 @@ impl Project {
         if let Some(division) = division
             && !key.sync_divisions().contains(&division)
         {
-            return Err(Error::Invalid(
-                "This note division is unavailable for the control",
-            ));
+            return Err(Error::Invalid(if key.timing().is_some() {
+                "This note division is unavailable for the control"
+            } else {
+                "This control cannot follow tempo"
+            }));
         }
         let value = if matches!(target, Target::Vst3(..)) {
             let parameter = self
