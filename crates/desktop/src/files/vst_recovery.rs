@@ -172,6 +172,10 @@ fn mapping_details(before: &Project, after: &Project, id: Id) -> Vec<String> {
     let old = before.node(id).unwrap();
     let next = after.node(id).unwrap();
     let mut details = Vec::new();
+    let before_product = before.vst_requirement(id).unwrap();
+    let after_product = after.vst_requirement(id).unwrap();
+    let same_class = before_product.product_id == after_product.product_id
+        && before_product.vendor == after_product.vendor;
     if let (Some(a), Some(b)) = (&old.vst_instrument, &next.vst_instrument) {
         for bus in &a.outputs {
             let from = bus.label();
@@ -229,13 +233,19 @@ fn mapping_details(before: &Project, after: &Project, id: Id) -> Vec<String> {
     for curve in &before.curves {
         match curve.target {
             Target::Vst3(owner, parameter) if owner == id => {
-                let action = if curves.contains(&curve.target) {
-                    "Keep"
-                } else {
-                    "Remove"
-                };
                 let name = &old.vst_parameters[&parameter].name;
-                details.push(format!("{action} {name} automation (ParamID {parameter})"));
+                let mapping = format!("{name} automation (ParamID {parameter})");
+                if curves.contains(&curve.target) {
+                    details.push(format!("Keep {mapping}"));
+                } else {
+                    let reason = match next.vst_parameters.get(&parameter) {
+                        _ if !same_class => "Different VST3 class",
+                        None => "Parameter unavailable",
+                        Some(info) if !info.automatable => "Parameter cannot be automated",
+                        Some(_) => "Incompatible parameter metadata",
+                    };
+                    details.push(format!("Remove {mapping} · {reason}"));
+                }
             }
             Target::Connection(cable, key) if disconnected.contains_key(&cable) => {
                 let destination = disconnected[&cable];
@@ -331,7 +341,8 @@ mod tests {
         new_product.product_id = "22334455667788990011223344556677".into();
         new_product.name = "Candidate".into();
         for action in ["vst-replacement-cancel", "vst-replacement-confirm"] {
-            rt.update(|s, _| {
+            rt.update(|s, tx| {
+                tx.instant();
                 let binding = Command::BindVstInstrument(
                     id,
                     VstInstrument {
@@ -350,7 +361,7 @@ mod tests {
                         "No compatible output for 1 · Stereo",
                         "New output 1 · Mono",
                         "Disconnect 1 · Stereo → Master",
-                        "Remove Shape automation (ParamID 7)",
+                        "Remove Shape automation (ParamID 7) · Different VST3 class",
                     ],
                 );
                 s.files.dialog = Some(Dialog::VstReplacement(Box::new(Replacement {
@@ -361,6 +372,7 @@ mod tests {
                     recent: "fixture".into(),
                 })));
             });
+            rt.frame(0.);
             assert!(rt.find("vst-replacement-preview").is_some());
             click(&mut rt, action);
             assert!(rt.find("file-dependencies").is_some());
