@@ -132,7 +132,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Node | Controls on the canvas |
 | --- | --- |
 | Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
-| Audio Player | Recording menu, Import, waveform, source offset, window duration, Volume, Pan, mute, solo and branch color |
+| Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | [Clocked patterns, Hold, transposition, Groove and velocity](arpeggiator.md). Input and output plots and Bypass. |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
@@ -323,7 +323,7 @@ Repairing the file preserves the placement and its edits.
 If export finds a missing file, Diva checks the current project again. Close **Dependencies** to continue arranging.
 Other verified recordings keep their waveforms, placement controls and click placement.
 Playback, audition and export wait until all resources are available. Retry the export after repair.
-Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
+Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements) when Warp is off.
 
 ### Loop a recording
 
@@ -334,6 +334,20 @@ The highlighted area shows the region. Drag inside it to set the placement's sta
 Use **Exact** to preserve attacks. Click it for **Smooth**, a short fade to silence on each side of the join.
 Shorten the placement to stop a repetition early. A left trim keeps the phase of the remaining sound.
 Other recordings on this row and other Audio Players have independent settings. The transport loop can span all of them.
+
+### Warp a recording
+
+Choose a recording in its Audio Player. Enter its original tempo in **Source BPM** and its downbeat's native frame index in **First beat**.
+For example, a downbeat 100 ms into a 48 kHz file is frame 4800. The orange waveform marker shows the selected frame when Warp is on.
+Enable **Warp** to follow the song tempo at the original pitch. A new recording starts with Warp off. Source BPM initially shows 120 and First beat shows 0.
+
+A click on the row places the warped phrase from the first beat to file end. With Loop enabled, a click places one cycle.
+Both round up to the snap grid, subject to the space available. Existing placement starts and windows stay fixed when changing Warp or Loop.
+
+With Warp on, **Offset** measures source seconds forward from the first beat. The waveform drag starts there when Loop is off.
+With Loop on, the phase wraps within In and Out. If the region excludes the first beat, zero offset plays from In.
+Other recordings and Audio Players keep their own Warp and Loop settings.
+See [Warp timing and listening checks](audio-warp.md).
 
 ### Place a pattern
 

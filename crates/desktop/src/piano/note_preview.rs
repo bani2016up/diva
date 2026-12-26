@@ -3,14 +3,15 @@
 mod view;
 pub(super) use view::{choice, percentage};
 
-use super::{groove::GrooveSettings, quantize::Quantize};
+use super::{groove::GrooveSettings, humanize::Humanize, quantize::Quantize};
 use crate::Workspace;
-use diva_domain::{Command, Error, Id, Meter, Note, Prepared, Session, Time};
+use diva_domain::{Command, Error, Id, Meter, Note, Pattern, Prepared, Session};
 use rune::{El, Key, KeyEvent, Tx};
 
 pub(super) enum NoteTool {
     Quantize(Quantize),
     Groove(GrooveSettings),
+    Humanize(Humanize),
 }
 
 impl NoteTool {
@@ -18,12 +19,14 @@ impl NoteTool {
         match self {
             Self::Quantize(_) => "Quantize",
             Self::Groove(_) => "Groove",
+            Self::Humanize(_) => "Humanize",
         }
     }
 
     fn hint(&self) -> &'static str {
         match self {
             Self::Quantize(q) => q.hint(),
+            Self::Humanize(_) => "At 100%, shift by up to 1/32 and vary velocity by up to 32.",
             Self::Groove(_) => "Move and accent the notes using the template.",
         }
     }
@@ -32,13 +35,20 @@ impl NoteTool {
         match self {
             Self::Quantize(q) => q.controls(),
             Self::Groove(g) => g.controls(),
+            Self::Humanize(h) => h.controls(),
         }
     }
 
-    fn transform(&self, source: &[Note], meter: Meter, length: Time) -> Result<Vec<Note>, Error> {
+    fn transform(
+        &self,
+        source: &[Note],
+        meter: Meter,
+        pattern: &Pattern,
+    ) -> Result<Vec<Note>, Error> {
         match self {
-            Self::Quantize(q) => q.transform(source, meter, length),
+            Self::Quantize(q) => q.transform(source, meter, pattern.length),
             Self::Groove(g) => g.transform(source, meter),
+            Self::Humanize(h) => h.transform(source, meter, pattern),
         }
     }
 }
@@ -63,9 +73,7 @@ impl NotePreview {
         let pattern = project
             .pattern(self.pattern)
             .ok_or(Error::Missing("pattern", self.pattern))?;
-        let notes = self
-            .tool
-            .transform(&self.source, project.meter, pattern.length)?;
+        let notes = self.tool.transform(&self.source, project.meter, pattern)?;
         session.prepare(Command::EditNotes(self.pattern, notes))
     }
 }
