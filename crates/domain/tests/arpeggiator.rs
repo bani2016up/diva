@@ -14,7 +14,7 @@ fn arpeggiator_controls_are_registered_automatable_and_recalled() {
     assert_eq!(p.node(id).unwrap().targets().count(), 21);
     for target in p.node(id).unwrap().targets() {
         session.execute(Command::AddCurve(target)).unwrap();
-        let value = if target == rate {
+        let value = if p.synced(target) {
             1. / 12.
         } else {
             target.param().spec().max
@@ -61,9 +61,41 @@ fn upgrading_a_saved_direction_lane_is_explicit_atomic_and_reversible() {
     assert_eq!(node.controls[&Bypass], 1.);
     assert_eq!(node.controls[&ArpStyle], 1.);
     assert_eq!(node.sync[&ArpRate].parts(), (1, 8));
+    assert_eq!(node.sync[&Param::ArpDecay].parts(), (1, 2));
     assert!(session.execute(Command::UpgradeArpeggiator(id)).is_err());
     assert!(session.undo());
     assert_eq!(session.project(), &p);
     assert!(session.redo());
     assert!(!session.project().node(id).unwrap().legacy_arpeggiator());
+}
+
+#[test]
+fn velocity_decay_sync_follows_tempo_and_free_milliseconds_survive_reopen() {
+    let mut project = Project::new("Clocked velocity");
+    project.bpm = 128.;
+    let node = Node::new(NodeKind::Arpeggiator, "Pattern", 0., 0.);
+    let target = Target::Node(node.id, Param::ArpDecay);
+    project.nodes.push(node);
+    let mut session = Session::new(project).unwrap();
+    assert_eq!(
+        session
+            .project()
+            .division(target, Time::ZERO)
+            .map(Division::parts),
+        Some((1, 2))
+    );
+    assert_eq!(session.project().value(target, Time::ZERO), Some(937.5));
+    session.execute(Command::SetTempo(80.)).unwrap();
+    assert_eq!(session.project().value(target, Time::ZERO), Some(1500.));
+
+    let encoded = serde_json::to_string(session.project()).unwrap();
+    let synced: Project = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(synced, *session.project());
+    session.execute(Command::SetValue(target, 500.)).unwrap();
+    session.execute(Command::SetTempo(128.)).unwrap();
+    let encoded = serde_json::to_string(session.project()).unwrap();
+    let free: Project = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(free, *session.project());
+    assert_eq!(free.division(target, Time::ZERO), None);
+    assert_eq!(free.value(target, Time::ZERO), Some(500.));
 }

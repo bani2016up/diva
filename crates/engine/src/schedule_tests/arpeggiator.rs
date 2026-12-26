@@ -156,18 +156,21 @@ fn random_styles_recall_the_same_schedule_and_respect_their_draw_rules() {
         let reopened: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
         assert_eq!(notes, pitches(&reopened, id));
         assert_eq!(notes.len(), 128);
-        let mut orders = notes.chunks_exact(4);
-        let first = orders.next().unwrap();
         if style == "Random" {
             assert!(notes.windows(2).any(|pair| pair[0] == pair[1]));
         } else {
             assert!(notes.windows(2).all(|pair| pair[0] != pair[1]));
-            for group in notes.chunks_exact(4) {
-                let mut sorted = group.to_vec();
+            let (orders, remainder) = notes.as_chunks::<4>();
+            assert!(remainder.is_empty());
+            for &group in orders {
+                let mut sorted = group;
                 sorted.sort_unstable();
                 assert_eq!(sorted, [60, 62, 64, 65]);
             }
-            assert_eq!(orders.all(|next| next == first), style == "Random Once");
+            assert_eq!(
+                orders[1..].iter().all(|next| next == &orders[0]),
+                style == "Random Once"
+            );
         }
     }
 }
@@ -445,4 +448,25 @@ fn random_other_finishes_each_shuffle_across_beat_retriggers_and_chord_changes()
     let mut new_chord = notes[2..7].to_vec();
     new_chord.sort_unstable();
     assert_eq!(new_chord, [60, 62, 64, 65, 67]);
+}
+
+#[test]
+fn synced_velocity_decay_keeps_the_same_musical_envelope_after_a_tempo_edit() {
+    let (mut p, _, id) = chord(&[60]);
+    set(&mut p, id, Param::ArpVelocity, 1.);
+    set(&mut p, id, Param::ArpTarget, 20.);
+    let envelope = |p: &Project| {
+        output(p, id)
+            .iter()
+            .map(|gate| gate.velocity)
+            .collect::<Vec<_>>()
+    };
+    for bpm in [128., 80.] {
+        p.bpm = bpm;
+        assert_eq!(envelope(&p), [100, 80, 60, 40, 20, 20, 20, 20]);
+    }
+    set(&mut p, id, Param::ArpDecay, 500.);
+    assert_eq!(envelope(&p)[1], 40);
+    p.bpm = 128.;
+    assert_eq!(envelope(&p)[1], 63);
 }

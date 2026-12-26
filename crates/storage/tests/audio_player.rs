@@ -165,6 +165,88 @@ fn the_dependency_worker_builds_bounded_waveforms_from_the_verified_copies() {
     assert!(!blocked.waveforms.contains_key(&project.assets[0].id));
 }
 
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn modulation_survives_save_as_and_writes_the_live_mix_to_float_wav() {
+    let dir = tempdir().unwrap();
+    let mut files = ProjectFiles::scratch();
+    let audio = take(&mut files, 8192);
+    let mut project = Project::new("Movement");
+    let player = Node::new(NodeKind::AudioPlayer, "Signal", 0., 0.);
+    let source = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: true,
+        },
+        "Motion",
+        0.,
+        0.,
+    );
+    let end = Time::new(1, 50);
+    let clip = AudioPlacement::new(player.id, audio.id, Time::ZERO, end);
+    let level = Target::Node(source.id, Param::FixtureLevel);
+    let mut curve = Curve::new(level, source.controls[&Param::FixtureLevel]);
+    curve.points = vec![Point::new(Time::ZERO, -1.), Point::new(end, 1.)];
+    let cable = Connection::modulation(&source, &player, Target::Node(player.id, Param::Pan), -0.5);
+    let route = Connection::new(&player, Port::Out, project.master(), 0);
+    let player_id = player.id;
+    let mut session = Session::new(project).unwrap();
+    session
+        .execute(Compound(vec![
+            SetTempo(120.),
+            AddNode(player),
+            AddNode(source),
+            Connect(route),
+            Connect(cable),
+            SetRecordings(player_id, vec![audio.id], vec![audio]),
+            AddAudioPlacement(clip),
+        ]))
+        .unwrap();
+    project = session.project().clone();
+    project.curves.push(curve);
+    project.loop_range.enabled = false;
+
+    files.save_as(&project, dir.path(), "Motion").unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened.connections, project.connections);
+    assert_eq!(reopened.curves, project.curves);
+    let options = ExportOptions {
+        start: Time::ZERO,
+        end,
+        format: WaveFormat::Float32,
+        ..ExportOptions::defaults(&reopened, &[])
+    };
+    let target = dir.path().join("Motion.wav");
+    let report = files
+        .export(
+            &reopened,
+            &target,
+            &options,
+            ExportConsent::default(),
+            |_| true,
+        )
+        .unwrap();
+    let mut exported = Vec::new();
+    let info = diva_engine::decode_recording(&target, |frames| exported.extend_from_slice(frames))
+        .unwrap();
+    assert_eq!(info.frames, report.frames);
+    assert!(exported[0][0].abs() < 1e-7);
+    assert_eq!(exported[0][1], 0.25);
+    assert!(exported.last().unwrap()[0] > 0.24);
+    assert!(exported.last().unwrap()[1] < 0.001);
+    let paths = files.check(&reopened).render_paths();
+    for block in [1, 31, 511] {
+        let mut live =
+            diva_engine::Live::prepare(&reopened, &paths, &Default::default(), 48_000).unwrap();
+        live.play();
+        let mut output = vec![[0.; 2]; report.frames as usize];
+        for chunk in output.chunks_mut(block) {
+            live.read(chunk).unwrap();
+        }
+        assert_eq!(exported, output, "block size {block}");
+    }
+}
+
 #[test]
 fn saturator_reopens_automated_effect_and_splitter_and_exports_identical_float_frames() {
     for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {

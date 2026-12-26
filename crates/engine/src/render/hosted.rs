@@ -123,6 +123,7 @@ impl Hosted {
         output_time: Window,
         len: usize,
         transport: Transport,
+        delays: &mut [super::DelayLine<Frame>],
     ) -> Result<(), Fault> {
         if let Some(fault) = self.fault {
             return Err(fault);
@@ -163,7 +164,14 @@ impl Hosted {
             let raw = self.instance.output(index).ok_or(Fault::Topology)?;
             let post = &mut output.post[..len];
             post.copy_from_slice(raw);
-            mix_source(op, output.layout, output_time, post, &mut output.pre);
+            mix_source(
+                op,
+                output.layout,
+                output_time,
+                post,
+                &mut output.pre,
+                delays.get_mut(index),
+            );
             if post.iter().flatten().any(|sample| !sample.is_finite()) {
                 return Err(Fault::NonFinite);
             }

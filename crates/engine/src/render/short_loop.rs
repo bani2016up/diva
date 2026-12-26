@@ -39,7 +39,11 @@ pub(super) fn check(
         };
         // Even a silent assigned Instrument renders and resets at every wrap.
         cycle[cycle.len() - 1] += reset;
-        for cable in project.connections.iter().filter(|c| c.to == id) {
+        for cable in project
+            .connections
+            .iter()
+            .filter(|c| c.to == id && c.target.is_none())
+        {
             if let Some(controls) = expression.get(&cable.midi_source()) {
                 for change in controls.range(start, end) {
                     // A controller can close the current native sub-block.

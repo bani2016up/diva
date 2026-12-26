@@ -10,9 +10,8 @@ impl Project {
         let mut controls = node.kind.controls();
         controls.insert(Param::Bypass, node.controls[&Param::Bypass]);
         controls.insert(Param::ArpStyle, node.controls[&Param::Direction]);
+        node.sync = crate::timing::default_sync(&controls);
         node.controls = controls;
-        node.sync
-            .insert(Param::ArpRate, Param::ArpRate.timing().unwrap().default);
         // Up and Down deliberately occupy slots 0 and 1 in both selectors.
         for curve in &mut self.curves {
             if curve.target == Target::Node(id, Param::Direction) {
