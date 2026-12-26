@@ -3,6 +3,7 @@ name = "diva-engine"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [features]
 vst3-test = []
