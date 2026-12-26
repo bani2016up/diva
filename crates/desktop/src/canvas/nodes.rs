@@ -5,7 +5,7 @@ use crate::{Workspace, menu::Menu, ui::*};
 use diva_domain::{Command, Id, Node, NodeKind, Pattern, Placement, Project, Time};
 use rune::{El, Key, KeyEvent, TextStyle, Tx, el};
 
-fn named_node(project: &Project, kind: NodeKind, base: &str) -> Node {
+fn unique_name(project: &Project, base: &str) -> String {
     let mut name = base.to_owned();
     for serial in 2.. {
         if project.nodes.iter().all(|n| n.name != name) {
@@ -13,12 +13,12 @@ fn named_node(project: &Project, kind: NodeKind, base: &str) -> Node {
         }
         name = format!("{base} {serial}");
     }
-    Node::new(kind, name, 0., 0.)
+    name
 }
 
 pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
     let count = project.nodes.iter().filter(|n| n.kind == kind).count();
-    let mut node = named_node(project, kind, base);
+    let mut node = Node::new(kind, unique_name(project, base), 0., 0.);
     let geometry = Geometry::new(project);
     let mut rect = Rect::node(&node, 0);
     rect.x = match kind {
@@ -53,9 +53,17 @@ pub(super) fn new_node(project: &Project, kind: NodeKind, base: &str) -> Node {
 }
 
 impl Workspace {
+    pub(crate) fn sampler_at(&self, at: Insertion) -> Node {
+        at.place(
+            Node::sampler(unique_name(self.project(), "Sampler"), 0., 0.),
+            self.project(),
+            &self.canvas,
+        )
+    }
+
     pub(crate) fn node_at(&self, kind: NodeKind, title: &str, at: Insertion) -> Node {
         at.place(
-            named_node(self.project(), kind, title),
+            Node::new(kind, unique_name(self.project(), title), 0., 0.),
             self.project(),
             &self.canvas,
         )
@@ -70,7 +78,12 @@ impl Workspace {
     ) -> Node {
         // Placement needs the final bus count. The binding command owns
         // the actual bus identities and the instance state in the edit.
-        let mut node = named_node(self.project(), NodeKind::Instrument, title);
+        let mut node = Node::new(
+            NodeKind::Instrument,
+            unique_name(self.project(), title),
+            0.,
+            0.,
+        );
         node.id = id;
         node.vst_instrument = Some(layout.clone());
         let mut node = at.place(node, self.project(), &self.canvas);
@@ -202,9 +215,7 @@ impl Workspace {
         };
         let name = node.name.clone();
         let mut menu = Menu::new(&name)
-            .item("focus-node", "Fit node", false, move |s, _| {
-                s.focus_node(id)
-            })
+            .item("focus-node", "Fit node", false, move |s, _| s.fit_node(id))
             .item("rename-node", "Rename node…", false, move |s, tx| {
                 s.ask("Rename node", &name, tx, move |s, value, _| {
                     s.apply(Command::RenameNode(id, value));

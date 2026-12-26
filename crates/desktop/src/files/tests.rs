@@ -90,3 +90,4 @@ mod lifecycle;
 
 mod quantize;
 mod recovery;
+mod sampler;

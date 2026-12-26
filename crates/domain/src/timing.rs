@@ -1,6 +1,7 @@
 //! Musical durations are fractions of a whole note, independent of bars and meter.
-use crate::{Error, Meter, Param, Time};
+use crate::{Controls, Error, Meter, Param, Time};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Persist the fraction itself. Menu order and display aliases can change independently.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -161,6 +162,13 @@ pub struct TimingSpec {
     pub default: Division,
 }
 
+pub(crate) fn default_sync(controls: &Controls) -> BTreeMap<Param, Division> {
+    controls
+        .keys()
+        .filter_map(|&key| Some((key, key.timing()?.default)))
+        .collect()
+}
+
 impl Param {
     /// Opt in by musical role. Both the editor and score compiler use this registry.
     pub const fn timing(self) -> Option<TimingSpec> {
@@ -169,6 +177,8 @@ impl Param {
             Self::ArpRate => (Milliseconds, Division(1, 8)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
+            // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
+            Self::AmpDecay => (Milliseconds, Division(3, 64)),
             // A quarter-note triplet stays near the original 324 ms and
             // fits the 380 ms stopped audition at the initial 124 BPM.
             Self::Time => (Milliseconds, Division(1, 6)),

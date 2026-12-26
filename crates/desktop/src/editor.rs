@@ -104,6 +104,8 @@ impl Workspace {
             .reconcile(self.session.project(), self.transport.cursor);
         self.refresh_midi_preview();
         self.comparisons.reconcile(self.session.project());
+        self.samplers
+            .retain(|id, _| self.session.project().node(*id).is_some());
         self.effect_pages
             .retain(|id, _| self.session.project().node(*id).is_some());
         self.clean_members();
