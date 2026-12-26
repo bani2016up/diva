@@ -291,3 +291,57 @@ fn legacy_frequency_fields_fit_their_labels_and_full_values_at_minimum_width() {
         assert!(left + width <= 960., "{key}: field runs past the window");
     }
 }
+
+#[test]
+fn analyzer_ticks_leave_the_frequency_axis_clear_at_minimum_width() {
+    use diva_domain::Node;
+
+    let mut project = Project::new("Compact spectrum");
+    let eq = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+    let node = eq.id;
+    project.nodes.push(eq);
+    let mut rt = application_for(Workspace::for_project(project)).headless_runtime(
+        (960., 520.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.open_eq(node, tx);
+        s.status.equalizer = Some(diva_engine::EqReading {
+            node,
+            input_db: vec![-28.; 64],
+            output_db: vec![-37.; 64],
+            peaks: vec![],
+            movement_db: Default::default(),
+        });
+    });
+    rt.frame(0.);
+
+    let [x, y, w, h] = rt.presented("eq-plot").unwrap().0;
+    let elements = rt.elements();
+    let tick = |label| {
+        elements
+            .iter()
+            .find(|element| {
+                let [left, top, _, _] = element.rect;
+                element.text.as_deref() == Some(label)
+                    && (x..x + w).contains(&left)
+                    && (y..y + h).contains(&top)
+            })
+            .map(|element| element.rect)
+    };
+    let [_, frequency_y, _, _] = tick("20k").expect("rightmost frequency tick");
+    assert!(tick("-30").is_some());
+    assert!(tick("-60").is_some());
+    for db in ["-30", "-60", "-90"] {
+        if let Some([_, top, _, height]) = tick(db) {
+            assert!(
+                top + height <= frequency_y,
+                "{db} overlaps the frequency ticks"
+            );
+        }
+    }
+}
