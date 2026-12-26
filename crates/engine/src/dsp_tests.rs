@@ -1,3 +1,5 @@
+mod auto_filter;
+
 mod bitcrusher;
 mod delay;
 mod guitar;
