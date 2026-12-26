@@ -1,6 +1,7 @@
 mod bitcrusher;
 mod chorus;
 mod delay;
+mod flanger;
 mod gate;
 mod guitar;
 mod multiband;

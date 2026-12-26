@@ -1,7 +1,7 @@
 //! Bounded, off-callback touch recording. Keep time on the unwrapped frame
 //! axis until release, then splice only the most recent pass over each frame.
 use crate::{CaptureStamp, EngineError, clock::Clock};
-use diva_domain::{Command, Curve, Division, Point, Project, Target, Time};
+use diva_domain::{Command, Curve, Point, Project, Target, Time};
 
 const MAX_EVENTS: usize = 4096;
 const INTERRUPTED: EngineError =
@@ -92,7 +92,7 @@ impl AutomationTake {
     pub fn push(&mut self, stamp: CaptureStamp, value: f64) -> Result<()> {
         let dt = self.offset(stamp)?;
         let valid = if self.synced {
-            Division::from_fraction(value).is_some()
+            self.target.param().sync_division(value).is_some()
         } else {
             self.target.param().spec().accepts(value)
         };

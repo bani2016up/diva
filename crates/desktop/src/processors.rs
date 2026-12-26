@@ -5,6 +5,7 @@ mod audio_player;
 mod chorus;
 mod delay;
 mod effects;
+mod flanger;
 mod follower;
 mod gate;
 mod lfo;

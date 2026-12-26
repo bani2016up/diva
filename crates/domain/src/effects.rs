@@ -91,6 +91,14 @@ catalog! {
     GuitarCabinet, "guitar-cabinet", "Guitar Cabinet", "EQ & Filters", "cab speaker open back closed back",
         "Voices the amp output as an open-back or closed-back guitar speaker.", Some(Slot::Saved(16)), false,
         [GuitarCabinetVoicing, GuitarCabinetTrim];
+    Flanger, "flanger", "Flanger", "Modulation", "classic flanging swept comb",
+        "Sweeps a short delay against the dry input for a moving comb.", Some(Slot::Saved(22)), false,
+        [FlangerBaseDelay, FlangerDepth, FlangerRate, FlangerStereoPhase,
+         FlangerFeedback, FlangerMix, FlangerSweepMode, FlangerPosition];
+    ThroughZeroFlanger, "through-zero-flanger", "Through-Zero Flanger", "Modulation", "tape flanging phase null cancellation comb",
+        "Sweeps an inverted delay across the dry reference for tape-style cancellation.", Some(Slot::Saved(23)), false,
+        [ThroughZeroFlangerBaseDelay, ThroughZeroFlangerDepth, ThroughZeroFlangerRate, ThroughZeroFlangerStereoPhase,
+         ThroughZeroFlangerFeedback, ThroughZeroFlangerMix, ThroughZeroFlangerSweepMode, ThroughZeroFlangerPosition];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, DELAY;
     TapeDelay, "tape-delay", "Tape Delay", "Time & Space", "tape echo drive flutter",
