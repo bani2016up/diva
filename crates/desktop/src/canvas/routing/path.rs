@@ -1,6 +1,7 @@
 //! One sampled curve drives both drawing and full-length pointer selection.
 
 use super::{Camera, Geometry};
+use diva_domain::Signal;
 use rune::{Color, LineCap, Shape};
 
 pub type Point = [f32; 2];
@@ -192,13 +193,19 @@ impl Wire {
         &self,
         mut shape: Shape,
         color: Color,
-        midi: bool,
+        signal: Signal,
         selected: bool,
         zoom: f32,
     ) -> Shape {
         let thickness = (if selected { 3. } else { 1.8 } * zoom).max(0.9);
-        if midi {
-            let dash = zoom.clamp(0.6, 3.) * 6.;
+        if signal != Signal::Audio {
+            let scale = zoom.clamp(0.6, 3.);
+            let (dash, gap) = if signal == Signal::Midi {
+                (6. * scale, 6. * scale)
+            } else {
+                (1. * scale, 4. * scale)
+            };
+            let period = dash + gap;
             let mut phase = 0.;
             for pair in self.points.windows(2) {
                 let [x, y] = pair[0];
@@ -216,15 +223,15 @@ impl Wire {
                         break;
                     }
                     let visible = phase < dash;
-                    let limit = if visible { dash } else { 2. * dash };
+                    let limit = if visible { dash } else { period };
                     let next = (offset + limit - phase).min(length);
                     if visible {
                         shape = shape.line(at(offset), at(next), thickness, LineCap::Round, color);
                     }
                     phase = if next == length {
-                        (phase + next - offset) % (2. * dash)
+                        (phase + next - offset) % period
                     } else {
-                        limit % (2. * dash)
+                        limit % period
                     };
                     offset = next;
                 }

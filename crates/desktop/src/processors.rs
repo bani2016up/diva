@@ -1,6 +1,7 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
 mod audio_player;
+mod delay;
 mod effects;
 mod midi;
 mod midi_split;
@@ -32,6 +33,17 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            #[cfg(feature = "registry-fixtures")]
+            NodeKind::ModulationFixture { .. } => body
+                .child(
+                    label("Modulation out")
+                        .absolute(8., 33.)
+                        .color(rgb(MODULATION)),
+                )
+                .child(
+                    self.compact_range(Target::Node(id, Param::FixtureLevel), w - 16.)
+                        .absolute(8., 52.),
+                ),
             NodeKind::Instrument if node.sampler.is_some() => self.sampler_view(body, node, w),
             NodeKind::Instrument => match &node.vst_instrument {
                 Some(layout) => self.vst_instrument(body, node, layout),

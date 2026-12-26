@@ -28,7 +28,8 @@ impl Project {
             .node(cable.to)
             .is_some_and(|n| n.kind == NodeKind::Splitter)
             && !self.splitter_connected(cable.to)
-            && let Some(signal) = self.node(cable.from).and_then(|n| n.output(cable.port))
+            && let Some(signal @ (Signal::Midi | Signal::Audio)) =
+                self.node(cable.from).and_then(|n| n.output(cable.port))
         {
             self.node_mut(cable.to)?.midi_split.enabled = signal == Signal::Midi;
         }

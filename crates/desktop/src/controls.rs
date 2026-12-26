@@ -124,11 +124,17 @@ use rune::{Cursor, Drag, Key, LineCap, Phase, Shape, TextStyle, canvas, el};
 
 pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
-    if matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter) && value == 0. {
+    if value == 0.
+        && (param.is_delay_cut()
+            || matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter))
+    {
         return "Off".into();
     }
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
+    }
+    if param == Param::Depth {
+        return format!("{:+.0}%", value * 100.);
     }
     if param == Param::UtilityGain && value == spec.min {
         return "−∞ dB".into();
@@ -264,6 +270,9 @@ enum Motion {
 
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
+        if target.param() == Param::Depth {
+            return rgb(MODULATION);
+        }
         tint(match target {
             Target::Node(id, _)
             | Target::Band(id, _, _)
