@@ -5,10 +5,13 @@ use tempfile::tempdir;
 
 // Both source paths have the same leaf name and disappear before Save As.
 fn take(files: &mut ProjectFiles, sample: i16) -> Asset {
+    synthesized_take(files, 9600, |i| if i < 4800 { sample } else { -sample })
+}
+
+fn synthesized_take(files: &mut ProjectFiles, frames: u32, sample: impl Fn(u32) -> i16) -> Asset {
     let dir = tempdir().unwrap();
     let path = dir.path().join("take.wav");
     let mut bytes = b"RIFF".to_vec();
-    let frames = 9600u32;
     bytes.extend((36 + 2 * frames).to_le_bytes());
     bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
     bytes.extend(48_000_u32.to_le_bytes());
@@ -16,8 +19,7 @@ fn take(files: &mut ProjectFiles, sample: i16) -> Asset {
     bytes.extend(b"\x02\0\x10\0data");
     bytes.extend((frames * 2).to_le_bytes());
     for i in 0..frames {
-        let v = if i < 4800 { sample } else { -sample };
-        bytes.extend(v.to_le_bytes());
+        bytes.extend(sample(i).to_le_bytes());
     }
     fs::write(&path, bytes).unwrap();
     files.collect_recording(&path).unwrap()
@@ -360,6 +362,88 @@ fn audio_warp_reopens_without_changing_the_source_and_exports_the_selected_frame
         assert!(out[end..].iter().all(|v| *v == [0.; 2]));
     }
     assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn reopened_keyed_compressor_exports_the_same_automated_bass_duck_at_each_block_size() {
+    let root = tempdir().unwrap();
+    let mut files = ProjectFiles::scratch();
+    let frames = 24_000;
+    let tone = |hz: f32, i: u32| (std::f32::consts::TAU * hz * i as f32 / 48_000.).cos();
+    let bass = synthesized_take(&mut files, frames, |i| (8191. * tone(55., i)) as i16);
+    let kick = synthesized_take(&mut files, frames, |i| {
+        let t = (i % 12_000) as f32 / 48_000.;
+        (28_000. * (-25. * t).exp() * tone(60., i)) as i16
+    });
+    let mut p = Project::new("Keyed Compressor");
+    p.bpm = 120.;
+    let mut program = Node::new(NodeKind::AudioPlayer, "Bass", 0., 0.);
+    let mut detector = Node::new(NodeKind::AudioPlayer, "Kick", 0., 0.);
+    program.recordings.push(bass.id);
+    detector.recordings.push(kick.id);
+    let compressor = Node::new(NodeKind::Effect(Effect::Compressor), "Compressor", 0., 0.);
+    let threshold = Target::Node(compressor.id, Param::Threshold);
+    let lookahead = Target::Node(compressor.id, Param::CompressorLookahead);
+    let end = Time::new(1, 4);
+    p.audio_placements.extend([
+        AudioPlacement::new(program.id, bass.id, Time::ZERO, end),
+        AudioPlacement::new(detector.id, kick.id, Time::ZERO, end),
+    ]);
+    p.assets.extend([bass, kick]);
+    p.connections.extend([
+        Connection::new(&program, Port::Out, &compressor, 0),
+        Connection::new(&detector, Port::Out, &compressor, 1),
+        Connection::new(&compressor, Port::Out, p.master(), 0),
+    ]);
+    p.nodes.extend([program, detector, compressor]);
+    let mut session = Session::new(p).unwrap();
+    session
+        .execute(Compound(vec![
+            AddCurve(threshold),
+            SetPoint(threshold, Time::ZERO, -25.),
+            SetPoint(threshold, end, -17.),
+            AddCurve(lookahead),
+            SetPoint(lookahead, Time::ZERO, 3.),
+            SetPoint(lookahead, Time::new(1, 8), 0.),
+        ]))
+        .unwrap();
+    files
+        .save_as(session.project(), root.path(), "Ducking")
+        .unwrap();
+    let (files, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(&project, session.project());
+    let paths = files.check(&project).render_paths();
+    for rate in [44_100, 48_000] {
+        let opts = ExportOptions {
+            rate,
+            end,
+            format: WaveFormat::Float32,
+            ..ExportOptions::defaults(&project, &[])
+        };
+        let dest = root.path().join(format!("duck-{rate}.wav"));
+        files
+            .export(&project, &dest, &opts, ExportConsent::default(), |_| true)
+            .unwrap();
+        let mut encoded = Vec::new();
+        let info = diva_engine::decode_recording(&dest, |frames| encoded.extend_from_slice(frames))
+            .unwrap();
+        assert_eq!(encoded.len(), rate as usize / 2);
+        assert_eq!(info.sample_rate, rate);
+        assert!(encoded.iter().any(|f| f[0].abs() > 0.20));
+        assert!(encoded.iter().all(|f| f[0].abs() < 0.27));
+        assert!(encoded[0][0].abs() < 0.14);
+        for size in [1, 37, 128, 509] {
+            let mut reader =
+                diva_engine::Offline::new(&project, &paths, rate, Time::ZERO, end, 0.).unwrap();
+            let mut out = vec![[f32::NAN; 2]; encoded.len()];
+            for block in out.chunks_mut(size) {
+                assert_eq!(reader.read(block).unwrap(), block.len());
+            }
+            for (frame, (actual, expected)) in out.iter().zip(&encoded).enumerate() {
+                assert_eq!(actual, expected, "rate {rate} block {size} frame {frame}");
+            }
+        }
+    }
 }
 
 #[test]

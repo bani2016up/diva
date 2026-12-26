@@ -317,7 +317,7 @@ fn envelope_follower_aligns_a_delayed_tap_without_delaying_a_monitor_only_master
         0,
     ));
     f.project.nodes.push(effect);
-    let latency = crate::dsp::technical_latency(Effect::Hollow, RATE);
+    let latency = crate::dsp::technical_latency(Effect::Hollow, RATE, 0);
     assert!(latency > 0);
     for block in [1, 77, 1024] {
         let aligned = live(&f.project, &f.paths, block, 2 * CYCLE + latency);
