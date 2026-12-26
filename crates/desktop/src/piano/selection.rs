@@ -203,6 +203,24 @@ impl Workspace {
                     s.open_quantize(id, pattern, tx);
                 },
             );
+            menu = menu.item(
+                "note-action-humanize",
+                "Humanize…",
+                false,
+                move |s, tx| {
+                    s.open_humanize(id, pattern, tx);
+                },
+            );
+        }
+        if self
+            .session
+            .project()
+            .pattern(pattern)
+            .is_some_and(|p| !p.notes.is_empty())
+        {
+            menu = menu.item("note-action-grooves", "Grooves…", false, move |s, tx| {
+                s.open_groove_library(id, pattern, tx);
+            });
         }
         menu.show(self, tx);
     }

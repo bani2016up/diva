@@ -5,6 +5,7 @@ mod effects;
 mod midi;
 mod midi_split;
 pub(crate) use midi_split::group_notes;
+mod saturator;
 mod sounds;
 mod split;
 mod utility;

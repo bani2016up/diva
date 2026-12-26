@@ -1,4 +1,4 @@
-use super::nanos;
+use super::{WAVE_HEIGHT, nanos};
 use crate::{Workspace, ui::*};
 use diva_domain::{AudioPlacement, Command, Id, Node};
 use rune::{Cursor, El, Shape, canvas, el};
@@ -71,6 +71,14 @@ fn waveform_shape(
 }
 
 impl Workspace {
+    pub(crate) fn recording_span(&self, node: &Node, clip: &AudioPlacement) -> f64 {
+        let (num, den) = self
+            .project()
+            .recording_bar_ratio(node, clip.recording)
+            .expect("validated recording tempo");
+        clip.duration.as_f64() * (num as f64 / den as f64)
+    }
+
     /// The node and arrangement project the same immutable min/max envelope.
     /// Keep the end of a window beyond the file blank.
     pub(crate) fn waveform(
@@ -189,7 +197,7 @@ impl Workspace {
     ) -> El {
         let id = node.id;
         let color = self.project().branch_color(id);
-        let h = 82.;
+        let h = WAVE_HEIGHT;
         let mut view = el()
             .key(format!("waveform-{id}"))
             .size(w, h)
@@ -205,23 +213,28 @@ impl Workspace {
             ));
         let info = self.files.dependencies.waveforms[&take].info;
         let rate = f64::from(info.sample_rate);
-        let cycle = node
-            .audio_loops
-            .get(&take)
-            .filter(|r| r.enabled && r.end <= info.frames);
+        let x = |s: f64| w * (s / seconds).clamp(0., 1.) as f32;
+        let cycle = node.active_loop(take).filter(|r| r.end <= info.frames);
+        let mut origin = cycle.map_or(0., |r| r.start as f64 / rate);
+        if let Some(warp) = node.active_warp(take) {
+            origin = warp.first_frame(cycle) as f64 / rate;
+            let marker = warp.first_beat as f64 / rate;
+            view = view.child(
+                el().key(format!("warp-marker-{id}"))
+                    .absolute(x(marker).min(w - 2.), 0.)
+                    .size(2., h)
+                    .fill(rgb(ACCENT))
+                    .inert(),
+            );
+        }
         let (start, end, key) = if let Some(r) = cycle {
             (r.start as f64 / rate, r.end as f64 / rate, "loop-region")
         } else if let Some(p) = p {
-            let start = p.offset_seconds();
-            (
-                start,
-                start + p.duration.as_f64() * self.project().seconds_per_bar(),
-                "source-region",
-            )
+            let start = origin + p.offset_seconds();
+            (start, start + self.recording_span(node, p), "source-region")
         } else {
             return view;
         };
-        let x = |s: f64| w * (s / seconds).clamp(0., 1.) as f32;
         let a = x(start).min(w - 1.);
         let b = x(end);
         let marker = tint(color);
@@ -237,8 +250,8 @@ impl Workspace {
             return view;
         };
         let placement = p.id;
-        let (origin, last) = if cycle.is_some() {
-            let phase = p.offset_seconds().rem_euclid(end - start);
+        let (left, right) = if cycle.is_some() {
+            let phase = (origin - start + p.offset_seconds()).rem_euclid(end - start);
             view = view.child(
                 el().key(format!("loop-phase-{id}"))
                     .absolute(x(start + phase).min(w - 1.), 0.)
@@ -246,15 +259,20 @@ impl Workspace {
                     .fill(rgb(TEXT))
                     .inert(),
             );
-            (start, ((end - start) - 1. / rate).max(0.))
+            (start, (end - 1. / rate).max(start))
         } else {
-            (0., (info.frames - 1) as f64 / rate)
+            (origin, ((info.frames - 1) as f64 / rate).max(origin))
         };
         view.cursor(Cursor::Crosshair)
             .help("Drag to set the source offset")
             .on_drag(move |s: &mut Workspace, d, tx| {
                 tx.instant();
-                let offset = (f64::from(d.x / d.w) * seconds - origin).clamp(0., last);
+                let offset = (f64::from(d.x / d.w) * seconds).clamp(left, right) - origin;
+                let offset = if offset < 0. {
+                    offset + end - start
+                } else {
+                    offset
+                };
                 if let Some(value) = nanos(offset) {
                     s.gesture(Command::SetRecordingOffset(placement, value), d);
                 }
