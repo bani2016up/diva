@@ -45,6 +45,7 @@ fi
 cargo build --locked --release -p diva-desktop
 cargo metadata --locked --format-version 1 --filter-platform "$(rustc -vV | awk '/^host:/ {print $2}')" > "$stage/dependencies.json"
 version=$(python3 scripts/macos/notices.py "$resources/Licenses" "$source" < "$stage/dependencies.json")
+install -m 644 LICENSE "$resources/Licenses/Diva.txt"
 install -m 755 target/release/diva "$bin"
 cp -L "$synth" "$frameworks/libsfizz.1.dylib"
 scripts/macos/check-target.sh "$bin" "$frameworks/libsfizz.1.dylib"
