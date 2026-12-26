@@ -210,14 +210,14 @@ Each EQ band has its own prepared stereo filter history. The effect node and Spl
 No parameter discovery, band allocation or disposal occurs inside the callback.
 
 The compiler also prepares band slots in ID order for live Gain changes. The filter chain keeps its signal order.
-At a fixed sample rate the desktop can reuse its schedule preflight result for edits limited to Volume, Send, band Gain and limiter Drive.
+At a fixed sample rate the desktop can reuse its schedule preflight result for edits limited to Volume, Send, band Gain, Utility Gain and limiter Drive.
 The controller still prepares a complete score, including routed MIDI, for every such edit.
 
 At a block boundary the renderer skips a pending gain edit if another score follows immediately.
 That score contains all controls, including simultaneous releases of Gain and other overrides.
 The renderer preserves other score changes and keeps transport commands and graph replacements in order.
 
-Volume, Send, band Gain and limiter Drive each retain their starting state across score changes at the same rendered frame.
+Volume, Send, band Gain, Utility Gain and limiter Drive each retain their starting state across score changes at the same rendered frame.
 The first change records the previous source, base value, current amplitude and remaining ramp duration.
 Subsequent changes use that same starting state until audio advances or the plan resets.
 Undo followed by Redo between blocks can therefore restore an uninterrupted curve or the remaining part of an active ramp.

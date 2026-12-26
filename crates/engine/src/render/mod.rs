@@ -389,8 +389,9 @@ impl Plan {
             .topology
             .master_limiter
             .then(|| Box::new(MasterLimiter::new(rate)));
-        let latency = states.last().expect("Master").latency
-            + limiter.as_ref().map_or(0, |limiter| limiter.latency());
+        let graph_latency = states.last().expect("Master").latency;
+        let limiter_latency = limiter.as_ref().map_or(0, |limiter| limiter.latency());
+        let latency = graph_latency + limiter_latency;
         let mut origins: Vec<_> = score.vst_origins.iter().map(|&i| (i, 0)).collect();
         for (op, state) in score.ops.iter().zip(&states) {
             if let Some(origin) = op.origin {
@@ -412,7 +413,7 @@ impl Plan {
             history: history::History::new(latency, &origins),
             limiter,
             reduction: [0.; BLOCK],
-            monitor: live.then(|| Box::new(Monitor::new(latency))),
+            monitor: live.then(|| Box::new(Monitor::new(graph_latency, limiter_latency))),
             states,
             rendered: 0,
         })
@@ -622,10 +623,10 @@ impl Plan {
         let master = self.states.last().expect("a validated plan ends at Master");
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
+        let op = self.score.ops.last().expect("Master");
+        let time = timed.delayed(master.latency, op.origin);
+        let controls = &op.controls;
         if let Some(limiter) = &mut self.limiter {
-            let op = self.score.ops.last().expect("Master");
-            let time = timed.delayed(master.latency, op.origin);
-            let controls = &op.controls;
             // Do not let unrequested synth or wet tail influence the last
             // exported or played samples that are still inside the lookahead.
             let input_len = window
@@ -655,12 +656,7 @@ impl Plan {
         }
         observer.master(out);
         if let Some(monitor) = &mut self.monitor {
-            let op = self.score.ops.last().expect("Master");
-            monitor.align(
-                &op.controls,
-                timed.delayed(master.latency, op.origin),
-                out.len(),
-            )?;
+            monitor.align(controls, time, out.len())?;
         }
         self.history.finish(window, &self.score, out.len());
         Ok(())

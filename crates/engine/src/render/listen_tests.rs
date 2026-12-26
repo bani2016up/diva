@@ -8,7 +8,7 @@ fn effect_listen_resolves_a_stable_band_after_reordering_and_ignores_missing_tar
     let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
     node.bands.extend([EqBand::default(), EqBand::default()]);
     let band = node.bands[0].id;
-    let mut monitor = Monitor::new(0);
+    let mut monitor = Monitor::new(0, 0);
     monitor.select(Some(EffectListen {
         node: node.id,
         effect: Effect::Eq,
