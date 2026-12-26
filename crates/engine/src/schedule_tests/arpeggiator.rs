@@ -156,18 +156,21 @@ fn random_styles_recall_the_same_schedule_and_respect_their_draw_rules() {
         let reopened: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
         assert_eq!(notes, pitches(&reopened, id));
         assert_eq!(notes.len(), 128);
-        let mut orders = notes.chunks_exact(4);
-        let first = orders.next().unwrap();
         if style == "Random" {
             assert!(notes.windows(2).any(|pair| pair[0] == pair[1]));
         } else {
             assert!(notes.windows(2).all(|pair| pair[0] != pair[1]));
-            for group in notes.chunks_exact(4) {
-                let mut sorted = group.to_vec();
+            let (orders, remainder) = notes.as_chunks::<4>();
+            assert!(remainder.is_empty());
+            for &group in orders {
+                let mut sorted = group;
                 sorted.sort_unstable();
                 assert_eq!(sorted, [60, 62, 64, 65]);
             }
-            assert_eq!(orders.all(|next| next == first), style == "Random Once");
+            assert_eq!(
+                orders[1..].iter().all(|next| next == &orders[0]),
+                style == "Random Once"
+            );
         }
     }
 }
