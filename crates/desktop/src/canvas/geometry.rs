@@ -60,6 +60,7 @@ impl Rect {
     pub fn node(node: &Node, inputs: usize) -> Self {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
+            NodeKind::Instrument if node.sampler.is_some() => (504., 432.),
             NodeKind::Instrument => (
                 260.,
                 node.vst_instrument
