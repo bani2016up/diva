@@ -201,8 +201,8 @@ fn lfo_seek_loop_and_export_restart_at_the_offset_and_integrate_automated_rate()
     for block in [1, 63, 512] {
         let mut player = Player::new(Plan::new(&project, &paths, RATE, None).unwrap());
         player.play();
-        let repeated = read(&mut player, 7200, block);
-        for pass in repeated.chunks_exact(2400) {
+        let repeated = read(&mut player, 3 * from_seek.len(), block);
+        for pass in repeated.chunks_exact(from_seek.len()) {
             assert_eq!(pass, from_seek);
         }
     }

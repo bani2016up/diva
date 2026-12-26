@@ -515,7 +515,7 @@ const SOURCES: &[Builtin] = &[
     Builtin {
         id: "lfo",
         name: "LFO",
-        kind: NodeKind::Lfo,
+        action: Action::Node(NodeKind::Lfo),
         section: Section::Sources,
         category: None,
         aliases: "modulation low frequency oscillator tempo cycle",
