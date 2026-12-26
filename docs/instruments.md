@@ -29,7 +29,7 @@ For example, two nodes can use the same piano recordings with different release 
 The [VST3 host](vst3.md) can prepare an Instrument or Effect from the same class.
 Eligibility depends on the declared roles, buses and requested processing mode. The host rejects classes with control voltage buses.
 An Instrument receives one MIDI feed. A hosted Effect receives the mixed audio input.
-The graph exposes each [VST3 Instrument output](vst3-instruments.md) separately. Native editor windows remain separate work.
+The graph exposes each [VST3 Instrument output](vst3-instruments.md) separately. Use [Open editor or Parameters](vst3-editors.md) to edit and automate the instance.
 
 ## Adding to the node library
 
@@ -126,7 +126,7 @@ These six FreePats banks are published under [CC0](https://creativecommons.org/p
 
 The selection totals about 53.5 MiB. Additional candidates include [VCSL](https://versilian-studios.com/vcsl/) and [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/). Review each bank's source, license and version before any redistribution.
 
-The first version uses files already available on the creator's Mac. In-app downloads, a store, library distribution and plugin hosting are deferred. The [built-in synth presets](verification/synths.md) run offline alongside the sampler.
+V1 loads bundled sounds, local files and installed VST3 plugins. In-app downloads and a store remain outside V1. The [built-in synth presets](verification/synths.md) run offline alongside the sampler.
 
 ## Native acceptance examples
 

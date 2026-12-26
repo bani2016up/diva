@@ -1,8 +1,8 @@
 # Audio engine architecture
 
-Diva will compile the editable graph into a **render plan**. The plan lists the operations that produce the next block of audio at Master. Playback can keep running while the compiler prepares a change or a worker computes a spectrum.
+Diva compiles the editable graph into a **render plan**. The plan lists the operations that produce the next block of audio at Master. Playback can keep running while the compiler prepares a change or a worker computes a spectrum.
 
-**Design direction** · Diva owns the graph compiler, scheduling and rendering in Rust. Live playback, WAV export and offline tests use the same renderer. No native engine or performance measurements exist yet.
+**Design direction** · Diva owns the graph compiler, scheduling and rendering in Rust. Live playback, WAV export and offline tests use the same renderer. The [engine checks](verification/engine.md) distinguish callback measurements from device trials.
 
 ## Who does what
 
@@ -334,8 +334,8 @@ Compare before clipping. With zero technical latency, the usual rule is `B = x �
 
 ### External processors
 
-The [post-V1 VST3 adapter](vst3.md#discovery-and-rendering-contract) accepts prepared live and offline instances.
-The caller supplies transport, block-relative notes and the mixed input for an Effect.
+The [VST3 adapter](vst3.md#discovery-and-rendering-contract) accepts prepared live and offline instances.
+The caller supplies transport, block-relative notes, [parameter changes](vst3-editors.md) and the mixed input for an Effect.
 Read each audio output of one processing call before advancing the instance.
 Report technical latency and tail length separately. A failed block exposes no output.
 The [native fixture checks](verification/vst3.md) exercise the adapter. The [Instrument checks](vst3-instruments.md#verification) also cover the live render plan and WAV export.
@@ -350,7 +350,7 @@ The [native fixture checks](verification/vst3.md) exercise the adapter. The [Ins
 | Turn a gain dial | Send a parameter change and smooth the gain in the renderer |
 | Inspect a connection | Enable a bounded copy of its signal for analysis |
 | Edit an effect value or curve | Replace the prepared score at a block boundary while preserving processor history. |
-| Add, reorder or delete an EQ band | Prepare the ordered bands and filter state. Pause at commit, then resume on request. |
+| Add, reorder or delete an EQ band | Update the [running score](graphical-eq.md#project-compatibility) at a block boundary. Preserve filter memory and gain ramps by band ID. |
 | Rewire ports or change processing latency | Validate and prepare before switching. Pause for a structural commit in V1. |
 
 The [audio callback has a deadline](https://files.portaudio.com/docs/v19-doxydocs/writing_a_callback.html) on every block. Allocate buffers, load data and prepare processors ahead of time. Keep locks, file access, logging, allocation and deallocation outside the callback.

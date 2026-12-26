@@ -55,14 +55,14 @@ The native manifest is UTF-8 JSON with `format = Diva` and `schemaVersion = 1`. 
 | Section | Contents |
 | --- | --- |
 | Project | ID, name, song length, tempo, meter, scale guide, metronome settings, loop state and bounds |
-| Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, ordered Oscillator and Audio Player rows, MIDI and audio placements |
-| Graph | Typed nodes, implementation and patch IDs, ports, positions, color assignments, groups, connections, controls and parameter bindings |
+| Catalog and arrangement | Named patterns, lengths, note IDs, pitches, velocities, starts, durations, [expression](midi-expression.md), ordered Oscillator and Audio Player rows, MIDI and audio placements |
+| Graph | Typed nodes, implementation and patch IDs, ports, positions, color assignments, groups, connections, controls, [Modulation routes](modulation.md) and parameter bindings |
 | Curves | Target, base, ordered points with optional outgoing bends, visibility, active state and manual override value if inactive |
 | Assets | ID, type, project-relative path, byte length, SHA-256 checksum and patch IDs for SFZ resources |
 | Requirements | External kind, stable product ID, display name, vendor, required version and affected node IDs. Include state references where applicable. |
 
 Use an empty requirements list when all resources are local. Record only dependencies used by the project.
-The [post-V1 VST3 adapter](vst3.md#state-and-editor-boundary) uses one requirement per instance in schema version 1.
+The [VST3 adapter](vst3.md#state-and-editor-boundary) uses one requirement per instance in schema version 1.
 Set `kind` to `VST3`, `productId` to the stable nonzero class ID and `nodes` to the single owning node ID.
 Record the product name, vendor and version. The `state` string contains a versioned JSON object.
 It binds the role, node, class and ordered buses to separate Base64 component and optional controller streams.

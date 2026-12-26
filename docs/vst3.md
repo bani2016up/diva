@@ -20,7 +20,7 @@ Run explicitly selected, trusted processors in Diva's address space.
 | Native dependency | [vst3 0.3.0](https://github.com/coupler-rs/vst3-rs) provides generated COM bindings. Diva implements the host interfaces it uses. | Build a C++ and Objective-C++ bridge against the [VST 3.8.0 SDK](https://github.com/steinbergmedia/vst3sdk). Export a separate C interface to Rust. |
 | Module ownership | Keep the CFBundle alive through the last COM release. Main-thread ownership is explicit in the Rust adapter. | Reuse the SDK's [macOS module loader](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/module_mac.mm) and [PlugProvider](https://github.com/steinbergmedia/vst3_public_sdk/blob/master/source/vst/hosting/plugprovider.cpp). Bridge their lifetimes to Rust handles. |
 | Rendering | Bind preallocated channel buffers and events to the existing Rust renderer's frame format. The adapter owns the unsafe calls. | Translate buffers and errors across a second interface. The SDK supplies more hosting helpers and examples. |
-| Editor | A future AppKit window can provide its NSView to the controller's plug view. | The same view contract applies. The SDK supplies an [editor host example](https://github.com/steinbergmedia/vst3_public_sdk/tree/master/samples/vst-hosting). |
+| Editor | An [AppKit window](vst3-editors.md) hosts the controller’s plug view through NSView. | The same view contract applies. The SDK supplies an [editor host example](https://github.com/steinbergmedia/vst3_public_sdk/tree/master/samples/vst-hosting). |
 | Failure boundary | The scanner isolates bundle failures. A crash or hang inside an active processor can still crash or stall Diva. | Linking a C++ bridge offers the same process boundary. Isolating processing also requires audio, event, UI and state exchange between processes. |
 
 Rust keeps scheduling, sample storage and control ownership in the existing toolchain.
@@ -171,7 +171,8 @@ Diva queries the [controller class ID](https://github.com/steinbergmedia/vst3_pl
 Separate controllers initialize and terminate independently. Combined controllers share the component's lifetime.
 Both receive an [IComponentHandler](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivsteditcontroller.h#L476-L478) before the host connects any separate endpoints.
 Connections close and the handler detaches before termination.
-The handler returns `kNotImplemented` for edit gestures and restart requests until the editor and graph can apply them.
+The [controller handler](../crates/vst3/src/controller.rs) groups begin, perform and end callbacks into edit gestures on the main thread.
+It accepts parameter title and value refreshes and invalidates timing on a latency change. Other restart flags return `kNotImplemented`.
 
 When both endpoints expose [IConnectionPoint](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstmessage.h), the host connects them directly in both directions.
 [Host services](../crates/vst3/src/host.rs) create messages and [attribute lists](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/vst/ivstattributes.h) with integer, floating-point, UTF-16 and binary values.
@@ -181,10 +182,10 @@ The host preserves the plugin's opaque project bytes. Diva cannot inspect their 
 Diva never searches for or collects activation files, executables or external library content.
 A successful load cannot prove the plugin found all of its own samples.
 
-| Follow-up | Boundary |
+| Host feature | Boundary |
 | --- | --- |
 | [#14](https://github.com/bani2016up/diva/issues/14) | [Per-instance dependency recovery](vst3-recovery.md) for VST3 Instruments and Effects. |
 | [#15](https://github.com/bani2016up/diva/issues/15) | Parameter IDs, host edits, controller notifications, automation and windows. Use [IPlugView](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/gui/iplugview.h) with an NSView on the main thread. |
 | [#17](https://github.com/bani2016up/diva/issues/17) | [Effect nodes, bypass and compensated export](vst3-effects.md). |
 
-The current host does not implement parameter queues, editor windows or dynamic topology changes.
+The host supplies [parameter queues and editor windows](vst3-editors.md). Changes to the active bus layout require a new binding.

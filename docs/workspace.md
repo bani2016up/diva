@@ -50,10 +50,10 @@ Opening the library from the canvas always starts in **All** with **Oscillator**
 | Library shortcut | Section | Examples |
 | --- | --- | --- |
 | ⌘0 | All | Every node and bundled sound |
-| ⌘1 | Sources | Oscillator and Audio Player |
+| ⌘1 | Sources | Oscillator, Audio Player and [LFO](lfo.md) |
 | ⌘2 | MIDI FX | Arpeggiator |
-| ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument, Sampler |
-| ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb, [Convolution Reverb](convolution-reverb.md) |
+| ⌘3 | Instruments | [Bundled sounds](playing-sounds.md), Empty Instrument, Sampler and scanned VST3 Instruments |
+| ⌘4 | Audio FX | [Built-in effects](verification/effects.md#availability-and-identity) and scanned [VST3 Effects](vst3-effects.md) |
 | ⌘5 | Routing | MIDI Combiner, Splitter, Blender, [Envelope Follower](envelope-follower.md) |
 
 Switching sections keeps your query. Select a family to narrow the results.
@@ -67,7 +67,9 @@ Choosing a [bundled sound](playing-sounds.md) creates an Instrument with its col
 Choose **Empty Instrument** to select a sound later or import an SFZ file.
 Click the sound on an SFZ Instrument to change its patch while keeping the node and its connections.
 Choose **Sampler** to [author a new mapping](#map-recordings-in-sampler) from project recordings.
-Use **Scan VST3** for [installed Instruments](vst3-instruments.md). Each numbered bus has its own output socket.
+Use **Scan VST3** for [installed Instruments](vst3-instruments.md) and [Effects](vst3-effects.md). Each numbered Instrument bus has its own output socket.
+Use [Open editor or Parameters](vst3-editors.md) on the node to edit an instance.
+On a Mac with a missing plugin, use [Replace or Disable](vst3-recovery.md) for each affected node.
 
 In the Select tool, drag a node by the title, an edge or a corner.
 A single click on the frame selects the node at the current zoom. The controls in the title retain their own actions.
@@ -518,14 +520,17 @@ Editing points keeps the original curve mode.
 
 ### Effect controls
 
-The native editor shows up to two dials at once. A menu beside the response plot opens the other controls.
+The compact editor shows up to two dials at once. A menu beside the response plot opens the other controls.
+Choose **Edit EQ** for the [graphical editor](graphical-eq.md). Double-click to add a bell, pick a measured peak or draw several bands.
+Hold **Solo** to hear a band's frequency region. Releasing it restores the monitor mix.
 In EQ, **Main** shows Low cut and High shelf. **Page 2** adjusts the frequency of that shelf.
 **Add high shelf band** creates a flat band and selects its Frequency and Gain.
 The same menu appears in Splitter when EQ is selected.
 
 Select **Band 1** or **Band 2** to edit that band. **Move band earlier** and **Move band later** update the displayed order.
 **Delete band and its curves** removes the selected band in one undoable edit.
-These [structural edits](audio-engine.md#changes-during-playback) pause playback.
+These [band edits](audio-engine.md#changes-during-playback) take effect at the next block boundary during playback.
+Existing bands keep their filter history. Undo restores a removed band and its automation.
 Switching control pages leaves the song running and stays outside Undo.
 
 Right-click Gain or choose **+ Parameter → EQ → Band 1 · Gain**.
