@@ -6,6 +6,7 @@ mod chorus;
 mod convolution;
 mod delay;
 mod effects;
+pub(crate) mod eq;
 mod flanger;
 mod follower;
 mod gate;

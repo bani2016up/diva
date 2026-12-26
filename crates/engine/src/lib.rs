@@ -2,7 +2,10 @@
 mod asset;
 pub use asset::{asset_digest, with_verified_asset};
 mod analysis;
-pub use analysis::{Analysis, ENVELOPE_TRACE_POINTS, MasterMeter, MasterReading, MeterReading};
+pub use analysis::{
+    Analysis, ENVELOPE_TRACE_POINTS, EqReading, MasterMeter, MasterReading, MeterReading,
+    SpectrumPeak,
+};
 mod live;
 pub use live::{
     AudioStatus, CaptureClock, CaptureStamp, DeviceInfo, DeviceSettings, same_schedule,
@@ -14,9 +17,9 @@ mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
-    GateReading, GateState, MultibandReading, PhaserResponse, SaturatorReading, SplitPreview,
-    SplitPreviewSettings, compressor_output_db, guitar_amp_transfer, pitch_shifter_latency,
-    saturator_transfer, splitter_preview,
+    EqResponse, GateReading, GateState, MultibandReading, PhaserResponse, SaturatorReading,
+    SplitPreview, SplitPreviewSettings, compressor_output_db, guitar_amp_transfer,
+    pitch_shifter_latency, saturator_transfer, splitter_preview,
 };
 mod render;
 mod sampler;
@@ -100,6 +103,8 @@ mod audio_player_tests;
 mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod graphical_eq_tests;
 #[cfg(test)]
 mod lfo_tests;
 #[cfg(test)]

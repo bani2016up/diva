@@ -255,6 +255,7 @@ impl Controller {
             .or_else(|| progress.failure().map(|fault| fault.to_string()));
         status.master = Default::default();
         status.signals.clear();
+        status.equalizer = None;
         status.compressor_reduction.clear();
         status.gates.clear();
         status.modulation.clear();
@@ -321,7 +322,9 @@ impl Controller {
             }
         }
         status.midi = current.midi.snapshot();
-        for (source, plot) in self.reader.snapshot(progress.epoch.load(Relaxed)) {
+        let epoch = progress.epoch.load(Relaxed);
+        status.equalizer = self.reader.equalizer(epoch);
+        for (source, plot) in self.reader.snapshot(epoch) {
             let reading = match source {
                 None => &mut status.master,
                 Some(id) => {

@@ -17,6 +17,8 @@ pub use compressor::compressor_output_db;
 pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
+pub(crate) use eq::EqChange;
+pub use eq::EqResponse;
 pub use gate::{GateReading, GateState};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
@@ -107,7 +109,7 @@ macro_rules! processors {
         $(mod $module;)*
 
         enum Processor {
-            Eq(eq::Eq),
+            Eq(Box<eq::Eq>),
             Gate(Box<gate::Processor>),
             ConvolutionReverb(Box<convolution::Processor>),
             $($keyed(Box<$keyed_module::Processor>),)*
@@ -136,7 +138,7 @@ macro_rules! processors {
         impl Processor {
             fn prepare(effect: Effect, output: RenderRate, bands: usize, latency: usize) -> Self {
                 match effect {
-                    Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::Eq => Self::Eq(Box::new(eq::Eq::new(output, bands))),
                     Effect::Gate | Effect::DrumGate => {
                         Self::Gate(Box::new(gate::Processor::new(effect, output.hz())))
                     }
@@ -240,6 +242,19 @@ impl EffectUnit {
             processor: Processor::prepare(effect, output, bands, latency),
             dry: DelayLine::new(latency),
             bypass: false,
+        }
+    }
+
+    pub fn update_eq(&mut self, change: &mut EqChange) {
+        if let Processor::Eq(eq) = &mut self.processor {
+            eq.update(change);
+        }
+    }
+
+    pub fn eq_movement(&self, index: usize) -> f64 {
+        match &self.processor {
+            Processor::Eq(eq) => eq.movement(index),
+            _ => 0.,
         }
     }
 

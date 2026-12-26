@@ -378,7 +378,7 @@ fn live_effect_lanes_match_offline_audio_without_callback_allocation() {
             ui.poll(&mut status);
             assert!(status.playing && status.error.is_none());
             node_mut(&mut edited, id).bands.remove(0);
-            assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Plan);
+            assert_eq!(ui.update(&edited, &patches).unwrap(), Edit::Score);
             ui.action(Action::PlayFrom(Time::ZERO));
             no_heap(|| audio.render(&mut output[..block]));
             assert_eq!(output[..block], render(&edited, block)[..block]);
@@ -546,9 +546,9 @@ fn coalescing_preserves_non_gain_edits_and_stops_at_transport_and_graph_changes(
         .insert(Param::Gain, 6.);
     assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Gain);
     node_mut(&mut project, frequency.owner()).bands.clear();
-    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Plan);
+    assert_eq!(ui.update(&project, &paths).unwrap(), Edit::Score);
     no_heap(|| audio.render(&mut out));
-    assert_eq!(audio.coalesced(), 0);
+    assert_eq!(audio.coalesced(), 1);
     let mut status = AudioStatus::default();
     ui.poll(&mut status);
     assert!(!status.playing && status.error.is_none());
