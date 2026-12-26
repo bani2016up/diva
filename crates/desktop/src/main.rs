@@ -32,6 +32,9 @@ struct Workspace {
     snap_to_nodes: bool,
     menu_handle: Option<rune::AppHandle<Workspace>>,
     comparisons: processors::Comparisons,
+    vst_editors: std::collections::BTreeMap<Id, processors::HostedEditor>,
+    vst_controls: Option<Id>,
+    vst_preview: bool,
     samplers: std::collections::BTreeMap<Id, processors::SamplerEditor>,
     effect_listen: Option<diva_engine::EffectListen>,
     eq: processors::eq::Editor,
@@ -114,6 +117,9 @@ impl Workspace {
             snap_to_nodes: true,
             menu_handle: None,
             comparisons: Default::default(),
+            vst_editors: Default::default(),
+            vst_controls: None,
+            vst_preview: false,
             samplers: Default::default(),
             effect_listen: None,
             eq: Default::default(),
@@ -202,6 +208,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     if let Some(palette) = s.palette_view(layout) {
         surface = surface.child(palette);
     }
+    if let Some(panel) = s.vst_parameter_panel(layout) {
+        surface = surface.child(panel);
+    }
     if let Some(preview) = s.note_preview_view(layout) {
         surface = surface.child(preview);
     }
@@ -269,6 +278,10 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.palette_view_active() {
         return s.palette_key(event, tx);
+    }
+    if s.vst_controls.is_some() && event.key == rune::Key::Escape {
+        s.vst_controls = None;
+        return true;
     }
     if s.transport_key(event, tx) {
         return true;
@@ -351,7 +364,9 @@ fn application_for(mut workspace: Workspace) -> App<Workspace> {
     let held = workspace.pointer_held.clone();
     let mut app = App::new(AppSpec {
         min_size: Some((960., 520.)),
-        poll: Some(|s: &mut Workspace, _, tx| s.poll_files(tx) | s.poll_audio(tx)),
+        poll: Some(|s: &mut Workspace, _, tx| {
+            s.poll_vst_editors(false) | s.poll_files(tx) | s.poll_audio(tx)
+        }),
         ..AppSpec::new("Diva", (1512., 982.), Workspace::default, view)
     });
     for item in native_items(workspace.snap_to_nodes) {

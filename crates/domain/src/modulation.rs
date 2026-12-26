@@ -46,7 +46,8 @@ impl Project {
     pub fn modulation_targets(&self, id: Id) -> impl Iterator<Item = Target> + '_ {
         let local = self.node(id).into_iter().flat_map(|node| {
             node.targets().filter(move |target| {
-                !matches!(target, Target::Layer(..)) && node.accepts_modulation(target.param())
+                !matches!(target, Target::Layer(..) | Target::Vst3(..))
+                    && node.accepts_modulation(target.param())
             })
         });
         let sends = self.connections.iter().filter_map(move |c| {

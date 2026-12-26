@@ -173,7 +173,7 @@ fn glyph(kind: NodeKind) -> &'static str {
         NodeKind::ModulationFixture { .. } => SIGNALS,
         NodeKind::MidiCombiner => COMBINER,
         NodeKind::Arpeggiator => ARP,
-        NodeKind::Effect(_) => POWER,
+        NodeKind::Effect(_) | NodeKind::VstEffect => POWER,
         NodeKind::Blender => BLENDER,
         NodeKind::Splitter => SPLITTER,
         NodeKind::Master => MASTER,
@@ -258,32 +258,39 @@ fn node_frame(ws: &Workspace, node: &Node, geometry: &Geometry) -> El {
                 }),
         );
     }
-    if node.vst_instrument.is_some() {
+    if node.is_vst_hosted() {
+        let action = if node.disabled { "Enable" } else { "Disable" };
+        let role = if node.kind == NodeKind::VstEffect {
+            "Effect"
+        } else {
+            "Instrument"
+        };
         frame = frame.child(
-            button(
-                format!("vst-toggle-{id}"),
-                if node.disabled {
-                    "Enable Instrument"
-                } else {
-                    "Disable Instrument"
-                },
-            )
-            .absolute(rect.w - 85., 2.)
-            .size(24., 24.)
-            .fill(rgb(RAISED))
-            .child(icon(
-                POWER,
-                16.,
-                if node.disabled {
-                    rgb(MUTED)
-                } else {
-                    tint(Some(node.color))
-                },
-            ))
-            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                tx.instant();
-                s.toggle_vst_instrument(id);
-            }),
+            button(format!("vst-toggle-{id}"), format!("{action} {role}"))
+                .absolute(
+                    rect.w
+                        - if node.kind == NodeKind::VstEffect {
+                            58.
+                        } else {
+                            85.
+                        },
+                    2.,
+                )
+                .size(24., 24.)
+                .fill(rgb(RAISED))
+                .child(icon(
+                    POWER,
+                    16.,
+                    if node.disabled {
+                        rgb(MUTED)
+                    } else {
+                        tint(Some(node.color))
+                    },
+                ))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                    tx.instant();
+                    s.toggle_vst_node(id);
+                }),
         );
     }
     let body = ws.processor_view(node, rect.w - 2., rect.h - 2., geometry.incoming(id));
