@@ -5,6 +5,7 @@ mod audio_player;
 mod chorus;
 mod delay;
 mod effects;
+mod follower;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
@@ -55,6 +56,7 @@ impl Workspace {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, node, incoming.len()),
             },
+            NodeKind::EnvelopeFollower => self.envelope_follower(body, id, w),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;

@@ -50,6 +50,10 @@ pub enum Param {
     ReverbMix,
     Time,
     Feedback,
+    FollowerSensitivity,
+    FollowerAttack,
+    FollowerRelease,
+    FollowerPolarity,
     Threshold,
     Ratio,
     Drive,
@@ -467,6 +471,10 @@ impl Param {
             Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
                 Spec::discrete("Bypass", &["Off", "On"])
             }
+            Self::FollowerSensitivity => Spec::range("Sensitivity", "dB", -24., 36., 0., 1),
+            Self::FollowerAttack => Spec::range("Attack", "ms", 0., 6000., 12., 1),
+            Self::FollowerRelease => Spec::range("Release", "ms", 0., 6000., 110., 1),
+            Self::FollowerPolarity => Spec::discrete("Output range", &["Unipolar", "Bipolar"]),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
