@@ -89,7 +89,12 @@ fn cutoff_automation_changes_an_already_held_stereo_pad() {
         ],
     );
     let swept = offline(&project);
-    assert_eq!(&base[..20_000], &swept[..20_000]);
+    let unchanged = base[..20_000]
+        .iter()
+        .flatten()
+        .zip(swept[..20_000].iter().flatten())
+        .all(|(a, b)| (a - b).abs() <= 2. * f32::EPSILON);
+    assert!(unchanged, "cutoff changed before the scheduled sweep");
     let (base, swept) = (&base[47_000..68_000], &swept[47_000..68_000]);
     assert!(brightness(swept) > brightness(base) * 2.5);
     assert!(

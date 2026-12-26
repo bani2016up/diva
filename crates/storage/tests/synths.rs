@@ -79,5 +79,23 @@ fn factory_synth_and_held_cutoff_automation_export_after_moving_project() {
     live.read(&mut stereo).unwrap();
     assert!(sounded(&stereo));
 
-    assert_eq!(render(&fresh, &reopened, relocated.path()), original);
+    let moved = render(&fresh, &reopened, relocated.path());
+    assert_eq!(moved.len(), original.len());
+    assert_eq!(moved[..44], original[..44]);
+    let sample = |&[lo, mid, hi]: &[u8; 3]| {
+        i32::from_le_bytes([lo, mid, hi, if hi & 0x80 == 0 { 0 } else { 255 }])
+    };
+    let max_steps = moved[44..]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(original[44..].as_chunks::<3>().0)
+        .map(|(a, b)| sample(a).abs_diff(sample(b)))
+        .max()
+        .unwrap();
+    // Independent sfizz instances can differ at the final PCM rounding boundary.
+    assert!(
+        max_steps <= 2,
+        "relocated export changed by {max_steps} PCM24 steps"
+    );
 }
