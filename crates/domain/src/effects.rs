@@ -55,6 +55,16 @@ catalog! {
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
          CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
+    Gate, "gate", "Gate", "Dynamics", "noise gate transparent cleanup sidechain",
+        "Attenuates quiet passages with separate opening and closing levels.",
+        Some(Slot::Saved(7)), false,
+        [GateThreshold, GateHysteresis, GateRange, GateAttack, GateHold, GateRelease,
+         GateHighPass, GateLowPass];
+    DrumGate, "drum-gate", "Drum Gate", "Dynamics", "percussion transient spill bleed sidechain",
+        "Shapes drum tails with a fast front-loaded opening response.",
+        Some(Slot::Saved(8)), false,
+        [DrumGateThreshold, DrumGateHysteresis, DrumGateRange, DrumGateAttack, DrumGateHold,
+         DrumGateRelease, DrumGateHighPass, DrumGateLowPass];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
         [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
@@ -87,7 +97,11 @@ impl Effect {
     }
 
     pub const fn uses_sidechain(self) -> bool {
-        matches!(self, Self::Compressor)
+        matches!(self, Self::Compressor) || self.is_gate()
+    }
+
+    pub const fn is_gate(self) -> bool {
+        matches!(self, Self::Gate | Self::DrumGate)
     }
 
     pub const fn selector(self) -> Option<usize> {

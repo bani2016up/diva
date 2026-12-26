@@ -2,6 +2,8 @@
 
 mod audio_player;
 mod effects;
+mod gate;
+mod listen;
 mod midi;
 mod midi_split;
 mod sampler;

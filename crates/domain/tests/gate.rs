@@ -90,3 +90,33 @@ fn gate_program_and_sidechain_keep_independent_routes_through_undo_and_reopen() 
         assert_eq!(gate.audio_input(2), None);
     }
 }
+
+#[test]
+fn gate_registration_preserves_existing_splitter_selections_and_stored_times() {
+    let mut node = Node::new(NodeKind::Splitter, "Previously saved Splitter", 0., 0.);
+    let id = node.id;
+    let selector = Effect::Compressor.selector().unwrap() as f64;
+    node.controls.insert(Param::Effect, selector);
+    node.controls.insert(Param::CompressorAttack, 2.75);
+    node.sync.remove(&Param::CompressorAttack);
+    let mut old = serde_json::to_value(node).unwrap();
+    for effect in [effect("gate"), effect("drum-gate")] {
+        for param in effect.params() {
+            let key = serde_json::to_value(param).unwrap();
+            let key = key.as_str().unwrap();
+            old["controls"].as_object_mut().unwrap().remove(key);
+            old["sync"].as_object_mut().unwrap().remove(key);
+        }
+    }
+    let mut project = Project::new("Older Splitter");
+    project.nodes.push(serde_json::from_value(old).unwrap());
+    project.validate().unwrap();
+    assert_eq!(
+        project.value(Target::Node(id, Param::Effect), Time::ZERO),
+        Some(selector)
+    );
+    assert_eq!(
+        project.value(Target::Node(id, Param::CompressorAttack), Time::ZERO),
+        Some(2.75)
+    );
+}

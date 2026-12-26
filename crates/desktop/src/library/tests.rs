@@ -702,3 +702,20 @@ fn midi_splitter_appears_in_both_routing_filters_with_only_one_history_key() {
         assert_eq!(keys, ["add-splitter"], "{category:?}");
     }
 }
+
+#[test]
+fn gate_library_lists_both_dynamics_processors_under_distinct_identities() {
+    let registry = Registry::default();
+    let dynamics = Filter {
+        section: Some(Section::AudioFx),
+        category: Some("Dynamics".into()),
+        ..Default::default()
+    };
+    let results = dynamics.results(&registry, "gate", &[]);
+    let keys: Vec<_> = results
+        .iter()
+        .map(|&i| registry.entries[i].key.as_str())
+        .collect();
+    assert_eq!(keys.first(), Some(&"add-gate"));
+    assert!(keys.contains(&"add-drum-gate"));
+}

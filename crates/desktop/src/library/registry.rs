@@ -508,6 +508,8 @@ impl Builtin {
         let glyph = match effect {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
+            Effect::Gate => "M2 19h6V6h8v13h6M2 12h4m12 0h4",
+            Effect::DrumGate => "M2 19h5l4-16 4 11h3l3 5h1M2 11h4m12 0h4",
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",

@@ -59,6 +59,7 @@ pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn compressor(&mut self, _id: Id, _gain: Option<f32>) {}
+    fn gate(&mut self, _id: Id, _reading: Option<crate::GateReading>) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
@@ -814,6 +815,7 @@ impl Processing {
                 }
                 observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
+                observer.gate(op.id, fx.gate());
             }
             Stage::Splitter(split) => {
                 let mut minimum = 1f32;
@@ -835,6 +837,7 @@ impl Processing {
                 }
                 observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, split.saturator());
+                observer.gate(op.id, split.gate());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

@@ -14,7 +14,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
-| Splitter in audio mode | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
+| Splitter in audio mode | One Program and one optional Sidechain connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
@@ -68,6 +68,8 @@ flowchart LR
 - **Sub Pulse** also feeds the same Reverb. A change to decay applies to both sources. Adjust each send on its cable. Use separate Reverb nodes for distinct decays.
 - **Splitter** receives a second copy of Sub Pulse. Its initial EQ uses a 90 Hz low cut and a flat high shelf.
 - **Blender** receives both outputs directly. Each input starts at 0 dB. The sum goes to Master alongside the Compressor output.
+
+[Gate and Drum Gate](verification/gate.md) use the aligned Program and Sidechain roles shared with Compressor. An audio Splitter accepts one cable per role.
 
 ### Stereo mixing
 

@@ -3,7 +3,7 @@
 //! one-shot layer starts independently of the current display mask.
 mod master;
 mod spectrum;
-use crate::{SaturatorReading, dsp::Frame, render::Observer};
+use crate::{GateReading, SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
@@ -93,6 +93,7 @@ pub(crate) struct Published {
     signals: BTreeMap<Id, Readout>,
     voices: BTreeMap<Id, AtomicU32>,
     compressor_gains: BTreeMap<Id, AtomicU32>,
+    gates: BTreeMap<Id, AtomicU64>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
 }
@@ -107,6 +108,12 @@ impl Published {
                     (20. * f32::from_bits(bits).max(f32::MIN_POSITIVE).log10()).abs(),
                 )
             })
+        })
+    }
+
+    pub fn gates(&self) -> impl Iterator<Item = (Id, GateReading)> + '_ {
+        self.gates.iter().filter_map(|(&id, slot)| {
+            GateReading::unpack(slot.load(Relaxed)).map(|reading| (id, reading))
         })
     }
 
@@ -237,6 +244,12 @@ impl Levels {
                 published.saturators.insert(node.id, AtomicU64::new(0));
             }
             if !node.disabled
+                && (matches!(node.kind, NodeKind::Effect(effect) if effect.is_gate())
+                    || (node.kind == NodeKind::Splitter && !node.midi_split.enabled))
+            {
+                published.gates.insert(node.id, AtomicU64::new(0));
+            }
+            if !node.disabled
                 && (node.kind == NodeKind::Effect(Effect::Compressor)
                     || (node.kind == NodeKind::Splitter && !node.midi_split.enabled))
             {
@@ -357,6 +370,9 @@ impl Levels {
         for count in self.published.voices.values() {
             count.store(0, Relaxed);
         }
+        for reading in self.published.gates.values() {
+            reading.store(0, Relaxed);
+        }
         for reading in self.published.saturators.values() {
             reading.store(0, Relaxed);
         }
@@ -376,6 +392,11 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn gate(&mut self, id: Id, reading: Option<GateReading>) {
+        if let Some(slot) = self.levels.published.gates.get(&id) {
+            slot.store(reading.map_or(0, GateReading::pack), Relaxed);
+        }
+    }
     fn saturator(&mut self, id: Id, reading: Option<SaturatorReading>) {
         if let Some(slot) = self.levels.published.saturators.get(&id) {
             let packed = reading.map_or(0, |reading| {

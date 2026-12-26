@@ -1,4 +1,5 @@
 mod bitcrusher;
+mod gate;
 mod utility;
 
 use crate::{

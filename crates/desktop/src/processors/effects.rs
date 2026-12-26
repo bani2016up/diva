@@ -8,6 +8,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     diva_domain::effect_catalog! {
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::Gate | Effect::DrumGate => unreachable!("Gates show their current state"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
                 let cut = value(Param::LowCut);
@@ -77,6 +78,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
         pages.push(Page {
             title: if effect == Effect::Compressor {
                 ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
+            } else if effect.is_gate() {
+                ["Trigger", "Opening", "Closing", "Detector"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -175,7 +178,12 @@ impl Workspace {
         let mut body = el().size(width, height);
         let mut w = width - 16.;
         let compressor = effect == Effect::Compressor;
-        let h = height - if compressor { 84. } else { 72. };
+        let h = height
+            - if compressor || effect.is_gate() {
+                84.
+            } else {
+                72.
+            };
         if pages.len() > 1 {
             w -= 73.;
             body = body.child(
@@ -187,14 +195,23 @@ impl Workspace {
             );
         }
         let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
-        let plot = if effect == Effect::Saturator {
+        let plot = if effect.is_gate() {
+            self.gate_listen(id, effect, w, color)
+        } else if effect == Effect::Saturator {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
         } else {
             self.effect_response(node, effect, w, h, color)
         };
-        body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
+        if effect.is_gate() {
+            body = body.child(plot.absolute(8., 6. + (h - 20.) / 2.)).child(
+                self.gate_meter(id, width - 16., bypass)
+                    .absolute(8., h + 7.),
+            );
+        } else {
+            body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
+        }
         if compressor {
             let reduction = if bypass {
                 None
