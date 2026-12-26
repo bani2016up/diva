@@ -94,7 +94,7 @@ impl Field {
                     response.end.unwrap_or(frames) as f64 / f64::from(rate)
                 ),
             ),
-            Self::Decay => ("Tail attenuation · dB", response.decay_db.to_string()),
+            Self::Decay => ("Tail attenuation · 0–96 dB", response.decay_db.to_string()),
         };
         view.ask(prompt, initial, tx, move |s, text, _| {
             let Some(value) = text
@@ -157,7 +157,7 @@ impl Workspace {
                     .absolute(width - 186., 0.)
                     .fill(rgb(RAISED))
                     .child(small(caption))
-                    .on_press(move |s: &mut Workspace, tx| s.import_impulse(id, tx)),
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| s.import_impulse(id, tx)),
             );
         if let (Some(ir), None) = (response, wave) {
             panel = panel.child(
@@ -166,7 +166,9 @@ impl Workspace {
                     .absolute(width - 94., 0.)
                     .fill(rgb(RAISED))
                     .child(small("Locate…"))
-                    .on_press(move |s: &mut Workspace, tx| s.choose_replacement(ir.recording, tx)),
+                    .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+                        s.choose_replacement(ir.recording, tx)
+                    }),
             );
         } else {
             panel = panel.child(
@@ -180,7 +182,7 @@ impl Workspace {
                 .disabled(ready.is_none())
                 .opacity(if ready.is_none() { 0.45 } else { 1. })
                 .child(small("Audition IR"))
-                .on_press(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     tx.instant();
                     s.audition_impulse(id);
                 }),
@@ -253,7 +255,7 @@ impl Workspace {
                         .absolute(8. + step * i as f32, 146.)
                         .fill(rgb(RAISED))
                         .child(small(text))
-                        .on_press(move |s: &mut Workspace, tx| {
+                        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                             field.edit(s, id, ir, rate, frames, tx)
                         }),
                 );

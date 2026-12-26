@@ -16,8 +16,13 @@ fn convolution_library_load_trim_replace_fail_and_undo_use_the_native_editor() {
     wav.extend(96_000u32.to_le_bytes());
     wav.extend(b"\x02\0\x10\0data");
     wav.extend(bytes.to_le_bytes());
-    wav.extend(8192i16.to_le_bytes());
-    wav.resize((44 + bytes) as usize, 0);
+    let mut random = 0xa23d_52f1_u32;
+    for frame in 0..48_000 {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let sample = (random >> 16) as f32 - 32768.;
+        let envelope = 0.65 * (-frame as f32 / 4800.).exp();
+        wav.extend(((sample * envelope) as i16).to_le_bytes());
+    }
     fs::write(&good, wav).unwrap();
     fs::write(&bad, b"incomplete WAV").unwrap();
 
@@ -51,6 +56,14 @@ fn convolution_library_load_trim_replace_fail_and_undo_use_the_native_editor() {
         shaped.node(id).unwrap().impulse_response.unwrap().decay_db,
         12.
     );
+
+    if std::env::var_os("DIVA_CONVOLUTION_SCREENSHOT").is_some() {
+        let pixels = rt.capture_subtree_pixels(&format!("node-{id}")).unwrap();
+        let image = pixels.with_rgba(rune::encode_png_rgba8).unwrap().unwrap();
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("convolution-reverb.png"), image).unwrap();
+    }
 
     click(&mut rt, &format!("import-impulse-{id}"));
     rt.resolve_file_dialog(Some(bad)).unwrap();

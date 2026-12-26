@@ -10,7 +10,7 @@ Convolution Reverb recreates the reflections and tail of an impulse response (IR
 4. Connect the node to Master. With playback paused, select **Audition IR** to hear the trimmed and shaped response at the output rate. The response preview keeps the song cursor fixed and limits its peak to −6 dBFS.
 5. Use **Replace** to select another response. A rejected file leaves the current response available. Undo recalls the previous file and region. To restore a missing project asset, use **Locate** and select a copy that matches its saved checksum.
 
-The top plot shows captured peaks in the selected region. The lower trace shows their decay-shaped levels on a 0 to −80 dBFS scale. Both use the collected recording data. The response duration excludes technical latency and added pre-delay.
+The top plot shows linear peaks of the shaped response. The lower trace shows the same peaks on a 0 to −80 dBFS scale. Both use the collected recording data. The response duration excludes technical latency and added pre-delay.
 
 Mono responses use the same filter on both input channels. Stereo responses use the left filter on the left input and the right filter on the right input. Cross-channel and four-channel captures require conversion before import.
 
@@ -79,4 +79,4 @@ cargo test --locked --offline -p diva-desktop --bin diva convolution
 cargo test --locked --offline -p diva-engine --lib convolution_build_listening_examples -- --ignored --nocapture
 ```
 
-The example generator produces 48 kHz stereo WAV files in `target/convolution-evidence`. The repository includes lossless FLAC copies of these listening files. Diva ships no impulse response library with this effect.
+For a timing comparison, run the last command after other builds have finished. The example generator produces 48 kHz stereo WAV files in `target/convolution-evidence`. The repository includes lossless FLAC copies of these listening files. Diva ships no impulse response library with this effect.
