@@ -5,8 +5,8 @@ mod tests;
 mod view;
 
 use crate::{Workspace, canvas::Insertion, files::PatchTarget, layout::TOOLBAR, ui::field};
-use diva_domain::{Command, Id, NodeKind};
-use registry::{Action, Filter, Scope, Section, Sort};
+use diva_domain::{Command, Id, NodeKind, SynthPreset};
+use registry::{Action, Filter, Scope, Section, Sort, synth_key};
 pub(crate) use registry::{Registry, bank_key};
 use rune::{Key, KeyEvent, Tx};
 use serde::{Deserialize, Serialize};
@@ -96,7 +96,12 @@ impl Workspace {
     fn show_library(&mut self, mode: Mode, point: [f32; 2], tx: &mut Tx) {
         let current = match mode {
             Mode::Add(_) | Mode::Grooves { .. } => None,
-            Mode::Replace(id) => self.bank(id).map(|sound| bank_key(&sound.id)),
+            Mode::Replace(id) => self
+                .project()
+                .node(id)
+                .and_then(|node| node.synth)
+                .map(synth_key)
+                .or_else(|| self.bank(id).map(|sound| bank_key(&sound.id))),
         };
         let mut browser = Browser {
             point,
@@ -276,6 +281,7 @@ impl Workspace {
                     self.record_recent(key.to_owned());
                 }
             }
+            (Action::Synth(preset), mode) => self.choose_synth(*preset, mode, key, tx),
             (Action::VstInstrument(product), mode) => {
                 let id = match mode {
                     Mode::Add(_) => Id::new(),
@@ -321,6 +327,21 @@ impl Workspace {
                 }
             }
             _ => (),
+        }
+    }
+
+    fn choose_synth(&mut self, preset: SynthPreset, mode: Mode, key: &str, tx: &mut Tx) {
+        if let Err(error) = diva_engine::inspect_synth(preset, self.instrument_rate()) {
+            self.notice = Some(error.to_string());
+            return;
+        }
+        let changed = match mode {
+            Mode::Add(at) => self.insert_node(self.synth_at(preset, at), tx),
+            Mode::Replace(id) => self.apply(Command::SetSynth(id, preset)),
+            Mode::Grooves { .. } => false,
+        };
+        if changed {
+            self.record_recent(key.to_owned());
         }
     }
 
