@@ -1193,3 +1193,101 @@ fn live_score_changes(scan: &Scan) {
         "Verified native Pulse clock changes at loop and song boundaries and gain returns during preroll"
     );
 }
+
+pub(super) fn parameter_project(scan: &Scan) {
+    use diva_domain::{Command, Session, Target};
+    let mix = Mix::new(scan);
+    let mut project = mix.solo(0);
+    let first = mix.drums;
+    let first_route = project
+        .connections
+        .iter()
+        .find(|c| c.from == first)
+        .unwrap()
+        .clone();
+    let midi = project
+        .connections
+        .iter()
+        .find(|c| c.to == first)
+        .unwrap()
+        .clone();
+    let peer = Node::new(NodeKind::Instrument, "Peer kit", 0., 0.);
+    let second = peer.id;
+    let class = &scan.classes[1].class.id;
+    let (bind, bindings) = scan
+        .bind_instrument_with_parameters(class, second, 48_000, 128)
+        .unwrap();
+    let Command::BindVstInstrument(_, ref layout, _) = bind else {
+        unreachable!()
+    };
+    let second_port = Port::VstBus(layout.outputs[0].id);
+    let source = project.node(midi.from).unwrap().clone();
+    let destination = project.node(first_route.to).unwrap().clone();
+    project.nodes.push(peer.clone());
+    let a = Target::Vst3(first, 7);
+    let b = Target::Vst3(second, 7);
+    let mut session = Session::new(project).unwrap();
+    session
+        .execute(Command::Compound(vec![
+            bind,
+            Command::ConfigureVstParameters(first, bindings.clone()),
+            Command::ConfigureVstParameters(second, bindings),
+            Command::Connect(Connection::new(&source, Port::Out, &peer, 0)),
+            Command::Connect(Connection::new(
+                &peer,
+                second_port,
+                &destination,
+                first_route.input,
+            )),
+            Command::SetValue(a, 0.25),
+            Command::SetValue(b, 0.1),
+            Command::AddCurve(a),
+            Command::SetPoint(a, at(3), 0.75),
+        ]))
+        .unwrap();
+
+    let mut player = live(scan, session.project());
+    player.play();
+    let current = run(&mut player, 4);
+    let near = |frame: [f32; 2], expected: f32| {
+        assert!(
+            frame
+                .into_iter()
+                .all(|sample| (sample - expected).abs() < 0.00001),
+            "{frame:?} differs from {expected}"
+        );
+    };
+    near(current[0], 0.);
+    near(current[3], 0.85);
+    session.execute(Command::SetValue(a, 0.2)).unwrap();
+    player.refresh_fixture(session.project()).unwrap();
+    near(run(&mut player, 1)[0], 0.3);
+    assert!(session.undo());
+    player.refresh_fixture(session.project()).unwrap();
+    near(run(&mut player, 1)[0], 0.85);
+    assert!(session.redo());
+    player.refresh_fixture(session.project()).unwrap();
+    near(run(&mut player, 1)[0], 0.3);
+    session.execute(Command::ResumeAutomation(Some(a))).unwrap();
+    player.refresh_fixture(session.project()).unwrap();
+    near(run(&mut player, 1)[0], 0.85);
+    assert_eq!(session.project().value(b, Time::ZERO), Some(0.1));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut copy = ProjectFiles::scratch();
+    copy.set_vst_scan(catalog(scan));
+    copy.save_as(session.project(), tmp.path(), "Edited fixture")
+        .unwrap();
+    let moved = tmp.path().join("Relocated.diva");
+    std::fs::rename(copy.root().unwrap(), &moved).unwrap();
+    let (mut reopened, project) = ProjectFiles::open(&moved).unwrap();
+    reopened.set_vst_scan(catalog(scan));
+    let native_wave = wave(&reopened, &project, 0, 8, 48_000);
+    let mut playback = live(scan, &project);
+    playback.play();
+    assert_eq!(native_wave, run(&mut playback, 8));
+    near(native_wave[3], 0.85);
+    eprintln!(
+        "Verified independent VST3 automation, history and relocated Save As playback/export"
+    );
+}

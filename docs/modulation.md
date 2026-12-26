@@ -13,7 +13,7 @@ flowchart LR
 
 Depth starts at +25% and runs from −100% to +100%. Each cable has its own Depth automation target. Multiple sources can feed a single parameter. A source may connect to several parameters independently. A second connection from the same output to the same target, a self-link and a cycle are rejected. Cycle detection follows both audio and control edges, including any audio feeding a detector.
 
-Continuous audio controls are eligible. Each EQ band uses its own ID and each audio Send uses its cable ID. Synced timing controls receive modulation after their divisions resolve to processor units. Event-time MIDI controls, Instrument note envelopes, Sampler layer controls, discrete switches and modulation Depth do not accept modulation. The audio and MIDI inputs retain their original signal types.
+Continuous audio controls are eligible. Each EQ band uses its own ID and each audio Send uses its cable ID. Synced timing controls receive modulation after their divisions resolve to processor units. Event-time MIDI controls, Instrument note envelopes, Sampler layer controls, discrete switches and modulation Depth do not accept modulation. VST3 parameters use [plugin automation](vst3-editors.md) with their own native IDs. Modulation cables can control Diva’s own Instrument Volume and Pan and the Sends feeding an Effect. The audio and MIDI inputs retain their original signal types.
 
 ## Sample clock
 

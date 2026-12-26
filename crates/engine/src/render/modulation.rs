@@ -170,6 +170,7 @@ impl Destination {
             let slot = match target {
                 Target::Node(..) => Slot::Node,
                 Target::Layer(..) => unreachable!("Sampler layers are sampled when a note starts"),
+                Target::Vst3(..) => unreachable!("Hosted parameters use plugin automation"),
                 Target::Band(_, band, _) => Slot::Band(
                     node.bands
                         .iter()

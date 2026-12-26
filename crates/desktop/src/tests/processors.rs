@@ -637,3 +637,49 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
         );
     }
 }
+
+#[test]
+fn delay_native_pages_expose_right_time_mix_and_variant_controls() {
+    for kind in [NodeKind::Effect(Effect::RhythmDelay), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-RhythmDelay");
+            assert!(rt.a11y_json().contains("A + B = Input"));
+        }
+        let params = Effect::RhythmDelay.delay_parameters().unwrap();
+        let page = format!("fx-page-{id}");
+        let select = |rt: &mut Runtime<Workspace>, key: Param| {
+            click(rt, &page);
+            click(rt, &format!("fx-choose-{id}-{key:?}"));
+        };
+        select(&mut rt, params.right_time);
+        let timing = format!("node-timing-{id}-{:?}", params.right_time);
+        let target = Target::Node(id, params.right_time);
+        click(&mut rt, &timing);
+        click(&mut rt, "division-3-16");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (3, 16)
+        );
+        click(&mut rt, "undo");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (1, 6)
+        );
+        select(&mut rt, params.mix);
+        assert!(rt.a11y_json().contains("Ping-Pong") || rt.a11y_json().contains("Linked"));
+        let pattern = params.character.unwrap();
+        select(&mut rt, pattern);
+        assert!(rt.a11y_json().contains("Even"));
+        assert!(rt.a11y_json().contains("Echo timing"));
+    }
+}
