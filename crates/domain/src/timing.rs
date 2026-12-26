@@ -188,6 +188,7 @@ impl Param {
             Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
                 (Milliseconds, Division(1, 16))
             }
+            Self::PhaserRate => (Hertz, Division(1, 1)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             Self::RoomDecay => (Seconds, Division(1, 4)),

@@ -7,6 +7,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::Phaser => unreachable!("Phaser uses its own notch response"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {
@@ -133,6 +134,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 labels[i].into()
             } else if effect.delay_parameters().is_some() {
                 super::delay::PAGES[i].into()
+            } else if effect == Effect::Phaser {
+                super::phaser::PAGES[i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -294,6 +297,16 @@ impl Workspace {
             let (timeline, label) =
                 super::delay::timeline(shape, effect, params, &values, [w, h], color);
             shape = timeline;
+            label
+        } else if effect == Effect::Phaser {
+            let (plot, label) = super::phaser::response(
+                shape,
+                self.playback_rate().unwrap_or(48_000),
+                &values,
+                [w, h],
+                color,
+            );
+            shape = plot;
             label
         } else {
             let points: Vec<_> = (0..=160)

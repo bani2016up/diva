@@ -6,6 +6,7 @@ mod effects;
 mod midi;
 mod midi_split;
 mod multiband;
+mod phaser;
 mod sampler;
 pub(crate) use midi_split::group_notes;
 mod saturator;

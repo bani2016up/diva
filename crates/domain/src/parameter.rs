@@ -199,6 +199,15 @@ pub enum Param {
     MultibandHighRelease,
     MultibandHighGain,
     MultibandHighBypass,
+    PhaserCenter,
+    PhaserSpan,
+    PhaserSweep,
+    PhaserPosition,
+    PhaserRate,
+    PhaserStereo,
+    PhaserStages,
+    PhaserFeedback,
+    PhaserBlend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -340,6 +349,15 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::PhaserCenter => Spec::range("Center", "Hz", 80., 8000., 750., 0),
+            Self::PhaserSpan => Spec::range("Span", "oct", 0., 6., 3., 1),
+            Self::PhaserSweep => Spec::discrete("Sweep", &["Auto", "Manual"]),
+            Self::PhaserPosition => Spec::range("Position", "%", 0., 100., 50., 0),
+            Self::PhaserRate => Spec::range("Rate", "Hz", 0.02, 128., 0.5, 2),
+            Self::PhaserStereo => Spec::range("Stereo", "°", -180., 180., 60., 0),
+            Self::PhaserStages => Spec::discrete("Stages", &["4", "8", "12"]),
+            Self::PhaserFeedback => Spec::range("Feedback", "%", -80., 80., 0., 0),
+            Self::PhaserBlend => Spec::range("Blend", "%", 0., 100., 50., 0),
             Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
             Self::MultibandUpperCrossover => {
                 Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)

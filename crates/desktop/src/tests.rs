@@ -365,6 +365,7 @@ pub(crate) fn at(
 mod automation;
 mod multiband;
 mod night_drive;
+mod phaser;
 mod playback;
 mod processors;
 pub(crate) mod retained;

@@ -10,6 +10,8 @@ pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
+pub use phaser::PhaserResponse;
+
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
@@ -152,6 +154,8 @@ diva_domain::effect_catalog! {
         GuitarCabinet => guitar_cabinet,
         Utility => utility,
         MultibandDynamics => multiband,
+        Phaser => phaser,
+
     } fixtures {
         Jet => jet,
         Hollow => hollow,

@@ -108,6 +108,10 @@ catalog! {
     ReverbModulated, "reverb-modulated", "Modulated Reverb", "Time & Space", "ambient pad space moving",
         "A wide, moving reverb with a long diffuse tail.", Some(Slot::Saved(14)), false,
         [ModulatedDecay, ModulatedMix, ModulatedPreDelay, ModulatedSize, ModulatedReflections, ModulatedDiffusion, ModulatedLowDecay, ModulatedHighDecay, ModulatedModulation, ModulatedModRate, ModulatedWidth];
+    Phaser, "phaser", "Phaser", "Modulation", "vintage all-pass notch sweep",
+        "Sweeps notches with four, eight or twelve all-pass stages.", Some(Slot::Saved(18)), false,
+        [PhaserCenter, PhaserSpan, PhaserSweep, PhaserPosition, PhaserRate, PhaserStereo,
+            PhaserStages, PhaserFeedback, PhaserBlend];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];

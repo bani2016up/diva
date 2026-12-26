@@ -250,7 +250,7 @@ fn migrate_node_controls(node: &mut Node) {
                     slot.insert(NodeKind::Splitter.control_default(key));
                     // New controls start in Sync even when added to a legacy
                     // Splitter. A stored absence still records an explicit Free choice.
-                    if *effect == Effect::MultibandDynamics
+                    if matches!(effect, Effect::MultibandDynamics | Effect::Phaser)
                         && let Some(timing) = key.timing()
                     {
                         node.sync.entry(key).or_insert(timing.default);
