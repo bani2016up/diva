@@ -26,6 +26,7 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | [Hall Reverb](reverb-spaces.md) | `reverb-hall` | 12 | Yes | Yes | 0 frames |
 | [Plate Reverb](reverb-spaces.md) | `reverb-plate` | 13 | Yes | Yes | 0 frames |
 | [Modulated Reverb](reverb-spaces.md) | `reverb-modulated` | 14 | Yes | Yes | 0 frames |
+| [Phaser](phaser.md) | `phaser` | 18 | Yes | Yes | 0 frames |
 
 This table follows the default Library order. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.
