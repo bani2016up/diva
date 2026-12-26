@@ -77,7 +77,24 @@ pub(super) fn editors(scan: &Scan) {
     assert!(second.show("Second fixture").unwrap());
     assert_eq!(first.size(), Some((420, 180)));
     assert_eq!(second.size(), Some((420, 180)));
-    let _ = second.poll().unwrap();
+    let native_second = appkit_window("Second fixture");
+    native_second.set_content_size(rune_objc::runtime::NSSize::new(180., 80.));
+    assert!(second.poll().unwrap());
+    assert_eq!(
+        second.size(),
+        Some((200, 100)),
+        "host resize uses plugin constraints"
+    );
+    // Command-W dispatches this standard NSWindow action. Only the editor
+    // receiving it can close. The remaining editor still sends native edits.
+    unsafe {
+        let (): () = rune_objc::msg_send![native_second.as_objc_ptr(),
+            performClose: std::ptr::null_mut::<rune_objc::runtime::AnyObject>()];
+    }
+    assert!(second.poll().unwrap());
+    assert!(first.visible() && !second.visible());
+    assert_eq!(edit(1, 21, 0), 1);
+    assert!(second.show("Second fixture").unwrap());
 
     let before = first.instance_mut().requirement().unwrap();
     assert_eq!(edit(0, 27, 1), 0);
@@ -133,4 +150,24 @@ pub(super) fn editors(scan: &Scan) {
         .set_controller_parameter(7, 0.4)
         .unwrap();
     assert_eq!(fallback.instance().parameters().unwrap()[&7].value, 0.4);
+}
+
+/// Locate a window owned by this standalone fixture process.
+fn appkit_window(title: &str) -> rune_objc::retained::Retained<rune_objc::app_kit::NSWindow> {
+    use rune_objc::{
+        app_kit::{NSApplication, NSWindow},
+        retained::Retained,
+        runtime::AnyObject,
+    };
+    let app = unsafe { NSApplication::shared_application() };
+    let windows: *mut AnyObject = unsafe { rune_objc::msg_send![app.as_objc_ptr(), windows] };
+    let count: usize = unsafe { rune_objc::msg_send![windows, count] };
+    for index in 0..count {
+        let raw: *mut NSWindow = unsafe { rune_objc::msg_send![windows, objectAtIndex: index] };
+        let window = unsafe { Retained::retain_raw(raw) }.unwrap();
+        if window.title().to_string() == title {
+            return window;
+        }
+    }
+    panic!("AppKit fixture window is missing: {title}");
 }
