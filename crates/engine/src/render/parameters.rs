@@ -191,7 +191,7 @@ impl Lane {
         // publishes a new score without rebuilding or clearing the processors.
         let key = target.param();
         let physical = |raw, synced| {
-            if synced && key == Param::Time {
+            if synced && key.is_delay_time() {
                 return clock.delay_ms(Division::from_fraction(raw).ok_or(EngineError::Timing)?);
             }
             key.physical(raw, synced, project.bpm)
