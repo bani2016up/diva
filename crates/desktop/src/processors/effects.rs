@@ -1,5 +1,5 @@
 use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
-use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, Target};
+use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, ReverbKeys, Target};
 use rune::{El, Shape, Tx, canvas, el};
 
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
@@ -42,8 +42,33 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
                 0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
+            Effect::GuitarAmp => {
+                let transfer = diva_engine::guitar_amp_transfer(
+                    2. * x - 1.,
+                    value(Param::GuitarAmpMode) as usize,
+                    values[&Param::GuitarAmpDrive],
+                    values[&Param::GuitarAmpTrim],
+                );
+                0.5 + 0.42 * transfer
+            }
+            Effect::GuitarCabinet => {
+                let hz = 20. * 1000_f32.powf(x);
+                let closed = value(Param::GuitarCabinetVoicing) == 1.;
+                let (low, high, center) = if closed {
+                    (103., 4_050., 1_700.)
+                } else {
+                    (126., 5_600., 2_500.)
+                };
+                let bass = 1. + (low / hz).powi(4);
+                let treble = 1. + (hz / high).powi(4);
+                let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
+                0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
+            }
             Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
             | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
+            Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                reverb_response(effect.reverb_keys().unwrap(), x, value)
+            }
             Effect::Reverb => {
                 0.5 + 0.46
                     * (-6.91 * x * 4. / value(Param::Decay)).exp()
@@ -62,6 +87,36 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     .clamp(0.03, 0.97)
 }
 
+fn reverb_response(keys: ReverbKeys, x: f32, value: impl Fn(Param) -> f32) -> f32 {
+    let pre = value(keys.pre_delay) / 1000.;
+    let size = value(keys.size) / 100.;
+    // A nonlinear time axis expands the first reflections without hiding a
+    // long pre-delay. This is a control sketch, not a measured impulse.
+    let time = (4. + pre) * x * x - pre;
+    if time <= 0. {
+        return 0.5;
+    }
+    let spread = 0.003 * size;
+    let mut early = 0.;
+    for (center, level) in [(0.007, 1.), (0.014, 0.72), (0.025, 0.48)] {
+        let age = (time - center * size) / spread;
+        early += level * (-age * age).exp();
+    }
+    let decay = value(keys.decay);
+    let diffusion = value(keys.diffusion) / 100.;
+    let dark = (-6.91 * time / (decay * value(keys.low_decay) / 100.)).exp();
+    let bright = (-6.91 * time / (decay * value(keys.high_decay) / 100.)).exp();
+    let buildup = (time / ((0.016 + 0.05 * diffusion) * size)).min(1.);
+    let wave = (time * 64.
+        + 2. * (time * value(keys.mod_rate) * std::f32::consts::TAU).sin()
+            * value(keys.modulation)
+            / 100.)
+        .sin();
+    let tail = 0.25 * (dark + bright) * buildup * wave;
+    let level = value(keys.mix) / 100.;
+    0.5 + level * (0.32 * early * value(keys.reflections) / 100. + tail)
+}
+
 // Two dials fit at editing scale. The project keeps all controls, including hidden pages.
 struct Page {
     title: String,
@@ -70,9 +125,12 @@ struct Page {
 
 fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let mut pages = Vec::new();
+    let labels = ["Main", "Space", "Shape", "Tone", "Motion", "Stereo"];
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if effect.delay_parameters().is_some() {
+            title: if effect.reverb_keys().is_some() {
+                labels[i].into()
+            } else if effect.delay_parameters().is_some() {
                 super::delay::PAGES[i].into()
             } else if i == 0 {
                 "Main".into()
@@ -244,10 +302,12 @@ impl Workspace {
                 })
                 .collect();
             shape = shape.stroke(points, 1.5, color);
-            if effect == Effect::Bitcrusher {
-                "Bit depth transfer".into()
-            } else {
-                "Control response".into()
+            match effect {
+                Effect::Bitcrusher => "Bit depth transfer".into(),
+                Effect::GuitarAmp => "Amp transfer".into(),
+                Effect::GuitarCabinet => "Speaker response".into(),
+                _ if effect.reverb_keys().is_some() => "Reverb reflections and decay".into(),
+                _ => "Control response".into(),
             }
         };
         el().size(w, h)

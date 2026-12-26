@@ -9,20 +9,27 @@ use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, el};
 
 impl Workspace {
     pub(super) fn dependency_panel(&self, layout: Layout, error: Option<&str>) -> El {
+        let project = self.session.project();
         let issues = &self.files.dependencies.issues;
-        let height = (148. + 95. * issues.len().max(1) as f32).min(layout.height - 40.);
-        let title = if issues.is_empty() {
-            "All project resources are available".into()
-        } else {
+        let disabled = project.nodes.iter().filter(|node| node.disabled);
+        let rows = issues.len() + disabled.clone().count();
+        let height = (148. + 95. * rows.max(1) as f32).min(layout.height - 40.);
+        let title = if !issues.is_empty() {
             count_label(issues.len(), "resource issue", "resource issues")
+        } else if rows > 0 {
+            "No blocking resource issues".into()
+        } else {
+            "All project resources are available".into()
         };
-        let explanation = if issues.is_empty() {
+        let explanation = if !issues.is_empty() {
+            "Resolve the issues below to play, audition or export.".into()
+        } else if rows > 0 {
+            "Disabled VST3 nodes output silence.".into()
+        } else {
             format!(
                 "{} collected files. Recheck to verify every file on disk.",
-                self.session.project().assets.len()
+                project.assets.len()
             )
-        } else {
-            "You can keep editing. Resolve every issue to play, audition or export.".into()
         };
         let mut list = col()
             .key("dependency-list")
@@ -35,46 +42,53 @@ impl Workspace {
             let nodes = issue
                 .nodes
                 .iter()
-                .filter_map(|&id| self.session.project().node(id))
+                .filter_map(|&id| project.node(id))
                 .map(|n| n.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             let context = format!("{} · {}", issue.version, nodes);
-            let mut row = el()
-                .key(format!("dependency-{i}"))
-                .w_full()
-                .h(92.)
-                .shrink_by(0.)
-                .border(1., rgb(LINE))
-                .fill(rgb(SURFACE))
-                .child(
-                    label(&issue.expected)
-                        .absolute(12., 10.)
-                        .w(589.)
-                        .help(&issue.expected),
-                )
-                .child(
-                    label(&context)
-                        .absolute(12., 35.)
-                        .w(589.)
-                        .color(rgb(MUTED))
-                        .help(context),
-                )
-                .child(
-                    label(&issue.reason)
-                        .absolute(12., 60.)
-                        .w(700.)
-                        .color(rgb(ACCENT))
-                        .help(&issue.reason),
-                );
+            let hosted = match issue.nodes.as_slice() {
+                [id] if issue.asset.is_none()
+                    && project
+                        .node(*id)
+                        .is_some_and(diva_domain::Node::is_vst_hosted) =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            };
+            let width = if hosted.is_some() { 472. } else { 589. };
+            let mut row = dependency_row(
+                format!("dependency-{i}"),
+                &issue.expected,
+                &context,
+                &issue.reason,
+                width,
+            );
             if let Some(id) = issue.asset {
                 row = row.child(
                     action(&format!("locate-{id}"), "Locate…", 614., 11., false).on_press(
                         move |s: &mut Workspace, tx: &mut Tx| s.choose_replacement(id, tx),
                     ),
                 );
+            } else if let Some(id) = hosted {
+                row = hosted_actions(row, id, false);
             }
             list = list.child(row);
+        }
+        for node in disabled {
+            let id = node.id;
+            let requirement = project.vst_requirement(id).expect("disabled hosted node");
+            let product = format!("{} · {}", requirement.name, requirement.vendor);
+            let context = format!("{} · {}", requirement.version, node.name);
+            let row = dependency_row(
+                format!("dependency-disabled-{id}"),
+                &product,
+                &context,
+                "Disabled · Silence",
+                472.,
+            );
+            list = list.child(hosted_actions(row, id, true));
         }
         let panel = panel(layout, "file-dependencies", &title, 760., height);
         let scan = self
@@ -140,4 +154,54 @@ impl Workspace {
             },
         )
     }
+}
+
+fn dependency_row(key: String, expected: &str, context: &str, reason: &str, width: f32) -> El {
+    el().key(key)
+        .w_full()
+        .h(92.)
+        .shrink_by(0.)
+        .border(1., rgb(LINE))
+        .fill(rgb(SURFACE))
+        .child(label(expected).absolute(12., 10.).w(width).help(expected))
+        .child(
+            label(context)
+                .absolute(12., 35.)
+                .w(width)
+                .color(rgb(MUTED))
+                .help(context),
+        )
+        .child(
+            label(reason)
+                .absolute(12., 60.)
+                .w(700.)
+                .color(rgb(ACCENT))
+                .help(reason),
+        )
+}
+
+fn hosted_actions(row: El, id: Id, disabled: bool) -> El {
+    let (verb, name) = if disabled {
+        ("enable", "Enable")
+    } else {
+        ("disable", "Disable")
+    };
+    row.child(
+        action(
+            &format!("dependency-replace-{id}"),
+            "Replace…",
+            506.,
+            11.,
+            false,
+        )
+        .on_press(move |s: &mut Workspace, tx: &mut Tx| s.begin_vst_replacement(id, tx)),
+    )
+    .child(
+        action(&format!("dependency-{verb}-{id}"), name, 614., 11., false).on_press(
+            move |s: &mut Workspace, tx: &mut Tx| {
+                tx.instant();
+                s.toggle_vst_node(id);
+            },
+        ),
+    )
 }

@@ -115,7 +115,10 @@ impl Workspace {
             .vst_requirement(node.id)
             .expect("validated effect");
         let layout = node.vst_effect.as_ref().expect("validated effect buses");
-        let identity = format!("VST3 · {} · {}", product.vendor, product.version);
+        let identity = format!(
+            "VST3 · {} · {} · {}",
+            product.name, product.vendor, product.version
+        );
         let channel_label = |channels| if channels == 1 { "Mono" } else { "Stereo" };
         let layout = format!(
             "{} → {}",
