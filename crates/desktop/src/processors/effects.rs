@@ -8,6 +8,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     diva_domain::effect_catalog! {
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
@@ -136,6 +137,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 super::delay::PAGES[i].into()
             } else if effect.chorus_parameters().is_some() {
                 super::chorus::PAGES[i].into()
+            } else if effect.pitch_parameters().is_some() {
+                ["Pitch", "Output"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -249,6 +252,8 @@ impl Workspace {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else if effect.pitch_parameters().is_some() {
+            self.pitch_latency(w, h)
         } else {
             self.effect_response(node, effect, w, h, color)
         };

@@ -4,6 +4,7 @@ mod chorus;
 mod delay;
 mod eq;
 pub(crate) mod master_limiter;
+mod pitch_shifter;
 mod preview;
 mod reverb_space;
 mod splitter;
@@ -13,6 +14,7 @@ pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
+pub use pitch_shifter::pitch_shifter_latency;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
@@ -101,6 +103,7 @@ macro_rules! processors {
             Delay(Box<delay::Processor>),
             ReverbSpace(Box<reverb_space::Processor>),
             Chorus(Box<chorus::Processor>),
+            PitchShifter(Box<pitch_shifter::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
@@ -110,6 +113,7 @@ macro_rules! processors {
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
                 | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated
                 | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
+                Effect::PitchShifter | Effect::VocalPitchShifter => pitch_shifter_latency(rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -125,6 +129,9 @@ macro_rules! processors {
                     Effect::ChorusClassic | Effect::ChorusEnsemble => {
                         Self::Chorus(Box::new(chorus::Processor::new(effect, output.hz())))
                     }
+                    Effect::PitchShifter | Effect::VocalPitchShifter => Self::PitchShifter(Box::new(
+                        pitch_shifter::Processor::new(effect.pitch_parameters().unwrap(), output.hz()),
+                    )),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -135,6 +142,7 @@ macro_rules! processors {
                     Self::Delay(unit) => unit.reset(),
                     Self::ReverbSpace(unit) => unit.reset(),
                     Self::Chorus(unit) => unit.reset(),
+                    Self::PitchShifter(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -145,6 +153,7 @@ macro_rules! processors {
                     Self::Delay(unit) => unit.process(input, aligned, controls),
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     Self::Chorus(unit) => unit.process(input, aligned, controls),
+                    Self::PitchShifter(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -221,6 +230,14 @@ impl EffectUnit {
         self.process_aligned(input, aligned, controls, bypass)
     }
 
+    pub(crate) fn wrap_wet(&mut self) {
+        // The input can already contain the new loop pass by the time the
+        // compensated boundary reaches this windowed effect's output.
+        if self.kind.pitch_parameters().is_none() {
+            self.reset_wet();
+        }
+    }
+
     fn process_aligned(
         &mut self,
         input: Frame,
@@ -230,6 +247,12 @@ impl EffectUnit {
     ) -> Frame {
         // Preserve the filter history while bypassed so re-entry fills
         // the existing alignment window without a crossover reset.
+        if self.kind.pitch_parameters().is_some() {
+            // Keep the windows primed while bypass sounds the aligned dry route.
+            self.bypass = bypass;
+            let wet = self.processor.process(input, aligned, controls);
+            return if bypass { aligned } else { wet };
+        }
         if bypass && let Processor::MultibandDynamics(unit) = &mut self.processor {
             self.bypass = true;
             return unit.bypass(input, aligned, controls);

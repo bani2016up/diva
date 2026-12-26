@@ -243,6 +243,13 @@ pub enum Param {
     EnsembleChorusWidth,
     EnsembleChorusMix,
     EnsembleChorusLowCut,
+    PitchSemitones,
+    PitchCents,
+    PitchWet,
+    VocalPitchSemitones,
+    VocalPitchCents,
+    VocalPitchWet,
+    VocalPitchFormants,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -471,6 +478,17 @@ impl Param {
             Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
                 Spec::discrete("Bypass", &["Off", "On"])
             }
+            Self::PitchSemitones | Self::VocalPitchSemitones => {
+                Spec::range("Semitones", "st", -24., 24., 0., 1)
+            }
+            Self::PitchCents | Self::VocalPitchCents => {
+                Spec::range("Cents", "ct", -100., 100., 0., 0)
+            }
+            Self::PitchWet | Self::VocalPitchWet => Spec::range("Wet", "%", 0., 100., 100., 0),
+            Self::VocalPitchFormants => Spec {
+                default: 1.,
+                ..Spec::discrete("Formants", &["Shift", "Preserve"])
+            },
             Self::FollowerSensitivity => Spec::range("Sensitivity", "dB", -24., 36., 0., 1),
             Self::FollowerAttack => Spec::range("Attack", "ms", 0., 6000., 12., 1),
             Self::FollowerRelease => Spec::range("Release", "ms", 0., 6000., 110., 1),

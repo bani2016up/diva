@@ -4,6 +4,7 @@ use crate::{
     EqBand, Param, Target,
     delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
     multiband::MULTIBAND,
+    pitch::{PITCH_SHIFTER, VOCAL_PITCH_SHIFTER},
 };
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +115,10 @@ catalog! {
     ChorusEnsemble, "chorus-ensemble", "Ensemble Chorus", "Modulation", "chorus three voice ensemble pad widen",
         "Widens sustained sounds with three independently phased voices.", Some(Slot::Saved(19)), false,
         [EnsembleChorusRate, EnsembleChorusDepth, EnsembleChorusWidth, EnsembleChorusMix, EnsembleChorusLowCut];
+    PitchShifter, "pitch-shifter", "Pitch Shifter", "Pitch", "transpose semitones cents chords textures",
+        "Transposes stereo audio at its original duration.", Some(Slot::Saved(20)), false, PITCH_SHIFTER;
+    VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
+        "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(21)), false, VOCAL_PITCH_SHIFTER;
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
