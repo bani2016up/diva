@@ -16,6 +16,16 @@ struct State {
     buses: Vec<Bus>,
     component: String,
     controller: Option<String>,
+    /// Runtime queue compatibility, independent of title, enumeration order and value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parameter_layout: Option<Vec<ParameterLayout>>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+struct ParameterLayout {
+    id: u32,
+    steps: u32,
+    automatable: bool,
 }
 
 /// UI-only state updates do not replace the live processor or its routing.
@@ -44,7 +54,16 @@ pub fn same_processing_state(before: &[Requirement], after: &[Requirement]) -> b
                 state.controller = None;
                 Some(state)
             };
-            parse(a).is_some_and(|a| parse(b) == Some(a))
+            let (Some(mut before), Some(mut after)) = (parse(a), parse(b)) else {
+                return false;
+            };
+            // Older state envelopes omitted the layout. Their component and
+            // controller streams remain valid, and the next capture adds it.
+            if before.parameter_layout.is_none() || after.parameter_layout.is_none() {
+                before.parameter_layout = None;
+                after.parameter_layout = None;
+            }
+            before == after
         })
 }
 
@@ -145,6 +164,19 @@ impl Component {
         } else {
             None
         };
+        let parameter_layout = self
+            .controller()
+            .and_then(|controller| crate::parameters::inventory(controller).ok())
+            .map(|inventory| {
+                inventory
+                    .into_iter()
+                    .map(|(id, info)| ParameterLayout {
+                        id,
+                        steps: info.steps,
+                        automatable: info.automatable,
+                    })
+                    .collect()
+            });
         let state = State {
             version: 1,
             class_id: class.id.clone(),
@@ -153,6 +185,7 @@ impl Component {
             buses: class.buses.clone(),
             component: STANDARD.encode(component),
             controller: controller.map(|bytes| STANDARD.encode(bytes)),
+            parameter_layout,
         };
         Ok(Requirement {
             kind: "VST3".into(),

@@ -8,6 +8,7 @@ use diva_vst3::{Instance, ParameterPoint};
 struct Binding {
     id: u32,
     steps: u32,
+    automatable: bool,
     previous: Option<f64>,
 }
 
@@ -25,6 +26,7 @@ impl HostedParameters {
                 .map(|(&id, metadata)| Binding {
                     id,
                     steps: metadata.steps,
+                    automatable: metadata.automatable,
                     previous: None,
                 })
                 .collect(),
@@ -58,7 +60,7 @@ impl HostedParameters {
                     value,
                 });
             };
-            if let Some(value) = lane.constant() {
+            if let Some(value) = lane.vst_constant(binding.automatable) {
                 let value = VstParameter::snap(value, binding.steps);
                 if binding.previous != Some(value) {
                     emit(0, value);

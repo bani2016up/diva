@@ -31,8 +31,8 @@ Save As writes the same information. The local bundle path is resolved from the 
 The host generates no machine-specific path, binary or credential fields in this metadata. A plugin controls the contents of its opaque streams.
 
 A native editor can report updated titles, steps or control values after a preset change.
-Diva refreshes the inventory and reapplies changed values by ID. Saving a controller-only change preserves the current processor.
-A changed opaque processor state goes through the normal graph preparation and dependency checks.
+Diva refreshes the inventory and reapplies changed values by ID. Saving a controller-only change preserves the current processor when the parameter layout is compatible.
+A changed parameter layout or opaque processor state goes through the normal graph preparation and dependency checks.
 
 Diva supports NSView editors and the published writable parameter list.
 Processor-specific editor meters, MIDI mapping changes, parameter-ID migration and the plugin's request for a full component reload need separate host support.

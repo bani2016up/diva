@@ -111,13 +111,18 @@ pub(super) fn editors(scan: &Scan) {
             .unwrap()
             .has_changes()
     );
+    let reordered = first.instance_mut().requirement().unwrap();
+    assert!(diva_vst3::same_processing_state(
+        &[before],
+        std::slice::from_ref(&reordered)
+    ));
     assert_eq!(edit(0, 31, 2), 0);
     assert!(!first.instance().parameters().unwrap().contains_key(&7));
     assert!(first.instance().parameters().unwrap().contains_key(&701));
     let after = first.instance_mut().requirement().unwrap();
-    assert_ne!(before.state, after.state);
-    assert!(diva_vst3::same_processing_state(
-        &[before],
+    assert_ne!(reordered.state, after.state);
+    assert!(!diva_vst3::same_processing_state(
+        &[reordered],
         std::slice::from_ref(&after)
     ));
     let restored = pulse

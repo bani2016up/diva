@@ -260,8 +260,8 @@ impl Lane {
         })
     }
 
-    pub(super) fn constant(&self) -> Option<f64> {
-        self.points.is_empty().then_some(self.base)
+    pub(super) fn vst_constant(&self, automatable: bool) -> Option<f64> {
+        (self.points.is_empty() || !automatable).then_some(self.base)
     }
 
     pub(super) fn at(&self, frame: u64) -> f64 {
