@@ -42,8 +42,12 @@ fn recorded(path: &Path, sample: impl Fn(f32) -> f32) {
 
 fn samples(data: &[u8]) -> impl Iterator<Item = f32> {
     payload(data)
-        .chunks_exact(8)
-        .map(|pair| f32::from_le_bytes(pair[..4].try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .step_by(2)
+        .copied()
+        .map(f32::from_le_bytes)
 }
 
 #[test]
@@ -230,16 +234,15 @@ fn add_speech(project: &mut Project, files: &mut ProjectFiles, effect: Id, sourc
 fn match_level(wave: &mut [u8]) {
     let frames = payload(wave);
     let start = wave.len() - frames.len();
-    let (power, peak) = frames
-        .chunks_exact(4)
-        .fold((0., 0f64), |(power, peak), sample| {
-            let value = f64::from(f32::from_le_bytes(sample.try_into().unwrap()));
-            (power + value * value, peak.max(value.abs()))
-        });
-    let rms = (power / (frames.len() / 4) as f64).sqrt();
+    let (samples, tail) = frames.as_chunks::<4>();
+    assert!(tail.is_empty());
+    let (power, peak) = samples.iter().fold((0., 0f64), |(power, peak), &sample| {
+        let value = f64::from(f32::from_le_bytes(sample));
+        (power + value * value, peak.max(value.abs()))
+    });
+    let rms = (power / samples.len() as f64).sqrt();
     let factor = (10f64.powf(-25. / 20.) / rms).min(0.98 / peak) as f32;
-    for sample in wave[start..].chunks_exact_mut(4) {
-        let value = f32::from_le_bytes(sample.try_into().unwrap());
-        sample.copy_from_slice(&(value * factor).to_le_bytes());
+    for sample in wave[start..].as_chunks_mut::<4>().0 {
+        *sample = (f32::from_le_bytes(*sample) * factor).to_le_bytes();
     }
 }
