@@ -1,5 +1,5 @@
 //! Transport owns discontinuities. The same plan renders playing and auditioned audio.
-use super::{Fault, Observer, Plan, Score, Stage, Window};
+use super::{EffectListen, Fault, Observer, Plan, Score, Stage, Window};
 use crate::{BLOCK, dsp::Frame, schedule::scale_velocity};
 use diva_domain::{Id, Param, Time};
 
@@ -47,6 +47,14 @@ impl Player {
             drain: 0,
             programme_held: false,
         }
+    }
+
+    pub(crate) fn listen_effect(&mut self, target: Option<EffectListen>) {
+        self.plan
+            .monitor
+            .as_mut()
+            .expect("live monitor")
+            .select(target);
     }
 
     pub(crate) fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
@@ -103,6 +111,7 @@ impl Player {
     }
 
     fn jump(&mut self, frame: u64) {
+        self.listen_effect(None);
         self.drain = 0;
         self.plan.release();
         self.plan.reset();
@@ -236,10 +245,12 @@ impl Player {
         if pitch > 127 || velocity == 0 || !source.audible.at(self.cursor) {
             return;
         }
-        let scaled = scale_velocity(
-            velocity,
-            source.controls.at(Param::VelocityScale, self.cursor),
-        );
+        let scaled = source
+            .oscillator
+            .as_ref()
+            .map_or(velocity.min(127), |controls| {
+                scale_velocity(velocity, controls.at(Param::VelocityScale, self.cursor))
+            });
         for &(index, mask) in &source.destinations {
             if (mask & (1u128 << pitch)) == 0 {
                 continue;
@@ -248,13 +259,13 @@ impl Player {
             if op.audible(self.cursor)
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
             {
-                let attack = || op.controls.at(Param::Attack, self.cursor) as f32;
-                if !op
-                    .part
-                    .as_mut()
-                    .unwrap()
-                    .preview(synth, pitch, scaled, attack)
-                {
+                if !op.part.as_mut().unwrap().preview(
+                    synth,
+                    pitch,
+                    scaled,
+                    &op.controls,
+                    self.cursor,
+                ) {
                     continue;
                 }
                 self.programme_held |= self.playing;
@@ -346,6 +357,9 @@ impl Player {
                     window,
                     output,
                 );
+            }
+            if let Some(monitor) = &self.plan.monitor {
+                monitor.apply(&mut out[offset..offset + size]);
             }
             if self.playing
                 && !draining

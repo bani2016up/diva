@@ -270,7 +270,16 @@ fn wheel_and_arrow_navigation_scroll_the_results_without_moving_the_canvas() {
     key(&mut rt, Key::Text("piano".into()), Mods::NONE);
     assert!(visible(&rt, "bank-upright-piano"));
     click(&mut rt, "library-clear");
-    for _ in 0..count - 2 {
+    let index = rt
+        .state
+        .browser
+        .as_ref()
+        .unwrap()
+        .results
+        .iter()
+        .position(|&i| rt.state.files.registry.entries[i].key == last_sound)
+        .unwrap();
+    for _ in 0..index {
         key(&mut rt, Key::Down, Mods::NONE);
     }
     let last = active(&rt).to_owned();
@@ -359,6 +368,44 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
 }
 
 mod grooves;
+
+#[test]
+fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
+    let mut rt = workspace((980., 670.));
+    show(&mut rt);
+    section(&mut rt, '3');
+    key(&mut rt, Key::Text("multisample".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-sampler");
+    assert_eq!(
+        rt.state.files.registry.get("add-sampler").unwrap().detail(),
+        "MIDI → Audio"
+    );
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let node = rt.state.project().nodes.last().unwrap();
+    let id = node.id;
+    assert_eq!(node.kind, NodeKind::Instrument);
+    assert!(node.sampler.is_some() && node.layers().is_empty());
+    assert!(rt.find(&format!("in-{id}-0")).is_some());
+    assert!(rt.find(&format!("out-{id}-Out")).is_some());
+    assert!(rt.find(&format!("lane-{id}")).is_none());
+    assert_eq!(rt.state.library_history.recent, ["add-sampler"]);
+    show(&mut rt);
+    key(&mut rt, Key::Text("sampler".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-sampler");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().nodes.last().unwrap().name, "Sampler 2");
+    for scope in [Scope::Sounds, Scope::Grooves] {
+        let filter = Filter {
+            scope,
+            ..Default::default()
+        };
+        assert!(
+            filter
+                .results(&rt.state.files.registry, "multisample", &[])
+                .is_empty()
+        );
+    }
+}
 
 #[test]
 fn explicit_vst_scan_is_available_without_leaving_the_library() {

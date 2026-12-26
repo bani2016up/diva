@@ -56,6 +56,119 @@ pub enum Param {
     SaturatorCrossover,
     SaturatorLowDrive,
     SaturatorQuality,
+    UtilityInvertLeft,
+    UtilityInvertRight,
+    UtilityChannel,
+    UtilityMode,
+    UtilityWidth,
+    UtilityMidSide,
+    UtilityMono,
+    UtilityBassMono,
+    UtilityCrossover,
+    UtilityDc,
+    UtilityGain,
+    UtilityBalance,
+    UtilityMute,
+    Tune,
+    LayerGain,
+    AmpDecay,
+    Sustain,
+    DelayMix,
+    DelayStereo,
+    DelayRightTime,
+    DelayTransition,
+    DelayLowCut,
+    DelayHighCut,
+    DelayModDepth,
+    DelayModRate,
+    TapeDelayTime,
+    TapeDelayFeedback,
+    TapeDelayMix,
+    TapeDelayStereo,
+    TapeDelayRightTime,
+    TapeDelayTransition,
+    TapeDelayLowCut,
+    TapeDelayHighCut,
+    TapeDelayModDepth,
+    TapeDelayModRate,
+    TapeDelayDrive,
+    DiffuseDelayTime,
+    DiffuseDelayFeedback,
+    DiffuseDelayMix,
+    DiffuseDelayStereo,
+    DiffuseDelayRightTime,
+    DiffuseDelayTransition,
+    DiffuseDelayLowCut,
+    DiffuseDelayHighCut,
+    DiffuseDelayModDepth,
+    DiffuseDelayModRate,
+    DiffuseDelayDiffusion,
+    RhythmDelayTime,
+    RhythmDelayFeedback,
+    RhythmDelayMix,
+    RhythmDelayStereo,
+    RhythmDelayRightTime,
+    RhythmDelayTransition,
+    RhythmDelayLowCut,
+    RhythmDelayHighCut,
+    RhythmDelayModDepth,
+    RhythmDelayModRate,
+    RhythmDelayPattern,
+    LofiDelayTime,
+    LofiDelayFeedback,
+    LofiDelayMix,
+    LofiDelayStereo,
+    LofiDelayRightTime,
+    LofiDelayTransition,
+    LofiDelayLowCut,
+    LofiDelayHighCut,
+    LofiDelayModDepth,
+    LofiDelayModRate,
+    LofiDelayWear,
+    RoomDecay,
+    RoomMix,
+    RoomPreDelay,
+    RoomSize,
+    RoomReflections,
+    RoomDiffusion,
+    RoomLowDecay,
+    RoomHighDecay,
+    RoomModulation,
+    RoomModRate,
+    RoomWidth,
+    HallDecay,
+    HallMix,
+    HallPreDelay,
+    HallSize,
+    HallReflections,
+    HallDiffusion,
+    HallLowDecay,
+    HallHighDecay,
+    HallModulation,
+    HallModRate,
+    HallWidth,
+    PlateDecay,
+    PlateMix,
+    PlatePreDelay,
+    PlateSize,
+    PlateReflections,
+    PlateDiffusion,
+    PlateLowDecay,
+    PlateHighDecay,
+    PlateModulation,
+    PlateModRate,
+    PlateWidth,
+    ModulatedDecay,
+    ModulatedMix,
+    ModulatedPreDelay,
+    ModulatedSize,
+    ModulatedReflections,
+    ModulatedDiffusion,
+    ModulatedLowDecay,
+    ModulatedHighDecay,
+    ModulatedModulation,
+    ModulatedModRate,
+    ModulatedWidth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +217,10 @@ impl Spec {
 impl Param {
     pub const fn spec(self) -> Spec {
         match self {
+            Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
+            Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
+            Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
@@ -122,8 +239,69 @@ impl Param {
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
-            Self::Time => Spec::range("Time", "ms", 1., 6000., 324., 0),
-            Self::Feedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::Time
+            | Self::TapeDelayTime
+            | Self::DiffuseDelayTime
+            | Self::RhythmDelayTime
+            | Self::LofiDelayTime => Spec::range("Time", "ms", 1., 6000., 324., 0),
+            Self::Feedback
+            | Self::TapeDelayFeedback
+            | Self::DiffuseDelayFeedback
+            | Self::RhythmDelayFeedback
+            | Self::LofiDelayFeedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::DelayMix
+            | Self::TapeDelayMix
+            | Self::DiffuseDelayMix
+            | Self::RhythmDelayMix
+            | Self::LofiDelayMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::DelayStereo
+            | Self::TapeDelayStereo
+            | Self::DiffuseDelayStereo
+            | Self::RhythmDelayStereo
+            | Self::LofiDelayStereo => Spec::discrete("Stereo", crate::DelayStereo::CHOICES),
+            Self::DelayRightTime
+            | Self::TapeDelayRightTime
+            | Self::DiffuseDelayRightTime
+            | Self::RhythmDelayRightTime
+            | Self::LofiDelayRightTime => Spec::range("Right time", "ms", 1., 6000., 324., 0),
+            Self::DelayTransition => Spec {
+                default: 0.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DiffuseDelayTransition
+            | Self::RhythmDelayTransition
+            | Self::LofiDelayTransition => Spec {
+                default: 1.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::TapeDelayTransition => Spec {
+                default: 2.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DelayLowCut
+            | Self::TapeDelayLowCut
+            | Self::DiffuseDelayLowCut
+            | Self::RhythmDelayLowCut
+            | Self::LofiDelayLowCut => Spec::range("Low cut", "Hz", 0., 4000., 0., 0),
+            Self::DelayHighCut
+            | Self::TapeDelayHighCut
+            | Self::DiffuseDelayHighCut
+            | Self::RhythmDelayHighCut
+            | Self::LofiDelayHighCut => Spec::range("High cut", "Hz", 0., 20_000., 0., 0),
+            Self::DelayModDepth
+            | Self::TapeDelayModDepth
+            | Self::DiffuseDelayModDepth
+            | Self::RhythmDelayModDepth
+            | Self::LofiDelayModDepth => Spec::range("Mod depth", "%", 0., 100., 0., 1),
+            Self::DelayModRate
+            | Self::TapeDelayModRate
+            | Self::DiffuseDelayModRate
+            | Self::RhythmDelayModRate
+            | Self::LofiDelayModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.8, 2),
+            Self::TapeDelayDrive => Spec::range("Drive", "dB", 0., 18., 6., 1),
+            Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
+            Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
+            Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
@@ -164,8 +342,65 @@ impl Param {
                 Spec::range("Trim", "dB", -18., 12., 0., 1)
             }
             Self::GuitarCabinetVoicing => Spec::discrete("Voicing", &["Open back", "Closed back"]),
+            Self::UtilityInvertLeft => Spec::discrete("Invert left", &["Off", "On"]),
+            Self::UtilityInvertRight => Spec::discrete("Invert right", &["Off", "On"]),
+            Self::UtilityChannel => Spec::discrete("Channel", &["Stereo", "Left", "Right", "Swap"]),
+            Self::UtilityMode => Spec::discrete("Image mode", &["Width", "Mid/Side"]),
+            Self::UtilityWidth => Spec::range("Width", "%", 0., 400., 100., 0),
+            Self::UtilityMidSide => Spec::range("Mid/Side", "%", -100., 100., 0., 0),
+            Self::UtilityMono => Spec::discrete("Mono", &["Off", "On"]),
+            Self::UtilityBassMono => Spec::discrete("Bass Mono", &["Off", "On"]),
+            Self::UtilityCrossover => Spec::range("Crossover", "Hz", 50., 500., 120., 0),
+            Self::UtilityDc => Spec::discrete("DC filter", &["Off", "On"]),
+            Self::UtilityGain => Spec::range("Gain", "dB", -100., 35., 0., 1),
+            Self::UtilityBalance => Spec::range("Balance", "", -100., 100., 0., 0),
+            Self::UtilityMute => Spec::discrete("Mute", &["Off", "On"]),
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
+            Self::RoomDecay => Spec::range("Decay", "s", 0.001, 12., 0.55, 3),
+            Self::HallDecay => Spec::range("Decay", "s", 0.001, 12., 2.8, 3),
+            Self::PlateDecay => Spec::range("Decay", "s", 0.001, 12., 1.75, 3),
+            Self::ModulatedDecay => Spec::range("Decay", "s", 0.001, 12., 5.4, 3),
+            Self::RoomMix => Spec::range("Mix", "%", 0., 100., 24., 0),
+            Self::HallMix => Spec::range("Mix", "%", 0., 100., 29., 0),
+            Self::PlateMix => Spec::range("Mix", "%", 0., 100., 25., 0),
+            Self::ModulatedMix => Spec::range("Mix", "%", 0., 100., 33., 0),
+            Self::RoomPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 0., 1),
+            Self::HallPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 11., 1),
+            Self::PlatePreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 16., 1),
+            Self::ModulatedPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 29., 1),
+            Self::RoomSize => Spec::range("Size", "%", 50., 180., 85., 0),
+            Self::HallSize => Spec::range("Size", "%", 50., 180., 115., 0),
+            Self::PlateSize => Spec::range("Size", "%", 50., 180., 92., 0),
+            Self::ModulatedSize => Spec::range("Size", "%", 50., 180., 125., 0),
+            Self::RoomReflections => Spec::range("Reflections", "%", 0., 100., 72., 0),
+            Self::HallReflections => Spec::range("Reflections", "%", 0., 100., 27., 0),
+            Self::PlateReflections => Spec::range("Reflections", "%", 0., 100., 7., 0),
+            Self::ModulatedReflections => Spec::range("Reflections", "%", 0., 100., 13., 0),
+            Self::RoomDiffusion => Spec::range("Diffusion", "%", 0., 100., 42., 0),
+            Self::HallDiffusion => Spec::range("Diffusion", "%", 0., 100., 72., 0),
+            Self::PlateDiffusion => Spec::range("Diffusion", "%", 0., 100., 88., 0),
+            Self::ModulatedDiffusion => Spec::range("Diffusion", "%", 0., 100., 83., 0),
+            Self::RoomLowDecay => Spec::range("Low decay", "%", 25., 150., 100., 0),
+            Self::HallLowDecay => Spec::range("Low decay", "%", 25., 150., 120., 0),
+            Self::PlateLowDecay => Spec::range("Low decay", "%", 25., 150., 80., 0),
+            Self::ModulatedLowDecay => Spec::range("Low decay", "%", 25., 150., 110., 0),
+            Self::RoomHighDecay => Spec::range("High decay", "%", 10., 100., 54., 0),
+            Self::HallHighDecay => Spec::range("High decay", "%", 10., 100., 60., 0),
+            Self::PlateHighDecay => Spec::range("High decay", "%", 10., 100., 82., 0),
+            Self::ModulatedHighDecay => Spec::range("High decay", "%", 10., 100., 57., 0),
+            Self::RoomModulation => Spec::range("Modulation", "%", 0., 100., 8., 0),
+            Self::HallModulation => Spec::range("Modulation", "%", 0., 100., 9., 0),
+            Self::PlateModulation => Spec::range("Modulation", "%", 0., 100., 12., 0),
+            Self::ModulatedModulation => Spec::range("Modulation", "%", 0., 100., 62., 0),
+            Self::RoomModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.57, 2),
+            Self::HallModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.38, 2),
+            Self::PlateModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.74, 2),
+            Self::ModulatedModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.31, 2),
+            Self::RoomWidth => Spec::range("Width", "%", 0., 150., 78., 0),
+            Self::HallWidth => Spec::range("Width", "%", 0., 150., 100., 0),
+            Self::PlateWidth => Spec::range("Width", "%", 0., 150., 105., 0),
+            Self::ModulatedWidth => Spec::range("Width", "%", 0., 150., 130., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
         }
     }
@@ -182,18 +417,25 @@ pub enum Target {
     Connection(Id, Param),
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
+    Layer(Id, Id, Param),
 }
 
 impl Target {
     pub fn owner(self) -> Id {
         match self {
-            Self::Node(id, _) | Self::Connection(id, _) | Self::Band(id, _, _) => id,
+            Self::Node(id, _)
+            | Self::Connection(id, _)
+            | Self::Band(id, _, _)
+            | Self::Layer(id, _, _) => id,
         }
     }
 
     pub fn param(self) -> Param {
         match self {
-            Self::Node(_, key) | Self::Connection(_, key) | Self::Band(_, _, key) => key,
+            Self::Node(_, key)
+            | Self::Connection(_, key)
+            | Self::Band(_, _, key)
+            | Self::Layer(_, _, key) => key,
         }
     }
 }

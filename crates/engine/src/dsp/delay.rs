@@ -1,6 +1,3 @@
-use super::{EffectValues, Frame};
-use diva_domain::Param;
-
 /// A fixed ring that can forget its contents in constant time at a transport boundary.
 pub(crate) struct DelayLine<T> {
     data: Box<[T]>,
@@ -64,37 +61,6 @@ pub(crate) fn alignment(paths: &[usize]) -> (usize, Vec<usize>) {
     (latest, paths.iter().map(|p| latest - p).collect())
 }
 
-pub(super) struct Processor {
-    line: DelayLine<Frame>,
-    rate: f64,
-}
+mod echo;
 
-impl Processor {
-    pub fn new(rate: u32) -> Self {
-        // A whole note at 40 BPM needs six seconds.
-        let frames = (f64::from(rate) * Param::Time.spec().max / 1000.).ceil();
-        Self {
-            line: DelayLine::new(frames as usize),
-            rate: rate.into(),
-        }
-    }
-
-    pub fn latency(_: u32) -> usize {
-        0
-    }
-
-    pub fn reset(&mut self) {
-        self.line.reset();
-    }
-
-    pub fn process(&mut self, input: Frame, _: Frame, controls: impl EffectValues) -> Frame {
-        let ms = controls.value(Param::Time);
-        let feedback = controls.value(Param::Feedback);
-        let delay = (self.rate * ms / 1000.).round() as usize;
-        let echo = self.line.tap(delay);
-        let coeff = (feedback / 100.) as f32;
-        self.line
-            .push([input[0] + coeff * echo[0], input[1] + coeff * echo[1]]);
-        echo
-    }
-}
+pub(super) use echo::Processor;

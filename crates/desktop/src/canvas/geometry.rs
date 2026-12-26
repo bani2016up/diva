@@ -60,6 +60,7 @@ impl Rect {
     pub fn node(node: &Node, inputs: usize) -> Self {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
+            NodeKind::Instrument if node.sampler.is_some() => (504., 432.),
             NodeKind::Instrument => (
                 260.,
                 node.vst_instrument
@@ -69,6 +70,7 @@ impl Rect {
             NodeKind::AudioPlayer => (384., 274.),
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator => (198., 162.),
+            NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(_) => (150., 146.),
             NodeKind::Master => (190., 275. + 24. * inputs.saturating_sub(3) as f32),

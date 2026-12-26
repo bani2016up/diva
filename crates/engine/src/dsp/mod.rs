@@ -1,7 +1,9 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
 mod biquad;
+mod delay;
 mod eq;
 mod preview;
+mod reverb_space;
 mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
@@ -18,6 +20,14 @@ pub(crate) fn amplitude(db: f64) -> f32 {
         1.
     } else {
         10f64.powf(db / 20.) as f32
+    }
+}
+
+pub(crate) fn parameter_gain(key: Param, db: f64) -> f32 {
+    if key == Param::UtilityGain && db == key.spec().min {
+        0.
+    } else {
+        amplitude(db)
     }
 }
 
@@ -46,6 +56,18 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
 pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
+
+    fn gain(self, key: Param) -> f32 {
+        parameter_gain(key, self.value(key))
+    }
+
+    /// A fixed monitor uses None. Repeated bands use their prepared index.
+    fn listening_to_band(self, _band: Option<usize>) -> bool {
+        false
+    }
+
+    /// Offer an isolated sample while returning normal audio to the graph.
+    fn monitor(self, _sample: Frame) {}
 }
 
 // A real output can run at the same sample rate as the synthetic comparison.
@@ -72,12 +94,16 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            Delay(Box<delay::Processor>),
+            ReverbSpace(Box<reverb_space::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
             match effect {
-                Effect::Eq => 0,
+                Effect::Eq
+                | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
+                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -86,6 +112,10 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
+                    Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                        Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -93,6 +123,8 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::Delay(unit) => unit.reset(),
+                    Self::ReverbSpace(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -100,6 +132,8 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::Delay(unit) => unit.process(input, aligned, controls),
+                    Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -109,13 +143,13 @@ macro_rules! processors {
 
 diva_domain::effect_catalog! {
     processors {
-        Delay => delay,
         Reverb => reverb,
         Compressor => compressor,
         Saturator => saturator,
         Bitcrusher => bitcrusher,
         GuitarAmp => guitar_amp,
         GuitarCabinet => guitar_cabinet,
+        Utility => utility,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -123,6 +157,7 @@ diva_domain::effect_catalog! {
 }
 
 pub(crate) struct EffectUnit {
+    pub(crate) kind: Effect,
     processor: Processor,
     dry: DelayLine<Frame>,
     bypass: bool,
@@ -135,6 +170,7 @@ impl EffectUnit {
 
     fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
         Self {
+            kind: effect,
             processor: Processor::prepare(effect, output, bands),
             dry: DelayLine::new(technical_latency(effect, output.hz())),
             bypass: false,

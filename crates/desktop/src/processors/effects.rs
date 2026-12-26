@@ -1,5 +1,5 @@
 use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
-use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, Target};
+use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, ReverbKeys, Target};
 use rune::{El, Shape, Tx, canvas, el};
 
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
@@ -7,6 +7,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
                 let cut = value(Param::LowCut);
@@ -63,11 +64,10 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
                 0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
             }
-            Effect::Delay => {
-                let t = x * 3. / (value(Param::Time) / 1000.);
-                let envelope =
-                    (value(Param::Feedback) / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
-                0.5 + 0.45 * envelope * (2. * std::f32::consts::PI * t * 4.).cos()
+            Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
+            | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
+            Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                reverb_response(effect.reverb_keys().unwrap(), x, value)
             }
             Effect::Reverb => {
                 0.5 + 0.46
@@ -87,6 +87,36 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     .clamp(0.03, 0.97)
 }
 
+fn reverb_response(keys: ReverbKeys, x: f32, value: impl Fn(Param) -> f32) -> f32 {
+    let pre = value(keys.pre_delay) / 1000.;
+    let size = value(keys.size) / 100.;
+    // A nonlinear time axis expands the first reflections without hiding a
+    // long pre-delay. This is a control sketch, not a measured impulse.
+    let time = (4. + pre) * x * x - pre;
+    if time <= 0. {
+        return 0.5;
+    }
+    let spread = 0.003 * size;
+    let mut early = 0.;
+    for (center, level) in [(0.007, 1.), (0.014, 0.72), (0.025, 0.48)] {
+        let age = (time - center * size) / spread;
+        early += level * (-age * age).exp();
+    }
+    let decay = value(keys.decay);
+    let diffusion = value(keys.diffusion) / 100.;
+    let dark = (-6.91 * time / (decay * value(keys.low_decay) / 100.)).exp();
+    let bright = (-6.91 * time / (decay * value(keys.high_decay) / 100.)).exp();
+    let buildup = (time / ((0.016 + 0.05 * diffusion) * size)).min(1.);
+    let wave = (time * 64.
+        + 2. * (time * value(keys.mod_rate) * std::f32::consts::TAU).sin()
+            * value(keys.modulation)
+            / 100.)
+        .sin();
+    let tail = 0.25 * (dark + bright) * buildup * wave;
+    let level = value(keys.mix) / 100.;
+    0.5 + level * (0.32 * early * value(keys.reflections) / 100. + tail)
+}
+
 // Two dials fit at editing scale. The project keeps all controls, including hidden pages.
 struct Page {
     title: String,
@@ -95,9 +125,14 @@ struct Page {
 
 fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let mut pages = Vec::new();
+    let labels = ["Main", "Space", "Shape", "Tone", "Motion", "Stereo"];
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if i == 0 {
+            title: if effect.reverb_keys().is_some() {
+                labels[i].into()
+            } else if effect.delay_parameters().is_some() {
+                super::delay::PAGES[i].into()
+            } else if i == 0 {
                 "Main".into()
             } else {
                 format!("Page {}", i + 1)
@@ -254,22 +289,32 @@ impl Workspace {
                 (value(Param::Frequency), value(Param::Gain))
             })
             .collect();
-        let points: Vec<_> = (0..=160)
-            .map(|i| {
-                let x = i as f32 / 160.;
-                [x * w, h * (1. - response(effect, x, &values, &bands))]
-            })
-            .collect();
-        shape = shape.stroke(points, 1.5, color);
+        let label = if let Some(params) = effect.delay_parameters() {
+            let (timeline, label) =
+                super::delay::timeline(shape, effect, params, &values, [w, h], color);
+            shape = timeline;
+            label
+        } else {
+            let points: Vec<_> = (0..=160)
+                .map(|i| {
+                    let x = i as f32 / 160.;
+                    [x * w, h * (1. - response(effect, x, &values, &bands))]
+                })
+                .collect();
+            shape = shape.stroke(points, 1.5, color);
+            match effect {
+                Effect::Bitcrusher => "Bit depth transfer".into(),
+                Effect::GuitarAmp => "Amp transfer".into(),
+                Effect::GuitarCabinet => "Speaker response".into(),
+                _ if effect.reverb_keys().is_some() => "Reverb reflections and decay".into(),
+                _ => "Control response".into(),
+            }
+        };
         el().size(w, h)
             .clip_soft(2.)
             .fill(rgb(WELL))
-            .label(match effect {
-                Effect::Bitcrusher => "Bit depth transfer",
-                Effect::GuitarAmp => "Amp transfer",
-                Effect::GuitarCabinet => "Speaker response",
-                _ => "Control response",
-            })
+            .label(&label)
+            .help(&label)
             .child(canvas(shape).absolute(0., 0.).size(w, h))
     }
 }
