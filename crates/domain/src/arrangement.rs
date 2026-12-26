@@ -153,7 +153,7 @@ impl Placement {
     }
 }
 
-/// A musical window into a recording at its original speed. The source offset
+/// A musical window into a recording. The source offset
 /// is independent of the tempo, meter and output device sample rate.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
