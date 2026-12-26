@@ -8,6 +8,7 @@ mod notes;
 mod passage;
 pub use passage::Passage;
 mod routing;
+mod vst_replacement;
 
 use crate::{
     Asset, AudioPlacement, Connection, Division, EqBand, Error, Group, Id, LoopRange, Meter,
@@ -36,6 +37,10 @@ pub enum Command {
     SetPatch(Id, Patch, Vec<Asset>),
     BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
     BindVstEffect(Id, crate::VstEffect, Box<crate::Requirement>),
+    ReplaceVst(
+        Box<Command>,
+        std::collections::BTreeMap<u32, crate::VstParameter>,
+    ),
     SetDisabled(Id, bool),
     ConfigureVstParameters(Id, std::collections::BTreeMap<u32, crate::VstParameter>),
     SetVstState(Id, Box<crate::Requirement>),
@@ -196,6 +201,7 @@ impl Command {
             Self::BindVstEffect(id, layout, requirement) => {
                 p.bind_vst_effect(id, layout, *requirement)?
             }
+            Self::ReplaceVst(binding, parameters) => p.replace_vst(*binding, parameters)?,
             Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
             Self::SetRecordings(id, recordings, assets) => {

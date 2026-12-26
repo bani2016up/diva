@@ -178,3 +178,84 @@ fn native_state_update_is_reversible_and_cannot_rebind_an_instance() {
     assert!(session.redo());
     assert_eq!(session.project().vst_requirement(id), Some(&edited));
 }
+
+#[test]
+fn replacing_a_vst3_keeps_only_compatible_ports_and_parameter_mappings() {
+    use diva_domain::Connection;
+
+    let mut session = Session::new(Project::new("VST3 replacement")).unwrap();
+    let id = instance(&mut session);
+    let node = session.project().node(id).unwrap();
+    let cable = Connection::new(
+        node,
+        node.output_ports().next().unwrap(),
+        session.project().master(),
+        0,
+    );
+    let route = cable.id;
+    let gain = Target::Vst3(id, 31);
+    let mode = Target::Vst3(id, 7);
+    session
+        .execute(Command::Compound(vec![
+            Command::Connect(cable),
+            Command::AddCurve(gain),
+            Command::AddCurve(mode),
+            Command::SetDisabled(id, true),
+        ]))
+        .unwrap();
+    let original = session.snapshot();
+    let old = original.node(id).unwrap().vst_instrument.as_ref().unwrap();
+    let mut candidate = old.clone();
+    candidate.outputs[0].id = Id::new();
+    candidate.outputs[0].name = "Main output".into();
+    let mut requirement = original.vst_requirement(id).unwrap().clone();
+    requirement.version = "2".into();
+    requirement.state = Some("new opaque state".into());
+    let parameters = [
+        (31, parameter("Gain", "dB", 0, true, 0.1)),
+        (7, parameter("Mode", "", 2, true, 0.)),
+    ];
+    let replacement = |requirement| {
+        Command::ReplaceVst(
+            Box::new(Command::BindVstInstrument(
+                id,
+                candidate.clone(),
+                Box::new(requirement),
+            )),
+            parameters.clone().into(),
+        )
+    };
+    let prepared = session.prepare(replacement(requirement.clone())).unwrap();
+    let mapped = prepared.project();
+    let output = &mapped
+        .node(id)
+        .unwrap()
+        .vst_instrument
+        .as_ref()
+        .unwrap()
+        .outputs[0];
+    assert_eq!(output.id, old.outputs[0].id);
+    assert_eq!(output.name, "Main output");
+    assert_eq!(mapped.connection(route), original.connection(route));
+    assert_eq!(mapped.curve(gain), original.curve(gain));
+    assert_eq!(mapped.base(gain), original.base(gain));
+    assert!(mapped.curve(mode).is_none());
+    assert_eq!(mapped.base(mode), Some(0.));
+    assert_eq!(session.snapshot(), original);
+    session.commit(prepared).unwrap();
+    let after = session.snapshot();
+    assert!(session.undo());
+    assert_eq!(session.snapshot(), original);
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), after);
+    assert!(session.undo());
+
+    requirement.product_id = "22334455667788990011223344556677".into();
+    session.execute(replacement(requirement)).unwrap();
+    assert!(session.project().curve(gain).is_none());
+    assert_eq!(session.project().base(gain), Some(0.1));
+    assert_eq!(
+        session.project().connection(route),
+        original.connection(route)
+    );
+}

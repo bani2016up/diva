@@ -371,6 +371,33 @@ pub(super) fn latency_change() {
 
 pub(super) fn missing_plugin_recovery(scan: &Scan) {
     let (mut session, effect, [healthy, missing]) = routing(scan, [0, 1]);
+    let drums = &scan.classes[1].class.id;
+    let (_, parameters) = scan
+        .bind_instrument_with_parameters(drums, missing, LIVE.sample_rate, LIVE.max_frames)
+        .unwrap();
+    let parameter = *parameters
+        .iter()
+        .find(|(_, info)| info.automatable)
+        .unwrap()
+        .0;
+    let automation = Target::Vst3(missing, parameter);
+    session
+        .execute(Command::Compound(vec![
+            Command::ConfigureVstParameters(missing, parameters),
+            Command::AddCurve(automation),
+        ]))
+        .unwrap();
+    let cable = session
+        .project()
+        .connections
+        .iter()
+        .find(|c| c.from == missing)
+        .unwrap();
+    let old_output = cable.id;
+    let cable_automation = Target::Connection(cable.id, Param::Send);
+    session
+        .execute(Command::AddCurve(cable_automation))
+        .unwrap();
     let catalog = Arc::new(Scan {
         classes: scan.classes.clone(),
         failures: vec![],
@@ -439,6 +466,15 @@ pub(super) fn missing_plugin_recovery(scan: &Scan) {
     assert_eq!(known.instruments.len(), 1);
     let mut expected = vec![[0.; 2]; 12];
     expected[2] = [0.5; 2];
+    let oscillator = saved
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Oscillator)
+        .unwrap()
+        .id;
+    let mut audition = live(&reopened, &saved);
+    audition.audition(oscillator, 60, 127);
+    assert_eq!(read(&mut audition, 5), [[0.5; 2]; 5]);
     let mut player = live(&reopened, &saved);
     player.play();
     assert_eq!(read(&mut player, 12), expected);
@@ -461,7 +497,64 @@ pub(super) fn missing_plugin_recovery(scan: &Scan) {
     );
     assert!(session.redo());
     assert_eq!(*session.project(), saved);
-    eprintln!(
-        "Verified mixed VST3 recovery, failed native state alongside missing classes, Save As, playback and WAV"
+    // Check activation against the saved requirements after restoring the catalog.
+    for id in [effect, missing] {
+        let requirement = saved.vst_requirement(id).unwrap();
+        reopened
+            .vst_scan()
+            .resolve(requirement)
+            .unwrap()
+            .restore_node(
+                saved.node(id).unwrap(),
+                requirement,
+                diva_vst3::Mode::Live,
+                LIVE.sample_rate,
+                LIVE.max_frames,
+            )
+            .unwrap();
+    }
+    let pulse = &scan.classes[0].class.id;
+    let (binding, parameters) = scan
+        .bind_instrument_with_parameters(pulse, missing, LIVE.sample_rate, LIVE.max_frames)
+        .unwrap();
+    let prepared = session
+        .prepare(Command::ReplaceVst(Box::new(binding), parameters))
+        .unwrap();
+    assert_eq!(
+        *session.project(),
+        saved,
+        "replacement preview is still cancelable"
     );
+    assert!(prepared.project().curve(automation).is_none());
+    assert!(prepared.project().curve(cable_automation).is_none());
+    assert!(prepared.project().connection(old_output).is_none());
+    session.commit(prepared).unwrap();
+    assert!(!session.project().node(missing).unwrap().disabled);
+    let replaced = session.snapshot();
+    assert!(session.undo());
+    assert_eq!(*session.project(), saved);
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), replaced);
+    assert!(session.undo());
+
+    let hybrid = &scan.classes[3].class.id;
+    let (binding, parameters) = scan
+        .bind_effect_with_parameters(hybrid, effect, LIVE.sample_rate, LIVE.max_frames)
+        .unwrap();
+    session
+        .execute(Command::ReplaceVst(Box::new(binding), parameters))
+        .unwrap();
+    let effect_replaced = session.snapshot();
+    assert_eq!(effect_replaced.connections, saved.connections);
+    assert_eq!(effect_replaced.curves, saved.curves);
+    assert!(!effect_replaced.node(effect).unwrap().disabled);
+    assert!(effect_replaced.node(missing).unwrap().disabled);
+    let mut report = reopened.check(&effect_replaced);
+    report.verify_instruments(&effect_replaced, LIVE.sample_rate);
+    assert!(report.is_ready(), "{:?}", report.issues);
+    assert!(session.undo());
+    assert_eq!(*session.project(), saved);
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), effect_replaced);
+    eprintln!("Verified mixed VST3 recovery, audition, playback, WAV, replacement, and Undo/Redo");
 }
