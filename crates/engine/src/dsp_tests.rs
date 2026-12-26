@@ -1,5 +1,6 @@
 mod bitcrusher;
 mod delay;
+mod flanger;
 mod guitar;
 mod multiband;
 mod reverb_spaces;
