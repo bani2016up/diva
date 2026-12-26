@@ -311,7 +311,8 @@ impl Workspace {
             || !old.midi.is_empty()
             || !status.midi.is_empty()
             || old.triggered_layers != status.triggered_layers
-            || old.voices != status.voices;
+            || old.voices != status.voices
+            || old.compressor_reduction != status.compressor_reduction;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
             self.notice = status.error.clone();
         }

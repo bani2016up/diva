@@ -167,42 +167,71 @@ impl Changes {
         })
     }
 
-    pub fn fill(&self, points: &[ParameterPoint], frames: usize) -> Result<(), Fault> {
+    pub fn fill(
+        &self,
+        points: &[ParameterPoint],
+        midi: &[ParameterPoint],
+        frames: usize,
+    ) -> Result<(), Fault> {
         self.count.store(0, Relaxed);
-        let mut last = None;
-        for point in points {
-            let at = (point.id, point.offset);
-            if point.offset >= frames
-                || !(0. ..=1.).contains(&point.value)
-                || last.is_some_and(|last| at <= last)
+        let key = |p: &ParameterPoint| (p.id, p.offset);
+        for list in [points, midi] {
+            if list
+                .iter()
+                .any(|point| point.offset >= frames || !(0. ..=1.).contains(&point.value))
+                || list.windows(2).any(|p| key(&p[0]) >= key(&p[1]))
             {
                 return Err(Fault::Parameter);
             }
-            last = Some(at);
         }
+        let mut points = points.iter().peekable();
+        let mut midi = midi.iter().peekable();
+        let mut id = None;
+        let mut queue: Option<&Queue> = None;
+        let mut start = 0;
         let mut count = 0;
         let mut written = 0;
-        for batch in points.chunk_by(|a, b| a.id == b.id) {
-            let id = batch[0].id;
-            // A missing ID can never accidentally address another queue.
-            let Ok(index) = self.queues.binary_search_by_key(&id, |queue| queue.id) else {
-                continue;
+        loop {
+            let point = match (points.peek(), midi.peek()) {
+                (Some(a), Some(b)) if key(a) == key(b) => {
+                    points.next();
+                    midi.next()
+                }
+                (Some(a), Some(b)) if key(b) < key(a) => midi.next(),
+                (Some(_), _) => points.next(),
+                (None, _) => midi.next(),
             };
-            let queue = &self.queues[index];
-            let end = written + batch.len();
-            let storage = self.points.get(written..end).ok_or(Fault::Parameter)?;
-            for (dst, src) in storage.iter().zip(batch) {
-                dst.offset.store(src.offset as u32, Relaxed);
-                dst.value.store(
-                    VstParameter::snap(src.value, queue.steps).to_bits(),
-                    Relaxed,
-                );
+            let Some(point) = point else { break };
+            if id != Some(point.id) {
+                if let Some(queue) = queue {
+                    queue.len.store(written - start, Relaxed);
+                }
+                id = Some(point.id);
+                start = written;
+                // Unknown IDs never address another queue.
+                queue = self
+                    .queues
+                    .binary_search_by_key(&point.id, |q| q.id)
+                    .ok()
+                    .map(|index| {
+                        let queue = &*self.queues[index];
+                        queue.start.store(start, Relaxed);
+                        self.active[count].store(index, Relaxed);
+                        count += 1;
+                        queue
+                    });
             }
-            queue.start.store(written, Relaxed);
-            queue.len.store(batch.len(), Relaxed);
-            self.active[count].store(index, Relaxed);
-            written = end;
-            count += 1;
+            let Some(queue) = queue else { continue };
+            let storage = self.points.get(written).ok_or(Fault::Parameter)?;
+            storage.offset.store(point.offset as u32, Relaxed);
+            storage.value.store(
+                VstParameter::snap(point.value, queue.steps).to_bits(),
+                Relaxed,
+            );
+            written += 1;
+        }
+        if let Some(queue) = queue {
+            queue.len.store(written - start, Relaxed);
         }
         self.count.store(count, Relaxed);
         Ok(())

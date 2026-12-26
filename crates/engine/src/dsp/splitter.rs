@@ -2,6 +2,7 @@
 //! A selector change at a sample boundary only resets wet state.
 use super::{
     DelayLine, EffectUnit, EffectValues, Frame, MultibandReading, RenderRate, SaturatorReading,
+    compressor_lookahead, lookahead_frames,
 };
 use diva_domain::{Effect, Node, NodeKind, Param, Project, Target};
 
@@ -20,21 +21,11 @@ pub(crate) fn split_choices(p: &Project, node: &Node) -> Option<Vec<Effect>> {
     if node.kind != NodeKind::Splitter {
         return None;
     }
+    node.controls.get(&Param::Effect)?;
     let mut needed = Effect::SPLITTER.map(|fx| fx.info().warm);
-    let mut mark = |value| {
+    for value in selector_values(p, node) {
         let slot = processor_kind(Effect::from_value(value)?).selector()?;
         needed[slot] = true;
-        Some(())
-    };
-    mark(*node.controls.get(&Param::Effect)?)?;
-    if let Some(curve) = p.curve(Target::Node(node.id, Param::Effect)) {
-        mark(curve.base)?;
-        if let Some(value) = curve.override_value {
-            mark(value)?;
-        }
-        for point in &curve.points {
-            mark(point.value)?;
-        }
     }
     Some(
         Effect::SPLITTER
@@ -43,6 +34,26 @@ pub(crate) fn split_choices(p: &Project, node: &Node) -> Option<Vec<Effect>> {
             .filter_map(|(fx, yes)| yes.then_some(fx))
             .collect(),
     )
+}
+
+pub(super) fn selector_values<'a>(
+    p: &'a Project,
+    node: &'a Node,
+) -> impl Iterator<Item = f64> + 'a {
+    node.controls
+        .get(&Param::Effect)
+        .copied()
+        .into_iter()
+        .chain(
+            p.curve(Target::Node(node.id, Param::Effect))
+                .into_iter()
+                .flat_map(|curve| {
+                    [Some(curve.base), curve.override_value]
+                        .into_iter()
+                        .flatten()
+                        .chain(curve.points.iter().map(|point| point.value))
+                }),
+        )
 }
 
 /// At a block boundary each new processor is swapped with the retired unit.
@@ -75,23 +86,34 @@ impl SplitChange {
 pub(crate) struct Splitter {
     effects: Box<[Option<EffectUnit>]>,
     current: Option<Effect>,
-    alignment: DelayLine<Frame>,
+    alignment: DelayLine<[Frame; 2]>,
 }
 
 impl Splitter {
     pub fn for_node(p: &Project, node: &Node, rate: u32) -> Self {
         let choices = split_choices(p, node).expect("validated Splitter");
-        Self::prepare(RenderRate::Audio(rate), node.bands.len(), &choices)
+        let look = compressor_lookahead(p, node).expect("validated Compressor lookahead");
+        Self::prepare(
+            RenderRate::Audio(rate),
+            node.bands.len(),
+            &choices,
+            lookahead_frames(look as f64, rate),
+        )
     }
 
-    pub(super) fn prepare(output: RenderRate, bands: usize, choices: &[Effect]) -> Self {
+    pub(super) fn prepare(
+        output: RenderRate,
+        bands: usize,
+        choices: &[Effect],
+        lookahead: usize,
+    ) -> Self {
         let mut effects: Box<[_]> = std::iter::repeat_with(|| None)
             .take(Effect::SPLITTER.len())
             .collect();
         let mut latency = 0;
         for &choice in choices {
             let kind = processor_kind(choice);
-            let fx = EffectUnit::prepare(kind, output, bands);
+            let fx = EffectUnit::prepare(kind, output, bands, lookahead);
             latency = latency.max(fx.latency());
             effects[kind.selector().expect("registered Splitter effect")] = Some(fx);
         }
@@ -148,22 +170,37 @@ impl Splitter {
         }
     }
 
-    pub(crate) fn reset_wet_on_loop(&mut self) {
-        if self
-            .current
-            .is_none_or(|kind| kind.rhythm_parameters().is_none())
-        {
+    pub(crate) fn wrap_wet(&mut self) {
+        if self.current.is_none_or(|kind| {
+            kind.pitch_parameters().is_none() && kind.rhythm_parameters().is_none()
+        }) {
             self.reset_wet();
         }
     }
 
-    pub(crate) fn reset_wet(&mut self) {
+    fn reset_wet(&mut self) {
         self.current = None;
     }
 
     pub fn process(
         &mut self,
         input: Frame,
+        kind: Effect,
+        controls: impl EffectValues,
+        bypass: bool,
+    ) -> (Frame, Frame) {
+        self.process_keyed(input, None, kind, controls, bypass)
+    }
+
+    pub fn compressor_gain(&self) -> Option<f32> {
+        let slot = self.current?.selector()?;
+        self.effects[slot].as_ref()?.compressor_gain()
+    }
+
+    pub fn process_keyed(
+        &mut self,
+        input: Frame,
+        sidechain: Option<Frame>,
         kind: Effect,
         controls: impl EffectValues,
         bypass: bool,
@@ -182,13 +219,14 @@ impl Splitter {
         // earlier input samples to make up the difference in technical delay.
         let latency = self.alignment.len();
         let pad = latency - fx.latency();
-        let source = if pad == 0 {
-            input
+        let pair = [input, sidechain.unwrap_or_default()];
+        let [source, key] = if pad == 0 {
+            pair
         } else {
             self.alignment.tap(pad)
         };
-        let aligned = self.alignment.delay(input, latency);
-        let a = fx.process_aligned(source, aligned, controls, bypass);
+        let [aligned, _] = self.alignment.delay(pair, latency);
+        let a = fx.process_aligned(source, aligned, sidechain.map(|_| key), controls, bypass);
         (a, [aligned[0] - a[0], aligned[1] - a[1]])
     }
 }

@@ -11,6 +11,7 @@ mod resources;
 #[cfg(test)]
 mod tests;
 mod vst;
+mod vst_recovery;
 mod worker;
 
 use crate::{Workspace, library::Registry};

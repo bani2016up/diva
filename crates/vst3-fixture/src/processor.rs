@@ -1,5 +1,5 @@
 use super::*;
-use controller::{read_state, write_state};
+use controller::{MIDI, read_state, write_state};
 use std::cell::{Cell, RefCell};
 use vst3::{ComPtr, ComRef};
 
@@ -24,6 +24,9 @@ pub(super) struct Processor<const COMBINED: bool> {
 
 struct Memory {
     voices: [f32; 128],
+    pressure: [f32; 128],
+    midi: [f32; 4],
+    sustained: u128,
     failed_once: bool,
     delay: [[f32; 2]; 7],
     cursor: usize,
@@ -33,6 +36,9 @@ impl Memory {
     fn new() -> Self {
         Self {
             voices: [0.; 128],
+            pressure: [0.; 128],
+            midi: [0., 0.5, 0., 0.],
+            sustained: 0,
             failed_once: false,
             delay: [[0.; 2]; 7],
             cursor: 0,
@@ -76,7 +82,7 @@ impl<const COMBINED: bool> Processor<COMBINED> {
 }
 
 impl Class for Processor<true> {
-    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+    type Interfaces = (IComponent, IAudioProcessor, IEditController, IMidiMapping);
 }
 
 impl Class for Processor<false> {
@@ -350,22 +356,30 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         let count = events.map_or(0, |list| unsafe { list.getEventCount() });
         let mut next = 0;
         let mut memory = self.memory.borrow_mut();
-        let gain_points =
-            unsafe { ComRef::from_raw(data.inputParameterChanges) }.and_then(|list| {
-                (0..unsafe { list.getParameterCount() }).find_map(|index| {
-                    let queue = unsafe { ComRef::from_raw(list.getParameterData(index)) }?;
-                    (unsafe { queue.getParameterId() } == 7).then_some(queue)
-                })
-            });
-        let mut next_parameter = 0;
+        let mut queues = [None; 5];
+        if let Some(list) = unsafe { ComRef::from_raw(data.inputParameterChanges) } {
+            for index in 0..unsafe { list.getParameterCount() } {
+                let Some(queue) = (unsafe { ComRef::from_raw(list.getParameterData(index)) })
+                else {
+                    continue;
+                };
+                let id = unsafe { queue.getParameterId() };
+                if id == 7 {
+                    queues[4] = Some(queue);
+                } else if let Some(index) = MIDI.iter().position(|&mapped| id == mapped) {
+                    queues[index] = Some(queue);
+                }
+            }
+        }
+        let mut next_parameter = [0; 5];
         let mut corrupt = false;
         for i in 0..data.numSamples as usize {
-            if let Some(points) = gain_points {
-                while next_parameter < unsafe { points.getPointCount() } {
+            for (slot, (points, index)) in queues.iter().zip(&mut next_parameter).enumerate() {
+                let Some(points) = points else { continue };
+                while *index < unsafe { points.getPointCount() } {
                     let mut offset = 0;
                     let mut value = 0.;
-                    if unsafe { points.getPoint(next_parameter, &mut offset, &mut value) }
-                        != kResultOk
+                    if unsafe { points.getPoint(*index, &mut offset, &mut value) } != kResultOk
                         || !(0. ..=1.).contains(&value)
                     {
                         return kInvalidArgument;
@@ -373,8 +387,19 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                     if offset != i as i32 {
                         break;
                     }
-                    self.gain.set((value * 100.).round() as u8);
-                    next_parameter += 1;
+                    if slot == 4 {
+                        self.gain.set((value * 100.).round() as u8);
+                    } else {
+                        memory.midi[slot] = value as f32;
+                        if slot == 0 && value < 0.5 {
+                            let mut sustained = std::mem::take(&mut memory.sustained);
+                            while sustained != 0 {
+                                memory.voices[sustained.trailing_zeros() as usize] = 0.;
+                                sustained &= sustained - 1;
+                            }
+                        }
+                    }
+                    *index += 1;
                 }
             }
             let gain = f32::from(self.gain.get()) / 100.;
@@ -389,6 +414,8 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                 if event.r#type == Event_::EventTypes_::kNoteOnEvent as u16 {
                     let note = unsafe { event.__field0.noteOn };
                     memory.voices[note.pitch as usize] = note.velocity;
+                    memory.pressure[note.pitch as usize] = 0.;
+                    memory.sustained &= !(1u128 << note.pitch);
                     // Consume an attack, fail once and keep the voice through
                     // setProcessing(false) until the host sends Note Off.
                     if cfg!(feature = "instrument-failure")
@@ -401,14 +428,32 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                         }
                         corrupt = true;
                     }
+                } else if event.r#type == Event_::EventTypes_::kPolyPressureEvent as u16 {
+                    let pressure = unsafe { event.__field0.polyPressure };
+                    if pressure.channel != 0
+                        || pressure.noteId != i32::from(pressure.pitch)
+                        || !(0..=127).contains(&pressure.pitch)
+                        || !(0. ..=1.).contains(&pressure.pressure)
+                    {
+                        return kInvalidArgument;
+                    }
+                    memory.pressure[pressure.pitch as usize] = pressure.pressure;
                 } else {
-                    memory.voices[unsafe { event.__field0.noteOff.pitch } as usize] = 0.;
+                    let pitch = unsafe { event.__field0.noteOff.pitch } as usize;
+                    if memory.midi[0] >= 0.5 {
+                        memory.sustained |= 1u128 << pitch;
+                    } else {
+                        memory.voices[pitch] = 0.;
+                    }
                 }
                 next += 1;
             }
             let mut mixed = [0.; 3];
+            let [sustain, bend, mod_wheel, pressure] = memory.midi;
+            let response = 1. + 0.25 * sustain + (bend - 0.5) + mod_wheel + pressure;
             for (note, &voice) in memory.voices.iter().enumerate() {
-                mixed[note % data.numOutputs as usize] += voice * gain;
+                mixed[note % data.numOutputs as usize] +=
+                    voice * gain * (response + memory.pressure[note]);
             }
             if corrupt {
                 mixed[0] = f32::NAN;

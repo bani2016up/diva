@@ -42,7 +42,7 @@ struct Workspace {
     audio: Option<audio::Bridge>,
     preflight: audio::Preflight,
     output: audio::Output,
-    scheduled: std::collections::BTreeMap<Id, Vec<diva_engine::MidiGate>>,
+    scheduled: diva_engine::MidiPreview,
     selected: Vec<Id>,
     notice: Option<String>,
     transport: transport::Transport,
@@ -122,7 +122,7 @@ impl Workspace {
             audio: None,
             preflight: Default::default(),
             output: Default::default(),
-            scheduled: diva_engine::midi_preview(&project).unwrap_or_default(),
+            scheduled: diva_engine::midi_preview_with_restarts(&project).unwrap_or_default(),
             files: Default::default(),
             session: Session::new(project).expect("new or validated project"),
             preview: None,
@@ -267,6 +267,9 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.vst_controls.is_some() && event.key == rune::Key::Escape {
         s.vst_controls = None;
         return true;
+    }
+    if Workspace::expression_shortcut(event, tx) {
+        return false;
     }
     if s.transport_key(event, tx) {
         return true;

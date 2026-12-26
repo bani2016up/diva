@@ -4,6 +4,7 @@ use crate::{
     EqBand, Param, Target,
     delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
     multiband::MULTIBAND,
+    pitch::{PITCH_SHIFTER, VOCAL_PITCH_SHIFTER},
     rhythm::{AUTO_PAN, TREMOLO},
 };
 use serde::{Deserialize, Serialize};
@@ -62,13 +63,15 @@ catalog! {
     Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
         "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
-        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
+        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
+        [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
+         CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
         "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
     Tremolo, "tremolo", "Tremolo", "Modulation", "amplitude modulation gain pulse chop",
-        "Pulses the level of both channels together.", Some(Slot::Saved(18)), false, TREMOLO;
+        "Pulses the level of both channels together.", Some(Slot::Saved(27)), false, TREMOLO;
     AutoPan, "auto-pan", "Auto Pan", "Modulation", "autopan panner stereo motion balance",
-        "Moves a signal rhythmically across the stereo field.", Some(Slot::Saved(19)), false, AUTO_PAN;
+        "Moves a signal rhythmically across the stereo field.", Some(Slot::Saved(28)), false, AUTO_PAN;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
         [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
@@ -113,6 +116,16 @@ catalog! {
     ReverbModulated, "reverb-modulated", "Modulated Reverb", "Time & Space", "ambient pad space moving",
         "A wide, moving reverb with a long diffuse tail.", Some(Slot::Saved(14)), false,
         [ModulatedDecay, ModulatedMix, ModulatedPreDelay, ModulatedSize, ModulatedReflections, ModulatedDiffusion, ModulatedLowDecay, ModulatedHighDecay, ModulatedModulation, ModulatedModRate, ModulatedWidth];
+    ChorusClassic, "chorus-classic", "Classic Chorus", "Modulation", "chorus stereo keys guitar widen doubling",
+        "Adds compact stereo movement with two phase-offset delays.", Some(Slot::Saved(18)), false,
+        [ClassicChorusRate, ClassicChorusDepth, ClassicChorusWidth, ClassicChorusMix, ClassicChorusLowCut];
+    ChorusEnsemble, "chorus-ensemble", "Ensemble Chorus", "Modulation", "chorus three voice ensemble pad widen",
+        "Widens sustained sounds with three independently phased voices.", Some(Slot::Saved(19)), false,
+        [EnsembleChorusRate, EnsembleChorusDepth, EnsembleChorusWidth, EnsembleChorusMix, EnsembleChorusLowCut];
+    PitchShifter, "pitch-shifter", "Pitch Shifter", "Pitch", "transpose semitones cents chords textures",
+        "Transposes stereo audio at its original duration.", Some(Slot::Saved(20)), false, PITCH_SHIFTER;
+    VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
+        "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(21)), false, VOCAL_PITCH_SHIFTER;
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
@@ -178,6 +191,10 @@ impl Effect {
 
     pub const fn params(self) -> &'static [Param] {
         self.info().params
+    }
+
+    pub const fn uses_sidechain(self) -> bool {
+        matches!(self, Self::Compressor)
     }
 
     pub const fn selector(self) -> Option<usize> {

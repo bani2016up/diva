@@ -22,6 +22,8 @@ fn legacy_splitter_keeps_its_selector_and_gets_two_synced_rhythms() {
     let selector = Target::Node(id, Param::Effect);
     assert_eq!(session.project().value(selector, Time::ZERO), Some(17.));
     assert_eq!(Effect::from_selector(17), Some(Effect::MultibandDynamics));
+    assert_eq!(Effect::Tremolo.selector(), Some(27));
+    assert_eq!(Effect::AutoPan.selector(), Some(28));
     for effect in [Effect::Tremolo, Effect::AutoPan] {
         let keys = effect.rhythm_parameters().unwrap();
         let rate = Target::Node(id, keys.rate);

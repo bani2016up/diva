@@ -183,7 +183,7 @@ A successful load cannot prove the plugin found all of its own samples.
 
 | Follow-up | Boundary |
 | --- | --- |
-| [#14](https://github.com/bani2016up/diva/issues/14) | General dependency replacement and recovery. VST3 Instruments already support explicit rescans, disable and re-enable. |
+| [#14](https://github.com/bani2016up/diva/issues/14) | [Per-instance dependency recovery](vst3-recovery.md) for VST3 Instruments and Effects. |
 | [#15](https://github.com/bani2016up/diva/issues/15) | Parameter IDs, host edits, controller notifications, automation and windows. Use [IPlugView](https://github.com/steinbergmedia/vst3_pluginterfaces/blob/master/gui/iplugview.h) with an NSView on the main thread. |
 | [#17](https://github.com/bani2016up/diva/issues/17) | [Effect nodes, bypass and compensated export](vst3-effects.md). |
 
