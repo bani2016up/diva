@@ -266,7 +266,16 @@ fn wheel_and_arrow_navigation_scroll_the_results_without_moving_the_canvas() {
     key(&mut rt, Key::Text("piano".into()), Mods::NONE);
     assert!(visible(&rt, "bank-upright-piano"));
     click(&mut rt, "library-clear");
-    for _ in 0..count - 2 {
+    let index = rt
+        .state
+        .browser
+        .as_ref()
+        .unwrap()
+        .results
+        .iter()
+        .position(|&i| rt.state.files.registry.entries[i].key == last_sound)
+        .unwrap();
+    for _ in 0..index {
         key(&mut rt, Key::Down, Mods::NONE);
     }
     let last = active(&rt).to_owned();
@@ -352,6 +361,44 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     assert!(rt.find("bank-custom-4999").is_some());
     key(&mut rt, Key::Escape, Mods::NONE);
     assert!(!rt.state.session.is_dirty());
+}
+
+mod grooves;
+
+#[test]
+fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
+    let mut rt = workspace((980., 670.));
+    show(&mut rt);
+    section(&mut rt, '3');
+    key(&mut rt, Key::Text("multisample".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-sampler");
+    assert_eq!(
+        rt.state.files.registry.get("add-sampler").unwrap().detail(),
+        "MIDI → Audio"
+    );
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let node = rt.state.project().nodes.last().unwrap();
+    let id = node.id;
+    assert_eq!(node.kind, NodeKind::Instrument);
+    assert!(node.sampler.is_some() && node.layers().is_empty());
+    assert!(rt.find(&format!("in-{id}-0")).is_some());
+    assert!(rt.find(&format!("out-{id}-Out")).is_some());
+    assert!(rt.find(&format!("lane-{id}")).is_none());
+    assert_eq!(rt.state.library_history.recent, ["add-sampler"]);
+    show(&mut rt);
+    key(&mut rt, Key::Text("sampler".into()), Mods::NONE);
+    assert_eq!(active(&rt), "add-sampler");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.project().nodes.last().unwrap().name, "Sampler 2");
+    let filter = Filter {
+        sounds_only: true,
+        ..Default::default()
+    };
+    assert!(
+        filter
+            .results(&rt.state.files.registry, "multisample", &[])
+            .is_empty()
+    );
 }
 
 #[test]
@@ -618,9 +665,9 @@ fn one_class_can_appear_under_vst3_instruments_and_audio_fx() {
         .get("vst3-effect-44495641565354335445535400000002")
         .unwrap();
     assert_eq!(instrument.section, Section::Instruments);
-    assert_eq!(instrument.signal(), "MIDI → Audio");
+    assert_eq!(instrument.detail(), "MIDI → Audio");
     assert_eq!(effect.section, Section::AudioFx);
-    assert_eq!(effect.signal(), "Audio → Audio");
+    assert_eq!(effect.detail(), "Audio → Audio");
     assert_eq!(effect.category.as_deref(), Some("VST3"));
     let effects = Filter {
         section: Some(Section::AudioFx),
@@ -634,4 +681,22 @@ fn one_class_can_appear_under_vst3_instruments_and_audio_fx() {
     let sounds = filter.results(&registry, "studio tests", &[]);
     assert_eq!(sounds.len(), 1);
     assert_eq!(registry.entries[sounds[0]].key, instrument.key);
+}
+
+#[test]
+fn midi_splitter_appears_in_both_routing_filters_with_only_one_history_key() {
+    let registry = Registry::default();
+    for category in [None, Some("MIDI routing"), Some("Audio routing")] {
+        let filter = Filter {
+            section: Some(Section::Routing),
+            category: category.map(str::to_string),
+            ..Default::default()
+        };
+        let keys: Vec<_> = filter
+            .results(&registry, "midi split", &[])
+            .into_iter()
+            .map(|i| registry.entries[i].key.as_str())
+            .collect();
+        assert_eq!(keys, ["add-splitter"], "{category:?}");
+    }
 }

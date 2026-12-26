@@ -2,7 +2,7 @@ use crate::{
     AssetKind, Controls, Division, Effect, EqBand, Id, NodeKind, PALETTE, Project, Signal, Time,
     TimeError,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -39,6 +39,14 @@ fn controls(actual: &Controls, expected: Controls) -> Check {
             .iter()
             .all(|(param, &value)| param.spec().accepts(value)),
         "A musical control is outside its registered range",
+    )
+}
+
+fn timing(controls: &Controls, sync: &BTreeMap<crate::Param, Division>) -> Check {
+    require(
+        sync.keys()
+            .all(|key| controls.contains_key(key) && key.timing().is_some()),
+        "Unexpected tempo-synced parameter",
     )
 }
 
@@ -109,6 +117,12 @@ impl Project {
                     }),
                 "Invalid VST3 parameter binding",
             )?;
+            for layer in node.layers() {
+                add(layer.id)?;
+            }
+            for group in &node.midi_split.groups {
+                add(group.id)?;
+            }
             if let Some(instrument) = &node.vst_instrument {
                 for output in &instrument.outputs {
                     add(output.id)?;
@@ -146,6 +160,22 @@ impl Project {
                                 .is_some_and(|next| next.time > point.time)),
                     "Use a bend between −1 and 1 on a continuous segment with positive duration",
                 )?;
+                if let Some(source) = &point.source {
+                    let spec = curve.target.param().spec();
+                    require(
+                        !curve.stepped()
+                            && source.start >= Time::ZERO
+                            && source.end <= self.length
+                            && spec.accepts(source.from)
+                            && spec.accepts(source.to)
+                            && (-1.0..=1.0).contains(&source.bend)
+                            && curve
+                                .points
+                                .get(index + 1)
+                                .is_some_and(|next| source.matches(point, next)),
+                        "Clipped automation must agree with the original segment",
+                    )?;
+                }
                 add(point.id)?;
             }
         }
@@ -230,13 +260,50 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            if node.sampler.is_some() {
+                require(
+                    node.kind == NodeKind::Instrument
+                        && node.patch.is_none()
+                        && node.vst_instrument.is_none()
+                        && node.recordings.is_empty(),
+                    "A Sampler owns its recordings through layers only",
+                )?;
+                require(
+                    node.layers().len() <= crate::MAX_SAMPLE_LAYERS,
+                    "A Sampler can play up to 64 layers",
+                )?;
+                for layer in node.layers() {
+                    let [low, high] = layer.keys;
+                    let [soft, hard] = layer.velocity;
+                    require(
+                        layer.root <= 127 && low <= high && high <= 127,
+                        "Use a root and ordered key range between 0 and 127",
+                    )?;
+                    require(
+                        1 <= soft && soft <= hard && hard <= 127,
+                        "Use an ordered velocity range between 1 and 127",
+                    )?;
+                    require(
+                        layer.valid_region(u64::MAX),
+                        "Keep a positive region and loop, with a fade up to half the loop",
+                    )?;
+                    controls(&layer.controls, crate::SampleLayer::defaults())?;
+                    timing(&layer.controls, &layer.sync)?;
+                }
+            }
+            for (&take, warp) in &node.audio_warps {
+                require(
+                    node.kind == NodeKind::AudioPlayer && node.recordings.contains(&take),
+                    "Warp belongs to a recording on this Audio Player",
+                )?;
+                require(
+                    (40.0..=240.0).contains(&warp.source_bpm),
+                    "Set source tempo between 40 and 240 BPM",
+                )?;
+            }
+            node.midi_split.validate(node.kind)?;
             controls(&node.controls, node.expected_controls())?;
-            require(
-                node.sync
-                    .keys()
-                    .all(|key| node.controls.contains_key(key) && key.timing().is_some()),
-                "Unexpected tempo-synced parameter",
-            )?;
+            timing(&node.controls, &node.sync)?;
             require(
                 node.bands.is_empty()
                     || matches!(node.kind, NodeKind::Effect(Effect::Eq) | NodeKind::Splitter),
@@ -304,12 +371,11 @@ impl Project {
             disjoint(&mut gates, "Notes at the same pitch cannot overlap")?;
         }
         let mut slices = Vec::with_capacity(self.placements.len() + self.audio_placements.len());
-        let seconds = self.seconds_per_bar_ratio()?;
         for placement in &self.audio_placements {
-            placement.base_offset(seconds)?;
             let player = self
                 .node(placement.player)
                 .ok_or(Error::Missing("Audio Player", placement.player))?;
+            placement.base_offset(self.recording_bar_ratio(player, placement.recording)?)?;
             require(
                 player.kind == NodeKind::AudioPlayer
                     && player.recordings.contains(&placement.recording),
@@ -444,7 +510,11 @@ impl Project {
             )?;
         }
         let mut recordings = HashSet::new();
-        for node in self.nodes.iter().filter(|node| !node.recordings.is_empty()) {
+        for node in self
+            .nodes
+            .iter()
+            .filter(|node| !node.recordings.is_empty() || node.sampler.is_some())
+        {
             require(
                 node.kind.is_audio_source() && node.patch.is_none(),
                 "Choose a recording consumer without an SFZ patch",
@@ -453,7 +523,7 @@ impl Project {
                 unique(&node.recordings),
                 "A node can load each recording only once",
             )?;
-            recordings.extend(node.recordings.iter().copied());
+            recordings.extend(node.recording_ids());
         }
         let mut paths = HashSet::new();
         for asset in &self.assets {

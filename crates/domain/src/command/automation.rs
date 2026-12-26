@@ -14,9 +14,8 @@ impl Project {
         value: f64,
         division: Option<Division>,
     ) -> Result<(), Error> {
-        if division.is_some()
-            && (!matches!(target, Target::Node(..)) || target.param().timing().is_none())
-        {
+        let key = target.param();
+        if division.is_some() && key.timing().is_none() {
             return Err(Error::Invalid("This control cannot follow tempo"));
         }
         let value = if matches!(target, Target::Vst3(..)) {
@@ -30,39 +29,47 @@ impl Project {
         if let Some(curve) = self.curves.iter_mut().find(|curve| curve.target == target) {
             curve.override_value = Some(value);
             curve.override_synced = division.is_some();
+            return Ok(());
+        }
+        let (controls, sync) = match target {
+            Target::Node(id, _) => {
+                let node = self.node_mut(id)?;
+                (&mut node.controls, Some(&mut node.sync))
+            }
+            Target::Layer(id, layer, _) => {
+                let layer = self.sample_layer_mut(id, layer)?;
+                (&mut layer.controls, Some(&mut layer.sync))
+            }
+            Target::Vst3(id, parameter) => {
+                self.node_mut(id)?
+                    .vst_parameters
+                    .get_mut(&parameter)
+                    .ok_or(Error::Invalid("This VST3 parameter is unavailable"))?
+                    .value = value;
+                return Ok(());
+            }
+            Target::Connection(id, _) => (&mut self.connection_mut(id)?.controls, None),
+            Target::Band(id, band, _) => {
+                let band = self
+                    .node_mut(id)?
+                    .bands
+                    .iter_mut()
+                    .find(|b| b.id == band)
+                    .ok_or(Error::Missing("band", band))?;
+                (&mut band.controls, None)
+            }
+        };
+        let control = controls
+            .get_mut(&key)
+            .ok_or(Error::Invalid("This control is unavailable"))?;
+        if let Some(division) = division {
+            sync.ok_or(Error::Invalid("This control cannot follow tempo"))?
+                .insert(key, division);
         } else {
-            let controls = match target {
-                Target::Node(id, key) => {
-                    let node = self.node_mut(id)?;
-                    if let Some(division) = division {
-                        node.sync.insert(key, division);
-                        return Ok(());
-                    }
-                    node.sync.remove(&key);
-                    &mut node.controls
-                }
-                Target::Vst3(id, parameter) => {
-                    self.node_mut(id)?
-                        .vst_parameters
-                        .get_mut(&parameter)
-                        .ok_or(Error::Invalid("This VST3 parameter is unavailable"))?
-                        .value = value;
-                    return Ok(());
-                }
-                Target::Connection(id, _) => &mut self.connection_mut(id)?.controls,
-                Target::Band(id, band, _) => {
-                    &mut self
-                        .node_mut(id)?
-                        .bands
-                        .iter_mut()
-                        .find(|b| b.id == band)
-                        .ok_or(Error::Missing("band", band))?
-                        .controls
-                }
-            };
-            *controls
-                .get_mut(&target.param())
-                .ok_or(Error::Invalid("This control is unavailable"))? = value;
+            if let Some(sync) = sync {
+                sync.remove(&key);
+            }
+            *control = value;
         }
         Ok(())
     }

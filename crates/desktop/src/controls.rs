@@ -1,6 +1,8 @@
 //! Every visible copy of a project control reads and writes the same target.
 
 mod timing;
+mod write;
+pub(crate) use write::AutomationWrite;
 
 use crate::{Workspace, ui::*};
 use diva_domain::{Command, Division, Id, Param, Target};
@@ -122,6 +124,9 @@ use rune::{Cursor, Drag, Key, LineCap, Phase, Shape, TextStyle, canvas, el};
 
 pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
+    if matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter) && value == 0. {
+        return "Off".into();
+    }
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
@@ -155,6 +160,7 @@ pub struct ControlScale {
     spec: Spec,
     synced: bool,
     steps: u32,
+    logarithmic: bool,
 }
 
 impl ControlScale {
@@ -163,6 +169,7 @@ impl ControlScale {
             spec: key.spec(),
             synced,
             steps: 0,
+            logarithmic: false,
         }
     }
 
@@ -177,6 +184,10 @@ impl ControlScale {
             return i as f32 / (Division::ALL.len() - 1) as f32;
         }
         let spec = self.spec;
+        if self.logarithmic {
+            let value = value.clamp(spec.min, spec.max);
+            return ((value / spec.min).ln() / (spec.max / spec.min).ln()) as f32;
+        }
         ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
     }
 
@@ -187,7 +198,12 @@ impl ControlScale {
             return Division::ALL[index].fraction();
         }
         let spec = self.spec;
-        let raw = spec.min + f64::from(ratio) * (spec.max - spec.min);
+        let ratio = f64::from(ratio);
+        let raw = if self.logarithmic {
+            spec.min * (spec.max / spec.min).powf(ratio)
+        } else {
+            spec.min + ratio * (spec.max - spec.min)
+        };
         if self.steps > 0 {
             return diva_domain::VstParameter::snap(raw, self.steps);
         }
@@ -222,7 +238,9 @@ impl ControlScale {
 pub fn control_id(scope: &str, target: Target) -> String {
     match target {
         Target::Vst3(id, key) => format!("{scope}-{id}-vst3-{key}"),
-        Target::Band(id, band, key) => format!("{scope}-{id}-{band}-{key:?}"),
+        Target::Band(id, part, key) | Target::Layer(id, part, key) => {
+            format!("{scope}-{id}-{part}-{key:?}")
+        }
         _ => format!("{scope}-{}-{:?}", target.owner(), target.param()),
     }
 }
@@ -236,9 +254,10 @@ enum Motion {
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
         tint(match target {
-            Target::Node(id, _) | Target::Band(id, _, _) | Target::Vst3(id, _) => {
-                self.project().branch_color(id)
-            }
+            Target::Node(id, _)
+            | Target::Band(id, _, _)
+            | Target::Layer(id, _, _)
+            | Target::Vst3(id, _) => self.project().branch_color(id),
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }
@@ -249,6 +268,7 @@ impl Workspace {
             self.notice = Some("This VST3 parameter is unavailable".into());
             return;
         }
+        self.canvas.leave_sampler_fit();
         self.dock.folded = false;
         self.apply(Command::AddCurve(target));
         if let Some(curve) = self.project().curve(target) {
@@ -257,11 +277,10 @@ impl Workspace {
     }
 
     fn control_scale(&self, target: Target) -> ControlScale {
-        ControlScale::new(target.param(), self.project().synced(target)).with_steps(
-            self.project()
-                .vst_parameter(target)
-                .map_or(0, |parameter| parameter.steps),
-        )
+        let key = target.param();
+        let mut scale = ControlScale::new(key, self.project().synced(target));
+        scale.logarithmic = key == Param::CrusherRate && !scale.synced;
+        scale.with_steps(self.project().vst_parameter(target).map_or(0, |p| p.steps))
     }
 
     fn control_default(&self, target: Target) -> f64 {
@@ -310,8 +329,13 @@ impl Workspace {
         } else {
             parameter_value(key, step)
         };
+        let scale = if key == Param::CrusherRate {
+            "Logarithmic dial · Linear automation"
+        } else {
+            "Linear"
+        };
         format!(
-            "{} to {} · Default {default} · Step {precision} · Linear",
+            "{} to {} · Default {default} · Step {precision} · {scale}",
             parameter_value(key, spec.min),
             parameter_value(key, spec.max)
         )
@@ -320,22 +344,25 @@ impl Workspace {
     fn set_control(&mut self, target: Target, style: Motion, d: &mut Drag, tx: &mut Tx) {
         let scale = self.control_scale(target);
         tx.instant();
-        if d.phase == Phase::Down {
-            d.data = scale.normalized(self.control_value(target));
-        }
+        let stamp = self.capture_stamp();
+        let initial = (d.phase == Phase::Down).then(|| {
+            let current = stamp
+                .and_then(|at| at.control_value(self.session.project(), target))
+                .unwrap_or_else(|| self.control_value(target));
+            d.data = scale.normalized(current);
+            current
+        });
         let fine = if d.press_mods().shift || tx.mods().shift {
             0.12
         } else {
             1.
         };
         let reset = d.clicks == 2 && d.dy.hypot(d.dx) < 4.;
-        if style == Motion::Vertical && !reset && d.dy.abs() < 0.5 {
-            self.preview = None;
-            self.refresh_audio();
-            return;
-        }
+        let resting = style == Motion::Vertical && !reset && d.dy.abs() < 0.5;
         let value = if reset {
             self.control_default(target)
+        } else if resting && let Some(origin) = initial {
+            origin
         } else {
             let ratio = match style {
                 Motion::Horizontal if fine < 1. => d.data + fine * (d.x - d.start_x) / d.w,
@@ -344,6 +371,14 @@ impl Workspace {
             };
             scale.scaled(ratio)
         };
+        if self.write_control(target, value, resting, d, stamp) {
+            return;
+        }
+        if resting {
+            self.preview = None;
+            self.refresh_audio();
+            return;
+        }
         self.gesture(scale.command(target, value), d);
     }
 

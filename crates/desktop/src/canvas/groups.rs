@@ -14,6 +14,13 @@ impl Workspace {
     }
 
     pub fn clean_members(&mut self) {
+        if self
+            .canvas
+            .sampler_fit
+            .is_some_and(|id| self.session.project().node(id).is_none())
+        {
+            self.canvas.leave_sampler_fit();
+        }
         self.canvas
             .members
             .retain(|id| self.session.project().node(*id).is_some());

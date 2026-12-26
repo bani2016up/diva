@@ -41,7 +41,7 @@ pub(super) fn quit_request(s: &mut Workspace, tx: &mut Tx) -> QuitResponse {
 impl Workspace {
     fn guard(&mut self, next: Change, tx: &mut Tx) -> bool {
         self.poll_vst_editors(true);
-        if self.files.active_modal() || self.output.active_modal() {
+        if self.files.active_modal() || self.output.active_modal() || self.note_preview_open() {
             if matches!(next, Change::Quit) {
                 tx.cancel_quit();
             }

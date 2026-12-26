@@ -28,14 +28,29 @@ impl Voice {
         offset: usize,
         pitch: u8,
         velocity: u8,
-        envelope: impl FnOnce() -> (f32, f32),
-    ) {
+        params: &Parameters,
+        frame: u64,
+        preview: bool,
+    ) -> bool {
         match self {
             Self::Sampler(sampler) => {
-                let (attack, release) = envelope();
-                sampler.note_on(pitch, velocity, attack, release);
+                let release = if preview {
+                    0.
+                } else {
+                    params.at(Param::Release, frame)
+                };
+                sampler.note_on_with_layers(
+                    pitch,
+                    velocity,
+                    params.at(Param::Attack, frame),
+                    release,
+                    &|index, key| params.layer(index, key, frame),
+                )
             }
-            Self::Vst(plugin) => plugin.note(offset, pitch, velocity),
+            Self::Vst(plugin) => {
+                plugin.note(offset, pitch, velocity);
+                true
+            }
         }
     }
 }
@@ -59,9 +74,16 @@ impl Part {
         }
     }
 
-    pub fn adopt(&mut self, old: &Self, at: u64, synth: &mut Voice) -> Result<(), Fault> {
+    pub fn adopt(
+        &mut self,
+        old: &Self,
+        previous: &super::activity::Activity,
+        from: u64,
+        at: u64,
+        synth: &mut Voice,
+    ) -> Result<(), Fault> {
         self.preview = old.preview;
-        self.notes.adopt(&old.notes, at)?;
+        self.notes.adopt(Some(&old.notes), previous, from, at)?;
         for pitch in old.notes.pitches() {
             if !self.notes.contains(pitch) {
                 synth.note_off(0, pitch);
@@ -88,14 +110,15 @@ impl Part {
         synth: &mut Voice,
         pitch: u8,
         velocity: u8,
-        attack: impl FnOnce() -> f32,
+        params: &Parameters,
+        frame: u64,
     ) -> bool {
         if self.notes.contains(pitch) {
             return false;
         }
-        self.preview = Some(pitch);
-        synth.note_on(0, pitch, velocity, || (attack(), 0.));
-        true
+        let started = synth.note_on(0, pitch, velocity, params, frame, true);
+        self.preview = started.then_some(pitch);
+        started
     }
 
     pub fn end_preview(&mut self, synth: &mut Voice) {
@@ -136,12 +159,14 @@ impl Part {
                         self.preview = None;
                         synth.note_off(next, event.pitch);
                     }
-                    synth.note_on(next, event.pitch, event.velocity, || {
-                        (
-                            params.at(Param::Attack, event.frame) as f32,
-                            params.at(Param::Release, event.frame) as f32,
-                        )
-                    });
+                    synth.note_on(
+                        next,
+                        event.pitch,
+                        event.velocity,
+                        params,
+                        event.frame,
+                        false,
+                    );
                 }
             })?;
         }

@@ -87,7 +87,7 @@ impl Workspace {
             .any(|e| {
                 self.status
                     .midi
-                    .get(&e.from)
+                    .get(&e.midi_source())
                     .is_some_and(|notes| !notes.is_empty())
             });
         let (key, state) = match reading {
@@ -116,13 +116,13 @@ impl Workspace {
     pub fn midi_inspection(&self, mut panel: El, edge: &Connection) -> El {
         let incoming = self
             .scheduled
-            .get(&edge.from)
+            .get(&edge.midi_source())
             .map(Vec::as_slice)
             .unwrap_or_default();
         let active = self
             .status
             .midi
-            .get(&edge.from)
+            .get(&edge.midi_source())
             .map(Vec::as_slice)
             .unwrap_or_default();
         let at = self.transport.cursor.as_f64();
@@ -130,7 +130,7 @@ impl Workspace {
             .first()
             .or_else(|| incoming.iter().find(|g| g.end > at));
         panel = panel.child(
-            self.midi_plot(Some(edge.from), 148., 43.)
+            self.midi_plot(Some(edge.midi_source()), 148., 43.)
                 .key("inspection-midi")
                 .absolute(12., 48.),
         );

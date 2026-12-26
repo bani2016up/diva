@@ -52,13 +52,12 @@ pub fn control_value_at(
                     return Some(curve.automated_value(cursor));
                 }
             }
-            if curve.points[..at]
-                .last()
-                .is_none_or(|p| p.bend == 0. && clock.at(p.time).is_ok_and(|f| f < frame))
-                && curve
-                    .points
-                    .get(at)
-                    .is_none_or(|p| clock.at(p.time).is_ok_and(|f| f > frame))
+            if curve.points[..at].last().is_none_or(|p| {
+                p.bend == 0. && p.source.is_none() && clock.at(p.time).is_ok_and(|f| f < frame)
+            }) && curve
+                .points
+                .get(at)
+                .is_none_or(|p| clock.at(p.time).is_ok_and(|f| f > frame))
             {
                 return Some(curve.automated_value(cursor));
             }
@@ -75,6 +74,7 @@ pub fn control_value_at(
                     clock.at(point.time).unwrap_or(u64::MAX),
                     point.value,
                     point.bend,
+                    render_source(point, clock).unwrap_or(None),
                 )
             },
         ));
@@ -82,12 +82,36 @@ pub fn control_value_at(
     project.control_value(target, cursor)
 }
 
+#[derive(Clone, Copy)]
+struct FrameSource {
+    start: u64,
+    end: u64,
+    from: f64,
+    to: f64,
+    bend: f64,
+}
+
+type FramePoint = (u64, f64, f64, Option<FrameSource>);
+
+fn render_source(point: &Point, clock: Clock) -> Result<Option<FrameSource>, EngineError> {
+    let Some(s) = &point.source else {
+        return Ok(None);
+    };
+    Ok(Some(FrameSource {
+        start: clock.at(s.start)?,
+        end: clock.at(s.end)?,
+        from: s.from,
+        to: s.to,
+        bend: s.bend,
+    }))
+}
+
 fn value_at_frame<P>(
     points: &[P],
     base: f64,
     stepped: bool,
     frame: u64,
-    read: impl Fn(&P) -> (u64, f64, f64),
+    read: impl Fn(&P) -> FramePoint,
 ) -> f64 {
     if points.is_empty() {
         return base;
@@ -97,11 +121,20 @@ fn value_at_frame<P>(
     if index == 0 {
         return read(&points[0]).1;
     }
-    let (start, a, bend) = read(&points[index - 1]);
+    let (start, a, bend, source) = read(&points[index - 1]);
     if index == points.len() || stepped {
         return a;
     }
-    let (end, b, _) = read(&points[index]);
+    if let Some(s) = source {
+        // A nonempty subinterval always spans at least one source frame.
+        return Point::interpolate(
+            s.from,
+            s.to,
+            s.bend,
+            (frame - s.start) as f64 / (s.end - s.start) as f64,
+        );
+    }
+    let (end, b, _, _) = read(&points[index]);
     Point::interpolate(a, b, bend, (frame - start) as f64 / (end - start) as f64)
 }
 
@@ -138,7 +171,7 @@ pub(super) struct Lane {
     base_curve: bool,
     base: f64,
     static_gain: f32,
-    points: Vec<(u64, f64, f64)>,
+    points: Vec<FramePoint>,
     // Index incoming points by musical equality, before sample rounding.
     jumps: Vec<usize>,
     transition: Option<GainTransition>,
@@ -199,6 +232,7 @@ impl Lane {
                                 clock.at(point.time)?,
                                 physical(point.value, curve.synced)?,
                                 point.bend,
+                                render_source(point, clock)?,
                             ));
                         }
                         (
@@ -363,6 +397,7 @@ pub(crate) struct Parameters {
     lanes: Box<[Lane]>,
     bands: Box<[Parameters]>,
     vst: Box<[(u32, Lane)]>,
+    layers: Box<[Parameters]>,
     // DSP reads bands in signal order. Score changes pair them in stable ID
     // order, prepared here to avoid sorting or searching on the audio thread.
     band_slots: Box<[(Id, usize)]>,
@@ -376,6 +411,18 @@ impl Parameters {
             .iter()
             .map(|(&id, parameter)| {
                 Lane::new(p, Target::Vst3(n.id, id), parameter.value, clock).map(|lane| (id, lane))
+            })
+            .collect::<Result<_, _>>()?;
+        result.layers = n
+            .layers()
+            .iter()
+            .map(|layer| {
+                Self::compile(
+                    p,
+                    &layer.controls,
+                    |key| Target::Layer(n.id, layer.id, key),
+                    clock,
+                )
             })
             .collect::<Result<_, _>>()?;
         result.bands = n
@@ -424,6 +471,7 @@ impl Parameters {
             lanes: lanes.into_boxed_slice(),
             bands: Box::default(),
             vst: Box::default(),
+            layers: Box::default(),
             band_slots: Box::default(),
         })
     }
@@ -435,6 +483,9 @@ impl Parameters {
     }
     fn get(&self, key: Param) -> &Lane {
         &self.lanes[self.slots[key as usize]]
+    }
+    pub(super) fn layer(&self, index: usize, key: Param, frame: u64) -> f64 {
+        self.layers[index].at(key, frame)
     }
     pub fn at(&self, key: Param, frame: u64) -> f64 {
         self.get(key).at(frame)

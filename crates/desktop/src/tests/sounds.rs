@@ -128,3 +128,32 @@ fn the_keyboard_resolves_its_instrument_graph_once_per_octave_draw() {
     rt.frame(0.);
     assert_eq!(super::retained::MAPPINGS.get(), 1);
 }
+
+#[test]
+fn phrase_editing_cut_repositions_the_keyboard_cursor_when_the_empty_pattern_changes_octave() {
+    use rune::{Key, Mods};
+    let (mut rt, id, instrument) = setup(true);
+    assign(&mut rt, instrument, "Bass", "finger-bass");
+    rt.update(|s, tx| {
+        s.focus_node(id);
+        tx.instant()
+    });
+    rt.frame(0.);
+    modifiers(&mut rt, Mods::SHIFT);
+    at(
+        &mut rt,
+        &format!("roll-{id}"),
+        (0.03, 0.96),
+        (0., 0.),
+        false,
+    );
+    modifiers(&mut rt, Mods::NONE);
+    key(&mut rt, Key::Command('x'), Mods::CMD);
+    assert!(rt.state.project().patterns[0].notes.is_empty());
+    assert_eq!(rt.state.roll(id).octave, 2);
+    key(&mut rt, Key::Right, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let note = &rt.state.project().patterns[0].notes[0];
+    assert_eq!((note.pitch, note.start), (36, Time::new(1, 16)));
+    assert_eq!(rt.state.roll(id).octave, 2);
+}

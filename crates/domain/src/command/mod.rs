@@ -3,6 +3,10 @@
 mod arrangement;
 mod automation;
 mod identities;
+mod midi_split;
+mod notes;
+mod passage;
+pub use passage::Passage;
 mod routing;
 
 use crate::{
@@ -11,6 +15,10 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Keep the established Command::AddNode(Node) API"
+)]
 pub enum Command {
     Compound(Vec<Command>),
     RenameProject(String),
@@ -33,6 +41,14 @@ pub enum Command {
     SetVstState(Id, Box<crate::Requirement>),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
+    AddSampleLayer(Id, crate::SampleLayer, Option<Asset>),
+    EditSampleLayer(Id, crate::SampleLayer, Option<Asset>),
+    DeleteSampleLayer(Id, Id),
+    SetSplitMidi(Id, bool),
+    AddMidiGroup(Id, crate::MidiGroup),
+    EditMidiGroup(Id, crate::MidiGroup),
+    MoveMidiGroup(Id, Id, usize),
+    RemoveMidiGroup(Id, Id),
     Connect(Connection),
     Disconnect(Id),
     SetDisplay(Id, Option<SignalDisplay>),
@@ -47,12 +63,15 @@ pub enum Command {
     RenamePattern(Id, String),
     AddNote(Id, Note),
     EditNote(Id, Note),
+    EditNotes(Id, Vec<Note>),
+    DeleteNotes(Id, Vec<Id>),
     DeleteNote(Id, Id),
     AddPlacement(Placement),
     AddAudioPlacement(AudioPlacement),
     ReplaceRecording(Id, Id),
     SetRecordingOffset(Id, u64),
     SetAudioLoop(Id, Id, crate::AudioLoop),
+    SetAudioWarp(Id, Id, crate::AudioWarp),
     PlaceRange(Id, Id, Time, Time),
     MovePlacements(Vec<Id>, Time),
     CopyPlacements(Vec<Id>, Time),
@@ -74,6 +93,9 @@ pub enum Command {
     MovePoint(Target, Id, Time, f64),
     DeletePoint(Target, Id),
     BendSegment(Target, Id, f64),
+    PastePassage(Target, Time, Passage),
+    ClearPassage(Target, Time, Time),
+    MovePassage(Target, Time, Time, Time),
     SetCurveVisible(Target, bool),
     RemoveCurve(Target),
     ResumeAutomation(Option<Target>),
@@ -94,6 +116,14 @@ impl Command {
         p: &mut Project,
         pending: &mut std::collections::BTreeMap<Id, Time>,
     ) -> Result<(), Error> {
+        let changed_points = match &self {
+            Self::SetPoint(target, ..)
+            | Self::InsertPoint(target, ..)
+            | Self::MovePoint(target, ..)
+            | Self::DeletePoint(target, ..)
+            | Self::BendSegment(target, ..) => Some(*target),
+            _ => None,
+        };
         match self {
             Self::Compound(commands) => {
                 for command in commands {
@@ -103,13 +133,13 @@ impl Command {
             Self::RenameProject(name) => p.name = name,
             Self::SetTempo(bpm) => {
                 if bpm != p.bpm {
-                    p.rebase_audio_trims();
+                    p.rebase_audio_trims(false);
                     p.bpm = bpm;
                 }
             }
             Self::SetMeter(meter) => {
                 if meter != p.meter {
-                    p.rebase_audio_trims();
+                    p.rebase_audio_trims(true);
                     p.meter = meter;
                 }
             }
@@ -171,7 +201,17 @@ impl Command {
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
             }
-            Self::Connect(cable) => p.connections.push(cable),
+            Self::AddSampleLayer(id, layer, asset) => p.set_sample_layer(id, layer, asset, true)?,
+            Self::EditSampleLayer(id, layer, asset) => {
+                p.set_sample_layer(id, layer, asset, false)?
+            }
+            Self::DeleteSampleLayer(id, layer) => p.delete_sample_layer(id, layer)?,
+            Self::SetSplitMidi(id, enabled) => p.split_mode(id, enabled)?,
+            Self::AddMidiGroup(id, group) => p.midi_groups(id)?.push(group),
+            Self::EditMidiGroup(id, group) => p.edit_midi_group(id, group)?,
+            Self::MoveMidiGroup(id, group, pos) => p.move_midi_group(id, group, pos)?,
+            Self::RemoveMidiGroup(id, group) => p.remove_midi_group(id, group)?,
+            Self::Connect(cable) => p.connect(cable)?,
             Self::Disconnect(id) => p.disconnect(id)?,
             Self::SetDisplay(id, display) => p.connection_mut(id)?.display = display,
             Self::AddGroup(group) => p.groups.push(group),
@@ -205,6 +245,8 @@ impl Command {
                     .ok_or(Error::Missing("note", id))?;
                 *original = note;
             }
+            Self::EditNotes(pattern, notes) => p.pattern_mut(pattern)?.edit_notes(notes)?,
+            Self::DeleteNotes(pattern, ids) => p.pattern_mut(pattern)?.delete_notes(ids)?,
             Self::DeleteNote(pattern, id) => {
                 let notes = &mut p.pattern_mut(pattern)?.notes;
                 let index = notes
@@ -225,6 +267,19 @@ impl Command {
             }
             Self::SetAudioLoop(id, take, region) => {
                 p.node_mut(id)?.audio_loops.insert(take, region);
+            }
+            Self::SetAudioWarp(id, take, warp) => {
+                let player = p.node_mut(id)?;
+                let previous = player.active_warp(take).map(|w| w.source_bpm);
+                player.audio_warps.insert(take, warp);
+                let next = player.active_warp(take).map(|w| w.source_bpm);
+                if previous.unwrap_or(p.bpm) != next.unwrap_or(p.bpm) {
+                    for clip in &mut p.audio_placements {
+                        if clip.player == id && clip.recording == take {
+                            clip.trim_delta = None;
+                        }
+                    }
+                }
             }
             Self::SetRecordingOffset(id, nanos) => {
                 let slice = p.audio_placement_mut(id)?;
@@ -295,6 +350,28 @@ impl Command {
             }
             Self::DeletePoint(target, id) => p.curve_mut(target)?.delete_point(id)?,
             Self::BendSegment(target, id, bend) => p.curve_mut(target)?.bend_segment(id, bend)?,
+            Self::PastePassage(target, start, span) => {
+                let length = p.length;
+                p.curve_mut(target)?
+                    .paste_passage(start, span, length, false)?;
+            }
+            Self::ClearPassage(target, start, end) => {
+                let length = p.length;
+                p.curve_mut(target)?.clear_passage(start, end, length)?;
+            }
+            Self::MovePassage(target, start, end, destination) => {
+                let length = p.length;
+                let lane = p.curve_mut(target)?;
+                let span = lane.copy_passage(start, end)?;
+                if destination != start {
+                    lane.clear_passage(start, end, length)?;
+                    lane.paste_passage(destination, span, length, true)?;
+                } else if end > length {
+                    return Err(Error::Invalid(
+                        "Keep the whole automation passage inside the song",
+                    ));
+                }
+            }
             Self::SetCurveVisible(target, visible) => p.curve_mut(target)?.visible = visible,
             Self::RemoveCurve(target) => {
                 p.curve_mut(target)?;
@@ -306,6 +383,9 @@ impl Command {
                     curve.resume();
                 }
             }
+        }
+        if let Some(target) = changed_points {
+            p.curve_mut(target)?.discard_changed_sources();
         }
         Ok(())
     }

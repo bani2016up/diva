@@ -51,7 +51,7 @@ impl Workspace {
             )
             .child(small("MIDI input").absolute(8., 57.).color(rgb(MUTED)))
             .child(
-                self.midi_plot(incoming.first().map(|e| e.from), 180., 24.)
+                self.midi_plot(incoming.first().map(|e| e.midi_source()), 180., 24.)
                     .key(format!("midi-input-{id}"))
                     .absolute(8., 73.),
             )
@@ -73,7 +73,7 @@ impl Workspace {
         let Some(gates) = self.scheduled.get(&id) else {
             return panel;
         };
-        let color = tint(self.project().branch_color(id));
+        let color = tint(self.project().midi_output_color(id));
         let bar = self.transport.cursor.floor() as f64;
         let mut shape = Shape::new();
         for gate in gates.iter().filter(|g| g.start < bar + 1. && g.end > bar) {

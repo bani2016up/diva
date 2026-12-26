@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 // The dots and frame extents use whole cells. Half steps let the centers
 // of odd- and even-height frames share a row without moving their ports.
 pub(super) const CELL: f32 = 24.;
+pub(crate) const MIDI_FIRST: f32 = 92.;
+pub(crate) const MIDI_STEP: f32 = 44.;
 pub(super) const STEP: f32 = CELL / 2.;
 
 pub(super) fn nearest(value: f32) -> f32 {
@@ -58,6 +60,7 @@ impl Rect {
     pub fn node(node: &Node, inputs: usize) -> Self {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
+            NodeKind::Instrument if node.sampler.is_some() => (504., 432.),
             NodeKind::Instrument => (
                 260.,
                 node.vst_instrument
@@ -71,6 +74,10 @@ impl Rect {
             NodeKind::Effect(_) => (150., 146.),
             NodeKind::VstEffect => (232., 108.),
             NodeKind::Master => (190., 275. + 24. * inputs.saturating_sub(3) as f32),
+            NodeKind::Splitter if node.midi_split.enabled => (
+                336.,
+                MIDI_FIRST + node.midi_split.groups.len() as f32 * MIDI_STEP + 27.,
+            ),
             NodeKind::Splitter => (324., 196.),
             NodeKind::Blender => (202., 196. + 42. * inputs.saturating_sub(2) as f32),
         };
@@ -89,6 +96,14 @@ impl Rect {
             Port::VstBus(_) => self.y + vst_row(node.vst_bus(port).expect("validated bus").index),
             Port::A => self.y + 36. + (self.h - 37.) * 0.25,
             Port::B => self.y + 36. + (self.h - 37.) * 0.75,
+            Port::MidiGroup(_) | Port::Remainder => {
+                let groups = &node.midi_split.groups;
+                let index = groups
+                    .iter()
+                    .position(|g| Port::MidiGroup(g.id) == port)
+                    .unwrap_or(groups.len());
+                self.y + MIDI_FIRST + index as f32 * MIDI_STEP
+            }
         }
     }
 

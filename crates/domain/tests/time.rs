@@ -48,3 +48,28 @@ fn checked_operations_fail_before_overflow_and_reduce_wide_intermediates() {
     assert!(Time::new(i64::MAX - 1, i64::MAX) > small);
     assert_eq!(max * small, Time::ONE);
 }
+
+#[test]
+fn rebasing_reduces_the_final_position_before_narrowing() {
+    let tiny = Time::new(1, (1_i64 << 60) + 1);
+    let at = Time::new(1, 16);
+    assert!(at.checked_sub(tiny).is_err());
+    assert_eq!(
+        (Time::ONE + tiny).checked_rebase(tiny, at),
+        Ok(Time::ONE + at)
+    );
+    assert!((tiny + tiny).checked_rebase(tiny, at).is_err());
+    let max = Time::bars(i64::MAX);
+    let min = Time::bars(i64::MIN);
+    assert_eq!(max.checked_rebase(min, min), Ok(max));
+    assert!(max.checked_rebase(min, Time::ZERO).is_err());
+}
+
+#[test]
+fn rebasing_checks_wide_denominator_and_tick_overflow() {
+    let a = Time::new(1, i64::MAX);
+    let b = Time::new(1, i64::MAX - 1);
+    let c = Time::new(1, i64::MAX - 2);
+    assert!(b.checked_rebase(a, c).is_err());
+    assert!(Time::bars(i64::MAX).checked_rebase(a, b).is_err());
+}
