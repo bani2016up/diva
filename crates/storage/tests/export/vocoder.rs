@@ -237,7 +237,7 @@ fn match_level(wave: &mut [u8]) {
             (power + value * value, peak.max(value.abs()))
         });
     let rms = (power / (frames.len() / 4) as f64).sqrt();
-    let factor = (10f64.powf(-24. / 20.) / rms).min(0.98 / peak) as f32;
+    let factor = (10f64.powf(-25. / 20.) / rms).min(0.98 / peak) as f32;
     for sample in wave[start..].chunks_exact_mut(4) {
         let value = f32::from_le_bytes(sample.try_into().unwrap());
         sample.copy_from_slice(&(value * factor).to_le_bytes());

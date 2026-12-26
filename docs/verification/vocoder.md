@@ -40,7 +40,7 @@ Vocoder is a standalone effect. Diva aligns its incoming audio roles to the long
 
 The four-second project uses an original additive A-minor chord, an original synthesized spoken phrase and procedural percussion. The first bar contains the spoken words. The second contains drum hits on every quarter-note beat. The project keeps both inputs in its assets.
 
-The same fixture exports the following stereo WAVs with linear gain matched to −24 dBFS RMS. The WAV comparison gain sits outside the project. The audible project uses the settings of `01-vocoder`.
+The same fixture exports the following stereo WAVs with linear gain matched to −25 dBFS RMS. The WAV comparison gain sits outside the project. The audible project uses the settings of `01-vocoder`.
 
 | File | Settings and comparison |
 | --- | --- |
@@ -61,3 +61,5 @@ DIVA_VOCODER_EXAMPLES="$output" DIVA_VOCODER_SPEECH="$output/phrase.wav" \
 ```
 
 Open the `Speech and drums` project folder from the output directory. Use **Listen dry**, Bypass, or the Mix page during playback to compare the Carrier and processed parts. The export test verifies identical audio after collecting both inputs, removing the original fixture recordings, saving and reopening. It also checks Bypass/Undo, drum gating and silence with only the Modulator connected.
+
+In the rendered example, the spoken and wet 10 ms RMS envelopes correlate at 0.864 with a 30 ms lag. Turning Unvoiced from 0% to 60% raises the level-matched high-frequency energy by 2.46 dB during the strongest 37 speech windows above 3 kHz. The first processed drum hit averages 89 dB above the gap shortly before the next hit. These are signal measurements. The level-matched WAVs provide the listening comparison.
