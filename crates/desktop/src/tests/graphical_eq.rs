@@ -158,3 +158,78 @@ fn peak_mode_creates_a_narrow_band_at_the_measured_input_frequency() {
     assert_eq!(band.controls[&Param::Frequency], 1357.25);
     assert_eq!(band.controls[&Param::EqQ], 12.);
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn individual_eq_bands_keep_their_modulation_and_automation_targets() {
+    use diva_domain::{Connection, EqBand, EqShape, ModulationRange, Node, Port};
+    let mut project = Project::new("Modulated equalizer");
+    let source = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: false,
+        },
+        "Motion",
+        0.,
+        0.,
+    );
+    let mut node = Node::new(NodeKind::Effect(Effect::Eq), "Filter", 540., 0.);
+    node.controls.insert(Param::EqCutBypass, 1.);
+    node.controls.insert(Param::EqShelfBypass, 1.);
+    let a = EqBand::new(EqShape::Bell, 880., 0.);
+    let mut b = EqBand::new(EqShape::Bell, 600., -8.);
+    b.controls.insert(Param::EqQ, 14.);
+    let (first, selected, eq) = (a.id, b.id, node.id);
+    node.bands.extend([a, b]);
+    project.nodes[0].x = 984.;
+    project.nodes[0].y = 24.;
+    project
+        .connections
+        .push(Connection::new(&node, Port::Out, project.master(), 0));
+    let expected = Target::Band(eq, selected, Param::Frequency);
+    let output = format!("out-{}-Out", source.id);
+    project.nodes.extend([source, node]);
+    let mut rt = project_window(project);
+
+    click(&mut rt, "toggle-timeline");
+    click(&mut rt, &output);
+    assert!(rt.find(&format!("mod-in-{eq}-{first}-Frequency")).is_some());
+    rt.try_click(&format!("mod-in-{eq}-{selected}-Frequency"))
+        .unwrap();
+    let cable = rt.state.project().connections.last().unwrap();
+    let id = cable.id;
+    assert_eq!(cable.target, Some(expected));
+    if rt.find("inspector").is_some() {
+        click(&mut rt, "close-inspector");
+    }
+    click(&mut rt, &format!("eq-open-{eq}"));
+    click(&mut rt, &format!("eq-band-{selected}"));
+    secondary(&mut rt, "eq-entry-Frequency");
+    let linked = rt.state.project().curve(expected).unwrap().id;
+    assert!(
+        rt.state
+            .project()
+            .curve(Target::Band(eq, first, Param::Frequency))
+            .is_none()
+    );
+
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.status.modulation.insert(
+            id,
+            diva_engine::ModulationReading {
+                source: 1.,
+                range: ModulationRange::Unipolar,
+                depth: 0.08,
+                base: 600.,
+                value: 2200.,
+            },
+        );
+        tx.instant();
+    });
+    rt.frame(0.);
+    let response = rt.state.eq_response(eq);
+    assert!((response.gain_db(2200.) + 8.).abs() < 0.01);
+    assert!(response.gain_db(600.).abs() < 0.02);
+    assert_eq!(rt.state.project().curve(expected).unwrap().id, linked);
+}

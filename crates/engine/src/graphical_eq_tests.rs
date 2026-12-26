@@ -468,3 +468,49 @@ fn dynamic_gain_and_separate_band_automation_follow_independent_inputs() {
     assert!((level(before, 2200.) - 0.2).abs() < 0.002);
     assert!((level(after, 2200.) - 0.2 * 10f64.powf(6. / 20.)).abs() < 0.003);
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn band_solo_follows_the_modulated_frequency_after_live_reordering() {
+    use crate::render::{Plan, Player, Recordings, Score};
+
+    let (mut project, listen) = tone_graph(NodeKind::Splitter);
+    let node = node_mut(&mut project, listen.node);
+    node.bands.push(EqBand::default());
+    let target = Target::Band(node.id, listen.band.unwrap(), Param::Frequency);
+    let mut source = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: false,
+        },
+        "Sweep",
+        0.,
+        0.,
+    );
+    source.controls.insert(Param::FixtureLevel, 1.);
+    let spec = Param::Frequency.spec();
+    let depth = (2200. - 600.) / (spec.max - spec.min);
+    let cable = Connection::modulation(&source, node, target, depth);
+    project.connections.push(cable);
+    project.nodes.push(source);
+    let mut live = Player::new(
+        Plan::with_factory(&project, 48_000, None, |_| {
+            Ok(Some(Box::<TwoTones>::default()))
+        })
+        .unwrap(),
+    );
+    live.play();
+    live.listen_effect(Some(listen));
+    let mut out = vec![[0.; 2]; 9600];
+    live.render(&mut out, &mut ()).unwrap();
+    let mut reordered = project.clone();
+    node_mut(&mut reordered, listen.node).bands.reverse();
+    let mut score = Score::revision(&project, &reordered, 48_000, &Recordings::default()).unwrap();
+    no_heap(|| {
+        live.refresh(&mut score).unwrap();
+        live.render(&mut out, &mut ()).unwrap();
+    });
+    assert!(live.playing);
+    assert!((level(&out, 2200.) - 0.2).abs() < 0.002);
+    assert!(level(&out, 600.) < 0.008);
+}
