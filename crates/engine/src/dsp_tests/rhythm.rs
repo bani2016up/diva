@@ -202,10 +202,10 @@ fn transport_restart_follows_the_loop_but_continuous_mode_spans_it() {
         end: Time::new(1, 8),
     };
 
-    let render_loop = |p: &Project, size: usize| {
+    let render_loop = |p: &Project, size: usize, latency: usize| {
         let mut player = Player::new(Plan::new(p, &paths, RATE, None).unwrap());
         player.play();
-        let mut output = vec![[0.; 2]; loop_end * 2];
+        let mut output = vec![[0.; 2]; loop_end * 2 + latency];
         for chunk in output.chunks_mut(size) {
             no_heap(|| player.render(chunk, &mut ()).unwrap());
         }
@@ -216,7 +216,7 @@ fn transport_restart_follows_the_loop_but_continuous_mode_spans_it() {
         assert_eq!(first, output[..60]);
         output
     };
-    let restarted = render_loop(&project, 97);
+    let restarted = render_loop(&project, 97, 0);
     assert_eq!(restarted[..loop_end], restarted[loop_end..]);
     let fx = project
         .nodes
@@ -224,10 +224,46 @@ fn transport_restart_follows_the_loop_but_continuous_mode_spans_it() {
         .find(|node| node.id == fx_id)
         .unwrap();
     fx.controls.insert(keys.restart, 1.);
-    let continuous = render_loop(&project, 431);
-    assert_eq!(continuous, render_loop(&project, 37));
+    let continuous = render_loop(&project, 431, 0);
+    assert_eq!(continuous, render_loop(&project, 37, 0));
     assert_ne!(continuous[..loop_end], continuous[loop_end..]);
     assert_eq!(continuous[..loop_end], restarted[..loop_end]);
+
+    // Feed the effect with the same signal down two parallel paths. One uses
+    // Multiband Dynamics bypass to retain its actual technical latency.
+    let mut delayed = Node::new(
+        NodeKind::Effect(Effect::MultibandDynamics),
+        "Delayed path",
+        0.,
+        0.,
+    );
+    delayed.controls.insert(Param::Bypass, 1.);
+    let latency = EffectUnit::new(Effect::MultibandDynamics, RATE, 0).latency();
+    let dry = project.connections[0].from;
+    let direct = &mut project.connections[0];
+    let half = 20. * 0.5_f64.log10();
+    direct.controls.insert(Param::Send, half);
+    let source = project.node(dry).unwrap();
+    let fx = project.node(fx_id).unwrap();
+    let into_delay = Connection::new(source, Port::Out, &delayed, 0);
+    let mut delayed_to_fx = Connection::new(&delayed, Port::Out, fx, 0);
+    delayed_to_fx.controls.insert(Param::Send, half);
+    project.connections.extend([into_delay, delayed_to_fx]);
+    project.nodes.push(delayed);
+    let aligned_continuous = render_loop(&project, 59, latency);
+    assert!(
+        aligned_continuous[..latency]
+            .iter()
+            .all(|sample| *sample == [0.; 2])
+    );
+    assert_eq!(aligned_continuous[latency..], continuous);
+    let fx = project
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == fx_id)
+        .unwrap();
+    fx.controls.insert(keys.restart, 0.);
+    assert_eq!(render_loop(&project, 173, latency)[latency..], restarted);
 }
 
 #[test]
@@ -257,4 +293,89 @@ fn smoothing_removes_square_wave_edges_without_moving_peaks() {
     };
     assert_eq!(max_jump(&stepped), 1.);
     assert!(max_jump(&rounded) < 0.01);
+
+    let mut saw = smooth;
+    saw.insert(keys.waveform, 3.);
+    saw.insert(keys.smoothness, 100.);
+    let saw = render(&saw);
+    near(saw[9_000], 1.);
+    near(saw[15_000], 0.);
+    assert!(max_jump(&saw) < 0.01);
+}
+
+#[test]
+fn rate_automation_keeps_the_current_phase_and_changes_the_next_step() {
+    let kind = Effect::Tremolo;
+    let keys = kind.rhythm_parameters().unwrap();
+    let mut params = sine(kind);
+    let mut unit = EffectUnit::new(kind, RATE, 0);
+    for _ in 0..3_000 {
+        unit.process([1.; 2], &params, false);
+    }
+    params.insert(keys.rate, 4.);
+    near(
+        unit.process([1.; 2], &params, false)[0],
+        0.5 + 0.5 * 0.5_f32.sqrt(),
+    );
+    for _ in 1..1_500 {
+        unit.process([1.; 2], &params, false);
+    }
+    near(unit.process([1.; 2], &params, false)[0], 1.);
+}
+
+#[test]
+fn live_tempo_edit_changes_synced_rate_at_the_current_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, paths) = audio_player_tests::song(dir.path());
+    let keys = Effect::Tremolo.rhythm_parameters().unwrap();
+    let mut fx = Node::new(NodeKind::Effect(Effect::Tremolo), "Tempo edit", 0., 0.);
+    fx.controls.insert(keys.depth, 100.);
+    fx.sync
+        .insert(keys.rate, Division::try_from([1, 8]).unwrap());
+    project.connections[0].to = fx.id;
+    project
+        .connections
+        .push(Connection::new(&fx, Port::Out, project.master(), 0));
+    project.nodes.push(fx.clone());
+    let copy_dry = |project: &Project| {
+        let mut dry = project.clone();
+        let bypass = dry.nodes.iter_mut().find(|node| node.id == fx.id).unwrap();
+        bypass.controls.insert(Param::Bypass, 1.);
+        dry
+    };
+    let (mut wet_ui, mut wet) = Controller::channel(RATE).unwrap();
+    let (mut dry_ui, mut dry) = Controller::channel(RATE).unwrap();
+    wet_ui.update(&project, &paths).unwrap();
+    dry_ui.update(&copy_dry(&project), &paths).unwrap();
+    wet_ui.action(Action::Play);
+    dry_ui.action(Action::Play);
+    let mut prefix = [[0.; 2]; 3000];
+    wet.render(&mut prefix);
+    dry.render(&mut prefix);
+
+    let mut session = Session::new(project).unwrap();
+    session.execute(Command::SetTempo(240.)).unwrap();
+    let edited = session.project();
+    assert_eq!(wet_ui.update(edited, &paths).unwrap(), Edit::Score);
+    assert_eq!(
+        dry_ui.update(&copy_dry(edited), &paths).unwrap(),
+        Edit::Score
+    );
+
+    let mut wet_frames = [[0.; 2]; 3001];
+    let mut dry_frames = [[0.; 2]; 3001];
+    no_heap(|| {
+        for chunk in wet_frames.chunks_mut(91) {
+            wet.render(chunk);
+        }
+        for chunk in dry_frames.chunks_mut(317) {
+            dry.render(chunk);
+        }
+    });
+    for (i, factor) in [(0, 1.), (1500, 0.5), (3000, 0.)] {
+        assert!(dry_frames[i][0].abs() > 0.001);
+        for channel in 0..2 {
+            near(wet_frames[i][channel], dry_frames[i][channel] * factor);
+        }
+    }
 }

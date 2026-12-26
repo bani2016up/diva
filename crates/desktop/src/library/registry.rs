@@ -514,6 +514,8 @@ impl Builtin {
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
+            Effect::Tremolo => "M2 7c5 0 5 5 10 5s5-5 10-5M2 15c5 0 5 5 10 5s5-5 10-5",
+            Effect::AutoPan => "M2 9c5 0 5-6 10-6s5 6 10 6M2 15c5 0 5 6 10 6s5-6 10-6",
             Effect::Delay
             | Effect::TapeDelay
             | Effect::DiffuseDelay

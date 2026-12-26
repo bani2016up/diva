@@ -264,7 +264,9 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::RoomModRate
         | Param::HallModRate
         | Param::PlateModRate
-        | Param::ModulatedModRate => Some(0.),
+        | Param::ModulatedModRate
+        | Param::TremoloRate
+        | Param::AutoPanRate => Some(0.),
         _ if key.is_multiband_crossover() => Some(0.),
         _ => None,
     }

@@ -31,11 +31,15 @@ fn legacy_splitter_keeps_its_selector_and_gets_two_synced_rhythms() {
             session.project().base_division(rate),
             Some(reference.default)
         );
-        assert!(
-            keys.rate
-                .spec()
-                .accepts(reference.unit.resolve(Some(Division::ALL[0]), 0., 240.))
-        );
+        for bpm in [40., 240.] {
+            for &division in Division::ALL {
+                let frequency = reference.unit.resolve(Some(division), 0., bpm);
+                assert!(
+                    keys.rate.spec().accepts(frequency),
+                    "{bpm} BPM at {division:?}"
+                );
+            }
+        }
         for key in [keys.depth, keys.rate, keys.phase, keys.smoothness] {
             assert!(
                 session

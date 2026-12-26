@@ -31,7 +31,9 @@ pub(crate) use score::{Score, Topology};
 
 #[cfg(test)]
 use crate::Instrument;
-use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
+use crate::dsp::{
+    DelayLine, EffectUnit, EffectValues, Frame, RhythmTiming, Splitter, alignment, balance,
+};
 use crate::{BLOCK, EngineError, Sampler};
 use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use diva_vst3::{Instruments, Mode, Transport};
@@ -133,6 +135,21 @@ impl Window<'_> {
         }
     }
 
+    fn rhythm_timing(self, offset: usize) -> RhythmTiming {
+        let playing = if offset < self.delay {
+            self.history
+                .and_then(|(history, _)| history.prior(self.delay - offset))
+                .is_some_and(|stamp| stamp.playing)
+        } else {
+            self.moving
+        };
+        RhythmTiming {
+            preroll: offset < self.preroll(),
+            loop_start: self.begins_cycle(offset),
+            playing,
+        }
+    }
+
     fn next_wrap(self) -> Option<(u64, std::ops::Range<u64>)> {
         let &(start, end) = self.loop_range?;
         if !self.moving || self.start >= end {
@@ -199,6 +216,14 @@ impl Stage {
             Self::Transfer(slot) => slot.tail,
             Self::VstEffect(fx) => fx.tail(),
             _ => 0,
+        }
+    }
+
+    fn reset_on_loop(&mut self) {
+        match self {
+            Self::Effect(fx) => fx.reset_on_loop(),
+            Self::Splitter(split) => split.reset_on_loop(),
+            _ => self.reset(),
         }
     }
 
@@ -546,11 +571,20 @@ impl Plan {
     }
 
     pub fn reset(&mut self) {
+        self.clear(false);
+    }
+
+    fn clear(&mut self, wrapping: bool) {
         self.rendered = 0;
         self.history.reset();
+        self.history.wrapping = wrapping;
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
-            state.stage.reset();
+            if wrapping {
+                state.stage.reset_on_loop();
+            } else {
+                state.stage.reset();
+            }
             for delay in &mut state.control_delays {
                 delay.reset();
             }
@@ -570,16 +604,16 @@ impl Plan {
     fn wrap(&mut self) {
         self.release();
         if self.history.latency() == 0 {
-            self.reset();
+            self.clear(true);
             return;
         }
-        // Keep the queued samples alive. Each effect resets wet history when
-        // the first frame of the new cycle actually reaches its output.
+        // Keep the queued samples alive. Each effect handles the boundary
+        // when the first frame of the new cycle reaches its aligned output.
         self.score.activity.reset();
         self.history.wrapping = true;
         for state in &mut self.states {
             if state.latency == 0 {
-                state.stage.reset();
+                state.stage.reset_on_loop();
             }
         }
     }
@@ -885,11 +919,12 @@ impl Processing {
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
-                        fx.reset_wet();
+                        fx.reset_wet_on_loop();
                     }
                     let values = controls
                         .effect_values(output_time, i)
-                        .with_monitor(tap, fx.kind, i);
+                        .with_monitor(tap, fx.kind, i)
+                        .with_rhythm(fx.kind, output_time);
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
                 observer.saturator(op.id, fx.saturator());
@@ -898,11 +933,13 @@ impl Processing {
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
-                        split.reset_wet();
+                        split.reset_wet_on_loop();
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
-                    let values = values.with_monitor(tap, kind, i);
+                    let values = values
+                        .with_monitor(tap, kind, i)
+                        .with_rhythm(kind, output_time);
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }

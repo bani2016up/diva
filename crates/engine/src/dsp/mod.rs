@@ -4,6 +4,7 @@ mod delay;
 mod eq;
 mod preview;
 mod reverb_space;
+mod rhythm;
 mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
@@ -11,6 +12,8 @@ use diva_domain::{Effect, Param};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub(crate) use rhythm::RhythmTiming;
+pub use rhythm::rhythm_gains;
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 
@@ -58,6 +61,10 @@ pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
 
+    fn rhythm_timing(self) -> RhythmTiming {
+        RhythmTiming::default()
+    }
+
     fn gain(self, key: Param) -> f32 {
         parameter_gain(key, self.value(key))
     }
@@ -97,6 +104,7 @@ macro_rules! processors {
             Eq(eq::Eq),
             Delay(Box<delay::Processor>),
             ReverbSpace(Box<reverb_space::Processor>),
+            Rhythm(Box<rhythm::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
@@ -104,7 +112,8 @@ macro_rules! processors {
             match effect {
                 Effect::Eq
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
-                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
+                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated
+                | Effect::Tremolo | Effect::AutoPan => 0,
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -117,6 +126,7 @@ macro_rules! processors {
                     Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
                         Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
                     }
+                    Effect::Tremolo | Effect::AutoPan => Self::Rhythm(Box::new(rhythm::Processor::new(output.hz()))),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -126,15 +136,17 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.reset(),
                     Self::Delay(unit) => unit.reset(),
                     Self::ReverbSpace(unit) => unit.reset(),
+                    Self::Rhythm(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
 
-            fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
+            fn process(&mut self, kind: Effect, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::Delay(unit) => unit.process(input, aligned, controls),
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
+                    Self::Rhythm(unit) => unit.process(kind, input, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -202,6 +214,18 @@ impl EffectUnit {
         self.reset_wet();
     }
 
+    pub(crate) fn reset_on_loop(&mut self) {
+        if self.kind.rhythm_parameters().is_none() {
+            self.reset();
+        }
+    }
+
+    pub(crate) fn reset_wet_on_loop(&mut self) {
+        if self.kind.rhythm_parameters().is_none() {
+            self.reset_wet();
+        }
+    }
+
     pub(crate) fn reset_wet(&mut self) {
         self.processor.reset();
     }
@@ -224,15 +248,19 @@ impl EffectUnit {
             self.bypass = true;
             return unit.bypass(input, aligned, controls);
         }
+        let rhythmic = matches!(self.processor, Processor::Rhythm(_));
         if bypass != self.bypass {
-            if !matches!(self.processor, Processor::MultibandDynamics(_)) {
+            if !rhythmic && !matches!(self.processor, Processor::MultibandDynamics(_)) {
                 self.reset_wet();
             }
             self.bypass = bypass;
         }
-        if bypass {
+        // Keep the modulation clock advancing under bypass so enabling it
+        // again resumes on the same beat.
+        if bypass && !rhythmic {
             return aligned;
         }
-        self.processor.process(input, aligned, controls)
+        let wet = self.processor.process(self.kind, input, aligned, controls);
+        if bypass { aligned } else { wet }
     }
 }

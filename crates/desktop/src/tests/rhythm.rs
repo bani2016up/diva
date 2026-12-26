@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Command, Effect, Param, Target};
+use diva_domain::{Command, Effect, NodeKind, Param, Target};
 
 #[test]
 fn tremolo_and_auto_pan_have_library_cards_and_accessible_envelopes() {

@@ -182,6 +182,7 @@ impl Param {
             // fits the 380 ms stopped audition at the initial 124 BPM.
             p if p.is_delay_time() => (Milliseconds, Division(1, 6)),
             p if p.is_delay_mod_rate() => (Hertz, Division(1, 2)),
+            Self::TremoloRate | Self::AutoPanRate => (Hertz, Division(1, 4)),
             Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
                 (Milliseconds, Division(1, 128))
             }

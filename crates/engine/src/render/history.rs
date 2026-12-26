@@ -9,6 +9,7 @@ pub(super) struct Stamp {
     frame: u64,
     frames_per_bar: f64,
     pub wrap: bool,
+    pub playing: bool,
 }
 
 pub(super) struct History {
@@ -98,6 +99,7 @@ impl History {
 
     pub fn finish(&mut self, input: Window, score: &Score, len: usize) {
         if self.stamps.is_empty() {
+            self.wrapping = false;
             return;
         }
         for line in &mut self.attacks {
@@ -124,6 +126,7 @@ impl History {
                 frame: input.at(i),
                 frames_per_bar,
                 wrap: self.wrapping && i == 0,
+                playing: input.moving,
             };
             self.cursor += 1;
             if self.cursor == self.stamps.len() {
