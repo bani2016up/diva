@@ -5,20 +5,7 @@ use diva_domain::{Command, Connection, Effect, Node, NodeKind, Param, Port, Targ
 fn add(rt: &mut Runtime<Workspace>, id: Id, key: Param) -> Id {
     click(rt, "add-parameter");
     click(rt, &format!("parameter-owner-{id}"));
-    let item = format!("add-{id}-{key:?}");
-    let (_, item_y) = rt.find(&item).expect("registered parameter");
-    let [x, y, width, height] = rt.presented("menu-items").unwrap().0;
-    if !(y..y + height).contains(&item_y) {
-        let center = y + height / 2.;
-        let mut wheel = rune::WheelEvent::new(0., center - item_y);
-        wheel.x = x + width / 2.;
-        wheel.y = center;
-        rt.wheel_event(wheel);
-        for _ in 0..15 {
-            rt.frame(0.03);
-        }
-    }
-    click(rt, &item);
+    click_menu_item(rt, &format!("add-{id}-{key:?}"));
     rt.state
         .project()
         .curves

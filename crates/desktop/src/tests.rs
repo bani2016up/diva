@@ -20,6 +20,22 @@ pub fn click(rt: &mut Runtime<Workspace>, key: &str) {
     rt.frame(0.);
 }
 
+fn click_menu_item(rt: &mut Runtime<Workspace>, item: &str) {
+    let (_, item_y) = rt.find(item).unwrap_or_else(|| panic!("missing {item}"));
+    let [x, y, width, height] = rt.presented("menu-items").unwrap().0;
+    if !(y..y + height).contains(&item_y) {
+        let center = y + height / 2.;
+        let mut wheel = rune::WheelEvent::new(0., center - item_y);
+        wheel.x = x + width / 2.;
+        wheel.y = center;
+        rt.wheel_event(wheel);
+        for _ in 0..15 {
+            rt.frame(0.03);
+        }
+    }
+    click(rt, item);
+}
+
 pub fn add_at(rt: &mut Runtime<Workspace>, kind: &str, x: f32, y: f32) -> Id {
     let before = rt.state.project().nodes.len();
     rt.pointer_move(x, y);
