@@ -468,7 +468,7 @@ impl Score {
                 }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
-            } else {
+            } else if !node.disabled {
                 for cable in feeds {
                     let source = project.node(cable.from).unwrap();
                     incoming.push(Route {
