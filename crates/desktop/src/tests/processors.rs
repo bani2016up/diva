@@ -72,30 +72,34 @@ fn instrument_mix_faders_accept_drag_keyboard_cancel_and_one_step_undo() {
 fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values() {
     for effect in Effect::ALL {
         let (mut rt, id) = processor(NodeKind::Effect(effect));
-        for (page, keys) in effect.params().chunks(2).enumerate() {
-            if page != 0 {
-                click(&mut rt, &format!("fx-page-{id}"));
-                click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
-            }
-            for &p in keys {
-                let key = control(id, p);
-                let target = Target::Node(id, p);
-                let initial = rt.state.value(target);
-                let spec = p.spec();
-                let toward_min = rt
-                    .state
-                    .project()
-                    .division(target, Time::ZERO)
-                    .map_or(initial > (spec.min + spec.max) / 2., |d| d.fraction() > 0.5);
-                let dy = if toward_min { 96. } else { -96. };
-                drag(&mut rt, &key, 0., dy, false);
-                assert_ne!(
-                    rt.state.value(Target::Node(id, p)),
-                    initial,
-                    "{effect:?} {p:?}"
-                );
-                click(&mut rt, "undo");
-                assert_eq!(rt.state.value(Target::Node(id, p)), initial);
+        if effect == Effect::Utility {
+            super::utility::exercise_controls(&mut rt, id);
+        } else {
+            for (page, keys) in effect.params().chunks(2).enumerate() {
+                if page != 0 {
+                    click(&mut rt, &format!("fx-page-{id}"));
+                    click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
+                }
+                for &p in keys {
+                    let key = control(id, p);
+                    let target = Target::Node(id, p);
+                    let initial = rt.state.value(target);
+                    let spec = p.spec();
+                    let toward_min = rt
+                        .state
+                        .project()
+                        .division(target, Time::ZERO)
+                        .map_or(initial > (spec.min + spec.max) / 2., |d| d.fraction() > 0.5);
+                    let dy = if toward_min { 96. } else { -96. };
+                    drag(&mut rt, &key, 0., dy, false);
+                    assert_ne!(
+                        rt.state.value(Target::Node(id, p)),
+                        initial,
+                        "{effect:?} {p:?}"
+                    );
+                    click(&mut rt, "undo");
+                    assert_eq!(rt.state.value(Target::Node(id, p)), initial);
+                }
             }
         }
         click(&mut rt, &format!("bypass-{id}"));
@@ -247,6 +251,17 @@ fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
             }
         }
         assert!(rt.a11y_json().contains("Band 2 · Gain"));
+        if kind == NodeKind::Splitter {
+            // The registered Splitter controls precede the repeated EQ bands.
+            let (x, y) = rt.find("menu-items").unwrap();
+            let mut wheel = rune::WheelEvent::new(0., -2000.);
+            wheel.x = x;
+            wheel.y = y;
+            rt.wheel_event(wheel);
+            for _ in 0..15 {
+                rt.frame(0.03);
+            }
+        }
         click(&mut rt, &format!("add-{id}-{b}-Gain"));
         let other = Target::Band(id, b, Param::Gain);
         assert_ne!(rt.state.project().curve(other).unwrap().id, curve);
@@ -484,6 +499,44 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
 }
 
 #[test]
+fn saturator_transfer_shows_the_active_curve_and_real_level_change_only_when_available() {
+    for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Saturator");
+        }
+        let meter = format!("saturator-level-{id}");
+        assert!(rt.a11y_json().contains("Tanh transfer"));
+        assert!(rt.find(&meter).is_none());
+        click(&mut rt, &format!("fx-page-{id}"));
+        click(&mut rt, &format!("fx-choose-{id}-SaturatorCurve"));
+        let target = Target::Node(id, Param::SaturatorCurve);
+        rt.update(|s, tx| {
+            s.apply(Command::SetValue(target, 2.));
+            s.status.saturators.insert(
+                id,
+                diva_engine::SaturatorReading {
+                    shaper_peak: 0.75,
+                    change_db: 2.5,
+                },
+            );
+            tx.instant();
+        });
+        rt.frame(0.);
+        let view = rt.a11y_json();
+        assert!(view.contains("Hard transfer"));
+        assert!(view.contains("+2.5 dB"));
+        assert!(rt.find(&meter).is_some());
+        click(&mut rt, &format!("bypass-{id}"));
+        assert!(rt.find(&meter).is_none());
+        click(&mut rt, "undo");
+        click(&mut rt, "undo");
+        assert!(rt.a11y_json().contains("Tanh transfer"));
+    }
+}
+
+#[test]
 fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
     for kind in [NodeKind::Effect(Effect::Bitcrusher), NodeKind::Splitter] {
         let (mut rt, id) = processor(kind);
@@ -553,5 +606,51 @@ fn reverb_spaces_show_sync_free_and_undo_for_all_timed_controls() {
             }
         }
         assert!(rt.a11y_json().contains("Reverb reflections and decay"));
+    }
+}
+
+#[test]
+fn delay_native_pages_expose_right_time_mix_and_variant_controls() {
+    for kind in [NodeKind::Effect(Effect::RhythmDelay), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-RhythmDelay");
+            assert!(rt.a11y_json().contains("A + B = Input"));
+        }
+        let params = Effect::RhythmDelay.delay_parameters().unwrap();
+        let page = format!("fx-page-{id}");
+        let select = |rt: &mut Runtime<Workspace>, key: Param| {
+            click(rt, &page);
+            click(rt, &format!("fx-choose-{id}-{key:?}"));
+        };
+        select(&mut rt, params.right_time);
+        let timing = format!("node-timing-{id}-{:?}", params.right_time);
+        let target = Target::Node(id, params.right_time);
+        click(&mut rt, &timing);
+        click(&mut rt, "division-3-16");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (3, 16)
+        );
+        click(&mut rt, "undo");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (1, 6)
+        );
+        select(&mut rt, params.mix);
+        assert!(rt.a11y_json().contains("Ping-Pong") || rt.a11y_json().contains("Linked"));
+        let pattern = params.character.unwrap();
+        select(&mut rt, pattern);
+        assert!(rt.a11y_json().contains("Even"));
+        assert!(rt.a11y_json().contains("Echo timing"));
     }
 }

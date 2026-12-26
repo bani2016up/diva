@@ -133,6 +133,13 @@ fn reverb_spaces_keep_independent_parameters_and_timing_in_old_splitters() {
             "reverb-modulated"
         ]
     );
+    assert_eq!(
+        spaces
+            .iter()
+            .map(|fx| fx.selector().unwrap())
+            .collect::<Vec<_>>(),
+        [11, 12, 13, 14]
+    );
     let split = Node::new(NodeKind::Splitter, "Existing Splitter", 0., 0.);
     let id = split.id;
     let mut old = serde_json::to_value(split).unwrap();

@@ -84,6 +84,7 @@ impl Callback {
             }
             Action::ResetMeter => graph.levels.reset_meter(),
             Action::Audition(source, pitch, velocity) => player.audition(source, pitch, velocity),
+            Action::ListenEffect(target) => player.listen_effect(target),
             Action::Release => player.release(),
             Action::ResetClip => graph.levels.reset_clip(),
             Action::Analysis(_) => unreachable!(),
@@ -92,11 +93,7 @@ impl Callback {
         if (!was_held && player.programme_held) || matches!(action, Action::Pause) {
             graph.levels.pause_interpolation();
         }
-        if matches!(
-            action,
-            Action::Stop | Action::Pause | Action::Seek(_) | Action::PlayFrom(_)
-        ) || !player.active()
-        {
+        if action.clears_activity() || !player.active() {
             self.feed.invalidate();
         }
     }
@@ -157,6 +154,14 @@ impl Callback {
                     }
                 }
                 Message::Transport(action) => {
+                    if action.clears_activity() {
+                        if let Some(graph) = &self.graph {
+                            graph.levels.clear_layers();
+                        }
+                        self.progress
+                            .activity_resets
+                            .fetch_add(1, std::sync::atomic::Ordering::Release);
+                    }
                     if matches!(action, Action::ResetMeter) {
                         resets += 1;
                     }
@@ -190,6 +195,7 @@ impl Callback {
             }
             if failure.is_some() {
                 graph.player.pause();
+                graph.levels.clear_layers();
                 // The device discards the entire block, including any already observed prefix.
                 graph.levels.reset_meter();
                 out.fill([0.; 2]);

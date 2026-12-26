@@ -124,13 +124,27 @@ use rune::{Cursor, Drag, Key, LineCap, Phase, Shape, TextStyle, canvas, el};
 
 pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
-    if matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter) && value == 0. {
+    if value == 0.
+        && (param.is_delay_cut()
+            || matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter))
+    {
         return "Off".into();
     }
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
-    if param == Param::Pan {
+    if param == Param::UtilityGain && value == spec.min {
+        return "−∞ dB".into();
+    }
+    if param == Param::UtilityMidSide {
+        let side = if value < 0. { "M" } else { "S" };
+        return if value.abs() < 0.5 {
+            "Equal".into()
+        } else {
+            format!("{:.0} {side}", value.abs())
+        };
+    }
+    if matches!(param, Param::Pan | Param::UtilityBalance) {
         let side = if value < 0. { "L" } else { "R" };
         return if value.abs() < 0.5 {
             "Center".into()
@@ -240,7 +254,9 @@ fn log_dial_offset(key: Param) -> Option<f64> {
 
 pub fn control_id(scope: &str, target: Target) -> String {
     match target {
-        Target::Band(id, band, key) => format!("{scope}-{id}-{band}-{key:?}"),
+        Target::Band(id, part, key) | Target::Layer(id, part, key) => {
+            format!("{scope}-{id}-{part}-{key:?}")
+        }
         _ => format!("{scope}-{}-{:?}", target.owner(), target.param()),
     }
 }
@@ -254,13 +270,16 @@ enum Motion {
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
         tint(match target {
-            Target::Node(id, _) | Target::Band(id, _, _) => self.project().branch_color(id),
+            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => {
+                self.project().branch_color(id)
+            }
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }
 
     pub fn add_curve(&mut self, target: Target, tx: &mut Tx) {
         tx.instant();
+        self.canvas.leave_sampler_fit();
         self.dock.folded = false;
         self.apply(Command::AddCurve(target));
         if let Some(curve) = self.project().curve(target) {
@@ -361,7 +380,7 @@ impl Workspace {
         self.gesture(scale.command(target, value), d);
     }
 
-    fn control(&self, scope: &str, target: Target, style: Motion) -> El {
+    fn control(&self, scope: &str, target: Target, style: Motion, enabled: bool) -> El {
         let id = control_id(scope, target);
         let title = format!(
             "{} · {} · {} · Right-click for automation",
@@ -378,10 +397,11 @@ impl Workspace {
         } else {
             Cursor::ResizeNs
         };
-        el().key(&id)
-            .role("slider")
-            .label(&title)
-            .help(title)
+        let control = el().key(&id).role("slider").label(&title).help(title);
+        if !enabled {
+            return control.disabled(true).opacity(0.45);
+        }
+        control
             .cursor(pointer)
             .radius(2.)
             .focusable(true)
@@ -409,11 +429,21 @@ impl Workspace {
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {
+        self.fader_enabled(scope, target, width, true)
+    }
+
+    pub(crate) fn fader_enabled(
+        &self,
+        scope: &str,
+        target: Target,
+        width: f32,
+        enabled: bool,
+    ) -> El {
         let scale = self.control_scale(target);
         let spec = scale.spec;
         let ratio = scale.normalized(self.control_value(target));
         let anchor = match target.param() {
-            Param::VelocityScale => 100.,
+            Param::VelocityScale | Param::UtilityWidth => 100.,
             _ => 0_f64.clamp(spec.min, spec.max),
         };
         let x = 3. + ratio * (width - 6.);
@@ -425,7 +455,7 @@ impl Workspace {
             };
         let tint = self.target_tint(target);
         let mut fader = self
-            .control(scope, target, Motion::Horizontal)
+            .control(scope, target, Motion::Horizontal, enabled)
             .size(width, 17.)
             .child(
                 el().absolute(3., 7.)
@@ -490,7 +520,7 @@ impl Workspace {
             face = face.stroke(arc(ratio), 2., color);
         }
         face = face.line(at(ratio, 2.), at(ratio, 8.5), 2., LineCap::Round, color);
-        self.control("node", target, Motion::Vertical)
+        self.control("node", target, Motion::Vertical, true)
             .size(width, 62.)
             .child(self.parameter_label(target, width - 4.).absolute(3., 1.))
             .child(

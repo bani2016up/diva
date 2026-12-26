@@ -72,7 +72,7 @@ The comparison table reports measured renders. The commercial observations come 
 
 ## Diva verification
 
-The 48 kHz impulse probe uses 100% Mix and zero pre-delay. It confirms silent dry samples at the source frame and different wet onsets.
+The 48 kHz impulse probe uses 100% Mix and zero pre-delay. It drives the left channel at 0.75 and the right channel at −0.5. It confirms silent dry samples at the source frame and different wet onsets.
 
 | Space | First nonzero wet frame | Side energy | Residual dry at the impulse |
 | --- | ---: | ---: | ---: |
