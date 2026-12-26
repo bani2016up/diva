@@ -215,6 +215,22 @@ pub enum Param {
     ModulatedWidth,
     SynthCutoff,
     SynthMotion,
+    FlangerBaseDelay,
+    FlangerDepth,
+    FlangerRate,
+    FlangerStereoPhase,
+    FlangerFeedback,
+    FlangerMix,
+    FlangerSweepMode,
+    FlangerPosition,
+    ThroughZeroFlangerBaseDelay,
+    ThroughZeroFlangerDepth,
+    ThroughZeroFlangerRate,
+    ThroughZeroFlangerStereoPhase,
+    ThroughZeroFlangerFeedback,
+    ThroughZeroFlangerMix,
+    ThroughZeroFlangerSweepMode,
+    ThroughZeroFlangerPosition,
     MultibandLowerCrossover,
     MultibandUpperCrossover,
     MultibandLowUpThreshold,
@@ -454,6 +470,30 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::FlangerBaseDelay | Self::ThroughZeroFlangerBaseDelay => {
+                Spec::range("Base delay", "ms", 0.25, 96., 6., 2)
+            }
+            Self::FlangerDepth => Spec::range("Sweep depth", "%", 0., 100., 85., 1),
+            Self::ThroughZeroFlangerDepth => Spec::range("Sweep depth", "%", 0., 100., 100., 1),
+            Self::FlangerRate | Self::ThroughZeroFlangerRate => {
+                Spec::range("Rate", "Hz", 0.05, 128., 0.5, 2)
+            }
+            Self::FlangerStereoPhase => Spec::range("Stereo phase", "°", -180., 180., 45., 0),
+            Self::ThroughZeroFlangerStereoPhase => {
+                Spec::range("Stereo phase", "°", -180., 180., 0., 0)
+            }
+            Self::FlangerFeedback | Self::ThroughZeroFlangerFeedback => {
+                Spec::range("Feedback", "%", -90., 90., 0., 1)
+            }
+            Self::FlangerMix | Self::ThroughZeroFlangerMix => {
+                Spec::range("Dry/Wet", "%", 0., 100., 50., 1)
+            }
+            Self::FlangerSweepMode | Self::ThroughZeroFlangerSweepMode => {
+                Spec::discrete("Sweep source", &["LFO", "Manual"])
+            }
+            Self::FlangerPosition | Self::ThroughZeroFlangerPosition => {
+                Spec::range("Sweep position", "%", -100., 100., 0., 1)
+            }
             Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
             Self::MultibandUpperCrossover => {
                 Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)

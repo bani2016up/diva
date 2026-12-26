@@ -3,6 +3,7 @@ mod biquad;
 mod chorus;
 mod delay;
 mod eq;
+mod flanger;
 pub(crate) mod master_limiter;
 mod pitch_shifter;
 mod preview;
@@ -105,6 +106,7 @@ macro_rules! processors {
             Eq(eq::Eq),
             $($keyed(Box<$keyed_module::Processor>),)*
             Delay(Box<delay::Processor>),
+            Flanger(Box<flanger::Processor>),
             ReverbSpace(Box<reverb_space::Processor>),
             Chorus(Box<chorus::Processor>),
             PitchShifter(Box<pitch_shifter::Processor>),
@@ -119,6 +121,7 @@ macro_rules! processors {
                 | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
                 $(Effect::$keyed => lookahead,)*
                 Effect::PitchShifter | Effect::VocalPitchShifter => pitch_shifter_latency(rate),
+                Effect::Flanger | Effect::ThroughZeroFlanger => flanger::Processor::latency(effect, rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -138,6 +141,9 @@ macro_rules! processors {
                     Effect::PitchShifter | Effect::VocalPitchShifter => Self::PitchShifter(Box::new(
                         pitch_shifter::Processor::new(effect.pitch_parameters().unwrap(), output.hz()),
                     )),
+                    Effect::Flanger | Effect::ThroughZeroFlanger => {
+                        Self::Flanger(Box::new(flanger::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -147,6 +153,7 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.reset(),
                     $(Self::$keyed(unit) => unit.reset(),)*
                     Self::Delay(unit) => unit.reset(),
+                    Self::Flanger(unit) => unit.reset(),
                     Self::ReverbSpace(unit) => unit.reset(),
                     Self::Chorus(unit) => unit.reset(),
                     Self::PitchShifter(unit) => unit.reset(),
@@ -159,6 +166,7 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.process(input, controls),
                     $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     Self::Delay(unit) => unit.process(input, aligned, controls),
+                    Self::Flanger(unit) => unit.process(input, aligned, controls),
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     Self::Chorus(unit) => unit.process(input, aligned, controls),
                     Self::PitchShifter(unit) => unit.process(input, aligned, controls),
@@ -190,6 +198,12 @@ pub(crate) struct EffectUnit {
     processor: Processor,
     dry: DelayLine<Frame>,
     bypass: bool,
+}
+
+// Delayed dry samples may already carry the first frames of the next cycle.
+// Keep their matching wet history in both inserts and Splitter processors.
+fn preserve_wet_on_wrap(kind: Effect) -> bool {
+    kind.pitch_parameters().is_some() || kind == Effect::ThroughZeroFlanger
 }
 
 impl EffectUnit {
@@ -262,9 +276,7 @@ impl EffectUnit {
     }
 
     pub(crate) fn wrap_wet(&mut self) {
-        // The input can already contain the new loop pass by the time the
-        // compensated boundary reaches this windowed effect's output.
-        if self.kind.pitch_parameters().is_none() {
+        if !preserve_wet_on_wrap(self.kind) {
             self.reset_wet();
         }
     }

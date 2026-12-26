@@ -193,6 +193,10 @@ impl Param {
             Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
                 (Milliseconds, Division(1, 16))
             }
+            Self::FlangerBaseDelay | Self::ThroughZeroFlangerBaseDelay => {
+                (Milliseconds, Division(1, 128))
+            }
+            Self::FlangerRate | Self::ThroughZeroFlangerRate => (Hertz, Division(1, 1)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
             Self::ClassicChorusRate | Self::EnsembleChorusRate => (Hertz, Division(1, 1)),
@@ -215,12 +219,30 @@ impl Param {
         Some(TimingSpec { unit, default })
     }
 
+    /// A short delay exposes only divisions valid at every project tempo.
+    pub fn sync_divisions(self) -> &'static [Division] {
+        match self {
+            Self::FlangerBaseDelay | Self::ThroughZeroFlangerBaseDelay => {
+                &[Division(1, 128), Division(1, 96), Division(1, 64)]
+            }
+            _ if self.timing().is_some() => Division::ALL,
+            _ => &[],
+        }
+    }
+
+    pub fn sync_division(self, value: f64) -> Option<Division> {
+        self.sync_divisions()
+            .iter()
+            .copied()
+            .find(|d| d.fraction() == value)
+    }
+
     /// Resolve a stored base, automation point or override at project tempo.
     pub fn physical(self, raw: f64, synced: bool, bpm: f64) -> Option<f64> {
         if !synced {
             return Some(raw);
         }
-        let division = Division::from_fraction(raw)?;
+        let division = self.sync_division(raw)?;
         Some(self.timing()?.unit.resolve(Some(division), raw, bpm))
     }
 }
