@@ -592,3 +592,5 @@ fn seeking_to_a_page_boundary_after_extension_keeps_the_exact_whole_bar() {
 mod selection;
 
 mod quantize;
+
+mod humanize;

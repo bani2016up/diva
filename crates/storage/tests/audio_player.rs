@@ -248,6 +248,79 @@ fn modulation_survives_save_as_and_writes_the_live_mix_to_float_wav() {
 }
 
 #[test]
+fn saturator_reopens_automated_effect_and_splitter_and_exports_identical_float_frames() {
+    for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {
+        let (dir, files, mut project) = moved();
+        let mut fx = Node::new(kind, "Drive", 0., 0.);
+        let port = if kind == NodeKind::Splitter {
+            fx.controls.insert(Param::Effect, 4.);
+            Port::A
+        } else {
+            Port::Out
+        };
+        let id = fx.id;
+        let player = project.connections.pop().unwrap().from;
+        project.connections.extend([
+            Connection::new(project.node(player).unwrap(), Port::Out, &fx, 0),
+            Connection::new(&fx, port, project.master(), 0),
+        ]);
+        project.nodes.push(fx);
+        let mut session = Session::new(project).unwrap();
+        let shape = Target::Node(id, Param::SaturatorCurve);
+        let trim = Target::Node(id, Param::SaturatorOutput);
+        session
+            .execute(Compound(vec![
+                SetValue(shape, 3.),
+                SetValue(trim, -12.),
+                SetValue(Target::Node(id, Param::SaturatorBand), 3.),
+                SetValue(Target::Node(id, Param::SaturatorQuality), 1.),
+                AddCurve(shape),
+                SetPoint(shape, Time::new(1, 25), 5.),
+                AddCurve(trim),
+                SetPoint(trim, Time::new(1, 16), -6.),
+            ]))
+            .unwrap();
+        assert!(session.undo());
+        assert_eq!(session.project().value(shape, Time::ZERO), Some(0.));
+        assert!(session.redo());
+        files.save(session.project()).unwrap();
+        let (files, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+        assert_eq!(&project, session.project());
+        assert_eq!(project.value(shape, Time::new(1, 30)), Some(3.));
+        assert_eq!(project.value(shape, Time::new(1, 25)), Some(5.));
+        let paths = files.check(&project).render_paths();
+        for rate in [44_100, 48_000] {
+            let options = ExportOptions {
+                end: Time::new(1, 12),
+                rate,
+                format: WaveFormat::Float32,
+                ..ExportOptions::defaults(&project, &[])
+            };
+            let path = dir.path().join(format!("saturation-{rate}.wav"));
+            let report = files
+                .export(&project, &path, &options, ExportConsent::default(), |_| {
+                    true
+                })
+                .unwrap();
+            let mut wav = Vec::new();
+            diva_engine::decode_recording(&path, |frames| wav.extend_from_slice(frames)).unwrap();
+            assert_eq!(wav.len(), report.frames as usize);
+            assert!(report.peak > 0.);
+            for size in [17, 128, 511] {
+                let mut mix =
+                    diva_engine::Offline::new(&project, &paths, rate, Time::ZERO, options.end, 0.)
+                        .unwrap();
+                let mut out = vec![[0.; 2]; wav.len()];
+                for block in out.chunks_mut(size) {
+                    assert_eq!(mix.read(block).unwrap(), block.len());
+                }
+                assert!(out == wav, "{kind:?}, {rate}, {size}");
+            }
+        }
+    }
+}
+
+#[test]
 fn audio_warp_reopens_without_changing_the_source_and_exports_the_selected_frames() {
     let (dir, files, mut project) = moved();
     let clip = project.audio_placements[0].clone();

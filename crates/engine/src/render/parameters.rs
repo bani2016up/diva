@@ -1,15 +1,18 @@
 //! Control-side compilation of automation. Rendering reads immutable point arrays.
-use super::Window;
+use super::{Frame, Window, listen::Tap};
 use crate::{
     EngineError,
     clock::Clock,
-    dsp::{EffectValues, amplitude},
+    dsp::{EffectValues, parameter_gain},
 };
 use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Project, Target, Time};
 
 /// Use the same keys for pending edit coalescing and audible gain ramps.
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
-    matches!(key, Param::Volume | Param::Send | Param::Gain)
+    matches!(
+        key,
+        Param::Volume | Param::Send | Param::Gain | Param::UtilityGain
+    )
 }
 
 /// Return the editor value in whole-note fractions or the control's physical units.
@@ -253,7 +256,7 @@ impl Lane {
             base_curve,
             base,
             static_gain: if is_ramped_gain(target.param()) {
-                amplitude(base)
+                parameter_gain(key, base)
             } else {
                 1.
             },
@@ -269,9 +272,12 @@ impl Lane {
     }
 
     fn base_at(&self, frame: u64, rendered: u64) -> f64 {
-        // Only a live gain transition is stored as linear amplitude.
-        self.ramped_gain(rendered)
-            .map_or_else(|| self.at(frame), |gain| 20. * f64::from(gain).log10())
+        // A live ramp uses linear amplitude. Map Utility's hard silence
+        // back to its finite lower endpoint before applying modulation.
+        self.ramped_gain(rendered).map_or_else(
+            || self.at(frame),
+            |gain| (20. * f64::from(gain).log10()).max(self.key.spec().min),
+        )
     }
 
     fn sample(&self, frame: u64, rendered: u64, index: usize) -> f64 {
@@ -292,13 +298,20 @@ impl Lane {
         if self.points.is_empty() {
             self.static_gain
         } else {
-            amplitude(self.at(frame))
+            parameter_gain(self.key, self.at(frame))
         }
     }
 
     fn gain(&self, frame: u64, rendered: u64) -> f32 {
         self.ramped_gain(rendered)
             .unwrap_or_else(|| self.scheduled_gain(frame))
+    }
+
+    fn sample_gain(&self, frame: u64, rendered: u64, index: usize) -> f32 {
+        self.modulation.as_ref().map_or_else(
+            || self.gain(frame, rendered),
+            |block| parameter_gain(self.key, block[index]),
+        )
     }
 
     fn origin_at(&self, frame: u64, rendered: u64) -> GainOrigin {
@@ -366,7 +379,7 @@ impl Lane {
             // A distinct earlier point may round to this same frame.
             // Lane::at approaches its first level, then takes the last.
             let incoming = self.points[..i].partition_point(|p| p.0 < self.points[i].0);
-            return (until, amplitude(self.points[incoming].1));
+            return (until, parameter_gain(self.key, self.points[incoming].1));
         }
         (duration, self.scheduled_gain(window.at(duration as usize)))
     }
@@ -528,17 +541,22 @@ impl Parameters {
         self.get(key).at(frame)
     }
     pub fn gain(&self, key: Param, window: Window, index: usize) -> f32 {
-        let lane = self.get(key);
-        if let Some(block) = &lane.modulation {
-            amplitude(block[index])
-        } else {
-            lane.gain(window.at(index), window.rendered + index as u64)
-        }
+        self.get(key)
+            .sample_gain(window.at(index), window.rendered + index as u64, index)
     }
-    pub fn effect_values(&self, window: Window, index: usize) -> impl EffectValues + '_ {
+    pub(super) fn band_index(&self, id: Id) -> Option<usize> {
+        let index = self
+            .band_slots
+            .binary_search_by_key(&id, |(id, _)| *id)
+            .ok()?;
+        Some(self.band_slots[index].1)
+    }
+
+    pub fn effect_values(&self, window: Window, index: usize) -> FrameValues<'_> {
         FrameValues {
             controls: self,
             index,
+            monitor: None,
             frame: window.at(index),
             rendered: window.rendered + index as u64,
         }
@@ -583,14 +601,43 @@ impl Parameters {
 }
 
 #[derive(Clone, Copy)]
-struct FrameValues<'a> {
+pub(crate) struct FrameValues<'a> {
+    monitor: Option<(Tap<'a>, usize)>,
     controls: &'a Parameters,
     index: usize,
     frame: u64,
     rendered: u64,
 }
 
+impl<'a> FrameValues<'a> {
+    pub(super) fn with_monitor(
+        mut self,
+        tap: Option<Tap<'a>>,
+        effect: diva_domain::Effect,
+        index: usize,
+    ) -> Self {
+        self.monitor = tap.filter(|t| t.matches(effect)).map(|t| (t, index));
+        self
+    }
+}
+
 impl EffectValues for FrameValues<'_> {
+    fn gain(self, key: Param) -> f32 {
+        self.controls
+            .get(key)
+            .sample_gain(self.frame, self.rendered, self.index)
+    }
+
+    fn listening_to_band(self, band: Option<usize>) -> bool {
+        self.monitor.is_some_and(|(tap, _)| tap.selected(band))
+    }
+
+    fn monitor(self, sample: Frame) {
+        if let Some((tap, index)) = self.monitor {
+            tap.write(index, sample);
+        }
+    }
+
     fn value(self, key: Param) -> f64 {
         self.controls
             .get(key)

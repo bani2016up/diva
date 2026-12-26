@@ -27,6 +27,10 @@ impl Processor {
     }
 
     pub fn process(&mut self, input: Frame, _: Frame, controls: impl EffectValues) -> Frame {
+        // Exercise the playback monitor independently of the moving comb.
+        if controls.listening_to_band(None) {
+            controls.monitor([input[1], input[0]]);
+        }
         let triangle = 1. - (2. * self.phase - 1.).abs();
         self.phase = (self.phase + self.increment).fract();
         let span = (self.line.len() - 2) as f32;
