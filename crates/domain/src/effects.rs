@@ -59,8 +59,9 @@ macro_rules! catalog {
 }
 
 catalog! {
-    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
-        "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
+    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone bell notch shelf dynamic",
+        "Shape frequency bands and control resonances dynamically.", Some(Slot::Saved(0)), true,
+        [LowCut, HighShelf, ShelfFrequency, EqCutBypass, EqShelfBypass];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
@@ -146,6 +147,10 @@ catalog! {
         "Sweeps notches with four, eight or twelve all-pass stages.", Some(Slot::Saved(26)), false,
         [PhaserCenter, PhaserSpan, PhaserSweep, PhaserPosition, PhaserRate, PhaserStereo,
             PhaserStages, PhaserFeedback, PhaserBlend];
+    Vocoder, "vocoder", "Vocoder", "Spectral", "voice robot speech formant carrier modulator",
+        "Shapes a carrier with the spectral envelopes of a separate modulator.", None, false,
+        [VocoderBands, VocoderShift, VocoderLow, VocoderHigh, VocoderAttack, VocoderRelease,
+         VocoderLevel, VocoderMix, VocoderUnvoiced];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
@@ -214,7 +219,7 @@ impl Effect {
     }
 
     pub const fn uses_sidechain(self) -> bool {
-        matches!(self, Self::Compressor) || self.is_gate()
+        matches!(self, Self::Compressor | Self::Vocoder) || self.is_gate()
     }
 
     pub const fn is_gate(self) -> bool {

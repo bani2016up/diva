@@ -129,6 +129,28 @@ impl Splitter {
         }
     }
 
+    pub fn update_eq(&mut self, change: &mut super::EqChange) {
+        self.effects[Effect::Eq.selector().expect("registered EQ")]
+            .as_mut()
+            .expect("warm EQ")
+            .update_eq(change);
+    }
+
+    pub fn aligned_input(&self, input: Frame) -> Frame {
+        if self.latency() == 0 {
+            input
+        } else {
+            self.alignment.tap(self.latency())[0]
+        }
+    }
+
+    pub fn eq_movement(&self, index: usize) -> f64 {
+        self.effects[Effect::Eq.selector().expect("registered EQ")]
+            .as_ref()
+            .expect("warm EQ")
+            .eq_movement(index)
+    }
+
     pub fn latency(&self) -> usize {
         self.alignment.len()
     }

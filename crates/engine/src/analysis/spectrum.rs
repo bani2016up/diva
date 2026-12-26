@@ -1,5 +1,5 @@
 //! Single-producer handoff. No locks, planning, heap operations or FFT work in Feed.
-use super::Analysis;
+use super::{Analysis, EqReading, SpectrumPeak};
 use crate::{BLOCK, dsp::Frame};
 use diva_domain::Id;
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -11,8 +11,15 @@ use std::sync::{
 };
 use std::{thread, time::Duration};
 
-type Source = Option<Id>;
-type Charts = BTreeMap<Source, Plot>;
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    Audio(Option<Id>),
+    EqInput(Id),
+    EqOutput(Id),
+    EqMovement(Id),
+}
+type Charts = BTreeMap<Option<Id>, Plot>;
+const MOVEMENTS: usize = 24;
 const SIZE: usize = 4096;
 const BANDS: usize = 64;
 
@@ -22,6 +29,8 @@ pub(crate) struct Packet {
     len: usize,
     start: u64,
     epoch: u64,
+    movement: [Option<(Id, f32)>; MOVEMENTS],
+    first_movement: bool,
 }
 
 pub(crate) struct Feed {
@@ -60,22 +69,68 @@ impl Feed {
         self.skipped
     }
 
-    pub fn offer(&mut self, source: Source, start: u64, frames: &[Frame]) {
+    pub fn offer(&mut self, source: Option<Id>, start: u64, frames: &[Frame]) {
         match self.selection {
             Analysis::Off => return,
             Analysis::Selected(id) if source.is_some_and(|c| c != id) => return,
             _ => (),
         }
+        self.audio(Source::Audio(source), start, frames);
+    }
+
+    fn push(&mut self, packet: Packet) {
+        if self.tx.push(packet).is_err() {
+            self.skipped = self.skipped.wrapping_add(1);
+        }
+    }
+
+    fn audio(&mut self, source: Source, start: u64, frames: &[Frame]) {
         let mut packet = Packet {
             source,
             start,
             samples: [[0.; 2]; BLOCK],
             len: frames.len(),
             epoch: self.epoch,
+            movement: [None; MOVEMENTS],
+            first_movement: false,
         };
         packet.samples[..frames.len()].copy_from_slice(frames);
-        if self.tx.push(packet).is_err() {
-            self.skipped = self.skipped.wrapping_add(1);
+        self.push(packet);
+    }
+
+    pub fn equalizer_selected(&self, id: Id) -> bool {
+        self.selection == Analysis::Equalizer(id)
+    }
+
+    pub fn equalizer(
+        &mut self,
+        id: Id,
+        start: u64,
+        before: &[Frame],
+        after: &[Frame],
+        bands: &[(Id, usize)],
+        movement: impl Fn(usize) -> f64,
+    ) {
+        self.audio(Source::EqInput(id), start, before);
+        self.audio(Source::EqOutput(id), start, after);
+        // Send one empty packet for bandless EQs so old readouts are cleared.
+        let mut chunks = bands.chunks(MOVEMENTS);
+        let mut first_movement = true;
+        while let Some(chunk) = chunks.next().or(first_movement.then_some(&[])) {
+            let mut packet = Packet {
+                source: Source::EqMovement(id),
+                samples: [[0.; 2]; BLOCK],
+                len: 0,
+                start,
+                epoch: self.epoch,
+                movement: [None; MOVEMENTS],
+                first_movement,
+            };
+            for (slot, &(band, index)) in packet.movement.iter_mut().zip(chunk) {
+                *slot = Some((band, movement(index) as f32));
+            }
+            self.push(packet);
+            first_movement = false;
         }
     }
 }
@@ -92,6 +147,8 @@ pub(crate) struct Analyzer {
     bands: [std::ops::RangeInclusive<usize>; BANDS],
     data: Vec<Complex32>,
     scratch: Vec<Complex32>,
+    rate: f32,
+    peak_bins: Vec<f32>,
 }
 
 impl Analyzer {
@@ -120,20 +177,39 @@ impl Analyzer {
             fft,
             window,
             bands,
+            rate: rate as f32,
+            peak_bins: vec![0.; SIZE / 2 + 1],
             data: vec![Complex32::default(); SIZE],
             scratch,
         }
     }
 
+    #[cfg(test)]
     pub fn analyze(&mut self, samples: &[Frame]) -> Plot {
+        self.analyze_selected(samples, false).0
+    }
+
+    fn analyze_selected(
+        &mut self,
+        samples: &[Frame],
+        track_peaks: bool,
+    ) -> (Plot, Vec<SpectrumPeak>) {
         debug_assert_eq!(samples.len(), SIZE);
         let mut levels = [0f32; BANDS];
+        if track_peaks {
+            self.peak_bins.fill(0.);
+        }
         for channel in 0..2 {
             for ((x, w), frame) in self.data.iter_mut().zip(&self.window).zip(samples) {
                 *x = Complex32::from(frame[channel] * w);
             }
             self.fft
                 .process_with_scratch(&mut self.data, &mut self.scratch);
+            if track_peaks {
+                for (peak, sample) in self.peak_bins.iter_mut().zip(&self.data) {
+                    *peak = peak.max(sample.norm_sqr());
+                }
+            }
             for (level, band) in levels.iter_mut().zip(&self.bands) {
                 for j in band.clone() {
                     *level = level.max(self.data[j].norm_sqr());
@@ -143,10 +219,37 @@ impl Analyzer {
         let slice = &samples[SIZE - 256..];
         let energy = |channel: usize| slice.iter().map(|f| f[channel].abs()).sum::<f32>();
         let stronger = usize::from(energy(1) > energy(0));
-        Plot {
-            spectrum_db: levels.into_iter().map(|l| 10. * l.log10()).collect(),
-            waveform: slice.iter().map(|frame| frame[stronger]).collect(),
+        (
+            Plot {
+                spectrum_db: levels.into_iter().map(|l| 10. * l.log10()).collect(),
+                waveform: slice.iter().map(|frame| frame[stronger]).collect(),
+            },
+            if track_peaks {
+                self.find_peaks()
+            } else {
+                Vec::new()
+            },
+        )
+    }
+
+    fn find_peaks(&self) -> Vec<SpectrumPeak> {
+        let mut peaks = Vec::new();
+        for (index, window) in self.peak_bins.windows(3).enumerate() {
+            let [left, middle, right] = [window[0], window[1], window[2]];
+            if middle <= left || middle <= right || middle < 1e-8 {
+                continue;
+            }
+            let [a, b, c] = [left, middle, right].map(|p| p.max(1e-20).ln());
+            let offset = 0.5 * (a - c) / (a - 2. * b + c);
+            let hz = (index as f32 + 1. + offset) * self.rate / SIZE as f32;
+            if (20. ..=20_000.).contains(&hz) {
+                peaks.push(SpectrumPeak {
+                    hz,
+                    db: 10. * (b - 0.25 * (a - c) * offset) / 10f32.ln(),
+                });
+            }
         }
+        peaks
     }
 }
 
@@ -185,6 +288,7 @@ impl History {
 struct Results {
     epoch: u64,
     charts: Charts,
+    eq: Option<EqReading>,
 }
 
 pub(crate) struct SpectrumReader {
@@ -216,13 +320,37 @@ impl SpectrumReader {
                         histories.clear();
                         *result.lock().unwrap() = Results {
                             epoch,
-                            charts: Charts::new(),
+                            ..Results::default()
                         };
+                    }
+                    if let Source::EqMovement(id) = packet.source {
+                        let mut result = result.lock().unwrap();
+                        let eq = result.equalizer(id);
+                        if packet.first_movement {
+                            eq.movement_db.clear();
+                        }
+                        eq.movement_db.extend(packet.movement.into_iter().flatten());
+                        continue;
                     }
                     let history = histories.entry(packet.source).or_insert_with(History::new);
                     if let Some(frames) = history.extend(&packet, interval) {
-                        let chart = analyzer.analyze(frames);
-                        result.lock().unwrap().charts.insert(packet.source, chart);
+                        let (chart, peaks) = analyzer
+                            .analyze_selected(frames, matches!(packet.source, Source::EqInput(_)));
+                        let mut result = result.lock().unwrap();
+                        match packet.source {
+                            Source::Audio(id) => {
+                                result.charts.insert(id, chart);
+                            }
+                            Source::EqInput(id) => {
+                                let eq = result.equalizer(id);
+                                eq.input_db = chart.spectrum_db;
+                                eq.peaks = peaks;
+                            }
+                            Source::EqOutput(id) => {
+                                result.equalizer(id).output_db = chart.spectrum_db
+                            }
+                            Source::EqMovement(_) => unreachable!(),
+                        }
                     }
                 }
             })?;
@@ -233,6 +361,11 @@ impl SpectrumReader {
         })
     }
 
+    pub fn equalizer(&self, epoch: u64) -> Option<EqReading> {
+        let result = self.results.lock().unwrap();
+        (result.epoch == epoch).then(|| result.eq.clone()).flatten()
+    }
+
     pub fn snapshot(&self, epoch: u64) -> Charts {
         let result = self.results.lock().unwrap();
         if result.epoch == epoch {
@@ -240,6 +373,12 @@ impl SpectrumReader {
         } else {
             Charts::new()
         }
+    }
+}
+
+impl Results {
+    fn equalizer(&mut self, id: Id) -> &mut EqReading {
+        self.eq.get_or_insert_with(|| EqReading::new(id))
     }
 }
 

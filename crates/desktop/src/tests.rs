@@ -415,6 +415,7 @@ fn the_native_window_controls_cannot_cover_project_or_fit() {
         assert!(rt.find("project-open").is_some());
     }
 }
+mod graphical_eq;
 
 mod master_limiter;
 mod pitch_shifter;

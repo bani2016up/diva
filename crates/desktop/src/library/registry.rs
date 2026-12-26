@@ -567,6 +567,7 @@ impl Builtin {
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::PitchShifter => "M5 19v-7m-3 3 3-3 3 3M12 19h10M12 12h8M12 5h6",
             Effect::VocalPitchShifter => "M2 12h3L8 4l4 16 4-12 3 4h3",
+            Effect::Vocoder => "M3 16v-5m4 8V7m5 14V3m5 16V9m4 7v-4",
             Effect::Delay
             | Effect::TapeDelay
             | Effect::DiffuseDelay

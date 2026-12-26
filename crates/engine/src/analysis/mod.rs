@@ -5,7 +5,10 @@ mod envelope;
 mod master;
 mod modulation;
 mod spectrum;
-use crate::{GateReading, MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
+mod vocoder;
+use crate::{
+    GateReading, MultibandReading, SaturatorReading, VocoderReading, dsp::Frame, render::Observer,
+};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use envelope::ENVELOPE_TRACE_POINTS;
 pub use master::{MasterMeter, MasterReading};
@@ -23,8 +26,38 @@ pub(crate) use spectrum::{Feed, SpectrumReader};
 pub enum Analysis {
     Off,
     Selected(Id),
+    Equalizer(Id),
     #[default]
     All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpectrumPeak {
+    pub hz: f32,
+    pub db: f32,
+}
+
+/// Separate spectra of summed input and processed output, before any sends.
+/// Both use the same 64 log-spaced frequency bands as connection analysis.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EqReading {
+    pub node: Id,
+    pub input_db: Vec<f32>,
+    pub output_db: Vec<f32>,
+    pub peaks: Vec<SpectrumPeak>,
+    pub movement_db: BTreeMap<Id, f32>,
+}
+
+impl EqReading {
+    fn new(node: Id) -> Self {
+        Self {
+            node,
+            input_db: Vec::new(),
+            output_db: Vec::new(),
+            peaks: Vec::new(),
+            movement_db: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -103,6 +136,7 @@ pub(crate) struct Published {
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
     multiband: BTreeMap<Id, AtomicU64>,
+    vocoders: BTreeMap<Id, vocoder::Snapshot>,
 }
 
 impl Published {
@@ -177,6 +211,12 @@ impl Published {
                 )
             })
         })
+    }
+
+    pub fn vocoders(&self) -> impl Iterator<Item = (Id, VocoderReading)> + '_ {
+        self.vocoders
+            .iter()
+            .filter_map(|(&id, slot)| slot.read().map(|reading| (id, reading)))
     }
 
     pub fn saturators(&self) -> impl Iterator<Item = (Id, SaturatorReading)> + '_ {
@@ -287,6 +327,11 @@ impl Levels {
                 NodeKind::Effect(Effect::Saturator) | NodeKind::Splitter
             ) {
                 published.saturators.insert(node.id, AtomicU64::new(0));
+            }
+            if !node.disabled && node.kind == NodeKind::Effect(Effect::Vocoder) {
+                published
+                    .vocoders
+                    .insert(node.id, vocoder::Snapshot::default());
             }
             if !node.disabled
                 && (matches!(node.kind, NodeKind::Effect(effect) if effect.is_gate())
@@ -446,6 +491,9 @@ impl Levels {
         {
             reading.store(0, Relaxed);
         }
+        for reading in self.published.vocoders.values() {
+            reading.publish(None);
+        }
     }
 
     pub fn observe<'a>(&'a mut self, feed: &'a mut Feed) -> impl Observer + 'a {
@@ -483,6 +531,11 @@ impl Observer for Taps<'_> {
         }
     }
 
+    fn vocoder(&mut self, id: Id, reading: Option<VocoderReading>) {
+        if let Some(slot) = self.levels.published.vocoders.get(&id) {
+            slot.publish(reading);
+        }
+    }
     fn saturator(&mut self, id: Id, reading: Option<SaturatorReading>) {
         if let Some(slot) = self.levels.published.saturators.get(&id) {
             let packed = reading.map_or(0, |reading| {
@@ -499,6 +552,20 @@ impl Observer for Taps<'_> {
             .unwrap()
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
+    }
+    fn equalizer_selected(&self, id: Id) -> bool {
+        self.feed.equalizer_selected(id)
+    }
+    fn equalizer(
+        &mut self,
+        id: Id,
+        before: &[Frame],
+        after: &[Frame],
+        bands: &[(Id, usize)],
+        movement: impl Fn(usize) -> f64,
+    ) {
+        self.feed
+            .equalizer(id, self.levels.now, before, after, bands, movement);
     }
     fn envelope(&mut self, id: Id, values: impl ExactSizeIterator<Item = f32>) {
         self.levels.published.envelopes[&id].publish(values, self.levels.rate as u32);

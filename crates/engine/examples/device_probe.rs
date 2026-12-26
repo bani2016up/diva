@@ -191,6 +191,7 @@ fn run(
         Analysis::Off => "off",
         Analysis::Selected(_) => "one",
         Analysis::All => "all",
+        Analysis::Equalizer(_) => "equalizer",
     };
     println!(
         "{} | {trial:?} | {mode} | {elapsed}ms | {sizes:?} | {} | {:.2} | {:.2} | {:.2} | {} | {} | {} | {worst_edit} | {changes} | {peak:.1}",

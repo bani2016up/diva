@@ -1531,3 +1531,6 @@ fn clocked_arpeggiator_hold_exports_the_same_bounded_eighths_after_reopen() {
     assert!(actual == expected);
     assert!(actual.iter().any(|byte| *byte != 0));
 }
+
+#[path = "export/vocoder.rs"]
+mod vocoder;

@@ -151,6 +151,8 @@ fn eq_cuts_low_frequencies_and_boosts_the_high_shelf() {
             (Param::LowCut, 180.),
             (Param::HighShelf, shelf),
             (Param::ShelfFrequency, 5000.),
+            (Param::EqCutBypass, 0.),
+            (Param::EqShelfBypass, 0.),
         ]);
         let mut power = 0.;
         for i in 0..24_000 {
@@ -655,3 +657,5 @@ fn registry_fixture_preview_switches_bypass_and_effect_at_the_same_playback_fram
     assert!(live.b.iter().all(|&v| v == 0.));
     assert_eq!(live.a, live.input);
 }
+
+mod vocoder;
