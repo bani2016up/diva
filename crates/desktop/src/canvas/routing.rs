@@ -81,7 +81,7 @@ impl Contact {
             Side::Input(index) => (
                 format!("in-{}-{}", self.node, self.slot),
                 if node.audio_input(AudioInput::Sidechain.index()).is_some() {
-                    node.audio_input(index).expect("valid input").label().into()
+                    node.audio_input_label(index).expect("valid input").into()
                 } else {
                     format!("input {}", 1 + index)
                 },
@@ -114,9 +114,21 @@ impl Contact {
             .size(w, h)
             .center()
             .child(face);
-        if self.side == Side::Input(AudioInput::Sidechain.index()) && self.signal == Signal::Audio {
+        let tag = match (node.kind, self.side, self.signal) {
+            (NodeKind::Effect(diva_domain::Effect::Vocoder), Side::Input(0), Signal::Audio) => {
+                Some("C")
+            }
+            (NodeKind::Effect(diva_domain::Effect::Vocoder), Side::Input(1), Signal::Audio) => {
+                Some("M")
+            }
+            (_, Side::Input(index), Signal::Audio) if index == AudioInput::Sidechain.index() => {
+                Some("SC")
+            }
+            _ => None,
+        };
+        if let Some(tag) = tag {
             hit = hit.child(
-                mono("SC")
+                mono(tag)
                     .color(rgb(MUTED))
                     .absolute(w * 0.5 - dot * 0.5 - 16., h * 0.5 - 6.),
             );

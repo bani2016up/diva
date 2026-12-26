@@ -10,6 +10,7 @@ mod saturator;
 mod sounds;
 mod split;
 mod utility;
+mod vocoder;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Effect, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
@@ -35,6 +36,7 @@ impl Workspace {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, id, incoming.len()),
             },
+            NodeKind::Effect(Effect::Vocoder) => self.vocoder_panel(body, node, w, h, incoming),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;

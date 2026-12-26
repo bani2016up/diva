@@ -121,7 +121,7 @@ fn vocoder_collects_both_sources_and_exports_the_reopened_project() {
     files
         .save_as(&project, dir.path(), "Vocoder demonstration")
         .unwrap();
-    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    let (mut files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
     assert_eq!(wet, render(&files, &reopened, "Reopened"));
 
     let mut session = Session::new(reopened).unwrap();
@@ -140,4 +140,106 @@ fn vocoder_collects_both_sources_and_exports_the_reopened_project() {
     assert!(
         samples(&render(&files, &missing_carrier, "Modulator only")).all(|sample| sample == 0.)
     );
+
+    if let (Some(root), Some(speech)) = (
+        std::env::var_os("DIVA_VOCODER_EXAMPLES"),
+        std::env::var_os("DIVA_VOCODER_SPEECH"),
+    ) {
+        let root = std::path::PathBuf::from(root);
+        fs::create_dir_all(&root).unwrap();
+        let mut demo = session.project().clone();
+        add_speech(&mut demo, &mut files, effect, Path::new(&speech));
+        files.save_as(&demo, &root, "Speech and drums").unwrap();
+        let (files, demo) = ProjectFiles::open(files.root().unwrap()).unwrap();
+        for (name, settings) in [
+            ("01-vocoder", &[][..]),
+            ("02-without-unvoiced", &[(Param::VocoderUnvoiced, 0.)]),
+            ("03-shifted", &[(Param::VocoderShift, 7.)]),
+            ("04-dry-carrier", &[(Param::Bypass, 1.)]),
+        ] {
+            let mut variant = demo.clone();
+            variant
+                .nodes
+                .iter_mut()
+                .find(|node| node.id == effect)
+                .unwrap()
+                .controls
+                .extend(settings.iter().copied());
+            let mut data = render(&files, &variant, name);
+            match_level(&mut data);
+            fs::write(root.join(format!("{name}.wav")), data).unwrap();
+        }
+        let mut speech_only = demo.clone();
+        speech_only
+            .connections
+            .retain(|route| route.to != effect || route.input != 0);
+        let absent = render(&files, &speech_only, "Speech and drums without a carrier");
+        assert!(samples(&absent).all(|sample| sample == 0.));
+    }
+}
+
+fn add_speech(project: &mut Project, files: &mut ProjectFiles, effect: Id, source: &Path) {
+    let player = project
+        .connections
+        .iter()
+        .find(|route| route.to == effect && route.input == 1)
+        .unwrap()
+        .from;
+    let recording = files.collect_recording(source).unwrap();
+    let player_node = project
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == player)
+        .unwrap();
+    player_node.name = "Speech and percussion".into();
+    player_node.recordings.push(recording.id);
+    let drums = project
+        .audio_placements
+        .iter_mut()
+        .find(|clip| clip.player == player)
+        .unwrap();
+    drums.start = Time::ONE;
+    drums.duration = Time::ONE;
+    project.audio_placements.push(AudioPlacement::new(
+        player,
+        recording.id,
+        Time::ZERO,
+        Time::ONE,
+    ));
+    project.assets.push(recording);
+    let node = project
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == effect)
+        .unwrap();
+    node.controls
+        .extend([(Param::VocoderBands, 3.), (Param::VocoderUnvoiced, 60.)]);
+    for (key, milliseconds) in [(Param::VocoderAttack, 5.), (Param::VocoderRelease, 35.)] {
+        node.sync.remove(&key);
+        node.controls.insert(key, milliseconds);
+    }
+    let master = project
+        .nodes
+        .iter_mut()
+        .find(|node| node.kind == NodeKind::Master)
+        .unwrap();
+    master.x = 888.;
+    master.y = 182.;
+}
+
+fn match_level(wave: &mut [u8]) {
+    let frames = payload(wave);
+    let start = wave.len() - frames.len();
+    let (power, peak) = frames
+        .chunks_exact(4)
+        .fold((0., 0f64), |(power, peak), sample| {
+            let value = f64::from(f32::from_le_bytes(sample.try_into().unwrap()));
+            (power + value * value, peak.max(value.abs()))
+        });
+    let rms = (power / (frames.len() / 4) as f64).sqrt();
+    let factor = (10f64.powf(-24. / 20.) / rms).min(0.98 / peak) as f32;
+    for sample in wave[start..].chunks_exact_mut(4) {
+        let value = f32::from_le_bytes(sample.try_into().unwrap());
+        sample.copy_from_slice(&(value * factor).to_le_bytes());
+    }
 }

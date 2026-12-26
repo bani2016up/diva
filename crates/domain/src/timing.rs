@@ -178,6 +178,8 @@ impl Param {
             Self::Release => (Milliseconds, Division(1, 3)),
             Self::CompressorAttack => (Milliseconds, Division(1, 128)),
             Self::CompressorRelease => (Milliseconds, Division(1, 24)),
+            Self::VocoderAttack => (Milliseconds, Division(1, 128)),
+            Self::VocoderRelease => (Milliseconds, Division(1, 32)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),
             // A quarter-note triplet stays near the original 324 ms and

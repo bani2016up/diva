@@ -5,8 +5,8 @@ Keep presets and alternate settings inside the same processor.
 
 ## Availability and identity
 
-Standalone effects mix their incoming audio connections into one stereo signal and produce one stereo output.
-A Splitter accepts one audio connection and produces two stereo outputs.
+Standalone effects sum incoming audio separately for each input role and produce one stereo output.
+A Splitter reconstructs its Program signal by recombining its two stereo outputs.
 
 | Library name | Project ID | Saved Splitter value | Standalone | Splitter | Technical latency |
 | --- | --- | ---: | --- | --- | ---: |
@@ -16,6 +16,7 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Reverb | `reverb` | 1 | Yes | Yes | 0 frames |
+| [Vocoder](vocoder.md) | `vocoder` | — | Yes | — | 0 frames |
 
 This table follows the default Library order. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.

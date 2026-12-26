@@ -2,6 +2,7 @@
 mod eq;
 mod preview;
 mod splitter;
+mod vocoder;
 use crate::Layout;
 pub use compressor::compressor_output_db;
 pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
@@ -10,6 +11,8 @@ use diva_domain::{Effect, Param};
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
+pub(crate) use vocoder::MAX_BANDS as VOCODER_MAX_BANDS;
+pub use vocoder::VocoderReading;
 
 pub(crate) type Frame = [f32; 2];
 
@@ -93,13 +96,14 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            Vocoder(Box<vocoder::Processor>),
             $($keyed(Box<$keyed_module::Processor>),)*
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32, lookahead: usize) -> usize {
             match effect {
-                Effect::Eq => 0,
+                Effect::Eq | Effect::Vocoder => 0,
                 $(Effect::$keyed => lookahead,)*
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
@@ -109,6 +113,7 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize, latency: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::Vocoder => Self::Vocoder(Box::new(vocoder::Processor::new(output.hz()))),
                     $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
@@ -117,6 +122,7 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::Vocoder(unit) => unit.reset(),
                     $(Self::$keyed(unit) => unit.reset(),)*
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
@@ -125,6 +131,7 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::Vocoder(unit) => unit.process(aligned, sidechain, controls),
                     $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
@@ -184,6 +191,13 @@ impl EffectUnit {
         }
     }
 
+    pub fn vocoder(&self) -> Option<VocoderReading> {
+        match &self.processor {
+            Processor::Vocoder(unit) if !self.bypass => unit.reading(),
+            _ => None,
+        }
+    }
+
     pub fn reset(&mut self) {
         self.dry.reset();
         self.reset_wet();
@@ -227,6 +241,9 @@ impl EffectUnit {
         if bypass != self.bypass {
             self.reset_wet();
             self.bypass = bypass;
+        }
+        if self.kind == Effect::Vocoder && controls.listening_to_band(None) {
+            controls.monitor(aligned);
         }
         if bypass {
             return aligned;

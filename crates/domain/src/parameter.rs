@@ -76,6 +76,15 @@ pub enum Param {
     LayerGain,
     AmpDecay,
     Sustain,
+    VocoderBands,
+    VocoderShift,
+    VocoderLow,
+    VocoderHigh,
+    VocoderAttack,
+    VocoderRelease,
+    VocoderLevel,
+    VocoderMix,
+    VocoderUnvoiced,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,6 +137,18 @@ impl Param {
             Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
             Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
             Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
+            Self::VocoderBands => Spec {
+                default: 2.,
+                ..Spec::discrete("Bands", &["8", "12", "16", "24"])
+            },
+            Self::VocoderShift => Spec::range("Shift", "st", -12., 12., 0., 1),
+            Self::VocoderLow => Spec::range("Low", "Hz", 60., 800., 100., 0),
+            Self::VocoderHigh => Spec::range("High", "Hz", 1600., 18000., 8000., 0),
+            Self::VocoderAttack => Spec::range("Attack", "ms", 0.1, 6000., 8., 1),
+            Self::VocoderRelease => Spec::range("Release", "ms", 1., 6000., 60., 1),
+            Self::VocoderLevel => Spec::range("Level", "dB", -36., 24., 0., 1),
+            Self::VocoderMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::VocoderUnvoiced => Spec::range("Unvoiced", "%", 0., 100., 25., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),

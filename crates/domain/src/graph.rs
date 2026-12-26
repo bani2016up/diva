@@ -406,6 +406,15 @@ impl Node {
         }
     }
 
+    pub fn audio_input_label(&self, index: u8) -> Option<&'static str> {
+        let input = self.audio_input(index)?;
+        Some(match (self.kind, input) {
+            (NodeKind::Effect(Effect::Vocoder), AudioInput::Program) => "Carrier",
+            (NodeKind::Effect(Effect::Vocoder), AudioInput::Sidechain) => "Modulator",
+            (_, input) => input.label(),
+        })
+    }
+
     pub fn emits_midi(&self) -> bool {
         self.midi_split.enabled || self.output(Port::Out) == Some(Signal::Midi)
     }

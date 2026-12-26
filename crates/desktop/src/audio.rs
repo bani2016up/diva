@@ -303,6 +303,7 @@ impl Workspace {
             || old.master.clip != status.master.clip
             || old.master.peak_db != status.master.peak_db
             || old.saturators != status.saturators
+            || old.vocoders != status.vocoders
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()

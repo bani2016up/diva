@@ -62,6 +62,8 @@ pub struct AudioStatus {
     /// Positive gain reduction in dB, before makeup and parallel mix.
     pub compressor_reduction: BTreeMap<Id, f32>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
+    /// Linear envelopes of the modulator filter bank for each live Vocoder.
+    pub vocoders: BTreeMap<Id, crate::VocoderReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.

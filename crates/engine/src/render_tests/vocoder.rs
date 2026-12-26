@@ -45,6 +45,18 @@ impl Instrument for Voice {
     }
 }
 
+fn assert_frames(actual: &[[f32; 2]], expected: &[[f32; 2]]) {
+    assert_eq!(actual.len(), expected.len());
+    if let Some((index, (got, want))) = actual
+        .iter()
+        .zip(expected)
+        .enumerate()
+        .find(|(_, (a, b))| a != b)
+    {
+        panic!("frame {index}: {got:?} != {want:?}");
+    }
+}
+
 #[test]
 fn vocoder_keeps_roles_distinct_and_aligns_both_at_the_graph_boundary() {
     let (mut project, oscillator, carrier) = reference();
@@ -84,7 +96,7 @@ fn vocoder_keeps_roles_distinct_and_aligns_both_at_the_graph_boundary() {
     let modulator_id = modulator.id;
     project.nodes.extend([modulator, vocoder]);
     let wet = render(&project, 83);
-    assert_eq!(wet, render(&project, 128));
+    assert_frames(&wet, &render(&project, 128));
     assert!(wet.iter().any(|frame| frame[0].abs() > 0.03));
     assert!(wet.iter().all(|frame| frame[1] == 0.));
 
@@ -117,7 +129,7 @@ fn vocoder_keeps_roles_distinct_and_aligns_both_at_the_graph_boundary() {
     let aligned = render(&delayed, 99);
     let latency = 480;
     assert!(aligned[..latency].iter().all(|&frame| frame == [0.; 2]));
-    assert_eq!(&aligned[latency..], &wet[..wet.len() - latency]);
+    assert_frames(&aligned[latency..], &wet[..wet.len() - latency]);
 
     for p in [&mut project, &mut delayed] {
         node_mut(p, id).controls.insert(Param::Bypass, 1.);
@@ -127,5 +139,87 @@ fn vocoder_keeps_roles_distinct_and_aligns_both_at_the_graph_boundary() {
     let undelayed = render(&project, 41);
     let delayed = render(&delayed, 47);
     assert!(delayed[..latency].iter().all(|&frame| frame == [0.; 2]));
-    assert_eq!(&delayed[latency..], &undelayed[..undelayed.len() - latency]);
+    assert_frames(&delayed[latency..], &undelayed[..undelayed.len() - latency]);
+}
+
+#[test]
+fn vocoder_live_meter_and_dry_monitor_leave_the_recording_path_unchanged() {
+    use crate::{
+        AudioStatus, EffectListen,
+        live::{Action, Controller},
+        live_tests::no_heap,
+    };
+
+    let (mut project, oscillator, carrier) = reference();
+    let source = Node::new(NodeKind::Instrument, "Modulator", 0., 0.);
+    let effect = Effect::Vocoder;
+    let vocoder = Node::new(NodeKind::Effect(effect), "Vocoder", 0., 0.);
+    let (key, id) = (source.id, vocoder.id);
+    let dry = project.connections.pop().unwrap();
+    project.connections.extend([
+        Connection::new(project.node(oscillator).unwrap(), Port::Out, &source, 0),
+        Connection::new(project.node(carrier).unwrap(), Port::Out, &vocoder, 0),
+        Connection::new(&source, Port::Out, &vocoder, 1),
+        Connection::new(&vocoder, Port::Out, project.master(), 0),
+        dry,
+    ]);
+    project.nodes.extend([source, vocoder]);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = PatchPaths::from([
+        (carrier, collected(&mut project, carrier, dir.path())),
+        (key, collected(&mut project, key, dir.path())),
+    ]);
+    let (mut control, mut callback) = Controller::channel(48_000).unwrap();
+    control.update(&project, &paths).unwrap();
+    control.action(Action::Play);
+    let mut wet = [[0.; 2]; 4096];
+    no_heap(|| callback.render(&mut wet));
+    let mut status = AudioStatus::default();
+    control.poll(&mut status);
+    let levels = status.vocoders[&id].bands();
+    assert_eq!(levels.len(), 16);
+    assert!(levels.iter().any(|&value| value > 0.03));
+    assert!(levels[15] < levels.iter().copied().fold(0., f32::max) * 0.12);
+    let tap = EffectListen {
+        node: id,
+        effect,
+        band: None,
+    };
+    let mut dry_monitor = [[0.; 2]; 256];
+    control.action(Action::ListenEffect(Some(tap)));
+    no_heap(|| callback.render(&mut dry_monitor));
+    let mut dry_project = project.clone();
+    dry_project.connections.retain(|route| route.from != id);
+    let (mut dry_control, mut dry_reference) = Controller::channel(48_000).unwrap();
+    dry_control.update(&dry_project, &paths).unwrap();
+    dry_control.action(Action::Play);
+    dry_reference.render(&mut wet);
+    let mut dry = [[0.; 2]; 256];
+    dry_reference.render(&mut dry);
+    assert!(dry.iter().any(|frame| frame[0].abs() > 0.001));
+    assert_frames(&dry_monitor, &dry);
+    control.action(Action::ListenEffect(None));
+    let mut mixed = [[0.; 2]; 256];
+    no_heap(|| callback.render(&mut mixed));
+    let (mut reference, mut unmonitored) = Controller::channel(48_000).unwrap();
+    reference.update(&project, &paths).unwrap();
+    reference.action(Action::Play);
+    unmonitored.render(&mut wet);
+    let mut baseline = [[0.; 2]; 256];
+    unmonitored.render(&mut baseline);
+    assert!(
+        dry_monitor
+            .iter()
+            .zip(baseline)
+            .any(|(dry, wet)| (dry[0] - wet[0]).abs() > 0.001)
+    );
+    unmonitored.render(&mut baseline);
+    assert_frames(&mixed, &baseline);
+    node_mut(&mut project, id)
+        .controls
+        .insert(Param::Bypass, 1.);
+    control.update(&project, &paths).unwrap();
+    no_heap(|| callback.render(&mut mixed));
+    control.poll(&mut status);
+    assert!(!status.vocoders.contains_key(&id));
 }

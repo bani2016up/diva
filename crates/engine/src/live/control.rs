@@ -240,6 +240,7 @@ impl Controller {
         status.signals.clear();
         status.compressor_reduction.clear();
         status.saturators.clear();
+        status.vocoders.clear();
         status.midi.clear();
         status.voices.clear();
         status.triggered_layers.clear();
@@ -267,6 +268,7 @@ impl Controller {
         }
         status.master = levels.master();
         status.saturators.extend(levels.saturators());
+        status.vocoders.extend(levels.vocoders());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));

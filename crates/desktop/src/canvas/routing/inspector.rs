@@ -44,8 +44,11 @@ impl Workspace {
         let from = source_title(p, cable.from, cable.port);
         let suffix = if dest.kind == NodeKind::MidiCombiner {
             format!(" {}", 1 + cable.input)
-        } else if dest.audio_input(cable.input) == Some(AudioInput::Sidechain) {
-            format!(" · {}", AudioInput::Sidechain.label())
+        } else if (dest.kind == NodeKind::Effect(diva_domain::Effect::Vocoder)
+            || dest.audio_input(cable.input) == Some(AudioInput::Sidechain))
+            && let Some(label) = dest.audio_input_label(cable.input)
+        {
+            format!(" · {label}")
         } else {
             String::new()
         };

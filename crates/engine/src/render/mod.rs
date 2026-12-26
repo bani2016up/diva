@@ -63,6 +63,7 @@ pub(crate) trait Observer {
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
+    fn vocoder(&mut self, _id: Id, _reading: Option<crate::VocoderReading>) {}
 }
 impl Observer for () {}
 
@@ -814,6 +815,9 @@ impl Processing {
                 }
                 observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
+                if fx.kind == Effect::Vocoder {
+                    observer.vocoder(op.id, fx.vocoder());
+                }
             }
             Stage::Splitter(split) => {
                 let mut minimum = 1f32;

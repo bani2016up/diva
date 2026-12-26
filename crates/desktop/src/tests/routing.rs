@@ -732,3 +732,45 @@ fn compressor_routes_sidechain_at_a_separate_socket_and_undo_restores_it() {
     click(&mut rt, "redo");
     assert_eq!(rt.state.project().connections[1].id, sidechain);
 }
+
+#[test]
+fn vocoder_labeled_routes_source_names_and_dry_listen_survive_undo() {
+    let mut project = Project::new("Vocoder patch");
+    let carrier = Node::new(NodeKind::AudioPlayer, "Chord source", 0., 0.);
+    let modulator = Node::new(NodeKind::AudioPlayer, "Voice source", 0., 360.);
+    let vocoder = Node::new(NodeKind::Effect(Effect::Vocoder), "Vocoder", 612., 190.);
+    let (chord, voice, id) = (carrier.id, modulator.id, vocoder.id);
+    project.nodes.extend([carrier, modulator, vocoder]);
+    let mut rt = project_window(project);
+    assert!(rt.a11y_json().contains("Vocoder audio Carrier"));
+    assert!(rt.a11y_json().contains("Vocoder audio Modulator"));
+    connect(&mut rt, chord, Port::Out, id, 0);
+    connect(&mut rt, voice, Port::Out, id, 1);
+    let edges = &rt.state.project().connections;
+    assert!(
+        rt.state
+            .route_title(edges[0].id)
+            .ends_with("Vocoder · Carrier")
+    );
+    assert!(
+        rt.state
+            .route_title(edges[1].id)
+            .ends_with("Vocoder · Modulator")
+    );
+    click(&mut rt, &format!("fit-node-{id}"));
+    for (name, value) in [("Carrier", "Chord source"), ("Modulator", "Voice source")] {
+        assert!(rt.a11y_json().contains(&format!("{name} · {value}")));
+    }
+    assert!(rt.find(&format!("vocoder-bands-{id}")).is_some());
+    let project = rt.state.project().clone();
+    let listen = format!("vocoder-dry-{id}");
+    click(&mut rt, &listen);
+    assert_eq!(rt.state.effect_listen.unwrap().effect, Effect::Vocoder);
+    click(&mut rt, &listen);
+    assert_eq!(rt.state.effect_listen, None);
+    assert_eq!(rt.state.project(), &project);
+    click(&mut rt, "undo");
+    assert!(rt.a11y_json().contains("Modulator · No source"));
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.project(), &project);
+}

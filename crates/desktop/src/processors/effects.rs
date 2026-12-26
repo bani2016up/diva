@@ -8,6 +8,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     diva_domain::effect_catalog! {
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::Vocoder => unreachable!("Vocoder displays live modulator envelopes"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
                 let cut = value(Param::LowCut);
@@ -75,12 +76,11 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let mut pages = Vec::new();
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if effect == Effect::Compressor {
-                ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
-            } else if i == 0 {
-                "Main".into()
-            } else {
-                format!("Page {}", i + 1)
+            title: match effect {
+                Effect::Compressor => ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into(),
+                Effect::Vocoder => ["Bands", "Range", "Timing", "Mix", "Detail"][i].into(),
+                _ if i == 0 => "Main".into(),
+                _ => format!("Page {}", i + 1),
             },
             targets: keys.iter().map(|&key| Target::Node(node.id, key)).collect(),
         });
@@ -191,6 +191,8 @@ impl Workspace {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else if effect == Effect::Vocoder {
+            self.vocoder_bands(id, w, h, color)
         } else {
             self.effect_response(node, effect, w, h, color)
         };

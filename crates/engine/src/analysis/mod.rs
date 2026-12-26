@@ -3,7 +3,8 @@
 //! one-shot layer starts independently of the current display mask.
 mod master;
 mod spectrum;
-use crate::{SaturatorReading, dsp::Frame, render::Observer};
+mod vocoder;
+use crate::{SaturatorReading, VocoderReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
@@ -95,6 +96,7 @@ pub(crate) struct Published {
     compressor_gains: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
+    vocoders: BTreeMap<Id, vocoder::Snapshot>,
 }
 
 impl Published {
@@ -132,6 +134,12 @@ impl Published {
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
+    pub fn vocoders(&self) -> impl Iterator<Item = (Id, VocoderReading)> + '_ {
+        self.vocoders
+            .iter()
+            .filter_map(|(&id, slot)| slot.read().map(|reading| (id, reading)))
+    }
+
     pub fn saturators(&self) -> impl Iterator<Item = (Id, SaturatorReading)> + '_ {
         self.saturators.iter().filter_map(|(&id, slot)| {
             let packed = slot.load(Relaxed);
@@ -235,6 +243,11 @@ impl Levels {
                 NodeKind::Effect(Effect::Saturator) | NodeKind::Splitter
             ) {
                 published.saturators.insert(node.id, AtomicU64::new(0));
+            }
+            if !node.disabled && node.kind == NodeKind::Effect(Effect::Vocoder) {
+                published
+                    .vocoders
+                    .insert(node.id, vocoder::Snapshot::default());
             }
             if !node.disabled
                 && (node.kind == NodeKind::Effect(Effect::Compressor)
@@ -360,6 +373,9 @@ impl Levels {
         for reading in self.published.saturators.values() {
             reading.store(0, Relaxed);
         }
+        for reading in self.published.vocoders.values() {
+            reading.publish(None);
+        }
     }
 
     pub fn observe<'a>(&'a mut self, feed: &'a mut Feed) -> impl Observer + 'a {
@@ -376,6 +392,11 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn vocoder(&mut self, id: Id, reading: Option<VocoderReading>) {
+        if let Some(slot) = self.levels.published.vocoders.get(&id) {
+            slot.publish(reading);
+        }
+    }
     fn saturator(&mut self, id: Id, reading: Option<SaturatorReading>) {
         if let Some(slot) = self.levels.published.saturators.get(&id) {
             let packed = reading.map_or(0, |reading| {

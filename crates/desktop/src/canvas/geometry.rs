@@ -72,6 +72,7 @@ impl Rect {
             NodeKind::Arpeggiator => (198., 162.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
+            NodeKind::Effect(Effect::Vocoder) => (312., 222.),
             NodeKind::Effect(_) => (150., 146.),
             NodeKind::VstEffect => (232., 108.),
             NodeKind::Master => (190., 275. + 24. * inputs.saturating_sub(3) as f32),

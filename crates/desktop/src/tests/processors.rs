@@ -597,3 +597,31 @@ fn compressor_opens_timing_and_sidechain_pages_and_exposes_a_meter() {
     click(&mut rt, &format!("bypass-{id}"));
     assert!(!rt.a11y_json().contains("Gain reduction 4.2 dB"));
 }
+
+#[test]
+fn vocoder_library_entry_uses_shared_timing_controls_and_is_standalone() {
+    let mut rt = run_workspace();
+    let id = add_at(&mut rt, "vocoder", 490., 270.);
+    assert_eq!(
+        rt.state.project().node(id).unwrap().kind,
+        NodeKind::Effect(Effect::Vocoder)
+    );
+    assert_eq!(Effect::Vocoder.selector(), None);
+    click(&mut rt, &format!("fit-node-{id}"));
+    click(&mut rt, &format!("fx-page-{id}"));
+    click(&mut rt, &format!("fx-choose-{id}-VocoderAttack"));
+    let target = Target::Node(id, Param::VocoderAttack);
+    assert!(rt.state.project().synced(target));
+    assert!(rt.find(&control(id, Param::VocoderAttack)).is_some());
+    assert!(rt.find(&control(id, Param::VocoderRelease)).is_some());
+    let edit = format!("node-timing-{id}-VocoderAttack");
+    let before = rt.state.value(target);
+    click(&mut rt, &edit);
+    click(&mut rt, "timing-free");
+    assert!(!rt.state.project().synced(target));
+    rt.update(|s, tx| {
+        s.apply(Command::SetTempo(80.));
+        tx.instant();
+    });
+    assert_eq!(rt.state.value(target), before);
+}
