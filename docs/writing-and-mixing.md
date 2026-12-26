@@ -19,8 +19,7 @@ flowchart LR
     H --> M
     N --> R[Room Reverb] --> M
     K --> F[Envelope Follower]
-    F -.->|Negative Depth| Vol[Piano Volume]
-    Vol -.- Piano
+    F -.->|Volume with negative Depth| Piano
     A[Audio Player] --> M
 ```
 
@@ -28,7 +27,7 @@ flowchart LR
 
 - Drag a placement's right edge from two to four bars. New pattern space starts empty. Shorter placements of the same pattern keep their own lengths.
 - Use [Make independent](workspace.md#project-patterns) before editing a fill that should occur only once.
-- Select a group of notes to [Quantize](quantize.md) or [Humanize](humanize.md) it. Open **Notes → Grooves…** to [preview a Groove](grooves.md) before committing.
+- Select a group of notes and use [Quantize](quantize.md) or [Humanize](humanize.md). Open **Notes → Grooves…** to [preview a Groove](grooves.md) before committing.
 - Edit [sustain, bend, modulation and pressure](midi-expression.md) in the pattern. Try **Pulse Lead** to hear modulation as vibrato.
 - For a repeated chord figure, put an [Arpeggiator](arpeggiator.md) before the Instrument. Rate sets the interval between steps. Gate sets each note's length. Hold retains the chord.
 
@@ -68,7 +67,7 @@ Wire all three outputs to separate Instruments. Leave any unwanted Remainder out
 
 The [effect catalog](verification/effects.md#availability-and-identity) lists the available processors, Splitter choices and technical latency.
 [Vocoder](verification/vocoder.md) uses two audio feeds. Connect a sustained sound to Carrier and speech to Modulator.
-A [Modulation cable](modulation.md) instead controls a parameter, such as a filter's cutoff.
+A [Modulation cable](modulation.md) controls a parameter, such as a filter's cutoff.
 
 ## Save, move and check the mix
 
