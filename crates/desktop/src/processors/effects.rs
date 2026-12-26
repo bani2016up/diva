@@ -226,7 +226,7 @@ impl Workspace {
         let point = |x: f32, height: f32| [x * w, h * (1. - height)];
         let points: Vec<_> = if effect == Effect::Eq {
             let eq = self.eq_response(id);
-            super::eq::response_grid(node, |target| self.value(target), 160)
+            super::eq::response_grid(node, |target| self.eq_response_value(target), 160)
                 .into_iter()
                 .map(|x| {
                     let db = eq.gain_db(super::eq::display_hz(x)) as f32;

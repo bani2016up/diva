@@ -18,7 +18,7 @@ Select **Edit EQ** on an EQ node or a Splitter whose effect is EQ. The editor st
 | Bypass or delete bands | Use the inspector buttons. Delete and Backspace also remove the selection. |
 | Close the editor | Click Close or press Escape |
 
-The combined response uses the current filter transfer at the playback sample rate. The selected band's transfer is shaded. The Input and Output traces show Hann-windowed FFT measurements in dBFS. The input is the sum arriving at the EQ. The output is the processed signal before cable sends, or A on a Splitter. Both traces use the same frequency grid. In Peak mode, Diva interpolates FFT peaks between bins to choose the nearest measured frequency.
+The combined response uses the current filter transfer at the playback sample rate. The selected band's transfer is shaded. The Input and Output traces show Hann-windowed FFT measurements in dBFS. The input is the sum arriving at the EQ. The output is the processed signal before cable sends, or A on a Splitter. Both traces use the same frequency grid. In Peak mode, Diva interpolates FFT peaks between bins to choose the nearest measured frequency. The response follows applied modulation during playback. Handles and fields keep the editable control values.
 
 The original Low cut, High shelf and Shelf frequency are available along the bottom. Each original filter has its own bypass switch. Additional bands support bell, low shelf, high shelf, low cut, high cut and notch. The cut shapes offer 12, 24, 36 and 48 dB/octave slopes. Q controls bandwidth for bell and notch, transition shape for shelves, and resonance at the corner for cuts. At the default Q the cut cascades have a Butterworth response.
 

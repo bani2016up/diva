@@ -150,6 +150,28 @@ impl Workspace {
             .map(|(hz, _)| hz)
     }
 
+    pub fn eq_response_value(&self, target: Target) -> f64 {
+        // The modulation snapshot contains the final physical value shared by
+        // every cable targeting this control. Fields still edit the base lane.
+        if self.status.playing
+            && !self.status.modulation.is_empty()
+            && let Some(value) = self
+                .project()
+                .connections
+                .iter()
+                .filter(|connection| connection.target == Some(target))
+                .find_map(|connection| {
+                    self.status
+                        .modulation
+                        .get(&connection.id)
+                        .map(|reading| reading.value)
+                })
+        {
+            return value;
+        }
+        self.value(target)
+    }
+
     pub fn eq_response(&self, id: Id) -> EqResponse {
         let node = self.project().node(id).expect("EQ node");
         let rate = self
@@ -160,7 +182,7 @@ impl Workspace {
         EqResponse::new(
             node,
             rate,
-            |target| self.value(target),
+            |target| self.eq_response_value(target),
             |band| self.eq_movement(id, band),
         )
     }

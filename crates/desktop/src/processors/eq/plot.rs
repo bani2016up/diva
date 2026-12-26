@@ -302,7 +302,7 @@ impl Workspace {
         let id = node.id;
         let tint = self.target_tint(Target::Node(id, Param::Bypass));
         let response = self.eq_response(id);
-        let grid = response_grid(node, |target| self.value(target), 320);
+        let grid = response_grid(node, |target| self.eq_response_value(target), 320);
         let mut shape = Shape::new();
         let mut ticks = Vec::new();
         for (hz, title) in [
