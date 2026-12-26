@@ -86,6 +86,7 @@ pub(crate) trait Observer {
     }
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
     fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
+    fn vocoder(&mut self, _id: Id, _reading: Option<crate::VocoderReading>) {}
 }
 impl Observer for () {}
 
@@ -1192,6 +1193,9 @@ impl Processing {
                 observer.saturator(op.id, fx.saturator());
                 observer.gate(op.id, fx.gate());
                 observer.multiband(op.id, fx.multiband());
+                if fx.kind == Effect::Vocoder {
+                    observer.vocoder(op.id, fx.vocoder());
+                }
             }
             Stage::Splitter(split) => {
                 let mut observed = observer.equalizer_selected(op.id);

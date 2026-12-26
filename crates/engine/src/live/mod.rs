@@ -71,6 +71,8 @@ pub struct AudioStatus {
     pub lfo_phases: BTreeMap<Id, f64>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     pub multiband: BTreeMap<Id, crate::MultibandReading>,
+    /// Linear envelopes of the modulator filter bank for each live Vocoder.
+    pub vocoders: BTreeMap<Id, crate::VocoderReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.

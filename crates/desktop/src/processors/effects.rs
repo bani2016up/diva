@@ -15,6 +15,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
             Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
             Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
+            Effect::Vocoder => unreachable!("Vocoder displays live modulator envelopes"),
             Effect::Compressor => {
                 let threshold = value(Param::Threshold);
                 let db = -48. + 48. * x;
@@ -125,6 +126,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
         pages.push(Page {
             title: if effect == Effect::Compressor {
                 ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
+            } else if effect == Effect::Vocoder {
+                ["Bands", "Range", "Timing", "Mix", "Detail"][i].into()
             } else if effect.is_gate() {
                 ["Trigger", "Opening", "Closing", "Detector"][i].into()
             } else if effect.reverb_keys().is_some() {
@@ -262,6 +265,8 @@ impl Workspace {
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
         } else if effect.pitch_parameters().is_some() {
             self.pitch_latency(w, h)
+        } else if effect == Effect::Vocoder {
+            self.vocoder_bands(id, w, h, color)
         } else {
             self.effect_response(node, effect, w, h, color)
         };

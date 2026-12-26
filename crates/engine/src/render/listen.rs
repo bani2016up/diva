@@ -51,7 +51,8 @@ impl Monitor {
                 | Effect::Utility
                 | Effect::Gate
                 | Effect::DrumGate
-                | Effect::MultibandDynamics,
+                | Effect::MultibandDynamics
+                | Effect::Vocoder,
             )
             | NodeKind::Splitter => true,
             #[cfg(feature = "registry-fixtures")]

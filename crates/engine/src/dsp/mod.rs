@@ -12,6 +12,7 @@ mod preview;
 mod reverb_space;
 mod splitter;
 pub(crate) mod true_peak;
+mod vocoder;
 use crate::Layout;
 pub use compressor::compressor_output_db;
 pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
@@ -27,6 +28,8 @@ pub use pitch_shifter::pitch_shifter_latency;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
+pub(crate) use vocoder::MAX_BANDS as VOCODER_MAX_BANDS;
+pub use vocoder::VocoderReading;
 
 pub(crate) type Frame = [f32; 2];
 
@@ -112,6 +115,7 @@ macro_rules! processors {
             Eq(Box<eq::Eq>),
             Gate(Box<gate::Processor>),
             ConvolutionReverb(Box<convolution::Processor>),
+            Vocoder(Box<vocoder::Processor>),
             $($keyed(Box<$keyed_module::Processor>),)*
             Delay(Box<delay::Processor>),
             Flanger(Box<flanger::Processor>),
@@ -123,7 +127,7 @@ macro_rules! processors {
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32, lookahead: usize) -> usize {
             match effect {
-                Effect::Eq | Effect::Gate | Effect::DrumGate
+                Effect::Eq | Effect::Gate | Effect::DrumGate | Effect::Vocoder
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
                 | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated
                 | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
@@ -143,6 +147,7 @@ macro_rules! processors {
                         Self::Gate(Box::new(gate::Processor::new(effect, output.hz())))
                     }
                     Effect::ConvolutionReverb => Self::ConvolutionReverb(Box::new(convolution::Processor::new(output.hz()))),
+                    Effect::Vocoder => Self::Vocoder(Box::new(vocoder::Processor::new(output.hz()))),
                     $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
                     Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
                     Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
@@ -166,6 +171,7 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.reset(),
                     Self::Gate(gate) => gate.reset(),
                     Self::ConvolutionReverb(unit) => unit.reset(),
+                    Self::Vocoder(unit) => unit.reset(),
                     $(Self::$keyed(unit) => unit.reset(),)*
                     Self::Delay(unit) => unit.reset(),
                     Self::Flanger(unit) => unit.reset(),
@@ -181,6 +187,7 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::Gate(gate) => gate.process(input, sidechain, controls),
                     Self::ConvolutionReverb(unit) => unit.process(input, aligned, controls),
+                    Self::Vocoder(unit) => unit.process(aligned, sidechain, controls),
                     $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     Self::Delay(unit) => unit.process(input, aligned, controls),
                     Self::Flanger(unit) => unit.process(input, aligned, controls),
@@ -317,6 +324,13 @@ impl EffectUnit {
         }
     }
 
+    pub fn vocoder(&self) -> Option<VocoderReading> {
+        match &self.processor {
+            Processor::Vocoder(unit) if !self.bypass => unit.reading(),
+            _ => None,
+        }
+    }
+
     pub fn reset(&mut self) {
         self.dry.reset();
         self.reset_wet();
@@ -387,6 +401,9 @@ impl EffectUnit {
                 self.reset_wet();
             }
             self.bypass = bypass;
+        }
+        if self.kind == Effect::Vocoder && controls.listening_to_band(None) {
+            controls.monitor(aligned);
         }
         if bypass {
             return aligned;
