@@ -49,6 +49,7 @@ pub enum Command {
     SetVstState(Id, Box<crate::Requirement>),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
+    SetImpulseResponse(Id, Option<crate::ImpulseResponse>, Option<Asset>),
     AddSampleLayer(Id, crate::SampleLayer, Option<Asset>),
     EditSampleLayer(Id, crate::SampleLayer, Option<Asset>),
     DeleteSampleLayer(Id, Id),
@@ -213,6 +214,9 @@ impl Command {
             Self::SetSynth(id, preset) => p.set_synth(id, preset)?,
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
+            }
+            Self::SetImpulseResponse(id, response, asset) => {
+                p.set_impulse_response(id, response, asset)?
             }
             Self::AddSampleLayer(id, layer, asset) => p.set_sample_layer(id, layer, asset, true)?,
             Self::EditSampleLayer(id, layer, asset) => {

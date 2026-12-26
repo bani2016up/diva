@@ -127,6 +127,11 @@ impl Node {
             .iter()
             .copied()
             .chain(self.layers().iter().map(|l| l.recording))
+            .chain(
+                self.impulse_response
+                    .iter()
+                    .map(|response| response.recording),
+            )
     }
 
     pub fn same_sampler_mapping(&self, other: &Self) -> bool {

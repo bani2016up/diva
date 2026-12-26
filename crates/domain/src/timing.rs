@@ -180,6 +180,9 @@ impl Param {
             Self::Release => (Milliseconds, Division(1, 3)),
             Self::CompressorAttack => (Milliseconds, Division(1, 128)),
             Self::CompressorRelease => (Milliseconds, Division(1, 24)),
+            Self::GateAttack | Self::DrumGateAttack => (Milliseconds, Division(1, 128)),
+            Self::GateHold | Self::DrumGateHold => (Milliseconds, Division(1, 64)),
+            Self::GateRelease | Self::DrumGateRelease => (Milliseconds, Division(1, 24)),
             Self::LimiterRelease => (Milliseconds, Division(1, 16)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),
@@ -187,12 +190,17 @@ impl Param {
             // fits the 380 ms stopped audition at the initial 124 BPM.
             p if p.is_delay_time() => (Milliseconds, Division(1, 6)),
             p if p.is_delay_mod_rate() => (Hertz, Division(1, 2)),
+            Self::ConvolutionPreDelay => (Milliseconds, Division(1, 128)),
             Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
                 (Milliseconds, Division(1, 128))
             }
             Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
                 (Milliseconds, Division(1, 16))
             }
+            Self::FlangerBaseDelay | Self::ThroughZeroFlangerBaseDelay => {
+                (Milliseconds, Division(1, 128))
+            }
+            Self::FlangerRate | Self::ThroughZeroFlangerRate => (Hertz, Division(1, 1)),
             Self::PhaserRate => (Hertz, Division(1, 1)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
@@ -216,12 +224,30 @@ impl Param {
         Some(TimingSpec { unit, default })
     }
 
+    /// A short delay exposes only divisions valid at every project tempo.
+    pub fn sync_divisions(self) -> &'static [Division] {
+        match self {
+            Self::FlangerBaseDelay | Self::ThroughZeroFlangerBaseDelay => {
+                &[Division(1, 128), Division(1, 96), Division(1, 64)]
+            }
+            _ if self.timing().is_some() => Division::ALL,
+            _ => &[],
+        }
+    }
+
+    pub fn sync_division(self, value: f64) -> Option<Division> {
+        self.sync_divisions()
+            .iter()
+            .copied()
+            .find(|d| d.fraction() == value)
+    }
+
     /// Resolve a stored base, automation point or override at project tempo.
     pub fn physical(self, raw: f64, synced: bool, bpm: f64) -> Option<f64> {
         if !synced {
             return Some(raw);
         }
-        let division = Division::from_fraction(raw)?;
+        let division = self.sync_division(raw)?;
         Some(self.timing()?.unit.resolve(Some(division), raw, bpm))
     }
 }

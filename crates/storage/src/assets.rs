@@ -434,6 +434,20 @@ impl ProjectFiles {
                 }
             }
         }
+        for node in &project.nodes {
+            if let Some(response) = node.impulse_response
+                && let Some(wave) = report.waveforms.get(&response.recording)
+                && let Err(reason) = response.region(wave.info.frames, wave.info.sample_rate)
+            {
+                report.issues.push(DependencyIssue {
+                    asset: None,
+                    expected: "Impulse response".into(),
+                    version: format!("{} source frames", wave.info.frames),
+                    reason: reason.into(),
+                    nodes: vec![node.id],
+                });
+            }
+        }
         let mut checked = HashSet::new();
         for patch in project.nodes.iter().filter_map(|node| node.patch.as_ref()) {
             if blocked.contains(&patch.id) || !checked.insert(patch.id) {

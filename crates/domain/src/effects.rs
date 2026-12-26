@@ -65,6 +65,16 @@ catalog! {
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
          CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
+    Gate, "gate", "Gate", "Dynamics", "noise gate transparent cleanup sidechain",
+        "Attenuates quiet passages with separate opening and closing levels.",
+        Some(Slot::Saved(24)), false,
+        [GateThreshold, GateHysteresis, GateRange, GateAttack, GateHold, GateRelease,
+         GateHighPass, GateLowPass];
+    DrumGate, "drum-gate", "Drum Gate", "Dynamics", "percussion transient spill bleed sidechain",
+        "Shapes drum tails with a fast front-loaded opening response.",
+        Some(Slot::Saved(25)), false,
+        [DrumGateThreshold, DrumGateHysteresis, DrumGateRange, DrumGateAttack, DrumGateHold,
+         DrumGateRelease, DrumGateHighPass, DrumGateLowPass];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
         "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
@@ -81,6 +91,14 @@ catalog! {
     GuitarCabinet, "guitar-cabinet", "Guitar Cabinet", "EQ & Filters", "cab speaker open back closed back",
         "Voices the amp output as an open-back or closed-back guitar speaker.", Some(Slot::Saved(16)), false,
         [GuitarCabinetVoicing, GuitarCabinetTrim];
+    Flanger, "flanger", "Flanger", "Modulation", "classic flanging swept comb",
+        "Sweeps a short delay against the dry input for a moving comb.", Some(Slot::Saved(22)), false,
+        [FlangerBaseDelay, FlangerDepth, FlangerRate, FlangerStereoPhase,
+         FlangerFeedback, FlangerMix, FlangerSweepMode, FlangerPosition];
+    ThroughZeroFlanger, "through-zero-flanger", "Through-Zero Flanger", "Modulation", "tape flanging phase null cancellation comb",
+        "Sweeps an inverted delay across the dry reference for tape-style cancellation.", Some(Slot::Saved(23)), false,
+        [ThroughZeroFlangerBaseDelay, ThroughZeroFlangerDepth, ThroughZeroFlangerRate, ThroughZeroFlangerStereoPhase,
+         ThroughZeroFlangerFeedback, ThroughZeroFlangerMix, ThroughZeroFlangerSweepMode, ThroughZeroFlangerPosition];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, DELAY;
     TapeDelay, "tape-delay", "Tape Delay", "Time & Space", "tape echo drive flutter",
@@ -93,6 +111,9 @@ catalog! {
         "Degrades each repeat with a lower clock rate and reduced resolution.", Some(Slot::Saved(10)), false, LOFI_DELAY;
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    ConvolutionReverb, "convolution-reverb", "Convolution Reverb", "Time & Space", "impulse response convolution ir space",
+        "Recreates a space from a collected stereo or mono impulse response.", None, false,
+        [ConvolutionPreDelay, ConvolutionMix, ConvolutionLowCut, ConvolutionHighCut, ConvolutionGain];
     Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
         "Routes channels and adjusts level, stereo image and mono compatibility.",
         Some(Slot::Saved(6)), false,
@@ -193,7 +214,11 @@ impl Effect {
     }
 
     pub const fn uses_sidechain(self) -> bool {
-        matches!(self, Self::Compressor)
+        matches!(self, Self::Compressor) || self.is_gate()
+    }
+
+    pub const fn is_gate(self) -> bool {
+        matches!(self, Self::Gate | Self::DrumGate)
     }
 
     pub const fn selector(self) -> Option<usize> {

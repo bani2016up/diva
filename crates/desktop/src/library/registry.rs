@@ -555,8 +555,12 @@ impl Builtin {
         let info = effect.info();
         let glyph = match effect {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
+            Effect::Flanger => "M2 18h20M3 9c3 0 3-5 6-5s3 8 6 8 3-5 6-5",
+            Effect::ThroughZeroFlanger => "M2 12h20M3 12c3 0 3-7 6-7s3 14 6 14 3-7 6-7",
             Effect::MultibandDynamics => "M2 13h20M8 3v18m8-18v18M3 16v4m9-14v4m9 6v4",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
+            Effect::Gate => "M2 19h6V6h8v13h6M2 12h4m12 0h4",
+            Effect::DrumGate => "M2 19h5l4-16 4 11h3l3 5h1M2 11h4m12 0h4",
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Phaser => "M2 6h2l3 13 3-13h4l3 13 3-13h2",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",

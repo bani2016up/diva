@@ -327,7 +327,9 @@ impl Project {
         if !self.synced(target) {
             return None;
         }
-        Division::from_fraction(self.control_value(target, time)?)
+        target
+            .param()
+            .sync_division(self.control_value(target, time)?)
     }
 
     /// The editor reads whole-note fractions in Sync, physical units otherwise.

@@ -61,6 +61,8 @@ pub struct AudioStatus {
     pub signals: BTreeMap<Id, MeterReading>,
     /// Positive gain reduction in dB, before makeup and parallel mix.
     pub compressor_reduction: BTreeMap<Id, f32>,
+    /// Gate state and linked gain from the latest completed block.
+    pub gates: BTreeMap<Id, crate::GateReading>,
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
     /// Latest decimated Envelope Follower output by node, oldest point first.
     pub envelopes: BTreeMap<Id, Vec<f32>>,
@@ -105,6 +107,7 @@ pub(crate) enum Action {
     Stop,
     Seek(Time),
     Audition(Id, u8, u8),
+    AuditionImpulse(Id),
     ListenEffect(Option<crate::EffectListen>),
     Release,
     Analysis(Analysis),

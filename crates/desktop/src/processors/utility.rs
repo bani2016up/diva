@@ -10,7 +10,7 @@ use diva_domain::{
     Target,
 };
 use diva_engine::EffectListen;
-use rune::{El, Key, Phase, Tx, el};
+use rune::{El, Tx, el};
 
 const STAGES: [(Param, &str, &str); 4] = [
     (UtilityChannel, "Input", "In"),
@@ -233,46 +233,6 @@ impl Workspace {
         let button = button
             .size(width, 20.)
             .child(small("Hold to listen").color(rgb(if active { WELL } else { TEXT })));
-        if !enabled && !active {
-            return button.disabled(true).opacity(0.45);
-        }
-        button
-            .on_drag(move |s: &mut Workspace, gesture, tx| {
-                tx.instant();
-                if gesture.cancelled() || gesture.phase == Phase::Up {
-                    if s.effect_listen == Some(listen) {
-                        s.listen_effect(None);
-                    }
-                } else if enabled && gesture.phase == Phase::Down {
-                    s.listen_effect(Some(listen));
-                }
-            })
-            .on_key(move |s: &mut Workspace, event, tx| {
-                if event.mods != rune::Mods::NONE || !matches!(&event.key, Key::Text(c) if c == " ")
-                {
-                    return false;
-                }
-                tx.instant();
-                if enabled {
-                    s.listen_effect(Some(listen));
-                }
-                true
-            })
-            .on_key_up(move |s: &mut Workspace, event, tx| {
-                if !matches!(&event.key, Key::Text(c) if c == " ") {
-                    return false;
-                }
-                tx.instant();
-                if s.effect_listen == Some(listen) {
-                    s.listen_effect(None);
-                }
-                true
-            })
-            .on_focus_change(move |s: &mut Workspace, focused, tx| {
-                if !focused && s.effect_listen == Some(listen) {
-                    tx.instant();
-                    s.listen_effect(None);
-                }
-            })
+        self.hold_to_listen(button, listen, enabled)
     }
 }

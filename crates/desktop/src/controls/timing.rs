@@ -40,7 +40,7 @@ fn alias(division: Division) -> String {
 impl Workspace {
     pub fn control_description(&self, key: Param, raw: f64, synced: bool) -> String {
         if let Some(timing) = key.timing() {
-            if synced && let Some(d) = Division::from_fraction(raw) {
+            if synced && let Some(d) = key.sync_division(raw) {
                 let physical = timing.unit.resolve(Some(d), raw, self.project().bpm);
                 return format!("Sync {} · {}", fraction(d), equivalent(key, physical));
             }
@@ -88,7 +88,7 @@ impl Workspace {
         let bpm = self.project().bpm;
         let mut menu = Menu::new(format!("{} · Sync at {bpm} BPM", spec.name))
             .checked_item(move |s| timing_id(s.control_division(target)));
-        for &division in Division::ALL.iter().rev() {
+        for &division in key.sync_divisions().iter().rev() {
             let physical = timing.unit.resolve(Some(division), spec.default, bpm);
             menu = menu.item(
                 timing_id(Some(division)),

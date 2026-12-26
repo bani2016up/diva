@@ -555,6 +555,16 @@ fn registry_fixture_flanger_family_search_pin_and_recall_select_the_exact_implem
     let mut rt = workspace((1512., 982.));
     show(&mut rt);
     section(&mut rt, '4');
+    // The test family can move below the first two rows as Audio FX grows.
+    let family_visible = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("sounds-Flanger") && e.visible[3] > 15.)
+    };
+    if !family_visible(&rt) {
+        click(&mut rt, "next-categories");
+    }
+    assert!(family_visible(&rt));
     click(&mut rt, "sounds-Flanger");
     assert_eq!(active(&rt), "add-hollow");
     key(&mut rt, Key::Down, Mods::NONE);
@@ -762,4 +772,21 @@ fn factory_synths_use_the_existing_library_and_sound_picker() {
         Some(SynthPreset::PulseLead)
     );
     assert!(rt.state.project().assets.is_empty());
+}
+
+#[test]
+fn gate_library_lists_both_dynamics_processors_under_distinct_identities() {
+    let registry = Registry::default();
+    let dynamics = Filter {
+        section: Some(Section::AudioFx),
+        category: Some("Dynamics".into()),
+        ..Default::default()
+    };
+    let results = dynamics.results(&registry, "gate", &[]);
+    let keys: Vec<_> = results
+        .iter()
+        .map(|&i| registry.entries[i].key.as_str())
+        .collect();
+    assert_eq!(keys.first(), Some(&"add-gate"));
+    assert!(keys.contains(&"add-drum-gate"));
 }

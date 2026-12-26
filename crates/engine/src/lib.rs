@@ -14,9 +14,9 @@ mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
-    MultibandReading, PhaserResponse, SaturatorReading, SplitPreview, SplitPreviewSettings,
-    compressor_output_db, guitar_amp_transfer, pitch_shifter_latency, saturator_transfer,
-    splitter_preview,
+    GateReading, GateState, MultibandReading, PhaserResponse, SaturatorReading, SplitPreview,
+    SplitPreviewSettings, compressor_output_db, guitar_amp_transfer, pitch_shifter_latency,
+    saturator_transfer, splitter_preview,
 };
 mod render;
 mod sampler;
@@ -24,7 +24,7 @@ mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
     EffectListen, Fault, ModulationReading, Offline, PatchPaths, Player as Live, control_value_at,
-    inspect_synth, validate_schedule,
+    inspect_synth, validate_convolution_memory, validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
@@ -55,6 +55,10 @@ pub enum EngineError {
     },
     #[error(transparent)]
     Render(#[from] Fault),
+    #[error(
+        "Convolution memory used by pending audio changes exceeds 256 MiB. Let audio apply the pending change, then retry."
+    )]
+    ConvolutionStaging,
     #[error("The Splitter preview contains nonfinite samples")]
     NonFinitePreview,
     #[error("{0}")]
