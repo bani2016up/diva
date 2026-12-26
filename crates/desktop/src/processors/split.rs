@@ -101,10 +101,10 @@ impl Workspace {
         let effect = Effect::SPLITTER[index];
         let choices = Param::Effect.spec().choices;
         let tint = self.target_tint(target);
-        let controls = if effect == Effect::Utility {
-            self.utility_panel(id, 159., true)
-        } else {
-            self.fx_controls(id, effect, 159., 130.)
+        let controls = match effect {
+            Effect::Utility => self.utility_panel(id, 159., true),
+            Effect::MultibandDynamics => self.multiband_panel(id, 159., 135.),
+            _ => self.fx_controls(id, effect, 159., 130.),
         };
         body = body
             .child(self.bypass(id).absolute(5., 33.))

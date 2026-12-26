@@ -363,6 +363,7 @@ pub(crate) fn at(
     rt.frame(0.);
 }
 mod automation;
+mod multiband;
 mod night_drive;
 mod playback;
 mod processors;

@@ -8,6 +8,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     diva_domain::effect_catalog! {
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
                 let cut = value(Param::LowCut);

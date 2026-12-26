@@ -273,7 +273,8 @@ impl Workspace {
     fn control_scale(&self, target: Target) -> ControlScale {
         let key = target.param();
         let mut scale = ControlScale::new(key, self.project().synced(target));
-        scale.logarithmic = key == Param::CrusherRate && !scale.synced;
+        scale.logarithmic =
+            (key == Param::CrusherRate || key.is_multiband_crossover()) && !scale.synced;
         scale
     }
 
@@ -308,7 +309,7 @@ impl Workspace {
         } else {
             parameter_value(key, step)
         };
-        let scale = if key == Param::CrusherRate {
+        let scale = if key == Param::CrusherRate || key.is_multiband_crossover() {
             "Logarithmic dial · Linear automation"
         } else {
             "Linear"
@@ -382,12 +383,16 @@ impl Workspace {
         if !enabled {
             return control.disabled(true).opacity(0.45);
         }
+        let control = if scope == "crossover" {
+            control
+        } else {
+            control.hover(rgb(BAR))
+        };
         control
             .cursor(pointer)
             .radius(2.)
             .focusable(true)
             .focus_border(self.target_tint(target))
-            .hover(rgb(BAR))
             .on_drag(move |s: &mut Workspace, d, tx| {
                 if d.phase == Phase::Down {
                     tx.focus(id.clone(), false);
@@ -407,6 +412,11 @@ impl Workspace {
                 s.apply(scale.command(target, value));
                 true
             })
+    }
+
+    pub(crate) fn crossover_control(&self, target: Target, width: f32) -> El {
+        self.control("crossover", target, Motion::Horizontal, true)
+            .size(width, 24.)
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {
