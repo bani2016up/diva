@@ -251,6 +251,8 @@ pub struct Node {
     pub patch: Option<Patch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sampler: Option<crate::SamplerMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synth: Option<crate::SynthPreset>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -369,6 +371,9 @@ impl Node {
 
     pub(crate) fn expected_controls(&self) -> Controls {
         let mut controls = self.kind.controls();
+        if let Some(preset) = self.synth {
+            controls.extend(preset.controls());
+        }
         if self.vst_instrument.is_some() {
             controls.remove(&Param::Attack);
             controls.remove(&Param::Release);
@@ -402,6 +407,7 @@ impl Node {
             kind,
             patch: None,
             sampler: None,
+            synth: None,
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),

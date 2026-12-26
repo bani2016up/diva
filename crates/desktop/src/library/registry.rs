@@ -1,7 +1,7 @@
 //! The browser reads one immutable index. Only this module knows the built-in
-//! menu entries. Bundled instruments and their families come from catalog.json.
+//! menu entries. Sample banks and their families come from catalog.json.
 use crate::{piano::pitch_name, ui};
-use diva_domain::{Effect, Groove, NodeKind, Port, Signal};
+use diva_domain::{Effect, Groove, NodeKind, Port, Signal, SynthPreset};
 use diva_library::{Library, Sound};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -44,6 +44,7 @@ pub(crate) enum Action {
     Sampler,
     Node(NodeKind),
     Sound(Box<Sound>),
+    Synth(SynthPreset),
     VstInstrument(String),
     Groove(Groove),
 }
@@ -64,7 +65,9 @@ impl Entry {
     pub fn detail(&self) -> &'static str {
         let kind = match self.action {
             Action::Node(kind) => kind,
-            Action::Sampler | Action::Sound(_) | Action::VstInstrument(_) => NodeKind::Instrument,
+            Action::Sampler | Action::Sound(_) | Action::Synth(_) | Action::VstInstrument(_) => {
+                NodeKind::Instrument
+            }
             Action::Groove(Groove::Swing) => return "1/8",
             Action::Groove(Groove::PushPull) => return "1/16",
             Action::Groove(Groove::Straight) => return "",
@@ -84,7 +87,10 @@ impl Entry {
     }
 
     pub fn is_sound(&self) -> bool {
-        matches!(self.action, Action::Sound(_) | Action::VstInstrument(_))
+        matches!(
+            self.action,
+            Action::Sound(_) | Action::Synth(_) | Action::VstInstrument(_)
+        )
     }
 
     pub fn sound(&self) -> Option<&Sound> {
@@ -132,6 +138,10 @@ pub(crate) fn bank_key(id: &str) -> String {
     format!("bank-{id}")
 }
 
+pub(crate) fn synth_key(preset: SynthPreset) -> String {
+    format!("synth-{}", preset.id())
+}
+
 impl Default for Registry {
     fn default() -> Self {
         Self::from(Library { sounds: vec![] })
@@ -167,7 +177,7 @@ impl Registry {
             })
             .collect();
 
-        entries.reserve(library.sounds.len() + 2);
+        entries.reserve(library.sounds.len() + SynthPreset::ALL.len() + 2);
         let mut by_bank = HashMap::with_capacity(library.sounds.len());
         for sound in library.sounds {
             let (glyph, family_aliases) = instrument_family(&sound.category);
@@ -192,6 +202,37 @@ impl Registry {
                 action: Action::Sound(Box::new(sound)),
             });
         }
+        entries.extend(SynthPreset::ALL.map(|preset| {
+            let (category, description, aliases) = match preset {
+                SynthPreset::CircuitBass => (
+                    "Bass",
+                    "Filtered saw with a sine sub and a quick filter envelope.",
+                    "synth synthesizer subtractive sub saw",
+                ),
+                SynthPreset::PulseLead => (
+                    "Synth",
+                    "Square and saw lead with velocity brightness and delayed vibrato.",
+                    "pulse square saw lead vibrato",
+                ),
+                SynthPreset::DriftPad => (
+                    "Pads",
+                    "Detuned stereo pad with independent filter movement on both sides.",
+                    "synth synthesizer evolving stereo drift",
+                ),
+            };
+            let (glyph, family_aliases) = instrument_family(category);
+            Entry {
+                key: synth_key(preset),
+                name: preset.label().into(),
+                section: Section::Instruments,
+                category: Some(category.into()),
+                description: description.into(),
+                glyph,
+                action: Action::Synth(preset),
+                normalized: preset.label().to_lowercase(),
+                keywords: format!("{family_aliases} {aliases}"),
+            }
+        }));
         for (groove, key, description, aliases) in [
             (
                 Groove::Swing,
@@ -321,8 +362,8 @@ impl Registry {
         self.by_key.get(key).map(|&i| &self.entries[i])
     }
 
-    pub fn has_sounds(&self) -> bool {
-        !self.by_bank.is_empty() || self.entries.iter().any(Entry::is_sound)
+    pub fn has_sample_banks(&self) -> bool {
+        !self.by_bank.is_empty()
     }
 
     pub fn bank(&self, name: &str, version: &str) -> Option<&Sound> {

@@ -61,6 +61,7 @@ impl Rect {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
             NodeKind::Instrument if node.sampler.is_some() => (504., 432.),
+            NodeKind::Instrument if node.synth.is_some() => (260., 216.),
             NodeKind::Instrument => (
                 260.,
                 node.vst_instrument

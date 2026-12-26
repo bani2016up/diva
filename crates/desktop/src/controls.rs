@@ -265,23 +265,28 @@ impl Workspace {
 
     fn control_default(&self, target: Target) -> f64 {
         let key = target.param();
+        let node = self.project().node(target.owner());
+        let synth = node.and_then(|node| node.synth);
         if let Some(timing) = key.timing()
             && self.project().synced(target)
         {
-            return timing.default.fraction();
+            return synth
+                .and_then(|preset| preset.default_division(key))
+                .unwrap_or(timing.default)
+                .fraction();
         }
-        self.project()
-            .node(target.owner())
-            .map_or(key.spec().default, |n| n.kind.control_default(key))
+        synth
+            .and_then(|preset| preset.control_default(key))
+            .unwrap_or_else(|| node.map_or(key.spec().default, |n| n.kind.control_default(key)))
     }
 
     pub fn parameter_details(&self, target: Target) -> String {
         let key = target.param();
         let spec = key.spec();
-        if let Some(timing) = key.timing()
-            && self.project().synced(target)
-        {
-            let default = timing::fraction(timing.default);
+        if key.timing().is_some() && self.project().synced(target) {
+            let division = Division::from_fraction(self.control_default(target))
+                .expect("known control division");
+            let default = timing::fraction(division);
             return format!("Sync · 1/128 to 1/1 · Default {default} · Stepped");
         }
         let default = parameter_value(key, self.control_default(target));

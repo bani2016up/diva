@@ -2,7 +2,7 @@
 
 use super::{Geometry, Layout, Rect, insert::Insertion};
 use crate::{Workspace, menu::Menu, ui::*};
-use diva_domain::{Command, Id, Node, NodeKind, Pattern, Placement, Project, Time};
+use diva_domain::{Command, Id, Node, NodeKind, Pattern, Placement, Project, SynthPreset, Time};
 use rune::{El, Key, KeyEvent, TextStyle, Tx, el};
 
 fn unique_name(project: &Project, base: &str) -> String {
@@ -56,6 +56,14 @@ impl Workspace {
     pub(crate) fn sampler_at(&self, at: Insertion) -> Node {
         at.place(
             Node::sampler(unique_name(self.project(), "Sampler"), 0., 0.),
+            self.project(),
+            &self.canvas,
+        )
+    }
+
+    pub(crate) fn synth_at(&self, preset: SynthPreset, at: Insertion) -> Node {
+        at.place(
+            Node::synth(preset, unique_name(self.project(), preset.label()), 0., 0.),
             self.project(),
             &self.canvas,
         )

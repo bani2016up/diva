@@ -662,7 +662,7 @@ fn factory_synths_use_the_existing_library_and_sound_picker() {
     use crate::controls::control_id;
     use diva_domain::{Param, SynthPreset, Target};
 
-    let mut rt = workspace((1200., 800.));
+    let mut rt = crate::tests::project_window(diva_domain::Project::new("Synths"));
     show(&mut rt);
     section(&mut rt, '3');
     key(&mut rt, Key::Text("drift pad".into()), Mods::NONE);
