@@ -266,7 +266,7 @@ pub struct Node {
     )]
     pub vst_parameters: BTreeMap<u32, crate::VstParameter>,
     #[serde(default, rename = "vstEffect", skip_serializing_if = "Option::is_none")]
-    pub vst_effect: Option<VstEffect>,
+    pub vst_effect: Option<Box<VstEffect>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
     /// Project-owned recording IDs loaded by this node. Playback settings stay on the consumer.
