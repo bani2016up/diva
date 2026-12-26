@@ -569,6 +569,7 @@ impl Builtin {
             Effect::VocalPitchShifter => "M2 12h3L8 4l4 16 4-12 3 4h3",
             Effect::Tremolo => "M2 7c5 0 5 5 10 5s5-5 10-5M2 15c5 0 5 5 10 5s5-5 10-5",
             Effect::AutoPan => "M2 9c5 0 5-6 10-6s5 6 10 6M2 15c5 0 5 6 10 6s5-6 10-6",
+            Effect::Vocoder => "M3 16v-5m4 8V7m5 14V3m5 16V9m4 7v-4",
             Effect::Delay
             | Effect::TapeDelay
             | Effect::DiffuseDelay

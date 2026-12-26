@@ -40,7 +40,6 @@ pub(crate) enum Request {
     ListDevices,
     SelectDevice(DeviceSettings),
     Persist(std::path::PathBuf, output::Preferences),
-    #[cfg(test)]
     Analysis(diva_engine::Analysis),
 }
 
@@ -311,11 +310,13 @@ impl Workspace {
             || old.master.peak_db != status.master.peak_db
             || old.saturators != status.saturators
             || old.multiband != status.multiband
+            || old.vocoders != status.vocoders
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()
             || old.triggered_layers != status.triggered_layers
             || old.voices != status.voices
+            || old.equalizer != status.equalizer
             || old.compressor_reduction != status.compressor_reduction
             || old.gates != status.gates;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
@@ -331,13 +332,22 @@ impl Workspace {
         }
         let output_changed =
             old.device.as_ref().map(|d| d.rate) != status.device.as_ref().map(|d| d.rate);
+        let clear_dry_monitor = old.playing
+            && !status.playing
+            && self
+                .effect_listen
+                .is_some_and(|target| target.effect == diva_domain::Effect::Vocoder);
         let old_error = output_changed
             .then(|| self.active_schedule_error())
             .flatten();
         self.status = status;
+        if clear_dry_monitor {
+            self.listen_effect(None);
+        }
         if !self.status.playing || self.status.error.is_some() || output_changed {
             self.cancel_write();
         }
+        self.reconcile_eq();
         if output_changed && (old_error.is_some() || self.active_schedule_error().is_some()) {
             if self.notice == old_error {
                 self.notice = None;

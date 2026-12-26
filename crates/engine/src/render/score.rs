@@ -17,7 +17,6 @@ pub(crate) struct Topology {
     pub(super) master_limiter: bool,
     nodes: Vec<(Id, NodeKind, Option<Id>, bool)>,
     cables: Vec<CableTopology>,
-    bands: Vec<(Id, Id)>,
     splitters: Vec<(Id, Option<usize>)>,
     compressor_lookaheads: Vec<(Id, Option<usize>)>,
 }
@@ -84,11 +83,6 @@ impl Topology {
                         n.disabled,
                     )
                 })
-                .collect(),
-            bands: p
-                .nodes
-                .iter()
-                .flat_map(|node| node.bands.iter().map(|band| (node.id, band.id)))
                 .collect(),
             cables: p
                 .connections
@@ -414,6 +408,9 @@ pub(crate) struct Score {
     pub end: u64,
     pub loop_range: Option<(u64, u64)>,
     pub(super) ops: Vec<Operation>,
+    pub(super) band_order: Vec<(Id, Id)>,
+    pub(super) previous_band_order: Option<Vec<(Id, Id)>>,
+    pub(super) eq_updates: Vec<(usize, crate::dsp::EqChange)>,
     pub(super) vst_origins: Vec<usize>,
     pub(super) split_updates: Vec<(usize, Vec<crate::dsp::SplitChange>)>,
     pub(super) activity: super::activity::Activity,
@@ -433,10 +430,13 @@ impl Score {
         let mut next = Self::with_audio(project, rate, None, recordings)?;
         for (index, op) in next.ops.iter().enumerate() {
             let node = project.node(op.id).expect("prepared operation");
+            let prior = previous.node(op.id).expect("matching topology");
+            if let Some(change) = crate::dsp::EqChange::prepare(prior, node) {
+                next.eq_updates.push((index, change));
+            }
             if node.kind != NodeKind::Splitter {
                 continue;
             }
-            let prior = previous.node(op.id).expect("matching topology");
             let changes = crate::dsp::SplitChange::prepare(
                 &crate::dsp::split_choices(previous, prior).expect("validated Splitter"),
                 &crate::dsp::split_choices(project, node).expect("validated Splitter"),
@@ -446,6 +446,10 @@ impl Score {
             if !changes.is_empty() {
                 next.split_updates.push((index, changes));
             }
+        }
+        let before = band_order(previous);
+        if before != next.band_order {
+            next.previous_band_order = Some(before);
         }
         Ok(next)
     }
@@ -662,6 +666,9 @@ impl Score {
             click: (range.is_none() && project.metronome.enabled)
                 .then(|| super::metronome::Click::new(project, rate)),
             topology: Topology::new(project, Some(rate)),
+            band_order: band_order(project),
+            previous_band_order: None,
+            eq_updates: Vec::new(),
             split_updates: Vec::new(),
             transport: diva_vst3::Transport {
                 position: 0,
@@ -672,4 +679,12 @@ impl Score {
             },
         })
     }
+}
+
+fn band_order(project: &Project) -> Vec<(Id, Id)> {
+    project
+        .nodes
+        .iter()
+        .flat_map(|node| node.bands.iter().map(|band| (node.id, band.id)))
+        .collect()
 }

@@ -99,6 +99,11 @@ impl Edit {
                 || (left.enabled
                     && left != right
                     && (0..=127).any(|pitch| left.route(pitch) != right.route(pitch)))
+                || !a
+                    .bands
+                    .iter()
+                    .map(|band| band.id)
+                    .eq(b.bands.iter().map(|band| band.id))
             {
                 return Self::Score;
             }

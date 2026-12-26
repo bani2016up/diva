@@ -19,6 +19,7 @@ pub(crate) fn is_ramped_gain(key: Param) -> bool {
             | Param::GateRange
             | Param::DrumGateRange
             | Param::ConvolutionGain
+            | Param::VocoderLevel
     ) || key.is_multiband_output()
 }
 
@@ -570,6 +571,10 @@ impl Parameters {
         self.get(key)
             .sample_gain(window.at(index), window.rendered + index as u64, index)
     }
+    pub(super) fn band_slots(&self) -> &[(Id, usize)] {
+        &self.band_slots
+    }
+
     pub(super) fn band_index(&self, id: Id) -> Option<usize> {
         let index = self
             .band_slots
@@ -596,10 +601,12 @@ impl Parameters {
                 lane.transition_from(origin, window, rate);
             }
         }
-        // Plan::refresh requires the same band identities. Structural edits
-        // get a new plan and never inherit another band's gain history.
-        for (&(id, slot), &(previous, old_slot)) in self.band_slots.iter().zip(&old.band_slots) {
-            if id == previous {
+        let mut previous = old.band_slots.iter().peekable();
+        for &(id, slot) in &self.band_slots {
+            while previous.peek().is_some_and(|&&(old_id, _)| old_id < id) {
+                previous.next();
+            }
+            if let Some(&(_, old_slot)) = previous.next_if(|&&(old_id, _)| old_id == id) {
                 self.bands[slot].transition(&old.bands[old_slot], from, window, rate);
             }
         }

@@ -37,6 +37,7 @@ struct Workspace {
     vst_preview: bool,
     samplers: std::collections::BTreeMap<Id, processors::SamplerEditor>,
     effect_listen: Option<diva_engine::EffectListen>,
+    eq: processors::eq::Editor,
     effect_pages: std::collections::BTreeMap<Id, diva_domain::Target>,
     status: diva_engine::AudioStatus,
     audio: Option<audio::Bridge>,
@@ -66,6 +67,7 @@ impl Default for Workspace {
 impl Workspace {
     fn replace_project(&mut self, project: Project, position: diva_domain::Time) {
         let display = self.default_display;
+        let reset_eq_analysis = self.eq_open();
         let snap_to_nodes = self.snap_to_nodes;
         let history = std::mem::take(&mut self.library_history);
         let menu_handle = self.menu_handle.take();
@@ -84,6 +86,9 @@ impl Workspace {
             );
         }
         self.send_audio(audio::Request::Clear);
+        if reset_eq_analysis {
+            self.send_audio(audio::Request::Analysis(diva_engine::Analysis::All));
+        }
         self.refresh_audio();
         self.default_display = display;
         self.snap_to_nodes = snap_to_nodes;
@@ -117,6 +122,7 @@ impl Workspace {
             vst_preview: false,
             samplers: Default::default(),
             effect_listen: None,
+            eq: Default::default(),
             effect_pages: Default::default(),
             status: Default::default(),
             audio: None,
@@ -155,6 +161,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .child(s.transport_bar(layout))
         .child(s.timeline_view(layout))
         .child(layout.resize_handle());
+    if let Some(editor) = s.eq_editor(layout) {
+        surface = surface.child(editor);
+    }
     if let Some(message) = &s.notice {
         use signals::master::{HEIGHT, MARGIN, WIDTH};
         let beside =
@@ -230,9 +239,15 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
 
 fn shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     let before = s.session.revision();
+    let sweeping_eq = s
+        .effect_listen
+        .is_some_and(|target| target.effect == diva_domain::Effect::Eq && target.band.is_some());
     let handled = dispatch_shortcut(s, event, tx);
-    if s.session.revision() != before || event.is_command('z') {
-        // A captured drag must never commit a delta against a different command revision.
+    if s.session.revision() != before
+        || event.is_command('z')
+        || (sweeping_eq && s.effect_listen.is_none())
+    {
+        // Release temporary pointer edits when a command changes their context.
         tx.cancel_pointer();
     }
     handled
@@ -278,6 +293,16 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    if event.key == rune::Key::Escape && s.close_eq(tx) {
+        return true;
+    }
+    if matches!(event.key, rune::Key::Delete | rune::Key::Backspace)
+        && event.mods == rune::Mods::NONE
+        && s.eq_open()
+    {
+        s.delete_eq_selection();
+        return true;
+    }
     if s.passage_shortcut(event, tx) {
         return true;
     }

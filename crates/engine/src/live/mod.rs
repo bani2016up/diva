@@ -59,6 +59,7 @@ pub struct AudioStatus {
     pub programme: crate::MasterReading,
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
+    pub equalizer: Option<crate::EqReading>,
     /// Positive gain reduction in dB, before makeup and parallel mix.
     pub compressor_reduction: BTreeMap<Id, f32>,
     /// Gate state and linked gain from the latest completed block.
@@ -70,6 +71,8 @@ pub struct AudioStatus {
     pub lfo_phases: BTreeMap<Id, f64>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     pub multiband: BTreeMap<Id, crate::MultibandReading>,
+    /// Linear envelopes of the modulator filter bank for each live Vocoder.
+    pub vocoders: BTreeMap<Id, crate::VocoderReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.
