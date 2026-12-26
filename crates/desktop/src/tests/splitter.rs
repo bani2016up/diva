@@ -371,7 +371,10 @@ fn the_three_direct_comparison_plots_cover_the_same_interval_for_each_effect() {
     for effect in Effect::SPLITTER {
         click(&mut rt, &format!("split-effect-{split}"));
         click(&mut rt, &format!("split-{effect:?}"));
-        let millis = if effect == Effect::Reverb || effect.delay_parameters().is_some() {
+        let millis = if effect == Effect::Reverb
+            || effect.delay_parameters().is_some()
+            || effect.reverb_keys().is_some()
+        {
             1500
         } else {
             158

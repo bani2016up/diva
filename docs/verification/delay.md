@@ -45,14 +45,14 @@ Rhythm Delay feeds the final tap into the loop and sums the other taps into the 
 
 ## Reference comparison
 
-The controls and uses below come from manufacturer documentation. The five commercial comparison plugins were unavailable for local execution. The baseline uses the Live 12 manual. The measured comparison uses five runnable Airwindows substitutes and original synthetic test signals. Diva uses its own DSP and editor.
+The controls and uses below come from published manuals and product descriptions. The five commercial comparison plugins were unavailable for local execution. The baseline uses the Live 12 manual. The measured comparison uses five runnable Airwindows substitutes and original synthetic test signals. Diva uses its own DSP and editor.
 
 | Documented reference | Relevant workflow | Repeatable example |
 | --- | --- | --- |
 | [Ableton Live Delay](https://www.ableton.com/en/live-manual/12/live-audio-effect-reference/#delay) | Independent left and right times, Sync and Time modes, Ping Pong, filtering, modulation, and three time-change modes. | Use different left and right values on the drum signal. Change one time during the tail in Jump, Fade, and Repitch. |
 | [Soundtoys EchoBoy](https://store.soundtoys.com/wp-content/uploads/EchoBoy-Manual.pdf) | Single, Dual, Ping-Pong and multi-tap Rhythm modes, feedback tone, and groove adjustments. | Put three uneven taps on one hit in Rhythm Echo. Compare their timing with a regular subdivision. |
 | [FabFilter Timeless 3](https://www.fabfilter.com/help/timeless/using/delaycontrols) | Stereo offsets, cross feedback, tape-style time changes, and [additional taps](https://www.fabfilter.com/help/timeless/using/delaydisplay). | Set a 250 ms base and offset one side. Toggle Ping Pong to compare crossed and independent feedback. |
-| [Valhalla Delay](https://valhalladsp.com/shop/delay/valhalladelay/) | Tape, BBD and digital tones, plus diffusion and additional creative modes. | Use low feedback, match the repeat level, then increase diffusion on a single hit and compare the onset. |
+| [Valhalla Delay](https://www.kvraudio.com/product/valhalladelay-by-valhalla-dsp) | Tape, BBD and digital tones, plus diffusion and additional creative modes. | Use low feedback, match the repeat level, then increase diffusion on a single hit and compare the onset. |
 | [Native Instruments REPLIKA XT](https://docs.native-instruments.com/online-guides/replika-xt-manual/en/style-section) | Modern, Tape, Analogue, Vintage Digital and Diffusion styles. | Check Modern and Diffusion at the same time and feedback. Listen for changes to repeat density. |
 | [Waves H-Delay](https://assets.wavescdn.com/pdf/plugins/h-delay-hybrid-delay.pdf) | Host note sync, LoFi bandwidth, Ping Pong and LFO modulation. | Match the first echo level with LoFi on and off. Compare the sound of later repeats. |
 

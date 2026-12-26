@@ -70,6 +70,12 @@ catalog! {
         "Reduces bit depth and holds samples at a lower rate.", Some(Slot::Saved(5)), false,
         [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
             CrusherDrive, CrusherTrim, CrusherJitter];
+    GuitarAmp, "guitar-amp", "Guitar Amp", "Distortion", "electric preamp overdrive breakup",
+        "Shapes a direct guitar with clean, edge of breakup or driven gain.", Some(Slot::Saved(15)), false,
+        [GuitarAmpMode, GuitarAmpDrive, GuitarAmpTrim];
+    GuitarCabinet, "guitar-cabinet", "Guitar Cabinet", "EQ & Filters", "cab speaker open back closed back",
+        "Voices the amp output as an open-back or closed-back guitar speaker.", Some(Slot::Saved(16)), false,
+        [GuitarCabinetVoicing, GuitarCabinetTrim];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, DELAY;
     TapeDelay, "tape-delay", "Tape Delay", "Time & Space", "tape echo drive flutter",
@@ -88,10 +94,22 @@ catalog! {
         [UtilityInvertLeft, UtilityInvertRight, UtilityChannel, UtilityMode, UtilityWidth,
          UtilityMidSide, UtilityMono, UtilityBassMono, UtilityCrossover, UtilityDc, UtilityGain,
          UtilityBalance, UtilityMute];
+    ReverbRoom, "reverb-room", "Room Reverb", "Time & Space", "drums ambience reflections chamber",
+        "A close space with prominent wall reflections.", Some(Slot::Saved(11)), false,
+        [RoomDecay, RoomMix, RoomPreDelay, RoomSize, RoomReflections, RoomDiffusion, RoomLowDecay, RoomHighDecay, RoomModulation, RoomModRate, RoomWidth];
+    ReverbHall, "reverb-hall", "Hall Reverb", "Time & Space", "hall concert acoustic",
+        "A spacious hall with a gradual diffuse buildup.", Some(Slot::Saved(12)), false,
+        [HallDecay, HallMix, HallPreDelay, HallSize, HallReflections, HallDiffusion, HallLowDecay, HallHighDecay, HallModulation, HallModRate, HallWidth];
+    ReverbPlate, "reverb-plate", "Plate Reverb", "Time & Space", "plate vocals dense bright",
+        "A dense bright tail with a quick onset.", Some(Slot::Saved(13)), false,
+        [PlateDecay, PlateMix, PlatePreDelay, PlateSize, PlateReflections, PlateDiffusion, PlateLowDecay, PlateHighDecay, PlateModulation, PlateModRate, PlateWidth];
+    ReverbModulated, "reverb-modulated", "Modulated Reverb", "Time & Space", "ambient pad space moving",
+        "A wide, moving reverb with a long diffuse tail.", Some(Slot::Saved(14)), false,
+        [ModulatedDecay, ModulatedMix, ModulatedPreDelay, ModulatedSize, ModulatedReflections, ModulatedDiffusion, ModulatedLowDecay, ModulatedHighDecay, ModulatedModulation, ModulatedModRate, ModulatedWidth];
     PitchShifter, "pitch-shifter", "Pitch Shifter", "Pitch", "transpose semitones cents chords textures",
-        "Transposes stereo audio at its original duration.", Some(Slot::Saved(11)), false, PITCH_SHIFTER;
+        "Transposes stereo audio at its original duration.", Some(Slot::Saved(17)), false, PITCH_SHIFTER;
     VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
-        "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(12)), false, VOCAL_PITCH_SHIFTER;
+        "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(18)), false, VOCAL_PITCH_SHIFTER;
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
@@ -100,7 +118,61 @@ catalog! {
         "Positive moving comb.", Some(Slot::Fixture(2)), false, [JetDepth];
 }
 
+/// Named control roles shared by the four algorithmic spaces. The catalog
+/// lists these keys in dial order for each space.
+#[derive(Clone, Copy)]
+pub struct ReverbKeys {
+    pub decay: Param,
+    pub mix: Param,
+    pub pre_delay: Param,
+    pub size: Param,
+    pub reflections: Param,
+    pub diffusion: Param,
+    pub low_decay: Param,
+    pub high_decay: Param,
+    pub modulation: Param,
+    pub mod_rate: Param,
+    pub width: Param,
+}
+
 impl Effect {
+    pub const fn reverb_keys(self) -> Option<ReverbKeys> {
+        match self {
+            Self::ReverbRoom | Self::ReverbHall | Self::ReverbPlate | Self::ReverbModulated => {
+                let [
+                    decay,
+                    mix,
+                    pre_delay,
+                    size,
+                    reflections,
+                    diffusion,
+                    low_decay,
+                    high_decay,
+                    modulation,
+                    mod_rate,
+                    width,
+                ] = self.params()
+                else {
+                    unreachable!();
+                };
+                Some(ReverbKeys {
+                    decay: *decay,
+                    mix: *mix,
+                    pre_delay: *pre_delay,
+                    size: *size,
+                    reflections: *reflections,
+                    diffusion: *diffusion,
+                    low_decay: *low_decay,
+                    high_decay: *high_decay,
+                    modulation: *modulation,
+                    mod_rate: *mod_rate,
+                    width: *width,
+                })
+            }
+            _ => None,
+        }
+    }
+
     pub const fn params(self) -> &'static [Param] {
         self.info().params
     }
@@ -118,7 +190,7 @@ impl Effect {
         match target {
             Target::Node(_, key) => self.params().contains(&key),
             Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
-            Target::Connection(..) | Target::Layer(..) => false,
+            Target::Connection(..) | Target::Layer(..) | Target::Vst3(..) => false,
         }
     }
 

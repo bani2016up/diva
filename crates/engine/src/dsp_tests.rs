@@ -1,6 +1,8 @@
 mod bitcrusher;
 mod delay;
+mod guitar;
 mod pitch_shifter;
+mod reverb_spaces;
 mod utility;
 
 use crate::{

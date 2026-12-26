@@ -13,6 +13,7 @@ If collection fails, the previous patch stays in place. Use **⌘Z** to undo a s
 
 The [starter library](../assets/sounds/README.md) contains local SFZ banks. The [piano comparison](verification/pianos.md) covers the four Keys pianos.
 The [bass comparison](verification/basses.md) covers the electric and acoustic basses.
+The [guitar comparison](verification/guitars.md) shows how to route a direct guitar through an amp and cabinet.
 The [Instrument contract](instruments.md) defines sample preparation and voice ownership.
 The [piano roll](workspace.md#piano-roll) uses C4 for MIDI 60.
 
@@ -38,6 +39,8 @@ For instruments with gaps, the table lists every playable note.
 | Ukulele | 47, 48, 58–86 | B2 plays a body tap. C3 plays a muted strum. |
 | Clean Electric Guitar | 35–86 | Pick out an upper voice with a little Reverb. |
 | Jazz Guitar | 35–86 | Leave space after each offbeat chord. |
+| Direct Electric Guitar | 35–86 | Run through Guitar Amp and Guitar Cabinet. Try repeated low E2 notes with different velocities. |
+| Archtop Acoustic | 40–84 | Stagger notes in a chord and leave short rests for the picked release sounds. |
 | Finger Bass | 26–45 | Start at C2. Try D2, B♭1, A1 and C2. |
 | Picked Bass | 26–46 | Reuse the same bass pattern to compare the attack. |
 | Lately Bass | 21–103 | Start in the C2 octave with a short Attack. |

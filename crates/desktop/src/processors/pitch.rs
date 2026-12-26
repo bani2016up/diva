@@ -4,13 +4,7 @@ use rune::{El, col, el};
 
 impl Workspace {
     pub(super) fn pitch_latency(&self, width: f32, height: f32) -> El {
-        let rate = self
-            .status
-            .device
-            .as_ref()
-            .map(|device| device.rate)
-            .filter(|&rate| rate > 0)
-            .unwrap_or(48_000);
+        let rate = self.output_rate();
         let frames = diva_engine::pitch_shifter_latency(rate);
         let milliseconds = frames as f64 * 1000. / f64::from(rate);
         let label = format!(

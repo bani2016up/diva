@@ -1,0 +1,185 @@
+// Diva direct-electric-guitar
+<global>
+amp_veltrack=90
+loop_mode=no_loop
+polyphony=24
+<region>
+lokey=35 hikey=38 pitch_keycenter=36 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/C2_s1_soft_01.flac
+<region>
+lokey=35 hikey=38 pitch_keycenter=36 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/C2_s1_soft_04.flac
+<region>
+lokey=35 hikey=38 pitch_keycenter=36 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/C2_s1_01.flac
+<region>
+lokey=35 hikey=38 pitch_keycenter=36 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/C2_s1_03.flac
+<region>
+lokey=39 hikey=40 pitch_keycenter=40 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/E2_s1_soft_03.flac
+<region>
+lokey=39 hikey=40 pitch_keycenter=40 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/E2_s1_soft_02.flac
+<region>
+lokey=39 hikey=40 pitch_keycenter=40 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/E2_s1_02.flac
+<region>
+lokey=39 hikey=40 pitch_keycenter=40 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/E2_s1_01.flac
+<region>
+lokey=41 hikey=42 pitch_keycenter=41 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/F2_s1_soft_03.flac
+<region>
+lokey=41 hikey=42 pitch_keycenter=41 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/F2_s1_soft_02.flac
+<region>
+lokey=41 hikey=42 pitch_keycenter=41 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/F2_s1_02.flac
+<region>
+lokey=41 hikey=42 pitch_keycenter=41 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/F2_s1_03.flac
+<region>
+lokey=43 hikey=46 pitch_keycenter=45 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/A2_s2_soft_03.flac
+<region>
+lokey=43 hikey=46 pitch_keycenter=45 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/A2_s2_soft_04.flac
+<region>
+lokey=43 hikey=46 pitch_keycenter=45 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/A2_s2_02.flac
+<region>
+lokey=43 hikey=46 pitch_keycenter=45 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/A2_s2_01.flac
+<region>
+lokey=47 hikey=49 pitch_keycenter=48 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/C3_s2_soft_02.flac
+<region>
+lokey=47 hikey=49 pitch_keycenter=48 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/C3_s2_soft_01.flac
+<region>
+lokey=47 hikey=49 pitch_keycenter=48 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/C3_s2_03.flac
+<region>
+lokey=47 hikey=49 pitch_keycenter=48 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/C3_s2_04.flac
+<region>
+lokey=50 hikey=51 pitch_keycenter=50 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/D3_s3_soft_04.flac
+<region>
+lokey=50 hikey=51 pitch_keycenter=50 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/D3_s3_soft_02.flac
+<region>
+lokey=50 hikey=51 pitch_keycenter=50 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/D3_s3_01.flac
+<region>
+lokey=50 hikey=51 pitch_keycenter=50 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/D3_s3_03.flac
+<region>
+lokey=52 hikey=53 pitch_keycenter=52 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/E3_s3_soft_01.flac
+<region>
+lokey=52 hikey=53 pitch_keycenter=52 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/E3_s3_soft_02.flac
+<region>
+lokey=52 hikey=53 pitch_keycenter=52 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/E3_s3_03.flac
+<region>
+lokey=52 hikey=53 pitch_keycenter=52 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/E3_s3_04.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/G3_s4_soft_02.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/G3_s4_soft_04.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/G3_s4_01.flac
+<region>
+lokey=54 hikey=56 pitch_keycenter=55 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/G3_s4_03.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=59 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/B3_s5_soft_03.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=59 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/B3_s5_soft_04.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=59 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/B3_s5_01.flac
+<region>
+lokey=57 hikey=59 pitch_keycenter=59 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/B3_s5_02.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/Cs4_s5_soft_01.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/Cs4_s5_soft_04.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/Cs4_s5_04.flac
+<region>
+lokey=60 hikey=62 pitch_keycenter=61 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/Cs4_s5_02.flac
+<region>
+lokey=63 hikey=65 pitch_keycenter=64 volume=-15.00 seq_length=2 seq_position=1 lovel=1 hivel=84
+sample=samples/E4_s6_soft_01.flac
+<region>
+lokey=63 hikey=65 pitch_keycenter=64 volume=-15.00 seq_length=2 seq_position=2 lovel=1 hivel=84
+sample=samples/E4_s6_soft_03.flac
+<region>
+lokey=63 hikey=65 pitch_keycenter=64 volume=-13.00 seq_length=2 seq_position=1 lovel=85 hivel=127
+sample=samples/E4_s6_01.flac
+<region>
+lokey=63 hikey=65 pitch_keycenter=64 volume=-13.00 seq_length=2 seq_position=2 lovel=85 hivel=127
+sample=samples/E4_s6_02.flac
+<region>
+lokey=66 hikey=69 pitch_keycenter=67 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/G4_s6_01.flac
+<region>
+lokey=66 hikey=69 pitch_keycenter=67 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/G4_s6_04.flac
+<region>
+lokey=70 hikey=71 pitch_keycenter=71 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/B4_s6_02.flac
+<region>
+lokey=70 hikey=71 pitch_keycenter=71 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/B4_s6_03.flac
+<region>
+lokey=72 hikey=72 pitch_keycenter=72 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/C5_s6_01.flac
+<region>
+lokey=72 hikey=72 pitch_keycenter=72 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/C5_s6_04.flac
+<region>
+lokey=73 hikey=75 pitch_keycenter=74 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/D5_s6_02.flac
+<region>
+lokey=73 hikey=75 pitch_keycenter=74 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/D5_s6_03.flac
+<region>
+lokey=76 hikey=78 pitch_keycenter=77 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/F5_s6_04.flac
+<region>
+lokey=76 hikey=78 pitch_keycenter=77 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/F5_s6_02.flac
+<region>
+lokey=79 hikey=81 pitch_keycenter=80 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/Gs5_s6_04.flac
+<region>
+lokey=79 hikey=81 pitch_keycenter=80 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/Gs5_s6_03.flac
+<region>
+lokey=82 hikey=83 pitch_keycenter=82 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/As5_s6_03.flac
+<region>
+lokey=82 hikey=83 pitch_keycenter=82 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/As5_s6_04.flac
+<region>
+lokey=84 hikey=86 pitch_keycenter=85 volume=-13.00 seq_length=2 seq_position=1
+sample=samples/Cs6_s6_04.flac
+<region>
+lokey=84 hikey=86 pitch_keycenter=85 volume=-13.00 seq_length=2 seq_position=2
+sample=samples/Cs6_s6_01.flac

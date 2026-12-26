@@ -133,6 +133,9 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
+    if param == Param::Depth {
+        return format!("{:+.0}%", value * 100.);
+    }
     if param == Param::UtilityGain && value == spec.min {
         return "−∞ dB".into();
     }
@@ -173,7 +176,8 @@ pub fn parameter_value(param: Param, value: f64) -> String {
 pub struct ControlScale {
     spec: Spec,
     synced: bool,
-    logarithmic: bool,
+    steps: u32,
+    logarithmic_offset: Option<f64>,
 }
 
 impl ControlScale {
@@ -181,8 +185,14 @@ impl ControlScale {
         Self {
             spec: key.spec(),
             synced,
-            logarithmic: false,
+            steps: 0,
+            logarithmic_offset: None,
         }
+    }
+
+    fn with_steps(mut self, steps: u32) -> Self {
+        self.steps = steps;
+        self
     }
 
     pub fn normalized(self, value: f64) -> f32 {
@@ -191,9 +201,10 @@ impl ControlScale {
             return i as f32 / (Division::ALL.len() - 1) as f32;
         }
         let spec = self.spec;
-        if self.logarithmic {
-            let value = value.clamp(spec.min, spec.max);
-            return ((value / spec.min).ln() / (spec.max / spec.min).ln()) as f32;
+        if let Some(offset) = self.logarithmic_offset {
+            let min = spec.min + offset;
+            let value = value.clamp(spec.min, spec.max) + offset;
+            return ((value / min).ln() / ((spec.max + offset) / min).ln()) as f32;
         }
         ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
     }
@@ -206,11 +217,15 @@ impl ControlScale {
         }
         let spec = self.spec;
         let ratio = f64::from(ratio);
-        let raw = if self.logarithmic {
-            spec.min * (spec.max / spec.min).powf(ratio)
+        let raw = if let Some(offset) = self.logarithmic_offset {
+            let min = spec.min + offset;
+            min * ((spec.max + offset) / min).powf(ratio) - offset
         } else {
             spec.min + ratio * (spec.max - spec.min)
         };
+        if self.steps > 0 {
+            return diva_domain::VstParameter::snap(raw, self.steps);
+        }
         let scale = 10f64.powi(i32::from(spec.precision));
         (raw * scale).round() / scale
     }
@@ -221,7 +236,11 @@ impl ControlScale {
                 .scaled(self.normalized(value) + sign as f32 / (Division::ALL.len() - 1) as f32);
         }
         let spec = self.spec;
-        let step = 10f64.powi(-i32::from(spec.precision));
+        let step = if self.steps == 0 {
+            10f64.powi(-i32::from(spec.precision))
+        } else {
+            1. / f64::from(self.steps)
+        };
         (value + sign * step).clamp(spec.min, spec.max)
     }
 
@@ -235,8 +254,24 @@ impl ControlScale {
     }
 }
 
+fn log_dial_offset(key: Param) -> Option<f64> {
+    match key {
+        Param::RoomPreDelay
+        | Param::HallPreDelay
+        | Param::PlatePreDelay
+        | Param::ModulatedPreDelay => Some(1.),
+        Param::CrusherRate
+        | Param::RoomModRate
+        | Param::HallModRate
+        | Param::PlateModRate
+        | Param::ModulatedModRate => Some(0.),
+        _ => None,
+    }
+}
+
 pub fn control_id(scope: &str, target: Target) -> String {
     match target {
+        Target::Vst3(id, key) => format!("{scope}-{id}-vst3-{key}"),
         Target::Band(id, part, key) | Target::Layer(id, part, key) => {
             format!("{scope}-{id}-{part}-{key:?}")
         }
@@ -252,16 +287,24 @@ enum Motion {
 
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
+        if target.param() == Param::Depth {
+            return rgb(MODULATION);
+        }
         tint(match target {
-            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => {
-                self.project().branch_color(id)
-            }
+            Target::Node(id, _)
+            | Target::Band(id, _, _)
+            | Target::Layer(id, _, _)
+            | Target::Vst3(id, _) => self.project().branch_color(id),
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }
 
     pub fn add_curve(&mut self, target: Target, tx: &mut Tx) {
         tx.instant();
+        if !self.vst_parameter_available(target) {
+            self.notice = Some("This VST3 parameter is unavailable".into());
+            return;
+        }
         self.canvas.leave_sampler_fit();
         self.dock.folded = false;
         self.apply(Command::AddCurve(target));
@@ -273,11 +316,16 @@ impl Workspace {
     fn control_scale(&self, target: Target) -> ControlScale {
         let key = target.param();
         let mut scale = ControlScale::new(key, self.project().synced(target));
-        scale.logarithmic = key == Param::CrusherRate && !scale.synced;
-        scale
+        if !scale.synced {
+            scale.logarithmic_offset = log_dial_offset(key);
+        }
+        scale.with_steps(self.project().vst_parameter(target).map_or(0, |p| p.steps))
     }
 
     fn control_default(&self, target: Target) -> f64 {
+        if let Some(parameter) = self.project().vst_parameter(target) {
+            return parameter.default;
+        }
         let key = target.param();
         if let Some(timing) = key.timing()
             && self.project().synced(target)
@@ -290,6 +338,18 @@ impl Workspace {
     }
 
     pub fn parameter_details(&self, target: Target) -> String {
+        if let Some(parameter) = self.project().vst_parameter(target) {
+            let scale = if parameter.steps == 0 {
+                "Normalized 0 to 1".into()
+            } else {
+                format!("{} choices", u64::from(parameter.steps) + 1)
+            };
+            return if parameter.units.is_empty() {
+                scale
+            } else {
+                format!("{scale} · {}", parameter.units)
+            };
+        }
         let key = target.param();
         let spec = key.spec();
         if let Some(timing) = key.timing()
@@ -308,7 +368,7 @@ impl Workspace {
         } else {
             parameter_value(key, step)
         };
-        let scale = if key == Param::CrusherRate {
+        let scale = if log_dial_offset(key).is_some() {
             "Logarithmic dial · Linear automation"
         } else {
             "Linear"
@@ -464,7 +524,7 @@ impl Workspace {
         let linked = self.project().curve(target).is_some();
         let offset = if linked { 12. } else { 0. };
         let mut name = el().size(width, 14.).child(
-            label(target.param().spec().name)
+            label(self.full_parameter_name(target))
                 .absolute(offset, 0.)
                 .w(width - offset)
                 .color(rgb(NEUTRAL))
@@ -477,7 +537,7 @@ impl Workspace {
     }
 
     pub fn reading(&self, target: Target) -> El {
-        mono(parameter_value(target.param(), self.value(target)))
+        mono(self.display_parameter(target, self.value(target)))
             .font(TextStyle::new(10.5, 500.).mono())
             .color(self.target_tint(target))
     }

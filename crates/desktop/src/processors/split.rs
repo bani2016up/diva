@@ -13,7 +13,10 @@ use rune::{Color, El, Tx, el};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 pub fn direct_splitter(project: &Project, blend: Id) -> Option<Id> {
-    let mut incoming = project.connections.iter().filter(|e| e.to == blend);
+    let mut incoming = project
+        .connections
+        .iter()
+        .filter(|e| e.to == blend && e.target.is_none());
     let a = incoming.next()?;
     let b = incoming.next()?;
     if incoming.next().is_some() || a.from != b.from || a.port == b.port {
@@ -37,7 +40,10 @@ fn comparison_plot(
     color: Color,
     scale: f32,
 ) -> El {
-    let count = if effect == Effect::Reverb || effect.delay_parameters().is_some() {
+    let count = if effect == Effect::Reverb
+        || effect.delay_parameters().is_some()
+        || effect.reverb_keys().is_some()
+    {
         samples.len()
     } else {
         1260
@@ -112,7 +118,10 @@ impl Workspace {
                 dropdown(
                     format!("split-effect-{id}"),
                     "Splitter effect",
-                    choices[index],
+                    match effect {
+                        Effect::ReverbModulated => "Mod. Reverb",
+                        _ => choices[index],
+                    },
                     119.,
                 )
                 .absolute(32., 32.)

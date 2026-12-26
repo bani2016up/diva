@@ -204,6 +204,13 @@ fn pitch_shifter_live_and_offline_align_parallel_paths_and_preserve_range() {
             (Time::new(1, 2), 5.),
         ],
     );
+    for &param in effect.params() {
+        assert!(
+            project
+                .modulation_targets(id)
+                .any(|target| target == Target::Node(id, param))
+        );
+    }
     let render_offline = |p: &Project| {
         let mut offline = Offline::new(p, &paths, RATE, Time::ZERO, Time::new(1, 2), 0.).unwrap();
         assert_eq!(offline.frames(), 48_000);

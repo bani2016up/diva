@@ -15,6 +15,9 @@ pub enum Param {
     Attack,
     Release,
     Send,
+    Depth,
+    #[cfg(feature = "registry-fixtures")]
+    FixtureLevel,
     Tap,
     LowCut,
     HighShelf,
@@ -36,6 +39,11 @@ pub enum Param {
     CrusherDrive,
     CrusherTrim,
     CrusherJitter,
+    GuitarAmpMode,
+    GuitarAmpDrive,
+    GuitarAmpTrim,
+    GuitarCabinetVoicing,
+    GuitarCabinetTrim,
     #[cfg(feature = "registry-fixtures")]
     JetDepth,
     #[cfg(feature = "registry-fixtures")]
@@ -68,6 +76,7 @@ pub enum Param {
     LayerGain,
     AmpDecay,
     Sustain,
+    Vst3Normalized,
     DelayMix,
     DelayStereo,
     DelayRightTime,
@@ -120,6 +129,50 @@ pub enum Param {
     LofiDelayModDepth,
     LofiDelayModRate,
     LofiDelayWear,
+    RoomDecay,
+    RoomMix,
+    RoomPreDelay,
+    RoomSize,
+    RoomReflections,
+    RoomDiffusion,
+    RoomLowDecay,
+    RoomHighDecay,
+    RoomModulation,
+    RoomModRate,
+    RoomWidth,
+    HallDecay,
+    HallMix,
+    HallPreDelay,
+    HallSize,
+    HallReflections,
+    HallDiffusion,
+    HallLowDecay,
+    HallHighDecay,
+    HallModulation,
+    HallModRate,
+    HallWidth,
+    PlateDecay,
+    PlateMix,
+    PlatePreDelay,
+    PlateSize,
+    PlateReflections,
+    PlateDiffusion,
+    PlateLowDecay,
+    PlateHighDecay,
+    PlateModulation,
+    PlateModRate,
+    PlateWidth,
+    ModulatedDecay,
+    ModulatedMix,
+    ModulatedPreDelay,
+    ModulatedSize,
+    ModulatedReflections,
+    ModulatedDiffusion,
+    ModulatedLowDecay,
+    ModulatedHighDecay,
+    ModulatedModulation,
+    ModulatedModRate,
+    ModulatedWidth,
     PitchSemitones,
     PitchCents,
     PitchWet,
@@ -167,6 +220,11 @@ impl Spec {
         }
     }
 
+    /// Apply a sum of signed full-span offsets once, in processor units.
+    pub fn modulated(self, base: f64, offset: f64) -> f64 {
+        (base + (self.max - self.min) * offset).clamp(self.min, self.max)
+    }
+
     pub fn accepts(self, value: f64) -> bool {
         (self.min..=self.max).contains(&value) && (self.choices.is_empty() || value.fract() == 0.)
     }
@@ -188,6 +246,9 @@ impl Param {
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
             Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
             Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
+            Self::Depth => Spec::range("Depth", "", -1., 1., 0.25, 3),
+            #[cfg(feature = "registry-fixtures")]
+            Self::FixtureLevel => Spec::range("Level", "", -1., 1., 1., 3),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
@@ -305,6 +366,12 @@ impl Param {
             Self::CrusherDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
             Self::CrusherTrim => Spec::range("Trim", "dB", -24., 12., 0., 1),
             Self::CrusherJitter => Spec::range("Jitter", "%", 0., 25., 0., 1),
+            Self::GuitarAmpMode => Spec::discrete("Mode", &["Clean", "Edge of breakup", "Driven"]),
+            Self::GuitarAmpDrive => Spec::range("Drive", "dB", -12., 18., 0., 1),
+            Self::GuitarAmpTrim | Self::GuitarCabinetTrim => {
+                Spec::range("Trim", "dB", -18., 12., 0., 1)
+            }
+            Self::GuitarCabinetVoicing => Spec::discrete("Voicing", &["Open back", "Closed back"]),
             Self::UtilityInvertLeft => Spec::discrete("Invert left", &["Off", "On"]),
             Self::UtilityInvertRight => Spec::discrete("Invert right", &["Off", "On"]),
             Self::UtilityChannel => Spec::discrete("Channel", &["Stereo", "Left", "Right", "Swap"]),
@@ -320,7 +387,52 @@ impl Param {
             Self::UtilityMute => Spec::discrete("Mute", &["Off", "On"]),
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
+            Self::RoomDecay => Spec::range("Decay", "s", 0.001, 12., 0.55, 3),
+            Self::HallDecay => Spec::range("Decay", "s", 0.001, 12., 2.8, 3),
+            Self::PlateDecay => Spec::range("Decay", "s", 0.001, 12., 1.75, 3),
+            Self::ModulatedDecay => Spec::range("Decay", "s", 0.001, 12., 5.4, 3),
+            Self::RoomMix => Spec::range("Mix", "%", 0., 100., 24., 0),
+            Self::HallMix => Spec::range("Mix", "%", 0., 100., 29., 0),
+            Self::PlateMix => Spec::range("Mix", "%", 0., 100., 25., 0),
+            Self::ModulatedMix => Spec::range("Mix", "%", 0., 100., 33., 0),
+            Self::RoomPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 0., 1),
+            Self::HallPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 11., 1),
+            Self::PlatePreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 16., 1),
+            Self::ModulatedPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 29., 1),
+            Self::RoomSize => Spec::range("Size", "%", 50., 180., 85., 0),
+            Self::HallSize => Spec::range("Size", "%", 50., 180., 115., 0),
+            Self::PlateSize => Spec::range("Size", "%", 50., 180., 92., 0),
+            Self::ModulatedSize => Spec::range("Size", "%", 50., 180., 125., 0),
+            Self::RoomReflections => Spec::range("Reflections", "%", 0., 100., 72., 0),
+            Self::HallReflections => Spec::range("Reflections", "%", 0., 100., 27., 0),
+            Self::PlateReflections => Spec::range("Reflections", "%", 0., 100., 7., 0),
+            Self::ModulatedReflections => Spec::range("Reflections", "%", 0., 100., 13., 0),
+            Self::RoomDiffusion => Spec::range("Diffusion", "%", 0., 100., 42., 0),
+            Self::HallDiffusion => Spec::range("Diffusion", "%", 0., 100., 72., 0),
+            Self::PlateDiffusion => Spec::range("Diffusion", "%", 0., 100., 88., 0),
+            Self::ModulatedDiffusion => Spec::range("Diffusion", "%", 0., 100., 83., 0),
+            Self::RoomLowDecay => Spec::range("Low decay", "%", 25., 150., 100., 0),
+            Self::HallLowDecay => Spec::range("Low decay", "%", 25., 150., 120., 0),
+            Self::PlateLowDecay => Spec::range("Low decay", "%", 25., 150., 80., 0),
+            Self::ModulatedLowDecay => Spec::range("Low decay", "%", 25., 150., 110., 0),
+            Self::RoomHighDecay => Spec::range("High decay", "%", 10., 100., 54., 0),
+            Self::HallHighDecay => Spec::range("High decay", "%", 10., 100., 60., 0),
+            Self::PlateHighDecay => Spec::range("High decay", "%", 10., 100., 82., 0),
+            Self::ModulatedHighDecay => Spec::range("High decay", "%", 10., 100., 57., 0),
+            Self::RoomModulation => Spec::range("Modulation", "%", 0., 100., 8., 0),
+            Self::HallModulation => Spec::range("Modulation", "%", 0., 100., 9., 0),
+            Self::PlateModulation => Spec::range("Modulation", "%", 0., 100., 12., 0),
+            Self::ModulatedModulation => Spec::range("Modulation", "%", 0., 100., 62., 0),
+            Self::RoomModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.57, 2),
+            Self::HallModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.38, 2),
+            Self::PlateModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.74, 2),
+            Self::ModulatedModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.31, 2),
+            Self::RoomWidth => Spec::range("Width", "%", 0., 150., 78., 0),
+            Self::HallWidth => Spec::range("Width", "%", 0., 150., 100., 0),
+            Self::PlateWidth => Spec::range("Width", "%", 0., 150., 105., 0),
+            Self::ModulatedWidth => Spec::range("Width", "%", 0., 150., 130., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Vst3Normalized => Spec::range("VST3 parameter", "", 0., 1., 0., 3),
         }
     }
 
@@ -337,6 +449,8 @@ pub enum Target {
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
     Layer(Id, Id, Param),
+    /// A native parameter ID is scoped to the node that owns the VST3 instance.
+    Vst3(Id, u32),
 }
 
 impl Target {
@@ -345,7 +459,8 @@ impl Target {
             Self::Node(id, _)
             | Self::Connection(id, _)
             | Self::Band(id, _, _)
-            | Self::Layer(id, _, _) => id,
+            | Self::Layer(id, _, _)
+            | Self::Vst3(id, _) => id,
         }
     }
 
@@ -355,6 +470,33 @@ impl Target {
             | Self::Connection(_, key)
             | Self::Band(_, _, key)
             | Self::Layer(_, _, key) => key,
+            Self::Vst3(..) => Param::Vst3Normalized,
+        }
+    }
+}
+
+/// Portable metadata for a parameter that the project has seen. Retain the
+/// last binding when the installation or its parameter is unavailable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VstParameter {
+    pub name: String,
+    pub units: String,
+    /// Number of intervals between the inclusive normalized endpoints.
+    pub steps: u32,
+    pub automatable: bool,
+    #[serde(default)]
+    pub default: f64,
+    pub value: f64,
+}
+
+impl VstParameter {
+    pub fn snap(value: f64, steps: u32) -> f64 {
+        if steps == 0 {
+            value
+        } else {
+            let steps = f64::from(steps);
+            (value * steps).round() / steps
         }
     }
 }
@@ -462,6 +604,14 @@ pub struct Curve {
     /// Switching the linked control's mode affects only its manual override.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub override_synced: bool,
+    /// The step count at authoring time. An updated plug-in cannot reshape
+    /// existing points or change which parameter they address.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub vst_steps: u32,
+}
+
+fn is_zero(steps: &u32) -> bool {
+    *steps == 0
 }
 
 impl Curve {
@@ -475,6 +625,7 @@ impl Curve {
             override_value: None,
             synced: false,
             override_synced: false,
+            vst_steps: 0,
         }
     }
 
@@ -493,7 +644,7 @@ impl Curve {
     }
 
     pub fn stepped(&self) -> bool {
-        self.synced || self.target.param().stepped()
+        self.synced || self.target.param().stepped() || self.vst_steps > 0
     }
 
     /// Evaluate in the active control's native units. Project::value resolves physical units.
