@@ -246,6 +246,7 @@ impl Workspace {
     fn eq_entry(&self, target: Target, title: &str, width: f32) -> El {
         let param = target.param();
         let value = self.value(target);
+        let value_x = (width - 72.).max(46.);
         let description = format!(
             "{title} · {} · Right-click for automation",
             parameter_value(param, value)
@@ -256,8 +257,8 @@ impl Workspace {
             .child(super::small(title).absolute(6., 6.).color(rgb(MUTED)))
             .child(
                 mono(parameter_value(param, value))
-                    .absolute((width * 0.39).max(46.), 6.)
-                    .w(width * 0.57),
+                    .absolute(value_x, 6.)
+                    .w(width - value_x - 6.),
             )
             .child(self.curve_mark(target).absolute(width - 13., 1.))
             .on_press(move |s: &mut Workspace, tx: &mut Tx| {
@@ -585,10 +586,14 @@ impl Workspace {
                     }),
             );
         }
+        let frequency_width = 134.;
+        let group_width = 30. + frequency_width + 7.;
+        let cut_x = 11.;
+        let shelf_x = cut_x + group_width;
         for (x, param, bypass, title) in [
-            (11., Param::LowCut, Param::EqCutBypass, "Low cut"),
+            (cut_x, Param::LowCut, Param::EqCutBypass, "Low cut"),
             (
-                159.,
+                shelf_x,
                 Param::ShelfFrequency,
                 Param::EqShelfBypass,
                 "Shelf Hz",
@@ -617,14 +622,14 @@ impl Workspace {
                     .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx)),
                 )
                 .child(
-                    self.eq_entry(Target::Node(id, param), title, 112.)
+                    self.eq_entry(Target::Node(id, param), title, frequency_width)
                         .absolute(x + 30., h - 32.),
                 );
         }
         Some(
             panel.child(
                 self.eq_entry(Target::Node(id, Param::HighShelf), "Shelf", 109.)
-                    .absolute(305., h - 32.),
+                    .absolute(shelf_x + group_width, h - 32.),
             ),
         )
     }
