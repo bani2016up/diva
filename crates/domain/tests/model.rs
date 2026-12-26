@@ -113,6 +113,8 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
                 (LowCut, 86.),
                 (HighShelf, 3.),
                 (ShelfFrequency, 5000.),
+                (EqCutBypass, 0.),
+                (EqShelfBypass, 0.),
                 (Bypass, 0.),
             ],
         ),
