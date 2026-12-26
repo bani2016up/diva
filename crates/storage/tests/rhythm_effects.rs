@@ -118,7 +118,9 @@ fn rhythm_wav_matches_offline_after_reopen_and_undo() {
         let after = export(&reopened, &project, &dir.path().join("After.wav"));
         let bypassed = export(&reopened, &bypassed, &dir.path().join("Bypassed.wav"));
         assert_eq!(before, after);
-        for (wet, dry) in after.chunks_exact(HALF).zip(bypassed.chunks_exact(HALF)) {
+        let (wet_passages, _) = after.as_chunks::<HALF>();
+        let (dry_passages, _) = bypassed.as_chunks::<HALF>();
+        for (wet, dry) in wet_passages.iter().zip(dry_passages) {
             assert!(wet.iter().zip(dry).any(|(a, b)| (a[0] - b[0]).abs() > 0.16));
             assert!(
                 wet.iter()
