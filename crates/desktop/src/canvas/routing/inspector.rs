@@ -42,7 +42,9 @@ impl Workspace {
             return String::new();
         };
         let from = source_title(p, cable.from, cable.port);
-        let suffix = if dest.kind == NodeKind::MidiCombiner {
+        let suffix = if let Some(target) = cable.target {
+            format!(" · {}", self.modulation_target_title(target))
+        } else if dest.kind == NodeKind::MidiCombiner {
             format!(" {}", 1 + cable.input)
         } else if dest.audio_input(cable.input) == Some(AudioInput::Sidechain) {
             format!(" · {}", AudioInput::Sidechain.label())
@@ -81,6 +83,11 @@ impl Workspace {
         let [w, h] = self.canvas.size.get();
         if let Some((id, port)) = routes.pending {
             let source = source_title(self.project(), id, port);
+            let prompt = if self.pending_modulator().is_some() {
+                "Choose a parameter"
+            } else {
+                "Choose an input"
+            };
             let panel = el()
                 .absolute((w - 420.) / 2., 8.)
                 .size(420., 38.)
@@ -88,7 +95,7 @@ impl Workspace {
                 .radius(4.)
                 .border(1., rgb(LINE))
                 .child(
-                    label(format!("{source}   →   Choose an input"))
+                    label(format!("{source}   →   {prompt}"))
                         .absolute(10., 11.)
                         .w(275.),
                 )
@@ -114,9 +121,14 @@ impl Workspace {
             return graph;
         };
         let midi = node.output(edge.port) == Some(Signal::Midi);
-        let color = tint(self.project().connection_color(id));
-        let width = if midi { 550. } else { 840. };
-        let height = if midi { 100. } else { 156. };
+        let modulated = edge.target.is_some();
+        let (width, height, title_width, color) = if modulated {
+            (580., 105., 410., rgb(MODULATION))
+        } else if midi {
+            (550., 100., 220., tint(self.project().connection_color(id)))
+        } else {
+            (840., 156., 220., tint(self.project().connection_color(id)))
+        };
         let mut panel = el()
             .key("inspector")
             .role("group")
@@ -130,7 +142,7 @@ impl Workspace {
             .child(
                 label(self.route_title(id))
                     .absolute(12., 13.)
-                    .w(220.)
+                    .w(title_width)
                     .color(color),
             )
             .child(
@@ -164,7 +176,9 @@ impl Workspace {
                     }),
             );
         }
-        let panel = if midi {
+        let panel = if let Some(target) = edge.target {
+            self.modulation_inspection(panel, id, target)
+        } else if midi {
             self.midi_inspection(panel, edge)
         } else {
             self.audio_inspection(panel, edge)

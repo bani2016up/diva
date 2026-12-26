@@ -40,6 +40,7 @@ pub(super) fn quit_request(s: &mut Workspace, tx: &mut Tx) -> QuitResponse {
 
 impl Workspace {
     fn guard(&mut self, next: Change, tx: &mut Tx) -> bool {
+        self.poll_vst_editors(true);
         if self.files.active_modal() || self.output.active_modal() || self.note_preview_open() {
             if matches!(next, Change::Quit) {
                 tx.cancel_quit();
@@ -60,6 +61,7 @@ impl Workspace {
     }
 
     pub(super) fn change(&mut self, next: Change, tx: &mut Tx) {
+        self.poll_vst_editors(true);
         if self.session.is_dirty() {
             self.guard(next, tx);
         } else {
@@ -184,6 +186,7 @@ impl Workspace {
         target: Option<(PathBuf, String)>,
         next: Option<Change>,
     ) {
+        self.poll_vst_editors(true);
         self.files.autosave.cancel();
         let mut files = self.files.project.clone();
         let snapshot = self.session.snapshot();

@@ -251,3 +251,48 @@ fn gate_sync_hold_tempo_is_resolved_in_sample_frames_for_both_variants() {
         }
     }
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn gate_modulation_affects_threshold_and_range_without_entering_the_audio_sum() {
+    for effect in [Effect::Gate, Effect::DrumGate] {
+        let (mut project, id, key, _) = fixture(effect, false);
+        let [threshold, _, range, ..] = effect.params() else {
+            unreachable!("gate test settings");
+        };
+        node_mut(&mut project, id).controls.insert(*threshold, -6.);
+        project
+            .connections
+            .iter_mut()
+            .find(|c| c.id == key)
+            .unwrap()
+            .controls
+            .insert(Param::Send, -12.);
+        let dry = [amplitude(-12.), -0.5 * amplitude(-12.)];
+        assert_eq!(
+            render(&project, 128)[5280],
+            dry.map(|v| v * amplitude(-30.))
+        );
+        let mut source = Node::new(
+            NodeKind::ModulationFixture {
+                audio: false,
+                bipolar: false,
+            },
+            "Control",
+            0.,
+            0.,
+        );
+        source.controls.insert(Param::FixtureLevel, 1.);
+        let gate = project.node(id).unwrap();
+        let routes = [
+            Connection::modulation(&source, gate, Target::Node(id, *threshold), -0.5),
+            Connection::modulation(&source, gate, Target::Node(id, *range), -0.2),
+        ];
+        project.connections.extend(routes);
+        project.nodes.push(source);
+        let modulated = render(&project, 128);
+        assert_eq!(modulated, render(&project, 31));
+        assert_eq!(modulated[5279], dry.map(|v| v * amplitude(-48.)));
+        assert_eq!(modulated[5280], dry);
+    }
+}

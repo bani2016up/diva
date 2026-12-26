@@ -1,4 +1,5 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
+mod delay;
 mod eq;
 mod gate;
 mod preview;
@@ -97,12 +98,13 @@ macro_rules! processors {
             Eq(eq::Eq),
             Gate(Box<gate::Processor>),
             $($keyed(Box<$keyed_module::Processor>),)*
+            Delay(Box<delay::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32, lookahead: usize) -> usize {
             match effect {
-                Effect::Eq | Effect::Gate | Effect::DrumGate => 0,
+                Effect::Eq | Effect::Gate | Effect::DrumGate | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => 0,
                 $(Effect::$keyed => lookahead,)*
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
@@ -116,6 +118,7 @@ macro_rules! processors {
                         Self::Gate(Box::new(gate::Processor::new(effect, output.hz())))
                     }
                     $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
+                    Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -125,6 +128,7 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.reset(),
                     Self::Gate(gate) => gate.reset(),
                     $(Self::$keyed(unit) => unit.reset(),)*
+                    Self::Delay(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -134,6 +138,7 @@ macro_rules! processors {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::Gate(gate) => gate.process(input, sidechain, controls),
                     $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
+                    Self::Delay(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -144,7 +149,6 @@ macro_rules! processors {
 diva_domain::effect_catalog! {
     processors {
         keyed { Compressor => compressor, }
-        Delay => delay,
         Reverb => reverb,
         Saturator => saturator,
         Bitcrusher => bitcrusher,

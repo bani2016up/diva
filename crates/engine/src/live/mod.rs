@@ -63,6 +63,7 @@ pub struct AudioStatus {
     pub compressor_reduction: BTreeMap<Id, f32>,
     /// Gate state and linked gain from the latest completed block.
     pub gates: BTreeMap<Id, crate::GateReading>,
+    pub modulation: BTreeMap<Id, crate::ModulationReading>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,

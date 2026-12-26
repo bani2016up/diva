@@ -240,6 +240,7 @@ impl Controller {
         status.signals.clear();
         status.compressor_reduction.clear();
         status.gates.clear();
+        status.modulation.clear();
         status.saturators.clear();
         status.midi.clear();
         status.voices.clear();
@@ -267,6 +268,7 @@ impl Controller {
             status.programme_held = held;
         }
         status.master = levels.master();
+        status.modulation.extend(levels.modulation());
         status.saturators.extend(levels.saturators());
         status.gates.extend(levels.gates());
         status

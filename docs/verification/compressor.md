@@ -78,3 +78,9 @@ Normalize the drum and vocal inputs to −20 dBFS RMS. Scale every rendered sign
 | [Pyewacket](https://www.airwindows.com/pyewacket/) | .85, .5, .5 | +1.02 / −11.20 | −8.74 / −16.80 / −0.38 | Strong transient accent relative to RMS. |
 
 The Pyewacket drum result is a floating-point peak before playback trim. Use −24 dBFS RMS for a common audition level with headroom. The 44.1 kHz run showed the same ordering for step onset and recovery. Each row represents one setting per reference. The VST settings use each plugin’s native normalized scale. Diva implements its own detector and transfer for the five workflows above.
+
+## Regression evidence
+
+- Legacy Threshold and Ratio automation match the original Peak output bit for bit at 44.1, 48, and 96 kHz, including bypass transitions. The step test checks attack, recovery, stereo linking, and measured gain against calculated values. [DSP checks](../../crates/engine/src/dsp/compressor/tests.rs)
+- The keyed graph checks unconnected and silent keys, stopped audition, parallel latency compensation, Splitter reconstruction, and callback gain reduction. At 48 kHz, playback with 31-, 128-, and 509-frame buffers matches the WAV renderer after its 480-frame alignment delay. [Graph checks](../../crates/engine/src/render_tests/compressor.rs)
+- A reopened project with a synthesized kick and bass exports the same automated duck as the offline renderer at 44.1 and 48 kHz. The resulting Float32 WAV matches every sample at 1-, 37-, 128-, and 509-frame reads. [Export checks](../../crates/storage/tests/audio_player.rs)
