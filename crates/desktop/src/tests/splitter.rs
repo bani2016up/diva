@@ -44,6 +44,8 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
             let name = crate::controls::control_id("crossover", cutoff);
             at(&mut rt, &name, (0.8, 0.5), (0., 0.), false);
             assert!(rt.state.value(cutoff) > default_cutoff);
+        } else if effect == Effect::AutoFilter {
+            super::auto_filter::exercise_controls(&mut rt, split);
         } else {
             for page in effect.params().chunks(2).rev() {
                 if effect.params().len() > 2 {

@@ -14,6 +14,7 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | Library name | Project ID | Saved Splitter value | Standalone | Splitter | Technical latency |
 | --- | --- | ---: | --- | --- | ---: |
 | [EQ](../graphical-eq.md) | `eq` | 0 | Yes | Yes | 0 frames |
+| [Auto Filter](../auto-filter.md) | `auto-filter` | 30 | Yes | Yes | 0 frames |
 | [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
 | [Gate](gate.md) | `gate` | 24 | Yes | Yes | 0 frames |
 | [Drum Gate](gate.md) | `drum-gate` | 25 | Yes | Yes | 0 frames |

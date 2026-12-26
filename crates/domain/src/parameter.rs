@@ -337,6 +337,12 @@ pub enum Param {
     ShiftStereo,
     ShiftFeedback,
     ShiftMix,
+    AutoFilterResponse,
+    AutoFilterSlope,
+    AutoFilterCutoff,
+    AutoFilterResonance,
+    AutoFilterDrive,
+    AutoFilterBlend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -607,6 +613,14 @@ impl Param {
             Self::TremoloRestart | Self::AutoPanRestart => {
                 Spec::discrete("Restart", &["Transport", "Continuous"])
             }
+            Self::AutoFilterResponse => {
+                Spec::discrete("Response", &["Low-pass", "High-pass", "Band-pass", "Notch"])
+            }
+            Self::AutoFilterSlope => Spec::discrete("Slope", &["2 poles", "4 poles"]),
+            Self::AutoFilterCutoff => Spec::range("Cutoff", "Hz", 20., 18_000., 1200., 0),
+            Self::AutoFilterResonance => Spec::range("Resonance", "%", 0., 100., 0., 0),
+            Self::AutoFilterDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::AutoFilterBlend => Spec::range("Blend", "%", 0., 100., 100., 0),
             Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
             Self::MultibandUpperCrossover => {
                 Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)

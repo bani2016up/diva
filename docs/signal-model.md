@@ -298,6 +298,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off, original filters enabled |
+| [Auto Filter](auto-filter.md) | Cutoff 20–18,000 Hz (1200), Resonance 0–100% (0), Drive 0–24 dB (0), Blend 0–100% (100) | Response (Low-pass), Slope (2 poles), Bypass off |
 | Each additional EQ band | Frequency 20–20000 Hz (1000), Gain −9…+9 dB (0), Q 0.1–40 (0.707), Threshold −72…0 dB (−24), Range −18…+18 dB (0) | Shape (High shelf), cut slope (12 dB/oct), Bypass off |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | [Room, Hall, Plate and Modulated Reverb](verification/reverb-spaces.md) | Free Decay 0.001–12 s, Pre-delay 0–6000 ms and Mod rate 0.1–128 Hz. Size, Reflections, Diffusion, Low decay, High decay, Modulation, Width and Mix are percentages. | Decay, Pre-delay and Mod rate start in Sync. Bypass off. |

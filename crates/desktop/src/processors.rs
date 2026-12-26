@@ -2,6 +2,7 @@
 
 mod arpeggiator;
 mod audio_player;
+mod auto_filter;
 mod chorus;
 mod convolution;
 mod delay;
@@ -93,6 +94,7 @@ impl Workspace {
                     Effect::Utility => self.utility_panel(id, w, false),
                     Effect::MultibandDynamics => self.multiband_panel(id, w, h - top),
                     Effect::ConvolutionReverb => self.convolution_panel(node, w),
+                    Effect::AutoFilter => self.auto_filter_panel(id, w, h - top),
                     _ => self.fx_controls(id, effect, w, 142. - top),
                 };
                 body.child(controls.absolute(0., top))

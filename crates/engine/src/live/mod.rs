@@ -73,6 +73,8 @@ pub struct AudioStatus {
     pub multiband: BTreeMap<Id, crate::MultibandReading>,
     /// Linear envelopes of the modulator filter bank for each live Vocoder.
     pub vocoders: BTreeMap<Id, crate::VocoderReading>,
+    /// Latest settings applied to the Auto Filter sample, including cutoff slew.
+    pub auto_filters: BTreeMap<Id, crate::AutoFilterResponse>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.

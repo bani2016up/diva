@@ -10,6 +10,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
             Effect::Flanger | Effect::ThroughZeroFlanger => unreachable!("flanger timing plot"),
             Effect::Phaser => unreachable!("Phaser uses its own notch response"),
             Effect::FrequencyShifter => unreachable!("Frequency Shifter displays both signed offsets"),
+            Effect::AutoFilter => unreachable!("Auto Filter uses the engine filter response"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Eq => unreachable!("EQ uses its engine transfer"),
             Effect::Gate | Effect::DrumGate => unreachable!("Gates show their current state"),

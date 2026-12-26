@@ -15,6 +15,7 @@ mod splitter;
 pub(crate) mod true_peak;
 mod vocoder;
 use crate::Layout;
+pub use auto_filter::AutoFilterResponse;
 pub use compressor::compressor_output_db;
 pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
 pub(crate) use delay::{DelayLine, alignment};
@@ -224,6 +225,7 @@ diva_domain::effect_catalog! {
         MultibandDynamics => multiband,
         Phaser => phaser,
         FrequencyShifter => frequency_shifter,
+        AutoFilter => auto_filter,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -329,6 +331,13 @@ impl EffectUnit {
     pub fn saturator(&self) -> Option<SaturatorReading> {
         match &self.processor {
             Processor::Saturator(unit) if !self.bypass => unit.reading(),
+            _ => None,
+        }
+    }
+
+    pub fn auto_filter(&self) -> Option<AutoFilterResponse> {
+        match &self.processor {
+            Processor::AutoFilter(unit) if !self.bypass => unit.response(),
             _ => None,
         }
     }

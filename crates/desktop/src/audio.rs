@@ -311,6 +311,7 @@ impl Workspace {
             || old.saturators != status.saturators
             || old.multiband != status.multiband
             || old.vocoders != status.vocoders
+            || old.auto_filters != status.auto_filters
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()

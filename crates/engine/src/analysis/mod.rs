@@ -7,7 +7,8 @@ mod modulation;
 mod spectrum;
 mod vocoder;
 use crate::{
-    GateReading, MultibandReading, SaturatorReading, VocoderReading, dsp::Frame, render::Observer,
+    AutoFilterResponse, GateReading, MultibandReading, SaturatorReading, VocoderReading,
+    dsp::Frame, render::Observer,
 };
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use envelope::ENVELOPE_TRACE_POINTS;
@@ -137,6 +138,7 @@ pub(crate) struct Published {
     saturators: BTreeMap<Id, AtomicU64>,
     multiband: BTreeMap<Id, AtomicU64>,
     vocoders: BTreeMap<Id, vocoder::Snapshot>,
+    auto_filters: BTreeMap<Id, AtomicU64>,
 }
 
 impl Published {
@@ -198,6 +200,12 @@ impl Published {
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
+    pub fn auto_filters(&self) -> impl Iterator<Item = (Id, AutoFilterResponse)> + '_ {
+        self.auto_filters
+            .iter()
+            .filter_map(|(&id, slot)| Some((id, AutoFilterResponse::unpack(slot.load(Relaxed))?)))
+    }
+
     pub fn multiband(&self) -> impl Iterator<Item = (Id, MultibandReading)> + '_ {
         self.multiband.iter().filter_map(|(&id, slot)| {
             let packed = slot.load(Relaxed);
@@ -354,6 +362,12 @@ impl Levels {
             ) {
                 published.multiband.insert(node.id, AtomicU64::new(0));
             }
+            if matches!(
+                node.kind,
+                NodeKind::Effect(Effect::AutoFilter) | NodeKind::Splitter
+            ) {
+                published.auto_filters.insert(node.id, AtomicU64::new(0));
+            }
         }
         let mut signals = BTreeMap::new();
         for connection in &project.connections {
@@ -488,6 +502,7 @@ impl Levels {
             .values()
             .chain(self.published.multiband.values())
             .chain(self.published.gates.values())
+            .chain(self.published.auto_filters.values())
         {
             reading.store(0, Relaxed);
         }
@@ -513,6 +528,12 @@ impl Observer for Taps<'_> {
     fn gate(&mut self, id: Id, reading: Option<GateReading>) {
         if let Some(slot) = self.levels.published.gates.get(&id) {
             slot.store(reading.map_or(0, GateReading::pack), Relaxed);
+        }
+    }
+
+    fn auto_filter(&mut self, id: Id, response: Option<AutoFilterResponse>) {
+        if let Some(slot) = self.levels.published.auto_filters.get(&id) {
+            slot.store(response.map_or(0, AutoFilterResponse::pack), Relaxed);
         }
     }
 
