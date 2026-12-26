@@ -206,7 +206,7 @@ fn narrowing_a_midi_splitter_group_releases_only_the_removed_arpeggio_pitch() {
 }
 
 #[test]
-fn arpeggiator_keeps_a_sounding_pitch_when_a_duplicate_combiner_route_is_removed() {
+fn arpeggiator_keeps_a_sounding_pitch_when_a_duplicate_combiner_source_is_muted() {
     let (mut p, osc, _, arp) = arpeggiated_phrase(150.);
     let second = Node::new(NodeKind::Oscillator, "Unchanged route", 0., 0.);
     let join = Node::new(NodeKind::MidiCombiner, "Combined input", 0., 0.);
@@ -220,7 +220,7 @@ fn arpeggiator_keeps_a_sounding_pitch_when_a_duplicate_combiner_route_is_removed
     ]);
     p.nodes.extend([second, join]);
     let mut next = p.clone();
-    next.connections.retain(|edge| edge.from != osc);
+    node_mut(&mut next, osc).controls.insert(Param::Mute, 1.);
     for frames in [64, 12_064] {
         let mut player = Player::new(plan(&p));
         let mut score = Score::new(&next, 48_000, None).unwrap();
