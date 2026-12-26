@@ -1,6 +1,7 @@
 //! The node displays the selected placement on its own row. The idle recording
 //! is local editor state. Only the player's bindings and placements are saved.
 mod chooser;
+mod warp;
 mod waveform;
 
 use super::small;
@@ -15,6 +16,7 @@ use rune::{El, Tx, col, el};
 use std::time::Duration;
 
 const OFFLINE_OFFSET: &str = "Locate the recording to edit Offset.";
+const WAVE_HEIGHT: f32 = 64.;
 
 fn nanos(seconds: f64) -> Option<u64> {
     Duration::try_from_secs_f64(seconds)
@@ -75,7 +77,7 @@ impl Workspace {
                     ))
                     .key(format!("recording-info-{id}"))
                     .w(width)
-                    .absolute(8., 164.)
+                    .absolute(8., 146.)
                     .color(rgb(MUTED)),
                 );
             }
@@ -88,7 +90,7 @@ impl Workspace {
             let mut placeholder = col()
                 .key(format!("recording-placeholder-{id}"))
                 .absolute(8., 68.)
-                .size(width, if selected.is_some() { 82. } else { 116. })
+                .size(width, if selected.is_some() { WAVE_HEIGHT } else { 98. })
                 .fill(rgb(WELL))
                 .center()
                 .gap(4.)
@@ -104,10 +106,18 @@ impl Workspace {
         }
         // Offset and Window belong to the placement, even without audio.
         if let Some(p) = selected {
+            let available = info.map(|(take, mut info)| {
+                if let Some(warp) = node.active_warp(take)
+                    && node.active_loop(take).is_none()
+                {
+                    info.frames = info.frames.saturating_sub(warp.first_beat);
+                }
+                info
+            });
             body = body.child(
-                self.source_fields(p, width, info.map(|(_, info)| info))
+                self.source_fields(p, width, available)
                     .key(format!("recording-fields-{id}"))
-                    .absolute(8., 156.),
+                    .absolute(8., 138.),
             );
         }
         if let Some((take, info)) = info {
@@ -116,18 +126,23 @@ impl Workspace {
                 .get(&take)
                 .copied()
                 .unwrap_or(AudioLoop::whole(info.frames));
-            body = body.child(
-                Self::source_loop_controls(id, take, cycle, info.frames, width).absolute(8., 190.),
-            );
+            body = body
+                .child(
+                    Self::source_loop_controls(id, take, cycle, info.frames, width)
+                        .absolute(8., 172.),
+                )
+                .child(
+                    Self::source_warp_controls(node, take, info.frames, width).absolute(8., 206.),
+                );
         }
         let half = (width - 12.) / 2.;
         body.child(
             self.compact_range(Target::Node(id, Param::Volume), half)
-                .absolute(8., 229.),
+                .absolute(8., 244.),
         )
         .child(
             self.compact_range(Target::Node(id, Param::Pan), half)
-                .absolute(20. + half, 229.),
+                .absolute(20. + half, 244.),
         )
     }
 
@@ -250,7 +265,7 @@ impl Workspace {
         };
         let offset = if let Some(info) = info {
             let seconds = info.frames as f64 / f64::from(info.sample_rate);
-            offset(format!("Source offset in seconds · {seconds:.3} s recording"))
+            offset(format!("Source offset in seconds · {seconds:.3} s available"))
                 .fill(rgb(RAISED))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     s.edit_placement_field(

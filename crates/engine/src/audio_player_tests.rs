@@ -500,3 +500,5 @@ fn audio_loop_optional_smoothing_preserves_period_and_the_body_of_a_sustained_si
         assert_eq!(samples[..40], samples[560..]);
     }
 }
+
+mod warp;

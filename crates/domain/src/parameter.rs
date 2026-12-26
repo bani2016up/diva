@@ -27,6 +27,15 @@ pub enum Param {
     Ratio,
     Drive,
     SaturatorMix,
+    CrusherDepth,
+    CrusherMix,
+    CrusherHold,
+    CrusherRate,
+    CrusherPreFilter,
+    CrusherPostFilter,
+    CrusherDrive,
+    CrusherTrim,
+    CrusherJitter,
     #[cfg(feature = "registry-fixtures")]
     JetDepth,
     #[cfg(feature = "registry-fixtures")]
@@ -123,6 +132,26 @@ impl Param {
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
+            Self::CrusherDepth => Spec {
+                default: 8.,
+                ..Spec::discrete(
+                    "Bit depth",
+                    &[
+                        "Off", "1 bit", "2 bits", "3 bits", "4 bits", "5 bits", "6 bits", "7 bits",
+                        "8 bits", "9 bits", "10 bits", "11 bits", "12 bits", "13 bits", "14 bits",
+                        "15 bits", "16 bits", "17 bits", "18 bits", "19 bits", "20 bits",
+                        "21 bits", "22 bits", "23 bits", "24 bits",
+                    ],
+                )
+            },
+            Self::CrusherMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::CrusherHold => Spec::discrete("Hold", &["Off", "On"]),
+            Self::CrusherRate => Spec::range("Hold rate", "Hz", 0.1, 384_000., 8_000., 3),
+            Self::CrusherPreFilter => Spec::range("Pre filter", "Hz", 0., 24_000., 0., 0),
+            Self::CrusherPostFilter => Spec::range("Post filter", "Hz", 0., 24_000., 0., 0),
+            Self::CrusherDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::CrusherTrim => Spec::range("Trim", "dB", -24., 12., 0., 1),
+            Self::CrusherJitter => Spec::range("Jitter", "%", 0., 25., 0., 1),
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),

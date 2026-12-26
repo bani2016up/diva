@@ -1,6 +1,8 @@
 //! Control and render sides communicate exclusively by ownership transfer and
 //! numeric snapshots. The device adapter handles output formats and route events.
 mod callback;
+mod capture;
+pub use capture::{CaptureClock, CaptureStamp};
 mod control;
 mod edits;
 mod sources;
@@ -46,6 +48,8 @@ pub struct DeviceInfo {
 
 #[derive(Clone, Debug, Default)]
 pub struct AudioStatus {
+    /// Read the last completed render block without waiting for the UI poll.
+    pub capture_clock: Option<CaptureClock>,
     pub playing: bool,
     /// Song time in zero-based bars, read from the render thread.
     pub position: f64,
@@ -114,8 +118,9 @@ const FLUSH: u8 = 1;
 const STOP: u8 = 2;
 const CLEAR: u8 = 4;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Progress {
+    capture: capture::Publication,
     position: AtomicU64,
     meter_resets: AtomicU64,
     playing: AtomicBool,

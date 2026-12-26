@@ -285,13 +285,17 @@ impl Workspace {
                     self.notice = Some("Recording unavailable.".into());
                     return;
                 };
-                let natural = match wave.info.snapped_duration(self.project(), axis.snap) {
-                    Ok(duration) => duration,
-                    Err(error) => {
-                        self.notice = Some(error.to_string());
-                        return;
-                    }
-                };
+                let natural =
+                    match wave
+                        .info
+                        .snapped_player_duration(self.project(), node, take, axis.snap)
+                    {
+                        Ok(duration) => duration,
+                        Err(error) => {
+                            self.notice = Some(error.to_string());
+                            return;
+                        }
+                    };
                 match fit_recording(start, natural, left, right, axis) {
                     Ok((start, length)) => self.place_recording(id, take, start, length),
                     Err(error) => self.notice = Some(error.to_string()),

@@ -190,6 +190,7 @@ impl Controller {
     pub fn poll(&mut self, status: &mut AudioStatus) {
         self.retire();
         let progress = &self.progress;
+        status.capture_clock = Some(super::CaptureClock::new(Arc::clone(progress), self.rate));
         status.position = f64::from_bits(progress.position.load(Relaxed));
         status.playing = progress.playing.load(Relaxed);
         status.skipped_analysis = progress.skipped.load(Relaxed);
