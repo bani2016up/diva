@@ -215,3 +215,8 @@ The [delivery gates](docs/delivery.md#candidate-work-packages) separate the firs
 See the [evidence boundaries](docs/native-decisions.md#evidence-boundaries) for the hardware and listening checks still open.
 
 English is the project language for code, documentation, tests, design copy, commits, issues and pull requests.
+
+## License
+
+Diva's original software source code is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+Third-party components retain their own licenses. See the [starter sound credits and terms](assets/sounds/README.md) for the bundled sounds.

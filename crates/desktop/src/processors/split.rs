@@ -40,9 +40,10 @@ fn comparison_plot(
     color: Color,
     scale: f32,
 ) -> El {
-    let count = match effect {
-        Effect::Delay | Effect::Reverb => samples.len(),
-        _ => 1260,
+    let count = if effect == Effect::Reverb || effect.delay_parameters().is_some() {
+        samples.len()
+    } else {
+        1260
     };
     let samples = &samples[..count.min(samples.len())];
     let millis = (samples.len() + 4) / 8;

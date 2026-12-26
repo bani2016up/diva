@@ -2,10 +2,12 @@
 
 mod arrangement;
 mod command;
+mod delay;
 mod effects;
 mod graph;
 mod groove;
 mod history;
+mod lfo;
 mod midi_split;
 mod model;
 mod modulation;
@@ -18,10 +20,12 @@ mod validation;
 
 pub use arrangement::*;
 pub use command::{Command, Passage};
+pub use delay::{DelayParameters, DelayStereo, DelayTransition, delay_pattern};
 pub use effects::*;
 pub use graph::*;
 pub use groove::Groove;
 pub use history::{Prepared, Session};
+pub use lfo::LfoShape;
 pub use midi_split::*;
 pub use model::*;
 pub use modulation::*;

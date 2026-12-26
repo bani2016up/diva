@@ -42,12 +42,8 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
                 0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
-            Effect::Delay => {
-                let t = x * 3. / (value(Param::Time) / 1000.);
-                let envelope =
-                    (value(Param::Feedback) / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
-                0.5 + 0.45 * envelope * (2. * std::f32::consts::PI * t * 4.).cos()
-            }
+            Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
+            | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
             Effect::Reverb => {
                 0.5 + 0.46
                     * (-6.91 * x * 4. / value(Param::Decay)).exp()
@@ -76,7 +72,9 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let mut pages = Vec::new();
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if i == 0 {
+            title: if effect.delay_parameters().is_some() {
+                super::delay::PAGES[i].into()
+            } else if i == 0 {
                 "Main".into()
             } else {
                 format!("Page {}", i + 1)
@@ -233,21 +231,30 @@ impl Workspace {
                 (value(Param::Frequency), value(Param::Gain))
             })
             .collect();
-        let points: Vec<_> = (0..=160)
-            .map(|i| {
-                let x = i as f32 / 160.;
-                [x * w, h * (1. - response(effect, x, &values, &bands))]
-            })
-            .collect();
-        shape = shape.stroke(points, 1.5, color);
+        let label = if let Some(params) = effect.delay_parameters() {
+            let (timeline, label) =
+                super::delay::timeline(shape, effect, params, &values, [w, h], color);
+            shape = timeline;
+            label
+        } else {
+            let points: Vec<_> = (0..=160)
+                .map(|i| {
+                    let x = i as f32 / 160.;
+                    [x * w, h * (1. - response(effect, x, &values, &bands))]
+                })
+                .collect();
+            shape = shape.stroke(points, 1.5, color);
+            if effect == Effect::Bitcrusher {
+                "Bit depth transfer".into()
+            } else {
+                "Control response".into()
+            }
+        };
         el().size(w, h)
             .clip_soft(2.)
             .fill(rgb(WELL))
-            .label(if effect == Effect::Bitcrusher {
-                "Bit depth transfer"
-            } else {
-                "Control response"
-            })
+            .label(&label)
+            .help(&label)
             .child(canvas(shape).absolute(0., 0.).size(w, h))
     }
 }

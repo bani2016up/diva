@@ -13,7 +13,7 @@ flowchart LR
 
 Depth starts at +25% and runs from −100% to +100%. Each cable has its own Depth automation target. Multiple sources can feed a single parameter. A source may connect to several parameters independently. A second connection from the same output to the same target, a self-link and a cycle are rejected. Cycle detection follows both audio and control edges, including any audio feeding a detector.
 
-Continuous audio controls are eligible. Each EQ band uses its own ID and each audio Send uses its cable ID. Synced timing controls receive modulation after their divisions resolve to processor units. Event-time MIDI controls, Instrument note envelopes, Sampler layer controls, discrete switches and modulation Depth do not accept modulation. The audio and MIDI inputs retain their original signal types.
+Continuous audio controls are eligible. Each EQ band uses its own ID and each audio Send uses its cable ID. Synced timing controls receive modulation after their divisions resolve to processor units. Event-time MIDI controls, Instrument note envelopes, Sampler layer controls, discrete switches and modulation Depth do not accept modulation. VST3 parameters use [plugin automation](vst3-editors.md) with their own native IDs. Modulation cables can control Diva’s own Instrument Volume and Pan and the Sends feeding an Effect. The audio and MIDI inputs retain their original signal types.
 
 ## Sample clock
 
@@ -35,4 +35,4 @@ Playback, seek, loop and export share the audio clock. Seek and stop clear proce
 
 Projects save each Modulation cable, target identity, Depth and Depth automation. The underlying parameter and its curve stay intact when connecting or disconnecting. Removing a source, EQ band or targeted Send removes the affected connections and their Depth curves in the same undoable edit. Existing MIDI and Audio projects can omit the target field.
 
-The [Envelope Follower](envelope-follower.md) turns an audio tap into a Modulation source. The deterministic control source used for routing tests is available with the `registry-fixtures` feature and has no Library entry.
+The [LFO](lfo.md) generates control signals from the audio clock. The [Envelope Follower](envelope-follower.md) turns an audio tap into a Modulation source. The deterministic control source used for routing tests is available with the `registry-fixtures` feature and has no Library entry.

@@ -62,6 +62,8 @@ pub struct AudioStatus {
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
     /// Latest decimated Envelope Follower output by node, oldest point first.
     pub envelopes: BTreeMap<Id, Vec<f32>>,
+    /// Latest rendered LFO phase, measured in cycles, including phase offset.
+    pub lfo_phases: BTreeMap<Id, f64>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
@@ -154,6 +156,7 @@ impl Progress {
                 Some(Fault::NonFinite) => 2,
                 Some(Fault::Topology) => 3,
                 Some(Fault::Vst) => 4,
+                Some(Fault::VstLatency) => 5,
             },
             Relaxed,
         );
@@ -165,6 +168,7 @@ impl Progress {
             2 => Some(Fault::NonFinite),
             3 => Some(Fault::Topology),
             4 => Some(Fault::Vst),
+            5 => Some(Fault::VstLatency),
             _ => None,
         }
     }

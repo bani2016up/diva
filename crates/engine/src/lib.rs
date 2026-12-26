@@ -45,6 +45,12 @@ pub enum EngineError {
         name: String,
         reason: String,
     },
+    #[error("VST3 Effect {name} ({id}): {reason}")]
+    VstEffect {
+        id: diva_domain::Id,
+        name: String,
+        reason: String,
+    },
     #[error(transparent)]
     Render(#[from] Fault),
     #[error("The Splitter preview contains nonfinite samples")]
@@ -84,6 +90,8 @@ mod audio_player_tests;
 mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod lfo_tests;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]

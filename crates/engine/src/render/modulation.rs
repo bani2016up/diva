@@ -1,5 +1,7 @@
 //! Compile parameter inputs once. A source renders one normalized block for all
 //! consumers. Only the last sample of each aligned cable is sent to the UI.
+mod lfo;
+
 use super::{Fault, Frame, Observer, Parameters, Processing, Stage, Window, score::Route};
 use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, ModulationRange, Node, Param, Project, Target};
@@ -29,6 +31,9 @@ pub(super) struct Sample {
 /// delayed side inputs. A seek or stop calls reset before the next block.
 trait Source: Send {
     fn reset(&mut self) {}
+    fn lfo_phase(&self) -> Option<f64> {
+        None
+    }
     fn process(
         &mut self,
         controls: &Parameters,
@@ -41,6 +46,9 @@ trait Source: Send {
 fn prepare(node: &Node, rate: u32) -> Result<Box<dyn Source>, EngineError> {
     if node.kind == diva_domain::NodeKind::EnvelopeFollower {
         return Ok(Box::new(follower::Follower::new(rate)));
+    }
+    if node.kind == diva_domain::NodeKind::Lfo {
+        return Ok(Box::new(lfo::Lfo::new(rate)));
     }
     #[cfg(feature = "registry-fixtures")]
     if let diva_domain::NodeKind::ModulationFixture { audio, .. } = node.kind {
@@ -100,6 +108,10 @@ impl Generator {
 
     pub fn reset(&mut self) {
         self.processor.reset();
+    }
+
+    pub fn lfo_phase(&self) -> Option<f64> {
+        self.processor.lfo_phase()
     }
 
     pub fn render(
@@ -174,6 +186,7 @@ impl Destination {
             let slot = match target {
                 Target::Node(..) => Slot::Node,
                 Target::Layer(..) => unreachable!("Sampler layers are sampled when a note starts"),
+                Target::Vst3(..) => unreachable!("Hosted parameters use plugin automation"),
                 Target::Band(_, band, _) => Slot::Band(
                     node.bands
                         .iter()

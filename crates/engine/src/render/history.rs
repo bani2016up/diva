@@ -9,6 +9,7 @@ pub(super) struct Stamp {
     frame: u64,
     frames_per_bar: f64,
     pub wrap: bool,
+    pub moving: bool,
 }
 
 pub(super) struct History {
@@ -129,6 +130,7 @@ impl History {
                 frame: input.at(i),
                 frames_per_bar,
                 wrap: self.wrapping && i == 0,
+                moving: input.moving,
             };
             self.cursor += 1;
             if self.cursor == self.stamps.len() {

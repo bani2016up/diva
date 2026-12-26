@@ -2,7 +2,7 @@
 //! it into the graph: signed remainders would cancel it and returns would leak it.
 use super::{Fault, Frame, Parameters, Window};
 use crate::{BLOCK, dsp::DelayLine};
-use diva_domain::{Effect, Id, Param};
+use diva_domain::{Effect, Id, NodeKind, Param};
 use std::cell::Cell;
 
 /// Only the live player accepts this selection. A stable band ID follows edits
@@ -43,6 +43,15 @@ impl Tap<'_> {
 }
 
 impl Monitor {
+    pub fn supports(kind: NodeKind) -> bool {
+        match kind {
+            NodeKind::Effect(Effect::Eq | Effect::Utility) | NodeKind::Splitter => true,
+            #[cfg(feature = "registry-fixtures")]
+            NodeKind::Effect(Effect::Jet) => true,
+            _ => false,
+        }
+    }
+
     pub fn new(latency: usize) -> Self {
         Self {
             target: None,

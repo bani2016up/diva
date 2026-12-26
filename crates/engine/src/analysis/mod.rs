@@ -93,6 +93,7 @@ pub(crate) struct Published {
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
     envelopes: BTreeMap<Id, envelope::Snapshot>,
+    lfo_phases: BTreeMap<Id, AtomicU64>,
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
@@ -130,6 +131,13 @@ impl Published {
             .iter()
             .filter_map(|(&id, s)| Some((id, s.read()?)))
     }
+    pub fn lfo_phases(&self) -> impl Iterator<Item = (Id, f64)> + '_ {
+        self.lfo_phases.iter().filter_map(|(&id, slot)| {
+            let phase = f64::from_bits(slot.load(Relaxed));
+            phase.is_finite().then_some((id, phase))
+        })
+    }
+
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
@@ -203,6 +211,11 @@ impl Levels {
     pub fn new(project: &Project, rate: u32) -> Self {
         let mut published = Published::default();
         for node in &project.nodes {
+            if node.kind == NodeKind::Lfo {
+                published
+                    .lfo_phases
+                    .insert(node.id, AtomicU64::new(f64::NAN.to_bits()));
+            }
             if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
                 if node.sampler.is_some() {
@@ -376,6 +389,10 @@ impl Observer for Taps<'_> {
     }
     fn envelope(&mut self, id: Id, values: impl ExactSizeIterator<Item = f32>) {
         self.levels.published.envelopes[&id].publish(values, self.levels.rate as u32);
+    }
+
+    fn lfo_phase(&mut self, id: Id, phase: f64) {
+        self.levels.published.lfo_phases[&id].store(phase.to_bits(), Relaxed);
     }
 
     fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {

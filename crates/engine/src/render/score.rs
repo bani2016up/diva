@@ -88,6 +88,21 @@ impl Topology {
 fn render_roots(project: &Project, monitoring: bool) -> HashSet<Id> {
     let mut roots = HashSet::from([project.master().id]);
     if monitoring {
+        // Run free-standing clocks for their preview without making unused
+        // audio detector branches take part in the live plan.
+        let modulated: HashSet<_> = project
+            .connections
+            .iter()
+            .filter(|edge| edge.target.is_some())
+            .map(|edge| edge.to)
+            .collect();
+        roots.extend(
+            project
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Lfo && !modulated.contains(&n.id))
+                .map(|n| n.id),
+        );
         // An Envelope Follower can display its input as soon as the tap is
         // connected, before its Modulation output has an audible destination.
         roots.extend(project.connections.iter().filter_map(|edge| {
@@ -464,7 +479,7 @@ impl Score {
                 }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
-            } else {
+            } else if !node.disabled {
                 for cable in feeds {
                     let source = project.node(cable.from).unwrap();
                     incoming.push(Route {
