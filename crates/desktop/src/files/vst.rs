@@ -19,8 +19,8 @@ impl Workspace {
             .map_or(48_000, |device| device.rate)
     }
 
-    pub(crate) fn toggle_vst_instrument(&mut self, id: diva_domain::Id) {
-        use diva_vst3::{Mode, Role, Setup};
+    pub(crate) fn toggle_vst_node(&mut self, id: diva_domain::Id) {
+        use diva_vst3::Mode;
         let project = self.session.project();
         let Some(node) = project.node(id) else { return };
         let Some(requirement) = project.vst_requirement(id) else {
@@ -28,20 +28,19 @@ impl Workspace {
         };
         if node.disabled {
             // Recover only this instance. An unrelated dependency failure
-            // must not prevent restoring one supported Instrument at a time.
-            let setup = Setup {
-                role: Role::Instrument,
-                mode: Mode::Live,
-                sample_rate: self.instrument_rate(),
-                max_frames: diva_engine::BLOCK,
-            };
+            // must not prevent restoring one supported node at a time.
             let restored = self
                 .files
                 .vst_scan()
                 .resolve(requirement)
                 .and_then(|installed| {
-                    installed.check_instrument(node, requirement, Mode::Live)?;
-                    installed.restore(id, setup, requirement)
+                    installed.restore_node(
+                        node,
+                        requirement,
+                        Mode::Live,
+                        self.instrument_rate(),
+                        diva_engine::BLOCK,
+                    )
                 });
             if let Err(reason) = restored {
                 self.notice = Some(format!(
@@ -105,8 +104,8 @@ impl Workspace {
                     ));
                     return;
                 }
-                let count = s.files.registry.set_vst_instruments(&scan);
-                let status = crate::ui::count_label(count, "VST3 Instrument", "VST3 Instruments");
+                let count = s.files.registry.set_vst_plugins(&scan);
+                let status = crate::ui::count_label(count, "VST3 role", "VST3 roles");
                 let message = if let Some(first) = scan.failures.first() {
                     format!(
                         "{status} · {} · {} · {}",

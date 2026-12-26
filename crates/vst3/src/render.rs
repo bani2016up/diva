@@ -1,13 +1,20 @@
 use crate::{
-    Direction, Installed, Media, Role,
+    ControllerEdits, Direction, Installed, Media, ParameterPoint, Role,
     activation::{Active, Control},
     events::Events,
+    module::check,
+    parameters::{self, Changes},
 };
 use objc2::MainThreadMarker;
 use std::ptr;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use vst3::{ComWrapper, Steinberg::Vst::*, Steinberg::*};
 
-use diva_domain::{Id, Requirement};
+use diva_domain::{Id, Requirement, VstParameter};
+use std::collections::BTreeMap;
 
 type Frame = [f32; 2];
 
@@ -54,12 +61,16 @@ pub enum Fault {
     Block,
     #[error("Invalid VST3 note timing, pitch, velocity or event capacity")]
     Event,
+    #[error("Invalid VST3 parameter value, order, timing or capacity")]
+    Parameter,
     #[error("VST3 setProcessing failed ({0})")]
     Processing(i32),
     #[error("VST3 audio processing failed ({0})")]
     Process(i32),
     #[error("Nonfinite VST3 output")]
     NonFinite,
+    #[error("VST3 technical latency changed")]
+    LatencyChanged,
 }
 
 impl Mode {
@@ -110,6 +121,24 @@ impl Transport {
     }
 }
 
+/// Read-only invalidation token shared by the graph compiler and processor.
+#[derive(Clone, Default)]
+pub struct LatencyChange(Arc<AtomicBool>);
+
+impl LatencyChange {
+    pub fn pending(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(super) fn acknowledge(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+
+    pub(super) fn invalidate(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// A prepared instance has one mutable owner. Transfer to the renderer, then
 /// return it to a control worker for retirement outside the audio callback.
 pub struct Instance {
@@ -117,8 +146,11 @@ pub struct Instance {
     setup: Setup,
     control: Control,
     latency: u32,
+    change: LatencyChange,
     tail: Tail,
     events: Option<ComWrapper<Events>>,
+    inventory: BTreeMap<u32, VstParameter>,
+    changes: ComWrapper<Changes>,
     inputs: Buffers,
     outputs: Buffers,
     main: Vec<Vec<Frame>>,
@@ -157,13 +189,27 @@ impl Installed {
         }
         let active = Active::prepare(self, setup, state, main)?;
         let outputs = Buffers::new(self, Direction::Output, setup.max_frames);
+        // Legacy projects with a poorly behaved edit controller can still
+        // render their saved component state without exposing unsafe bindings.
+        let inventory = active
+            .plugin
+            .controller()
+            .and_then(|controller| parameters::inventory(controller).ok())
+            .unwrap_or_default();
+        let changes = Changes::new(&inventory, setup.max_frames);
+        if let Some(inbox) = active.plugin.inbox() {
+            inbox.take();
+        }
         Ok(Instance {
             node,
             setup,
             latency: active.latency,
+            change: active.plugin.latency_change.clone(),
             tail: active.tail,
             control: Control::new(active, main),
             events: self.class.event_input().map(Events::new),
+            inventory,
+            changes,
             inputs: Buffers::new(self, Direction::Input, setup.max_frames),
             main: vec![vec![[0.; 2]; setup.max_frames]; outputs.data.len()],
             outputs,
@@ -173,6 +219,65 @@ impl Installed {
 }
 
 impl Instance {
+    pub(super) fn component(&self, main: MainThreadMarker) -> &crate::module::Component {
+        &self.control.active(main).plugin
+    }
+
+    pub fn prepared_parameters(&self) -> &BTreeMap<u32, VstParameter> {
+        &self.inventory
+    }
+
+    /// The main thread can query live controller values while it owns the instance.
+    pub fn parameters(&self) -> Result<BTreeMap<u32, VstParameter>, String> {
+        let main =
+            MainThreadMarker::new().ok_or("Query VST3 parameters on the macOS main thread")?;
+        self.control
+            .active(main)
+            .plugin
+            .controller()
+            .map(parameters::inventory)
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub fn parameter_text(&self, id: u32, value: f64) -> Result<Option<String>, String> {
+        let main =
+            MainThreadMarker::new().ok_or("Format VST3 parameters on the macOS main thread")?;
+        Ok(self
+            .control
+            .active(main)
+            .plugin
+            .controller()
+            .and_then(|controller| parameters::text(controller, id, value)))
+    }
+
+    pub fn set_controller_parameter(&self, id: u32, value: f64) -> Result<(), String> {
+        let main =
+            MainThreadMarker::new().ok_or("Edit VST3 parameters on the macOS main thread")?;
+        if !(0. ..=1.).contains(&value) {
+            return Err("Invalid normalized VST3 value".into());
+        }
+        let plugin = &self.control.active(main).plugin;
+        let controller = plugin.controller().ok_or("No VST3 controller")?;
+        let inbox = plugin.inbox().expect("controller inbox");
+        inbox.ignore_callbacks(|| {
+            check(
+                unsafe { controller.setParamNormalized(id, value) },
+                "controller.setParamNormalized",
+            )
+        })
+    }
+
+    pub fn take_controller_edits(&self) -> Result<ControllerEdits, String> {
+        let main = MainThreadMarker::new().ok_or("Read VST3 edits on the macOS main thread")?;
+        Ok(self
+            .control
+            .active(main)
+            .plugin
+            .inbox()
+            .map_or_else(ControllerEdits::default, |inbox| inbox.take()))
+    }
+
     /// Capture while the main thread has exclusive ownership of the instance.
     pub fn requirement(&mut self) -> Result<Requirement, String> {
         let main = MainThreadMarker::new().ok_or("Capture VST3 state on the macOS main thread")?;
@@ -188,12 +293,18 @@ impl Instance {
     pub fn latency(&self) -> u32 {
         self.latency
     }
+    pub fn latency_change(&self) -> LatencyChange {
+        self.change.clone()
+    }
     pub fn tail(&self) -> Tail {
         self.tail
     }
 
     /// The last successful block, by VST3 audio output bus index.
     pub fn output(&self, bus: usize) -> Option<&[Frame]> {
+        if self.setup.role == Role::Effect && self.outputs.buses.get(bus)?.auxiliary {
+            return None;
+        }
         self.main
             .get(bus)
             .filter(|_| self.valid > 0)
@@ -214,7 +325,23 @@ impl Instance {
         input: Option<&[Frame]>,
         notes: &[Note],
     ) -> Result<(), Fault> {
+        self.process_with_parameters(time, frames, input, notes, &[])
+    }
+
+    /// Points must be ordered by ParamID and ascending offset within each ID.
+    /// The processor receives only IDs that exist in the prepared controller.
+    pub fn process_with_parameters(
+        &mut self,
+        time: Transport,
+        frames: usize,
+        input: Option<&[Frame]>,
+        notes: &[Note],
+        parameters: &[ParameterPoint],
+    ) -> Result<(), Fault> {
         self.valid = 0;
+        if self.change.pending() {
+            return Err(Fault::LatencyChanged);
+        }
         if frames == 0
             || frames > self.setup.max_frames
             || input.is_some() != (self.setup.role == Role::Effect)
@@ -232,6 +359,7 @@ impl Instance {
             return Err(Fault::Event);
         };
 
+        self.changes.fill(parameters, frames)?;
         self.control.processing(true)?;
         // Descriptor and channel pointer lifetimes cover exactly this call.
         let mut input_channels = [[ptr::null_mut(); 2]; 128];
@@ -248,15 +376,28 @@ impl Instance {
             outputs: self.outputs.pointer(),
             inputEvents: events,
             outputEvents: ptr::null_mut(),
-            inputParameterChanges: ptr::null_mut(),
+            inputParameterChanges: if self.changes.is_empty() {
+                ptr::null_mut()
+            } else {
+                self.changes
+                    .as_com_ref::<IParameterChanges>()
+                    .unwrap()
+                    .as_ptr()
+            },
             outputParameterChanges: ptr::null_mut(),
             processContext: &mut context,
         };
         let code = unsafe { self.control.audio().process(&mut data) };
+        if self.change.pending() {
+            return Err(Fault::LatencyChanged);
+        }
         if code != kResultOk {
             return Err(Fault::Process(code));
         }
         for (samples, bus) in self.main.iter_mut().zip(&self.outputs.buses) {
+            if self.setup.role == Role::Effect && bus.auxiliary {
+                continue;
+            }
             let right = bus.channels - 1;
             for (i, sample) in samples.iter_mut().take(frames).enumerate() {
                 *sample = [bus.samples[0][i], bus.samples[right][i]];
@@ -277,6 +418,7 @@ struct Planar {
 }
 
 struct Buffers {
+    direction: Direction,
     buses: Vec<Planar>,
     data: Vec<AudioBusBuffers>,
 }
@@ -295,7 +437,11 @@ impl Buffers {
             })
             .collect::<Vec<_>>();
         let data = vec![unsafe { std::mem::zeroed() }; buses.len()];
-        Self { buses, data }
+        Self {
+            direction,
+            buses,
+            data,
+        }
     }
 
     fn pointer(&mut self) -> *mut AudioBusBuffers {
@@ -325,7 +471,9 @@ impl Buffers {
             }
             *data = AudioBusBuffers {
                 numChannels: bus.channels as i32,
-                silenceFlags: if input.is_some() && bus.auxiliary {
+                silenceFlags: if self.direction == Direction::Input
+                    && (input.is_none() || bus.auxiliary)
+                {
                     (1 << bus.channels) - 1
                 } else {
                     0

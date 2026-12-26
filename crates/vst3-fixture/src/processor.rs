@@ -14,6 +14,7 @@ pub(super) struct Processor<const COMBINED: bool> {
     host: RefCell<Option<ComPtr<IHostApplication>>>,
     linked: Cell<bool>,
     gain: Cell<u8>,
+    latency: Cell<usize>,
     setup: Cell<Option<ProcessSetup>>,
     active: Cell<bool>,
     buses: Cell<u32>,
@@ -47,6 +48,7 @@ impl<const COMBINED: bool> Processor<COMBINED> {
             host: RefCell::new(None),
             linked: Cell::new(false),
             gain: Cell::new(50),
+            latency: Cell::new(3),
             setup: Cell::new(None),
             active: Cell::new(false),
             buses: Cell::new(0),
@@ -186,6 +188,10 @@ impl<const COMBINED: bool> IComponentTrait for Processor<COMBINED> {
         if state != 0 && self.setup.get().is_none() {
             return kResultFalse;
         }
+        if state != 0 && self.kind == ECHO {
+            self.latency
+                .set(ECHO_LATENCY.load(Ordering::Relaxed) as usize);
+        }
         self.active.set(state != 0);
         kResultOk
     }
@@ -246,7 +252,7 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
     }
     unsafe fn getLatencySamples(&self) -> u32 {
         match self.kind {
-            ECHO => 3,
+            ECHO => self.latency.get() as u32,
             PULSE if cfg!(feature = "instrument-timing") => 3,
             DRUMS
                 if cfg!(feature = "instrument-timing")
@@ -325,13 +331,53 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
         {
             return kResultFalse;
         }
+        if self.kind == ECHO {
+            let aux = unsafe { &*data.inputs.add(1) };
+            if aux.numChannels != 2 || aux.silenceFlags != 3 {
+                return kInvalidArgument;
+            }
+            for channel in 0..2 {
+                let samples = unsafe { *aux.__field0.channelBuffers32.add(channel) };
+                if unsafe { std::slice::from_raw_parts(samples, data.numSamples as usize) }
+                    .iter()
+                    .any(|&sample| sample != 0.)
+                {
+                    return kInvalidArgument;
+                }
+            }
+        }
         let events = unsafe { ComRef::from_raw(data.inputEvents) };
         let count = events.map_or(0, |list| unsafe { list.getEventCount() });
         let mut next = 0;
         let mut memory = self.memory.borrow_mut();
-        let gain = f32::from(self.gain.get()) / 100.;
+        let gain_points =
+            unsafe { ComRef::from_raw(data.inputParameterChanges) }.and_then(|list| {
+                (0..unsafe { list.getParameterCount() }).find_map(|index| {
+                    let queue = unsafe { ComRef::from_raw(list.getParameterData(index)) }?;
+                    (unsafe { queue.getParameterId() } == 7).then_some(queue)
+                })
+            });
+        let mut next_parameter = 0;
         let mut corrupt = false;
         for i in 0..data.numSamples as usize {
+            if let Some(points) = gain_points {
+                while next_parameter < unsafe { points.getPointCount() } {
+                    let mut offset = 0;
+                    let mut value = 0.;
+                    if unsafe { points.getPoint(next_parameter, &mut offset, &mut value) }
+                        != kResultOk
+                        || !(0. ..=1.).contains(&value)
+                    {
+                        return kInvalidArgument;
+                    }
+                    if offset != i as i32 {
+                        break;
+                    }
+                    self.gain.set((value * 100.).round() as u8);
+                    next_parameter += 1;
+                }
+            }
+            let gain = f32::from(self.gain.get()) / 100.;
             while next < count {
                 let mut event = unsafe { std::mem::zeroed() };
                 if unsafe { events.unwrap().getEvent(next, &mut event) } != kResultOk {
@@ -386,8 +432,9 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                             delayed
                         }
                         ECHO => {
-                            let wet = memory.delay[(cursor + 4) % 7][channel]
-                                + memory.delay[cursor][channel] * 0.5;
+                            let latency = self.latency.get();
+                            let wet = memory.delay[(cursor + 7 - latency) % 7][channel]
+                                + memory.delay[(cursor + 3 - latency) % 7][channel] * 0.5;
                             memory.delay[cursor][channel] = input * gain;
                             wet
                         }
