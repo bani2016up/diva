@@ -1,5 +1,6 @@
 use crate::{
-    Asset, AssetKind, Connection, Error, Group, Id, Node, NodeKind, PALETTE, Patch, Project,
+    Asset, AssetKind, Connection, Error, Group, Id, Node, NodeKind, PALETTE, Param, Patch, Project,
+    SynthPreset, Target,
 };
 use std::collections::HashSet;
 
@@ -109,7 +110,7 @@ impl Project {
             || node.sampler.is_some()
             || !node.recordings.is_empty()
         {
-            return Err(Error::Invalid("Choose an empty or SFZ Instrument"));
+            return Err(Error::Invalid("Choose a local sound Instrument"));
         }
         if requirement.kind != "VST3" || requirement.nodes != [id] {
             return Err(Error::Invalid(
@@ -127,6 +128,7 @@ impl Project {
             };
             cable.port = crate::Port::VstBus(only.id);
         }
+        self.clear_synth(id)?;
         let node = self.node_mut(id)?;
         node.patch = None;
         node.vst_instrument = Some(layout);
@@ -182,9 +184,66 @@ impl Project {
         if files.iter().any(|asset| asset.kind == AssetKind::Recording) {
             return Err(Error::Invalid("A recording cannot be part of an SFZ patch"));
         }
+        self.clear_synth(id)?;
+        let node = self.node_mut(id)?;
         node.recordings.clear();
         node.patch = Some(patch);
         self.add_assets(files)
+    }
+
+    pub(super) fn set_synth(&mut self, id: Id, preset: SynthPreset) -> Result<(), Error> {
+        let node = self.node_mut(id)?;
+        if node.kind != NodeKind::Instrument
+            || node.sampler.is_some()
+            || node.vst_instrument.is_some()
+            || !node.recordings.is_empty()
+        {
+            return Err(Error::Invalid("Choose a local sound Instrument"));
+        }
+        if node.synth == Some(preset) {
+            return Ok(());
+        }
+        let retained: HashSet<Param> = self
+            .curves
+            .iter()
+            .filter_map(|curve| match curve.target {
+                Target::Node(owner, param) if owner == id => Some(param),
+                _ => None,
+            })
+            .collect();
+        let node = self.node_mut(id)?;
+        node.patch = None;
+        node.synth = Some(preset);
+        for (param, value) in preset
+            .controls()
+            .filter(|(param, _)| !retained.contains(param))
+        {
+            node.controls.insert(param, value);
+            if let Some(division) = preset.default_division(param) {
+                node.sync.insert(param, division);
+            }
+        }
+        Ok(())
+    }
+
+    fn clear_synth(&mut self, id: Id) -> Result<(), Error> {
+        if self.node_mut(id)?.synth.is_none() {
+            return Ok(());
+        }
+        if SynthPreset::TIMBRE
+            .iter()
+            .any(|&param| self.curve(Target::Node(id, param)).is_some())
+        {
+            return Err(Error::Invalid(
+                "Remove the synth Cutoff and Motion automation before changing the Instrument type.",
+            ));
+        }
+        let node = self.node_mut(id)?;
+        node.synth = None;
+        for param in SynthPreset::TIMBRE {
+            node.controls.remove(&param);
+        }
+        Ok(())
     }
 
     pub(super) fn set_recordings(

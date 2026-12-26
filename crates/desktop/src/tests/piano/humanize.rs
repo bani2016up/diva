@@ -187,3 +187,70 @@ fn humanize_cannot_move_a_selected_note_across_fixed_same_pitch_neighbors() {
         click(&mut rt, "humanize-again");
     }
 }
+
+#[test]
+fn live_humanize_and_groove_previews_refresh_the_arpeggiator_schedule() {
+    use diva_domain::{Command, Connection, Port};
+
+    let (mut rt, osc, _) = keyboard(vec![Note::new(60, Time::new(1, 8), Time::new(1, 2), 90)], 1);
+    let arpeggiator = Node::new(NodeKind::Arpeggiator, "Pattern", 960., 0.);
+    let id = arpeggiator.id;
+    rt.update(|workspace, tx| {
+        let connection = Connection::new(
+            workspace.project().node(osc).unwrap(),
+            Port::Out,
+            &arpeggiator,
+            0,
+        );
+        assert!(workspace.apply(Command::Compound(vec![
+            Command::AddNode(arpeggiator),
+            Command::Connect(connection),
+        ])));
+        tx.instant();
+    });
+    rt.frame(0.);
+    key(&mut rt, Key::Text(" ".into()), Mods::NONE);
+
+    let scheduled = |preview: &diva_engine::MidiPreview| {
+        (preview.gates[&id].clone(), preview.restarts[&id].clone())
+    };
+    let original = rt.state.session.project().clone();
+    let revision = rt.state.session.revision();
+    let straight = scheduled(&rt.state.scheduled);
+
+    open(&mut rt, osc, true);
+    amount(&mut rt, "timing", 100);
+    amount(&mut rt, "velocity", 100);
+    let humanized = scheduled(&rt.state.scheduled);
+    assert_ne!(humanized, straight);
+    let candidate = diva_engine::midi_preview_with_restarts(rt.state.project()).unwrap();
+    assert_eq!(humanized, scheduled(&candidate));
+    assert_eq!(rt.state.session.project(), &original);
+    click(&mut rt, "note-preview-original");
+    assert_eq!(scheduled(&rt.state.scheduled), straight);
+    click(&mut rt, "note-preview-result");
+    assert_eq!(scheduled(&rt.state.scheduled), humanized);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(scheduled(&rt.state.scheduled), straight);
+    assert_eq!(rt.state.session.revision(), revision);
+
+    click(&mut rt, &format!("note-menu-{osc}"));
+    click(&mut rt, "note-action-grooves");
+    click(&mut rt, "groove-swing");
+    assert!(rt.find("note-preview").is_some());
+    let swung = scheduled(&rt.state.scheduled);
+    assert_eq!(swung.1, [Time::new(1, 6)]);
+    assert_eq!(swung.0[0].start, 1. / 6.);
+    assert_eq!(swung.0[0].velocity, 80);
+    let candidate = diva_engine::midi_preview_with_restarts(rt.state.project()).unwrap();
+    assert_eq!(swung, scheduled(&candidate));
+    assert_eq!(rt.state.session.project(), &original);
+    assert!(rt.state.status.playing);
+    click(&mut rt, "note-preview-apply");
+    assert_eq!(scheduled(&rt.state.scheduled), swung);
+    assert_ne!(rt.state.session.project(), &original);
+    assert_eq!(rt.state.session.revision(), revision + 1);
+    click(&mut rt, "undo");
+    assert_eq!(scheduled(&rt.state.scheduled), straight);
+    assert_eq!(rt.state.session.project(), &original);
+}

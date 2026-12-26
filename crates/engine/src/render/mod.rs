@@ -21,6 +21,8 @@ mod recordings;
 pub(crate) use recordings::Recordings;
 mod score;
 mod short_loop;
+mod synth;
+pub use synth::inspect_synth;
 mod voices;
 pub use offline::Offline;
 pub use parameters::control_value_at;
@@ -31,6 +33,7 @@ pub(crate) use score::{Score, Topology};
 
 #[cfg(test)]
 use crate::Instrument;
+use crate::dsp::master_limiter::MasterLimiter;
 use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Sampler};
 use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
@@ -64,7 +67,7 @@ pub(crate) trait Observer {
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
-    fn programme(&mut self, _frames: &[Frame]) {}
+    fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
 }
 impl Observer for () {}
@@ -80,6 +83,8 @@ pub(crate) struct Window<'a> {
     start: u64,
     since: u64,
     moving: bool,
+    // Output frames left before the exclusive end, including any pending delay.
+    output_remaining: u64,
     // Audio frames advance during audition, independently of song time.
     rendered: u64,
 }
@@ -93,6 +98,7 @@ impl Window<'_> {
             start,
             since,
             moving: true,
+            output_remaining: u64::MAX,
             rendered: start.saturating_sub(since),
         }
     }
@@ -105,9 +111,17 @@ impl Window<'_> {
             start: at,
             since: at,
             moving: false,
+            output_remaining: u64::MAX,
             rendered: 0,
         }
     }
+    fn ending_in(self, output_remaining: u64) -> Self {
+        Self {
+            output_remaining,
+            ..self
+        }
+    }
+
     fn delayed(self, delay: usize, origin: Option<usize>) -> Self {
         Self {
             delay,
@@ -230,6 +244,8 @@ pub(crate) struct Plan {
     pub score: Score,
     states: Vec<Processing>,
     history: history::History,
+    limiter: Option<Box<MasterLimiter>>,
+    reduction: [f32; BLOCK],
     monitor: Option<Box<Monitor>>,
     rendered: u64,
 }
@@ -324,6 +340,9 @@ impl Plan {
                     let plugin = hosted::Hosted::prepare(installed, node, requirement, mode, rate)?;
                     Ok(Stage::Instrument(Some(Voice::Vst(Box::new(plugin)))))
                 }
+            } else if let Some(preset) = node.synth {
+                let synth = synth::PresetSynth::new(preset, rate)?;
+                Ok(Stage::Instrument(Some(Voice::Synth(Box::new(synth)))))
             } else if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
                 Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
@@ -471,7 +490,13 @@ impl Plan {
                 other: [[0.; 2]; BLOCK],
             });
         }
-        let latency = states.last().expect("Master").latency;
+        let limiter = score
+            .topology
+            .master_limiter
+            .then(|| Box::new(MasterLimiter::new(rate)));
+        let graph_latency = states.last().expect("Master").latency;
+        let limiter_latency = limiter.as_ref().map_or(0, |limiter| limiter.latency());
+        let latency = graph_latency + limiter_latency;
         let mut origins: Vec<_> = score.vst_origins.iter().map(|&i| (i, 0)).collect();
         for (op, state) in score.ops.iter().zip(&states) {
             if let Some(origin) = op.origin {
@@ -505,7 +530,9 @@ impl Plan {
         Ok(Self {
             score,
             history: history::History::new(latency, &origins),
-            monitor: needs_monitor.then(|| Box::new(Monitor::new(latency))),
+            limiter,
+            reduction: [0.; BLOCK],
+            monitor: needs_monitor.then(|| Box::new(Monitor::new(graph_latency, limiter_latency))),
             states,
             rendered: 0,
         })
@@ -547,6 +574,9 @@ impl Plan {
     pub fn reset(&mut self) {
         self.rendered = 0;
         self.history.reset();
+        if let Some(limiter) = &mut self.limiter {
+            limiter.reset();
+        }
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             state.stage.reset();
@@ -733,14 +763,40 @@ impl Plan {
         let master = self.states.last().expect("a validated plan ends at Master");
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
+        let op = self.score.ops.last().expect("Master");
+        let time = timed.delayed(master.latency, op.origin);
+        let controls = &op.controls;
+        if let Some(limiter) = &mut self.limiter {
+            // Do not let unrequested synth or wet tail influence the last
+            // exported or played samples that are still inside the lookahead.
+            let input_len = window
+                .output_remaining
+                .saturating_sub(limiter.latency() as u64);
+            for (i, sample) in out.iter_mut().enumerate() {
+                let at = time.at(i);
+                let input = if (i as u64) < input_len {
+                    *sample
+                } else {
+                    [0.; 2]
+                };
+                let Some((frame, reduction)) = limiter.process(
+                    input,
+                    controls.at(Param::Limiter, at) == 1.,
+                    controls.gain(Param::LimiterDrive, time, i),
+                    controls.sample(Param::LimiterCeiling, time, i),
+                    controls.sample(Param::LimiterRelease, time, i),
+                ) else {
+                    self.reset();
+                    out.fill([0.; 2]);
+                    return Err(Fault::NonFinite);
+                };
+                *sample = frame;
+                self.reduction[i] = reduction;
+            }
+        }
         observer.master(out);
         if let Some(monitor) = &mut self.monitor {
-            let op = self.score.ops.last().expect("Master");
-            monitor.align(
-                &op.controls,
-                timed.delayed(master.latency, op.origin),
-                out.len(),
-            )?;
+            monitor.align(controls, time, out.len())?;
         }
         self.history.finish(window, &self.score, out.len());
         Ok(())
@@ -855,6 +911,17 @@ impl Processing {
                             observer.layers(op.id, mask, starts);
                         }
                     }
+                    Voice::Synth(synth) => {
+                        mix_source(
+                            op,
+                            synth.layout(),
+                            output_time,
+                            frames,
+                            &mut self.other,
+                            self.source_delays.first_mut(),
+                        );
+                        observer.voices(op.id, synth.active_voices());
+                    }
                     Voice::Vst(plugin) => plugin.process(
                         op,
                         window,
@@ -953,6 +1020,9 @@ pub(crate) fn check_instruments(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod limiter_tests;
 
 #[cfg(test)]
 mod listen_tests;

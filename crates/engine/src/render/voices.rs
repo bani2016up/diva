@@ -5,6 +5,7 @@ use diva_domain::{Param, Time};
 
 pub(super) enum Voice {
     Sampler(Box<dyn Instrument>),
+    Synth(Box<super::synth::PresetSynth>),
     Vst(Box<super::hosted::Hosted>),
 }
 
@@ -12,6 +13,7 @@ impl Voice {
     pub fn reset(&mut self) {
         match self {
             Self::Sampler(sampler) => sampler.reset(),
+            Self::Synth(synth) => synth.reset(),
             Self::Vst(plugin) => plugin.reset(),
         }
     }
@@ -19,6 +21,7 @@ impl Voice {
     fn note_off(&mut self, offset: usize, pitch: u8) {
         match self {
             Self::Sampler(sampler) => sampler.note_off(pitch),
+            Self::Synth(synth) => synth.note_off(pitch),
             Self::Vst(plugin) => plugin.note(offset, pitch, 0),
         }
     }
@@ -47,10 +50,37 @@ impl Voice {
                     &|index, key| params.layer(index, key, frame),
                 )
             }
+            Self::Synth(synth) => {
+                synth.note_on(
+                    pitch,
+                    velocity,
+                    params.at(Param::Attack, frame),
+                    if preview {
+                        0.
+                    } else {
+                        params.at(Param::Release, frame)
+                    },
+                );
+                true
+            }
             Self::Vst(plugin) => {
                 plugin.note(offset, pitch, velocity);
                 true
             }
+        }
+    }
+
+    fn render_audio(
+        &mut self,
+        out: &mut [Frame],
+        params: &Parameters,
+        window: Window,
+        offset: usize,
+    ) {
+        match self {
+            Self::Sampler(sampler) => sampler.render(out),
+            Self::Synth(synth) => synth.render(out, params, window, offset),
+            Self::Vst(_) => (),
         }
     }
 }
@@ -141,10 +171,8 @@ impl Part {
         if window.moving {
             self.notes.advance(window, out.len(), |event| {
                 let next = (event.frame - window.start) as usize;
-                if next > offset
-                    && let Voice::Sampler(sampler) = synth
-                {
-                    sampler.render(&mut out[offset..next]);
+                if next > offset {
+                    synth.render_audio(&mut out[offset..next], params, window, offset);
                     offset = next;
                 }
                 if event.velocity == 0 {
@@ -170,9 +198,7 @@ impl Part {
                 }
             })?;
         }
-        if let Voice::Sampler(sampler) = synth {
-            sampler.render(&mut out[offset..]);
-        }
+        synth.render_audio(&mut out[offset..], params, window, offset);
         Ok(())
     }
 }
