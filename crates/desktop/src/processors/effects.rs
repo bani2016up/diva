@@ -9,6 +9,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
         match (effect) {
             Effect::Flanger | Effect::ThroughZeroFlanger => unreachable!("flanger timing plot"),
             Effect::Phaser => unreachable!("Phaser uses its own notch response"),
+            Effect::FrequencyShifter => unreachable!("Frequency Shifter displays both signed offsets"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Eq => unreachable!("EQ uses its engine transfer"),
             Effect::Gate | Effect::DrumGate => unreachable!("Gates show their current state"),
@@ -145,6 +146,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 super::phaser::PAGES[i].into()
             } else if effect.rhythm_parameters().is_some() {
                 ["Rhythm", "Shape", "Phase"][i].into()
+            } else if effect == Effect::FrequencyShifter {
+                ["Main", "Stereo", "Mix"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -341,6 +344,9 @@ impl Workspace {
         color: rune::Color,
     ) -> El {
         let id = node.id;
+        if effect == Effect::FrequencyShifter {
+            return self.shift_response(id, [w, h], color);
+        }
         let mut shape = Shape::new();
         for n in 1..8 {
             shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));

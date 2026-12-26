@@ -223,6 +223,7 @@ diva_domain::effect_catalog! {
         Utility => utility,
         MultibandDynamics => multiband,
         Phaser => phaser,
+        FrequencyShifter => frequency_shifter,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -242,7 +243,10 @@ fn preserve_wet_on_wrap(kind: Effect) -> bool {
     // Impulse responses keep their arrivals and decay across the loop boundary.
     kind.pitch_parameters().is_some()
         || kind.rhythm_parameters().is_some()
-        || matches!(kind, Effect::ThroughZeroFlanger | Effect::ConvolutionReverb)
+        || matches!(
+            kind,
+            Effect::ThroughZeroFlanger | Effect::ConvolutionReverb | Effect::FrequencyShifter
+        )
 }
 
 impl EffectUnit {

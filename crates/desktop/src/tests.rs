@@ -380,6 +380,7 @@ pub(crate) fn at(
 mod automation;
 mod chorus;
 mod flanger;
+mod frequency_shifter;
 mod gate;
 mod multiband;
 mod night_drive;

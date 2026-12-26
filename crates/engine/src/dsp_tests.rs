@@ -3,6 +3,7 @@ mod chorus;
 mod convolution;
 mod delay;
 mod flanger;
+mod frequency_shifter;
 mod gate;
 mod guitar;
 mod multiband;
