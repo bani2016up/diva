@@ -52,11 +52,9 @@ impl Player {
     }
 
     pub(crate) fn listen_effect(&mut self, target: Option<EffectListen>) {
-        self.plan
-            .monitor
-            .as_mut()
-            .expect("live monitor")
-            .select(target);
+        if let Some(monitor) = &mut self.plan.monitor {
+            monitor.select(target);
+        }
     }
 
     pub(crate) fn convolution_memory(&self) -> usize {
@@ -144,11 +142,13 @@ impl Player {
             self.programme_held = false;
             self.cursor = start;
             self.since = start;
-        } else if self.plan.history.latency() != 0 {
-            self.plan.release();
-            self.drain = self.plan.history.latency();
         } else {
-            self.pause();
+            self.drain = self.plan.drain_frames(self.cursor.saturating_sub(1));
+            if self.drain == 0 {
+                self.pause();
+            } else {
+                self.plan.release();
+            }
         }
     }
 
@@ -318,7 +318,7 @@ impl Player {
         if !self.playing {
             // The audible end of the preview can follow release. The song
             // cursor and programme meter stay stopped for this whole pass.
-            self.drain = self.plan.history.latency();
+            self.drain = self.plan.drain_frames(self.cursor);
             if self.drain == 0 {
                 self.plan.reset();
             }

@@ -143,31 +143,20 @@ impl Active {
             unsafe { plugin.audio.setupProcessing(&mut config) },
             "setupProcessing",
         )?;
-        let latency = unsafe { plugin.audio.getLatencySamples() };
-        // One aligned stereo signal at the limit needs 8 MiB of delay storage.
-        if setup.role == Role::Instrument && latency > 1_048_576 {
-            return Err(format!(
-                "Unsupported VST3 Instrument latency of {latency} frames. Maximum 1,048,576 frames."
-            ));
-        }
-        let samples = unsafe { plugin.audio.getTailSamples() };
-        let tail = if samples == kInfiniteTail {
-            Tail::Infinite
-        } else {
-            Tail::Frames(samples)
-        };
         let mut result = Self {
             class: class.clone(),
             plugin,
-            latency,
-            tail,
+            latency: 0,
+            tail: Tail::Frames(0),
             active: false,
             buses: Vec::new(),
         };
         for bus in &class.buses {
             // One event feed, one main audio mix, and every audio output.
             let enabled = match (bus.media, bus.direction) {
-                (Media::Audio, Direction::Output) => true,
+                (Media::Audio, Direction::Output) => {
+                    setup.role == Role::Instrument || !bus.auxiliary
+                }
                 (Media::Audio, Direction::Input) => !bus.auxiliary,
                 (Media::Event, Direction::Input) => Some(bus.index) == class.event_input(),
                 (Media::Event, Direction::Output) => false,
@@ -189,6 +178,24 @@ impl Active {
         }
         check(unsafe { result.plugin.component.setActive(1) }, "setActive")?;
         result.active = true;
+        // A notification during initial state restore is already accounted for
+        // by the first activation. Later changes invalidate this plan snapshot.
+        result.plugin.latency_change.acknowledge();
+        let latency = unsafe { result.plugin.audio.getLatencySamples() };
+        // One aligned stereo signal at the limit needs 8 MiB of delay storage.
+        if latency > 1_048_576 {
+            return Err(format!(
+                "Unsupported VST3 {:?} latency of {latency} frames. Maximum 1,048,576 frames.",
+                setup.role
+            ));
+        }
+        let samples = unsafe { result.plugin.audio.getTailSamples() };
+        result.latency = latency;
+        result.tail = if samples == kInfiniteTail {
+            Tail::Infinite
+        } else {
+            Tail::Frames(samples)
+        };
         Ok(result)
     }
 }

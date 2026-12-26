@@ -21,7 +21,7 @@ pub struct DependencyIssue {
 #[derive(Clone, Debug, Default)]
 pub struct DependencyReport {
     pub issues: Vec<DependencyIssue>,
-    /// Enabled and resolved VST3 Instruments only. Never serialized.
+    /// Enabled and resolved VST3 instances only. Never serialized.
     pub instruments: diva_vst3::Instruments,
     /// SFZ definitions keyed by Instrument node ID.
     pub paths: BTreeMap<Id, PathBuf>,
@@ -48,18 +48,12 @@ impl DependencyIssue {
 impl DependencyReport {
     /// Complete a metadata check on the macOS main thread. Only the user's
     /// trusted scan can supply executable paths. Unresolved projects and
-    /// disabled Instruments never run plugin code here.
+    /// disabled nodes never run plugin code here.
     pub fn verify_instruments(&mut self, project: &Project, rate: u32) {
-        use diva_vst3::{Mode, Role, Setup};
+        use diva_vst3::Mode;
         if !self.is_ready() {
             return;
         }
-        let setup = Setup {
-            role: Role::Instrument,
-            mode: Mode::Live,
-            sample_rate: rate,
-            max_frames: diva_engine::BLOCK,
-        };
         for requirement in &project.requirements {
             let Some(node) = project.vst_node(requirement) else {
                 continue;
@@ -72,8 +66,7 @@ impl DependencyReport {
                 .get(&node.id)
                 .ok_or_else(|| "VST3 class is not installed".to_owned())
                 .and_then(|installed| {
-                    installed.check_instrument(node, requirement, Mode::Live)?;
-                    installed.restore(node.id, setup, requirement)
+                    installed.restore_node(node, requirement, Mode::Live, rate, diva_engine::BLOCK)
                 });
             if let Err(reason) = result {
                 self.issues
@@ -485,7 +478,7 @@ impl ProjectFiles {
                     continue;
                 }
                 match self.vst_scan.resolve(requirement).and_then(|installed| {
-                    installed.check_instrument(node, requirement, mode)?;
+                    installed.check_node(node, requirement, mode)?;
                     Ok(installed)
                 }) {
                     Ok(installed) => {

@@ -42,10 +42,22 @@ impl Project {
         Ok(())
     }
 
+    /// Remove parameter cables with their destinations, including any depth
+    /// curves. A parameter on a surviving node keeps its independent curve.
+    pub(super) fn remove_routes(&mut self, mut removed: HashSet<Id>) {
+        self.connections.retain(|c| {
+            if c.target.is_some_and(|t| removed.contains(&t.owner())) {
+                removed.insert(c.id);
+            }
+            !removed.contains(&c.id)
+        });
+        self.curves
+            .retain(|curve| !removed.contains(&curve.target.owner()));
+    }
+
     pub(super) fn disconnect(&mut self, id: Id) -> Result<(), Error> {
         self.connection_mut(id)?;
-        self.connections.retain(|c| c.id != id);
-        self.curves.retain(|curve| curve.target.owner() != id);
+        self.remove_routes(HashSet::from([id]));
         Ok(())
     }
 
@@ -55,15 +67,13 @@ impl Project {
         }
         self.nodes.retain(|node| node.id != id);
         let mut removed = HashSet::from([id]);
-        self.connections.retain(|c| {
-            if c.from == id || c.to == id {
-                removed.insert(c.id);
-                return false;
-            }
-            true
-        });
-        self.curves
-            .retain(|curve| !removed.contains(&curve.target.owner()));
+        removed.extend(
+            self.connections
+                .iter()
+                .filter(|c| c.from == id || c.to == id)
+                .map(|c| c.id),
+        );
+        self.remove_routes(removed);
         self.placements.retain(|slice| slice.oscillator != id);
         self.audio_placements.retain(|slice| slice.player != id);
         self.groups.retain_mut(|group| {
@@ -124,6 +134,37 @@ impl Project {
             node.controls.remove(&key);
             node.sync.remove(&key);
         }
+        self.requirements.push(requirement);
+        Ok(())
+    }
+
+    pub(super) fn bind_vst_effect(
+        &mut self,
+        id: Id,
+        layout: crate::VstEffect,
+        requirement: crate::Requirement,
+    ) -> Result<(), Error> {
+        if requirement.kind != "VST3" || requirement.nodes != [id] {
+            return Err(Error::Invalid(
+                "The VST3 requirement belongs to a different instance",
+            ));
+        }
+        let node = self.node_mut(id)?;
+        if node.kind != NodeKind::VstEffect {
+            return Err(Error::Invalid("Choose a VST3 Effect"));
+        }
+        if let Some(previous) = &node.vst_effect
+            && (previous.input.arrangement != layout.input.arrangement
+                || previous.output.arrangement != layout.output.arrangement)
+        {
+            return Err(Error::Invalid(
+                "The replacement has a different main bus layout",
+            ));
+        }
+        node.vst_effect = Some(Box::new(layout));
+        node.disabled = false;
+        self.requirements
+            .retain(|r| r.kind != "VST3" || r.nodes != [id]);
         self.requirements.push(requirement);
         Ok(())
     }

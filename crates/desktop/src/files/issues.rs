@@ -81,7 +81,7 @@ impl Workspace {
             .project()
             .nodes
             .iter()
-            .any(|n| n.vst_instrument.is_some());
+            .any(diva_domain::Node::is_vst_hosted);
         let panel = if scan {
             panel.child(
                 action("file-scan-vst3", "Scan VST3", 430., height - 46., false)

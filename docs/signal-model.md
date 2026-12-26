@@ -2,7 +2,7 @@
 
 A project has a directed graph and a timeline. A **node** performs a musical operation. A **port** accepts or emits a signal. A **connection** runs from one output port to a compatible input port.
 
-## Two kinds of signal
+## Signal types
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
@@ -18,6 +18,8 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
+
+[Modulation](modulation.md) is a third signal type. Its cables connect source outputs to individual continuous parameters. They can fan out, or sum at one parameter, with signed Depth on each cable.
 
 **Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Direction and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
 
@@ -280,7 +282,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
 | Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
-| Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/6 by default, Bypass off |
+| [Room, Hall, Plate and Modulated Reverb](verification/reverb-spaces.md) | Free Decay 0.001–12 s, Pre-delay 0–6000 ms and Mod rate 0.1–128 Hz. Size, Reflections, Diffusion, Low decay, High decay, Modulation, Width and Mix are percentages. | Decay, Pre-delay and Mod rate start in Sync. Bypass off. |
+| Delay, Tape Delay, Diffuse Delay, Rhythm Delay, Lo-Fi Delay | Free Time and Right time 1–6000 ms (324), Feedback 0–95% (42), Mix 0–100% (100), Stereo, Time move, feedback cuts, modulation | Sync Time and Right time 1/6, Sync Mod rate 1/2, Linked, Bypass off. See [Delay controls](verification/delay.md). |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
@@ -352,7 +355,7 @@ A Free curve can pair incoming and outgoing values at one position. A Sync curve
 
 Register a duration or repetition rate in `Param::timing` with its processor unit and initial division.
 Use `TimingUnit::Milliseconds` for pre-delay, `Seconds` for decay in seconds and `Hertz` for an LFO completing one cycle per period.
-The registry describes the timing contract. Reverb currently exposes Decay and Mix. A standalone LFO and editable pre-delay are separate features.
+The registry describes the timing contract. Room, Hall, Plate and Modulated Reverb also expose Pre-delay and Mod rate. Each space owns its timing and automation keys.
 
 ## Instrument identity
 

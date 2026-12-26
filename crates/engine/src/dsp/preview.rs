@@ -86,7 +86,7 @@ impl SplitPreviewSettings {
             let raw = value(key)?;
             let synced = project.synced(target);
             let mut v = key.physical(raw, synced, project.bpm).ok_or_else(invalid)?;
-            if key == Param::Time {
+            if key.is_delay_time() {
                 if synced {
                     let division = Division::from_fraction(raw).ok_or_else(invalid)?;
                     v = Clock::new(project, RenderRate::Preview.hz())?.delay_ms(division)?;
@@ -117,7 +117,12 @@ impl SplitPreviewSettings {
         let bypass = value(Param::Bypass)? == 1.;
         let gains = if let Some(id) = blender {
             if project.node(id).map(|n| n.kind) != Some(NodeKind::Blender)
-                || project.connections.iter().filter(|c| c.to == id).count() != 2
+                || project
+                    .connections
+                    .iter()
+                    .filter(|c| c.to == id && c.target.is_none())
+                    .count()
+                    != 2
             {
                 return Err(invalid());
             }
@@ -149,8 +154,19 @@ impl SplitPreviewSettings {
     pub fn render(&self) -> Result<SplitPreview, EngineError> {
         let rate = RenderRate::Preview.hz();
         // Retain at least half a second after the first echo at slow tempos.
-        let frames = if self.kind == Effect::Delay {
-            let tap = (self.controls[&Param::Time] * f64::from(rate) / 1000.).round() as usize;
+        let frames = if let Some(params) = self.kind.delay_parameters() {
+            let left = self.controls[&params.time];
+            let right = self.controls[&params.right_time];
+            let stereo = diva_domain::DelayStereo::from_value(self.controls[&params.stereo]);
+            let millis = match stereo {
+                diva_domain::DelayStereo::Linked => left,
+                diva_domain::DelayStereo::Dual => left.max(right),
+                diva_domain::DelayStereo::PingPong => left + right,
+            };
+            let tap = (millis * f64::from(rate) / 1000.).round() as usize;
+            12_000.max(tap + rate as usize / 2)
+        } else if let Some(keys) = self.kind.reverb_keys() {
+            let tap = (self.controls[&keys.pre_delay] * f64::from(rate) / 1000.).ceil() as usize;
             12_000.max(tap + rate as usize / 2)
         } else {
             12_000

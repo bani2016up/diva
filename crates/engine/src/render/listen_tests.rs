@@ -164,3 +164,24 @@ mod registry_fixture {
         assert_eq!(heard[11..], original);
     }
 }
+
+#[test]
+fn monitor_storage_follows_reachable_live_processors() {
+    use super::{PatchPaths, Plan, Player};
+
+    let mut project = Project::new("Monitor reachability");
+    let utility = Node::new(NodeKind::Effect(Effect::Utility), "Utility", 0., 0.);
+    project.nodes.push(utility.clone());
+    let paths = PatchPaths::new();
+    let live_without_target = Plan::new(&project, &paths, 48_000, None).unwrap();
+    assert!(live_without_target.monitor.is_none());
+    Player::new(live_without_target).stop();
+
+    project
+        .connections
+        .push(Connection::new(&utility, Port::Out, project.master(), 0));
+    let live = Plan::new(&project, &paths, 48_000, None).unwrap();
+    assert!(live.monitor.is_some());
+    let offline = Plan::new(&project, &paths, 48_000, Some((Time::ZERO, Time::ONE))).unwrap();
+    assert!(offline.monitor.is_none());
+}

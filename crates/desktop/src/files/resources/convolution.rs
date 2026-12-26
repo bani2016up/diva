@@ -1,6 +1,6 @@
 use super::{Candidate, Workspace};
 use crate::audio::Request;
-use diva_domain::{Command, Effect, Id, ImpulseResponse, NodeKind, Project};
+use diva_domain::{Command, Id, ImpulseResponse, Project};
 use diva_storage::{DependencyReport, StorageError};
 use rune::{FileDialogOptions, Tx};
 use std::collections::BTreeSet;
@@ -85,7 +85,14 @@ impl Workspace {
     }
 
     pub(crate) fn edit_impulse(&mut self, node: Id, response: ImpulseResponse) {
-        let project = self.session.project();
+        let active = self
+            .session
+            .project()
+            .node(node)
+            .and_then(|n| n.impulse_response);
+        if active.is_none_or(|active| active.recording != response.recording) {
+            return;
+        }
         let Some(info) = self
             .files
             .dependencies
@@ -95,24 +102,26 @@ impl Workspace {
         else {
             return;
         };
-        let command = Command::SetImpulseResponse(node, Some(response), None);
         let result = response
             .region(info.frames, info.sample_rate)
             .map_err(StorageError::Invalid)
             .and_then(|_| {
-                let draft = self.session.prepare(command.clone())?.snapshot();
-                check_memory(&draft, &self.files.dependencies, self.instrument_rate())?;
-                Ok(())
+                let draft = self.session.prepare(Command::SetImpulseResponse(
+                    node,
+                    Some(response),
+                    None,
+                ))?;
+                check_memory(
+                    &draft.snapshot(),
+                    &self.files.dependencies,
+                    self.instrument_rate(),
+                )?;
+                Ok(draft)
             });
         match result {
-            Ok(())
-                if project
-                    .node(node)
-                    .is_some_and(|n| n.kind == NodeKind::Effect(Effect::ConvolutionReverb)) =>
-            {
-                self.apply(command);
+            Ok(draft) => {
+                self.commit(draft);
             }
-            Ok(()) => (),
             Err(error) => self.notice = Some(error.to_string()),
         }
     }
@@ -134,9 +143,8 @@ fn check_memory(
     report: &DependencyReport,
     rate: u32,
 ) -> Result<(), StorageError> {
-    Ok(diva_engine::validate_convolution_memory(
-        project,
-        rate,
-        |id| report.waveforms.get(&id).map(|wave| wave.info),
-    )?)
+    diva_engine::validate_convolution_memory(project, rate, |id| {
+        report.waveforms.get(&id).map(|wave| wave.info)
+    })
+    .map_err(StorageError::from)
 }

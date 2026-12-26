@@ -52,3 +52,21 @@ pub(super) fn response(samples: Vec<Frame>, source: u32, output: u32) -> Vec<Fra
     }
     rendered
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn convolution_resampling_rejects_out_of_band_energy_when_downsampling() {
+        let input: Vec<_> = (0..640)
+            .map(|i| [if i % 2 == 0 { 0.5 } else { -0.5 }, 0.125])
+            .collect();
+        let down = response(input, 96_000, 48_000);
+        assert_eq!(down.len(), 320);
+        for &[left, right] in &down[24..296] {
+            assert!(left.abs() < 3e-5, "{left}");
+            assert!((right - 0.25).abs() < 1e-6);
+        }
+    }
+}

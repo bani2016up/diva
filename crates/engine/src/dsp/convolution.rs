@@ -166,6 +166,11 @@ impl Processor {
         (count, count == samples.len())
     }
 
+    pub fn tail(&self, delay_ms: f64) -> usize {
+        let delay = (self.rate * delay_ms / 1000.).ceil() as usize;
+        self.response.len().saturating_sub(1) + delay.min(self.predelay.len())
+    }
+
     pub fn has_response(&self) -> bool {
         !self.response.is_empty()
     }

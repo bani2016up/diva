@@ -7,6 +7,10 @@ Both have edited recordings and original Diva key and velocity maps.
 See the [piano comparison](../../docs/verification/pianos.md) for pinned sources, terms and measurements.
 [Hollow Bass](hollow-bass/Source.txt), [Growl Bass](growl-bass/Source.txt) and [Upright Bass](upright-bass/Source.txt) use edited Karoryfer Samples plucks.
 See the [bass comparison](../../docs/verification/basses.md) for recording sources, terms and measurements.
+[Direct Electric Guitar](direct-electric-guitar/Source.txt) uses raw FreePats bridge-pickup plucks.
+[Archtop Acoustic](archtop-acoustic/Source.txt) uses Shinyguitar microphone plucks and releases.
+Their Diva SFZ mappings are dedicated under [CC0 1.0](CC0.txt).
+See the [guitar comparison](../../docs/verification/guitars.md) for sources, terms and sounds.
 The catalog date identifies the source archive for FreePats or the mapping version for the edited banks.
 Some individual sample recordings and embedded comments carry earlier or later dates.
 The catalog uses stable IDs so a display name can change without breaking the file path.

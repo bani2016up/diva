@@ -493,3 +493,117 @@ fn convolution_build_listening_examples() {
         );
     }
 }
+
+#[test]
+fn convolution_live_song_end_keeps_the_captured_tail_and_final_predelay() {
+    let dir = tempdir().unwrap();
+    let mut capture = vec![[0i16; 2]; 45_001];
+    capture[0] = [8192; 2];
+    capture[45_000] = [4096; 2];
+    let (mut p, paths) = fixture(dir.path(), RATE, true, &capture);
+    p.length = Time::ONE;
+    for clip in &mut p.audio_placements {
+        clip.start = Time::new(1, 2);
+    }
+    let (mut ui, mut realtime) = Controller::channel(RATE).unwrap();
+    assert_eq!(ui.update(&p, &paths).unwrap(), Edit::Plan);
+    // A knob edit only replaces the score. The still-live convolution kernel
+    // must use the final predelay when the user reaches the song boundary.
+    p.nodes[3].controls.insert(Param::ConvolutionPreDelay, 80.);
+    assert_eq!(ui.update(&p, &paths).unwrap(), Edit::Score);
+    ui.action(Action::Play);
+    let mut out = vec![[0.; 2]; 150_000];
+    no_heap(|| realtime.render(&mut out));
+    let wet_start = 48_000 + LATENCY + 3840;
+    for (i, &got) in out.iter().enumerate() {
+        let expected = if i == wet_start {
+            0.25
+        } else if i == wet_start + 45_000 {
+            0.125
+        } else {
+            0.
+        };
+        close(got, [expected; 2], i);
+    }
+    let mut status = crate::AudioStatus::default();
+    ui.poll(&mut status);
+    assert!(!status.playing);
+}
+
+#[test]
+fn convolution_counts_published_queued_and_retired_preparations_once() {
+    use crate::render::{PlanAssets, Recordings, Slots};
+    let dir = tempdir().unwrap();
+    let (mut p, paths) = fixture(dir.path(), RATE, true, &[[8192, 4096]; 128]);
+    let recordings = Recordings::prepare(&p, &paths, |_| None).unwrap();
+    let limited = Plan::prepare(
+        &p,
+        &diva_vst3::Instruments::new(),
+        RATE,
+        None,
+        &Slots::new(),
+        PlanAssets {
+            patches: &paths,
+            recordings: &recordings,
+            staging_bytes: 0,
+        },
+    );
+    assert!(matches!(
+        limited,
+        Err(crate::EngineError::ConvolutionStaging)
+    ));
+    let (mut ui, mut realtime) = Controller::channel(RATE).unwrap();
+    ui.update(&p, &paths).unwrap();
+    let size = ui.convolution_memory();
+    assert!(size > 0);
+    let response = p.nodes[3].impulse_response.as_mut().unwrap();
+    response.decay_db = 6.;
+    ui.update(&p, &paths).unwrap();
+    assert_eq!(ui.convolution_memory(), 2 * size);
+    let mut out = [[0.; 2]; 128];
+    no_heap(|| realtime.render(&mut out));
+    let mut status = crate::AudioStatus::default();
+    ui.poll(&mut status);
+    assert_eq!(ui.convolution_memory(), size);
+
+    // Rebuilding an unrelated parallel path moves the same prepared unit.
+    p.connections
+        .push(Connection::new(&p.nodes[1], Port::Out, p.master(), 0));
+    ui.update(&p, &paths).unwrap();
+    no_heap(|| realtime.render(&mut out));
+    ui.poll(&mut status);
+    assert_eq!(ui.convolution_memory(), size);
+
+    ui.clear();
+    no_heap(|| realtime.render(&mut out));
+    ui.poll(&mut status);
+    assert_eq!(ui.convolution_memory(), 0);
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn convolution_modulation_is_applied_to_the_aligned_wet_gain() {
+    let dir = tempdir().unwrap();
+    let (mut p, paths) = fixture(dir.path(), RATE, true, &[[8192, 4096]]);
+    let mut modulator = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: false,
+        },
+        "Gain modulation",
+        0.,
+        0.,
+    );
+    modulator.controls.insert(Param::FixtureLevel, 0.5);
+    let effect = &p.nodes[3];
+    let wet_gain = Target::Node(effect.id, Param::ConvolutionGain);
+    p.connections
+        .push(Connection::modulation(&modulator, effect, wet_gain, -0.5));
+    p.nodes.push(modulator);
+    let mut player = Player::new(Plan::new(&p, &paths, RATE, None).unwrap());
+    player.play();
+    let mut out = [[0.; 2]; LATENCY + 1];
+    no_heap(|| player.read(&mut out).unwrap());
+    let wet_gain = 10_f32.powf(-12. / 20.);
+    close(out[LATENCY], [0.25 * wet_gain, 0.125 * wet_gain], LATENCY);
+}

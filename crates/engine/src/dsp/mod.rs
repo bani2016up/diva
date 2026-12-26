@@ -1,11 +1,15 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
+mod biquad;
 pub(crate) mod convolution;
+mod delay;
 mod eq;
 mod preview;
+mod reverb_space;
 mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
+pub use guitar_amp::guitar_amp_transfer;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
@@ -92,12 +96,16 @@ macro_rules! processors {
         enum Processor {
             Eq(eq::Eq),
             ConvolutionReverb(Box<convolution::Processor>),
+            Delay(Box<delay::Processor>),
+            ReverbSpace(Box<reverb_space::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
             match effect {
-                Effect::Eq => 0,
+                Effect::Eq
+                | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
+                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
                 Effect::ConvolutionReverb => convolution::Processor::latency(rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
@@ -108,6 +116,10 @@ macro_rules! processors {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
                     Effect::ConvolutionReverb => Self::ConvolutionReverb(Box::new(convolution::Processor::new(output.hz()))),
+                    Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
+                    Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                        Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -116,6 +128,8 @@ macro_rules! processors {
                 match self {
                     Self::Eq(eq) => eq.reset(),
                     Self::ConvolutionReverb(unit) => unit.reset(),
+                    Self::Delay(unit) => unit.reset(),
+                    Self::ReverbSpace(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -124,6 +138,8 @@ macro_rules! processors {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::ConvolutionReverb(unit) => unit.process(input, aligned, controls),
+                    Self::Delay(unit) => unit.process(input, aligned, controls),
+                    Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -133,11 +149,12 @@ macro_rules! processors {
 
 diva_domain::effect_catalog! {
     processors {
-        Delay => delay,
         Reverb => reverb,
         Compressor => compressor,
         Saturator => saturator,
         Bitcrusher => bitcrusher,
+        GuitarAmp => guitar_amp,
+        GuitarCabinet => guitar_cabinet,
         Utility => utility,
     } fixtures {
         Jet => jet,
@@ -185,6 +202,13 @@ impl EffectUnit {
     pub fn convolution_memory(&self) -> usize {
         match &self.processor {
             Processor::ConvolutionReverb(unit) => unit.memory(),
+            _ => 0,
+        }
+    }
+
+    pub fn convolution_tail(&self, delay_ms: f64) -> usize {
+        match &self.processor {
+            Processor::ConvolutionReverb(unit) => unit.tail(delay_ms),
             _ => 0,
         }
     }
