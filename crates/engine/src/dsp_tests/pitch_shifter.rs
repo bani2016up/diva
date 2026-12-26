@@ -311,3 +311,36 @@ fn pitch_shifter_keeps_the_wet_window_primed_at_a_loop_boundary() {
         }
     }
 }
+
+#[test]
+fn pitch_shifter_keeps_three_close_chord_partials_tuned_and_panned() {
+    let source = [196., 246.94, 293.66];
+    let gains = [[0.14, 0.14], [0.15, 0.07], [0.07, 0.15]];
+    let input: Vec<_> = (0..RATE as usize)
+        .map(|i| {
+            let partials = source.map(|hz| tone(hz, i, RATE) + 0.32 * tone(hz * 2., i, RATE));
+            std::array::from_fn(|ch| {
+                partials
+                    .iter()
+                    .zip(gains)
+                    .map(|(v, gain)| v * gain[ch])
+                    .sum()
+            })
+        })
+        .collect();
+    let effect = variant(false);
+    let output = render(RATE, effect, &settings(effect, 7., 0., false), &input);
+    let steady = &output[12_000..36_000];
+    for (&hz, expected) in source.iter().zip(gains) {
+        let shifted = hz * 2_f64.powf(7. / 12.);
+        let measured = [0, 1].map(|ch| amplitude(steady, shifted, RATE, ch));
+        for (value, gain) in measured.into_iter().zip(expected) {
+            assert!(value > 0.60 * f64::from(gain), "{shifted} Hz: {measured:?}");
+        }
+        let expected_ratio = f64::from(expected[0] / expected[1]);
+        assert!(
+            (measured[0] / measured[1] / expected_ratio - 1.).abs() < 0.18,
+            "{shifted} Hz: stereo ratio from {measured:?}, expected {expected_ratio}"
+        );
+    }
+}
