@@ -60,7 +60,7 @@ pub enum Fault {
     VstLatency,
 }
 
-/// Analysis receives post-send and post-Master samples and processor readings.
+/// Optional read-only taps receive the samples at their designated graph stages.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
@@ -72,6 +72,18 @@ pub(crate) trait Observer {
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
+    fn equalizer_selected(&self, _id: Id) -> bool {
+        false
+    }
+    fn equalizer(
+        &mut self,
+        _id: Id,
+        _before: &[Frame],
+        _after: &[Frame],
+        _bands: &[(Id, usize)],
+        _movement: impl Fn(usize) -> f64,
+    ) {
+    }
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
     fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
     fn vocoder(&mut self, _id: Id, _reading: Option<crate::VocoderReading>) {}
@@ -771,7 +783,14 @@ impl Plan {
         from: u64,
         target: Option<Window>,
     ) -> Result<(), Fault> {
-        if self.score.topology != next.topology || self.score.rate != next.rate {
+        if self.score.topology != next.topology
+            || self.score.rate != next.rate
+            || self.score.band_order
+                != *next
+                    .previous_band_order
+                    .as_ref()
+                    .unwrap_or(&next.band_order)
+        {
             return Err(Fault::Topology);
         }
         for (index, changes) in &mut next.split_updates {
@@ -784,7 +803,7 @@ impl Plan {
         std::mem::swap(&mut self.score.split_updates, &mut next.split_updates);
         // An idle plan has no active notes or gains to transition from.
         let Some(window) = target else {
-            std::mem::swap(&mut self.score, next);
+            self.swap_score(next);
             return Ok(());
         };
         let window = Window {
@@ -841,8 +860,27 @@ impl Plan {
         }
         next.activity
             .adopt(&self.score.activity, from, window.start)?;
-        std::mem::swap(&mut self.score, next);
+        self.swap_score(next);
         Ok(())
+    }
+
+    fn swap_score(&mut self, next: &mut Score) {
+        // Install the new band layout only after successful voice and
+        // activity adoption. The previous score can still render on failure.
+        for (index, change) in &mut next.eq_updates {
+            match &mut self.states[*index].stage {
+                Stage::Effect(fx) => fx.update_eq(change),
+                Stage::Splitter(split) => split.update_eq(change),
+                _ => unreachable!("prepared EQ revision"),
+            }
+        }
+        // The retired score carries displaced filter memory off the callback.
+        std::mem::swap(&mut self.score.eq_updates, &mut next.eq_updates);
+        std::mem::swap(
+            &mut self.score.previous_band_order,
+            &mut next.previous_band_order,
+        );
+        std::mem::swap(&mut self.score, next);
     }
 
     pub fn process(
@@ -869,9 +907,13 @@ impl Plan {
                 .monitor
                 .as_mut()
                 .and_then(|m| m.tap(op.id, &op.controls, state.latency));
-            if let Err(fault) =
-                state.render(op, sources, (timed, transport), out.len(), observer, tap)
-            {
+            let block = RenderBlock {
+                window: timed,
+                transport,
+                len: out.len(),
+                tap,
+            };
+            if let Err(fault) = state.render(op, sources, observer, block) {
                 self.reset();
                 out.fill([0.; 2]);
                 return Err(fault);
@@ -955,6 +997,13 @@ fn mix_source(
     }
 }
 
+struct RenderBlock<'a> {
+    window: Window<'a>,
+    transport: Transport,
+    len: usize,
+    tap: Option<listen::Tap<'a>>,
+}
+
 impl Processing {
     fn reset(&mut self, op: &mut Operation) {
         self.stage.reset();
@@ -977,11 +1026,15 @@ impl Processing {
         &mut self,
         op: &mut Operation,
         sources: &[Self],
-        (window, transport): (Window, Transport),
-        len: usize,
         observer: &mut impl Observer,
-        tap: Option<listen::Tap<'_>>,
+        block: RenderBlock<'_>,
     ) -> Result<(), Fault> {
+        let RenderBlock {
+            window,
+            transport,
+            len,
+            tap,
+        } = block;
         self.main[..len].fill([0.; 2]);
         if !op.modulation.is_empty() && len != 0 {
             self.modulate(op, sources, window, len, observer)?;
@@ -1106,6 +1159,11 @@ impl Processing {
                 );
             }
             Stage::Effect(fx) => {
+                let observed = fx.kind == Effect::Eq && observer.equalizer_selected(op.id);
+                let mut before = [[0.; 2]; BLOCK];
+                if observed {
+                    before[..len].copy_from_slice(frames);
+                }
                 let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
@@ -1122,6 +1180,15 @@ impl Processing {
                     );
                     minimum = fx.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
+                if observed {
+                    observer.equalizer(
+                        op.id,
+                        &before[..len],
+                        frames,
+                        controls.band_slots(),
+                        |index| fx.eq_movement(index),
+                    );
+                }
                 observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
                 observer.gate(op.id, fx.gate());
@@ -1131,6 +1198,8 @@ impl Processing {
                 }
             }
             Stage::Splitter(split) => {
+                let mut observed = observer.equalizer_selected(op.id);
+                let mut before = [[0.; 2]; BLOCK];
                 let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
@@ -1138,6 +1207,10 @@ impl Processing {
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
+                    observed &= kind == Effect::Eq;
+                    if observed {
+                        before[i] = split.aligned_input(*sample);
+                    }
                     let values = values.with_monitor(tap, kind, i);
                     (*sample, self.other[i]) = split.process_keyed(
                         *sample,
@@ -1147,6 +1220,15 @@ impl Processing {
                         values.value(Param::Bypass) == 1.,
                     );
                     minimum = split.compressor_gain().map_or(1., |gain| minimum.min(gain));
+                }
+                if observed {
+                    observer.equalizer(
+                        op.id,
+                        &before[..len],
+                        frames,
+                        controls.band_slots(),
+                        |index| split.eq_movement(index),
+                    );
                 }
                 observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, split.saturator());

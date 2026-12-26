@@ -83,7 +83,6 @@ fn run(shared: Weak<Mutex<Mailbox>>, settings: DeviceSettings) {
                             Some(format!("Could not save audio settings. {error}"));
                     }
                 }
-                #[cfg(test)]
                 Request::Analysis(mode) => engine.set_analysis(mode),
             }
         }

@@ -40,7 +40,6 @@ pub(crate) enum Request {
     ListDevices,
     SelectDevice(DeviceSettings),
     Persist(std::path::PathBuf, output::Preferences),
-    #[cfg(test)]
     Analysis(diva_engine::Analysis),
 }
 
@@ -317,6 +316,7 @@ impl Workspace {
             || !status.midi.is_empty()
             || old.triggered_layers != status.triggered_layers
             || old.voices != status.voices
+            || old.equalizer != status.equalizer
             || old.compressor_reduction != status.compressor_reduction
             || old.gates != status.gates;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
@@ -347,6 +347,7 @@ impl Workspace {
         if !self.status.playing || self.status.error.is_some() || output_changed {
             self.cancel_write();
         }
+        self.reconcile_eq();
         if output_changed && (old_error.is_some() || self.active_schedule_error().is_some()) {
             if self.notice == old_error {
                 self.notice = None;

@@ -59,6 +59,7 @@ pub struct AudioStatus {
     pub programme: crate::MasterReading,
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
+    pub equalizer: Option<crate::EqReading>,
     /// Positive gain reduction in dB, before makeup and parallel mix.
     pub compressor_reduction: BTreeMap<Id, f32>,
     /// Gate state and linked gain from the latest completed block.
