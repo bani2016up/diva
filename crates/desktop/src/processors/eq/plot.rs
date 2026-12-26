@@ -305,6 +305,8 @@ impl Workspace {
         let grid = response_grid(node, |target| self.eq_response_value(target), 320);
         let mut shape = Shape::new();
         let mut ticks = Vec::new();
+        let tick_height = 15.;
+        let frequency_y = h - tick_height;
         for (hz, title) in [
             (20., "20"),
             (50., "50"),
@@ -322,7 +324,7 @@ impl Workspace {
             ticks.push(
                 super::super::small(title)
                     .color(rgb(MUTED))
-                    .absolute((x + 4.).min(w - 24.), h - 15.)
+                    .absolute((x + 4.).min(w - 24.), frequency_y)
                     .inert(),
             );
         }
@@ -338,10 +340,14 @@ impl Workspace {
         }
         if let Some((input, output)) = self.eq_spectra(id) {
             for db in [-30, -60, -90] {
+                let y = (-(db as f32) / 90. * h - tick_height).max(0.);
+                if y + tick_height > frequency_y {
+                    continue;
+                }
                 ticks.push(
                     super::super::small(db.to_string())
                         .color(rgb(INPUT))
-                        .absolute(w - 26., (-(db as f32) / 90. * h - 15.).max(0.))
+                        .absolute(w - 26., y)
                         .inert(),
                 );
             }
