@@ -117,7 +117,12 @@ impl SplitPreviewSettings {
         let bypass = value(Param::Bypass)? == 1.;
         let gains = if let Some(id) = blender {
             if project.node(id).map(|n| n.kind) != Some(NodeKind::Blender)
-                || project.connections.iter().filter(|c| c.to == id).count() != 2
+                || project
+                    .connections
+                    .iter()
+                    .filter(|c| c.to == id && c.target.is_none())
+                    .count()
+                    != 2
             {
                 return Err(invalid());
             }
@@ -159,6 +164,9 @@ impl SplitPreviewSettings {
                 diva_domain::DelayStereo::PingPong => left + right,
             };
             let tap = (millis * f64::from(rate) / 1000.).round() as usize;
+            12_000.max(tap + rate as usize / 2)
+        } else if let Some(keys) = self.kind.reverb_keys() {
+            let tap = (self.controls[&keys.pre_delay] * f64::from(rate) / 1000.).ceil() as usize;
             12_000.max(tap + rate as usize / 2)
         } else {
             12_000

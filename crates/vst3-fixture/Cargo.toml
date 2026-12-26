@@ -15,6 +15,7 @@ instrument-only = []
 invalid-class-ids = []
 instrument-timing = []
 instrument-failure = []
+effect-latency = []
 
 [dependencies]
 vst3 = "=0.3.0"

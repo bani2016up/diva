@@ -82,13 +82,15 @@ fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values
                 }
                 for &p in keys {
                     let key = control(id, p);
-                    let initial = rt.state.value(Target::Node(id, p));
+                    let target = Target::Node(id, p);
+                    let initial = rt.state.value(target);
                     let spec = p.spec();
-                    let dy = if initial > (spec.min + spec.max) / 2. {
-                        96.
-                    } else {
-                        -96.
-                    };
+                    let toward_min = rt
+                        .state
+                        .project()
+                        .division(target, Time::ZERO)
+                        .map_or(initial > (spec.min + spec.max) / 2., |d| d.fraction() > 0.5);
+                    let dy = if toward_min { 96. } else { -96. };
                     drag(&mut rt, &key, 0., dy, false);
                     assert_ne!(
                         rt.state.value(Target::Node(id, p)),
@@ -568,6 +570,42 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
                 .parts(),
             (1, 128)
         );
+    }
+}
+
+#[test]
+fn reverb_spaces_show_sync_free_and_undo_for_all_timed_controls() {
+    for effect in [
+        Effect::ReverbRoom,
+        Effect::ReverbHall,
+        Effect::ReverbPlate,
+        Effect::ReverbModulated,
+    ] {
+        let (mut rt, id) = processor(NodeKind::Effect(effect));
+        for (page, keys) in effect.params().chunks(2).enumerate() {
+            if keys.iter().all(|key| key.timing().is_none()) {
+                continue;
+            }
+            if page != 0 {
+                click(&mut rt, &format!("fx-page-{id}"));
+                click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
+            }
+            for &key in keys.iter().filter(|key| key.timing().is_some()) {
+                let target = Target::Node(id, key);
+                let original = rt.state.value(target);
+                let sync = format!("node-timing-{id}-{key:?}");
+                click(&mut rt, &sync);
+                click(&mut rt, "timing-free");
+                assert_eq!(rt.state.project().division(target, Time::ZERO), None);
+                assert_eq!(rt.state.value(target), original);
+                click(&mut rt, "undo");
+                assert_eq!(
+                    rt.state.project().division(target, Time::ZERO),
+                    Some(key.timing().unwrap().default)
+                );
+            }
+        }
+        assert!(rt.a11y_json().contains("Reverb reflections and decay"));
     }
 }
 

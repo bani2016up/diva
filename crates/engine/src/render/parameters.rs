@@ -167,7 +167,7 @@ struct GainTransition {
     to: f32,
 }
 
-struct Lane {
+pub(super) struct Lane {
     key: Param,
     stepped: bool,
     source: Source,
@@ -178,6 +178,9 @@ struct Lane {
     // Index incoming points by musical equality, before sample rounding.
     jumps: Vec<usize>,
     transition: Option<GainTransition>,
+    // Only connected lanes have a block. Index by callback offset because a
+    // frozen transport can still carry a changing detector signal.
+    modulation: Option<Box<[f64; crate::BLOCK]>>,
 }
 
 impl Lane {
@@ -260,11 +263,31 @@ impl Lane {
             points,
             jumps,
             transition: None,
+            modulation: None,
         })
     }
 
-    fn at(&self, frame: u64) -> f64 {
+    pub(super) fn vst_constant(&self, automatable: bool) -> Option<f64> {
+        (self.points.is_empty() || !automatable).then_some(self.base)
+    }
+
+    pub(super) fn at(&self, frame: u64) -> f64 {
         value_at_frame(&self.points, self.base, self.stepped, frame, |&point| point)
+    }
+
+    fn base_at(&self, frame: u64, rendered: u64) -> f64 {
+        // A live ramp uses linear amplitude. Map Utility's hard silence
+        // back to its finite lower endpoint before applying modulation.
+        self.ramped_gain(rendered).map_or_else(
+            || self.at(frame),
+            |gain| (20. * f64::from(gain).log10()).max(self.key.spec().min),
+        )
+    }
+
+    fn sample(&self, frame: u64, rendered: u64, index: usize) -> f64 {
+        self.modulation
+            .as_ref()
+            .map_or_else(|| self.base_at(frame, rendered), |block| block[index])
     }
 
     fn ramped_gain(&self, rendered: u64) -> Option<f32> {
@@ -286,6 +309,13 @@ impl Lane {
     fn gain(&self, frame: u64, rendered: u64) -> f32 {
         self.ramped_gain(rendered)
             .unwrap_or_else(|| self.scheduled_gain(frame))
+    }
+
+    fn sample_gain(&self, frame: u64, rendered: u64, index: usize) -> f32 {
+        self.modulation.as_ref().map_or_else(
+            || self.gain(frame, rendered),
+            |block| parameter_gain(self.key, block[index]),
+        )
     }
 
     fn origin_at(&self, frame: u64, rendered: u64) -> GainOrigin {
@@ -395,6 +425,7 @@ pub(crate) struct Parameters {
     slots: Box<[usize]>,
     lanes: Box<[Lane]>,
     bands: Box<[Parameters]>,
+    vst: Box<[(u32, Lane)]>,
     layers: Box<[Parameters]>,
     // DSP reads bands in signal order. Score changes pair them in stable ID
     // order, prepared here to avoid sorting or searching on the audio thread.
@@ -404,6 +435,13 @@ pub(crate) struct Parameters {
 impl Parameters {
     pub fn node(p: &Project, n: &Node, clock: Clock) -> Result<Self, EngineError> {
         let mut result = Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)?;
+        result.vst = n
+            .vst_parameters
+            .iter()
+            .map(|(&id, parameter)| {
+                Lane::new(p, Target::Vst3(n.id, id), parameter.value, clock).map(|lane| (id, lane))
+            })
+            .collect::<Result<_, _>>()?;
         result.layers = n
             .layers()
             .iter()
@@ -461,12 +499,59 @@ impl Parameters {
             slots,
             lanes: lanes.into_boxed_slice(),
             bands: Box::default(),
+            vst: Box::default(),
             layers: Box::default(),
             band_slots: Box::default(),
         })
     }
+    pub(super) fn vst(&self, id: u32) -> Option<&Lane> {
+        self.vst
+            .binary_search_by_key(&id, |(key, _)| *key)
+            .ok()
+            .map(|slot| &self.vst[slot].1)
+    }
     fn get(&self, key: Param) -> &Lane {
         &self.lanes[self.slots[key as usize]]
+    }
+    fn get_mut(&mut self, key: Param) -> &mut Lane {
+        &mut self.lanes[self.slots[key as usize]]
+    }
+    pub(super) fn band_mut(&mut self, index: usize) -> &mut Self {
+        &mut self.bands[index]
+    }
+    pub(super) fn prepare_modulation(&mut self, key: Param) {
+        self.get_mut(key).modulation = Some(Box::new([0.; crate::BLOCK]));
+    }
+    pub(super) fn modulated(&self, key: Param) -> bool {
+        self.get(key).modulation.is_some()
+    }
+    pub(super) fn modulation_block(&mut self, key: Param, len: usize) -> &mut [f64] {
+        &mut self
+            .get_mut(key)
+            .modulation
+            .as_mut()
+            .expect("prepared target")[..len]
+    }
+    pub(super) fn finish_modulation(
+        &mut self,
+        key: Param,
+        window: Window,
+        len: usize,
+    ) -> (f64, f64) {
+        let lane = self.get_mut(key);
+        let spec = key.spec();
+        let mut last = (0., 0.);
+        for i in 0..len {
+            let base = lane.base_at(window.at(i), window.rendered + i as u64);
+            let sample = &mut lane.modulation.as_mut().expect("prepared target")[i];
+            *sample = spec.modulated(base, *sample);
+            last = (base, *sample);
+        }
+        last
+    }
+    pub fn sample(&self, key: Param, window: Window, index: usize) -> f64 {
+        self.get(key)
+            .sample(window.at(index), window.rendered + index as u64, index)
     }
     pub(super) fn layer(&self, index: usize, key: Param, frame: u64) -> f64 {
         self.layers[index].at(key, frame)
@@ -476,7 +561,7 @@ impl Parameters {
     }
     pub fn gain(&self, key: Param, window: Window, index: usize) -> f32 {
         self.get(key)
-            .gain(window.at(index), window.rendered + index as u64)
+            .sample_gain(window.at(index), window.rendered + index as u64, index)
     }
     pub(super) fn band_index(&self, id: Id) -> Option<usize> {
         let index = self
@@ -489,6 +574,7 @@ impl Parameters {
     pub fn effect_values(&self, window: Window, index: usize) -> FrameValues<'_> {
         FrameValues {
             controls: self,
+            index,
             monitor: None,
             frame: window.at(index),
             rendered: window.rendered + index as u64,
@@ -537,6 +623,7 @@ impl Parameters {
 pub(crate) struct FrameValues<'a> {
     monitor: Option<(Tap<'a>, usize)>,
     controls: &'a Parameters,
+    index: usize,
     frame: u64,
     rendered: u64,
 }
@@ -555,7 +642,9 @@ impl<'a> FrameValues<'a> {
 
 impl EffectValues for FrameValues<'_> {
     fn gain(self, key: Param) -> f32 {
-        self.controls.get(key).gain(self.frame, self.rendered)
+        self.controls
+            .get(key)
+            .sample_gain(self.frame, self.rendered, self.index)
     }
 
     fn listening_to_band(self, band: Option<usize>) -> bool {
@@ -569,18 +658,14 @@ impl EffectValues for FrameValues<'_> {
     }
 
     fn value(self, key: Param) -> f64 {
-        self.controls.at(key, self.frame)
+        self.controls
+            .get(key)
+            .sample(self.frame, self.rendered, self.index)
     }
     fn band(self, index: usize, key: Param) -> f64 {
-        let lane = self.controls.bands[index].get(key);
-        if key == Param::Gain
-            && let Some(gain) = lane.ramped_gain(self.rendered)
-        {
-            // The shelf expects dB. Only an active manual transition is in
-            // linear amplitude. Scheduled points retain their full precision.
-            return 20. * f64::from(gain).log10();
-        }
-        lane.at(self.frame)
+        self.controls.bands[index]
+            .get(key)
+            .sample(self.frame, self.rendered, self.index)
     }
 }
 

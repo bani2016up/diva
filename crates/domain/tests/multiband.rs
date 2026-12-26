@@ -12,6 +12,7 @@ fn multiband_has_stable_band_targets_and_tempo_defaults() {
     let node = Node::new(NodeKind::Effect(effect), effect.info().name, 0., 0.);
     let id = node.id;
     assert_eq!(effect.info().name, "Multiband Dynamics");
+    assert_eq!(effect.selector(), Some(17));
     assert_eq!(
         Effect::from_selector(effect.selector().unwrap()),
         Some(effect)

@@ -31,6 +31,7 @@ pub(crate) struct Controller {
     requested_resets: u64,
     requested_activity_resets: u64,
     clearing_meter: bool,
+    latency_error: Option<String>,
     rate: u32,
 }
 
@@ -53,6 +54,7 @@ impl Controller {
                 requested_resets: 0,
                 requested_activity_resets: 0,
                 clearing_meter: false,
+                latency_error: None,
                 rate,
             },
             callback,
@@ -80,6 +82,29 @@ impl Controller {
     }
 
     pub fn action(&mut self, action: Action) {
+        if matches!(
+            action,
+            Action::Play | Action::PlayFrom(_) | Action::Audition(..)
+        ) && let Some(current) = &self.current
+            && current
+                .slots
+                .values()
+                .any(crate::render::Slot::latency_changed)
+        {
+            // Recover from the saved instance state on the control worker.
+            // Rebuilding the graph recalculates both the plugin and route delays.
+            let (project, patches, installed) = (
+                current.project.clone(),
+                current.patches.clone(),
+                current.instruments.clone(),
+            );
+            if let Err(error) = self.update_with_instruments(&project, &patches, &installed) {
+                self.latency_error = Some(format!(
+                    "Could not rebuild VST3 latency compensation. {error}"
+                ));
+                return;
+            }
+        }
         // An overflow is reported in the next status, including for infallible UI actions.
         if self.send(Message::Transport(action)).is_err() {
             return;
@@ -113,7 +138,10 @@ impl Controller {
                 .map(|old| (&old.sources, &old.project)),
         )?;
         let edit = self.current.as_ref().map_or(Edit::Plan, |old| {
-            if old.sources != sources || old.instruments != *instruments {
+            if old.sources != sources
+                || old.instruments != *instruments
+                || old.slots.values().any(crate::render::Slot::latency_changed)
+            {
                 Edit::Plan
             } else {
                 Edit::classify(
@@ -162,6 +190,7 @@ impl Controller {
                 let published = levels.published();
                 let midi = player.midi();
                 self.send(Message::Graph(Some(Box::new(Graph { player, levels }))))?;
+                self.latency_error = None;
                 (published, midi, slots)
             }
             Edit::Gain | Edit::Score => {
@@ -191,6 +220,7 @@ impl Controller {
     }
 
     pub fn clear(&mut self) {
+        self.latency_error = None;
         let _ = self.send(Message::Graph(None));
         self.current = None;
     }
@@ -202,9 +232,13 @@ impl Controller {
         status.position = f64::from_bits(progress.position.load(Relaxed));
         status.playing = progress.playing.load(Relaxed);
         status.skipped_analysis = progress.skipped.load(Relaxed);
-        status.error = progress.failure().map(|fault| fault.to_string());
+        status.error = self
+            .latency_error
+            .clone()
+            .or_else(|| progress.failure().map(|fault| fault.to_string()));
         status.master = Default::default();
         status.signals.clear();
+        status.modulation.clear();
         status.saturators.clear();
         status.multiband.clear();
         status.midi.clear();
@@ -233,6 +267,7 @@ impl Controller {
             status.programme_held = held;
         }
         status.master = levels.master();
+        status.modulation.extend(levels.modulation());
         status.saturators.extend(levels.saturators());
         status.multiband.extend(levels.multiband());
         status

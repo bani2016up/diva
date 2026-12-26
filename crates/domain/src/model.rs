@@ -181,7 +181,7 @@ impl Project {
             return None;
         };
         self.node(*id)
-            .filter(|n| requirement.kind == "VST3" && n.vst_instrument.is_some())
+            .filter(|n| requirement.kind == "VST3" && n.is_vst_hosted())
     }
 
     pub fn vst_requirement(&self, node: Id) -> Option<&Requirement> {
@@ -281,6 +281,7 @@ impl Project {
                 let layer = self.node(id)?.layer(layer)?;
                 (&layer.controls, Some(&layer.sync))
             }
+            Target::Vst3(..) => return self.vst_parameter(target).map(|p| (p.value, None)),
             Target::Connection(id, _) => (&self.connection(id)?.controls, None),
             Target::Band(id, band, _) => (
                 &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls,
@@ -296,6 +297,13 @@ impl Project {
 
     pub fn base_division(&self, target: Target) -> Option<Division> {
         self.stored_control(target)?.1
+    }
+
+    pub fn vst_parameter(&self, target: Target) -> Option<&crate::VstParameter> {
+        let Target::Vst3(node, parameter) = target else {
+            return None;
+        };
+        self.node(node)?.vst_parameters.get(&parameter)
     }
 
     /// The pre-automation value in the curve's units.

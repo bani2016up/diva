@@ -2,6 +2,7 @@
 //! The callback publishes current levels. The control worker consumes
 //! one-shot layer starts independently of the current display mask.
 mod master;
+mod modulation;
 mod spectrum;
 use crate::{MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
@@ -89,6 +90,7 @@ pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
+    modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
@@ -114,6 +116,11 @@ impl Published {
     }
     pub fn signals(&self) -> impl Iterator<Item = Id> + '_ {
         self.signals.keys().copied()
+    }
+    pub fn modulation(&self) -> impl Iterator<Item = (Id, crate::ModulationReading)> + '_ {
+        self.modulation
+            .iter()
+            .filter_map(|(&id, s)| Some((id, s.read()?)))
     }
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
@@ -224,7 +231,11 @@ impl Levels {
         }
         let mut signals = BTreeMap::new();
         for connection in &project.connections {
-            if project
+            if connection.target.is_some() {
+                published
+                    .modulation
+                    .insert(connection.id, modulation::Snapshot::default());
+            } else if project
                 .node(connection.from)
                 .and_then(|n| n.output(connection.port))
                 == Some(Signal::Audio)
@@ -383,6 +394,9 @@ impl Observer for Taps<'_> {
             .unwrap()
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
+    }
+    fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
+        self.levels.published.modulation[&id].publish(reading);
     }
     fn layers(&mut self, id: Id, mask: u64, starts: u64) {
         self.levels.published.layers[&id].publish(mask, starts);

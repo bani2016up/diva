@@ -15,7 +15,10 @@ fn each_starter_sound_has_a_unique_local_patch_and_bank_version() {
             "Mallets",
             "concert-harp kalimba xylophone tubular-bells hang",
         ),
-        ("Guitar", "nylon-guitar ukulele clean-guitar jazz-guitar"),
+        (
+            "Guitar",
+            "nylon-guitar ukulele clean-guitar jazz-guitar direct-electric-guitar archtop-acoustic",
+        ),
         (
             "Bass",
             "finger-bass picked-bass lately-bass hollow-bass growl-bass upright-bass",
