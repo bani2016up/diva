@@ -279,7 +279,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Owner | Continuous controls and defaults | Stepped controls and defaults |
 | --- | --- | --- |
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
-| Arpeggiator | Free Rate, Gate, Distance, Steps, Offset, Groove Amount, Repeats, Velocity Target and Decay | [Style, Sync Rate, Hold, Unit, scale, Groove, Retrigger, Velocity and Bypass](arpeggiator.md#arpeggiator). Legacy nodes retain Direction. |
+| Arpeggiator | Free Rate, Gate, Distance, Steps, Offset, Groove Amount, Repeats, Velocity Target and Free Decay | [Style, Sync Rate and Decay, Hold, Unit, scale, Groove, Retrigger, Velocity and Bypass](arpeggiator.md#arpeggiator). Legacy nodes retain Direction. |
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), sampler Free Attack and Release 0–6000 ms (40 and 640) | Sampler Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
 | Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |

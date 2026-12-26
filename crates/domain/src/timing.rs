@@ -175,6 +175,7 @@ impl Param {
         use TimingUnit::*;
         let (unit, default) = match self {
             Self::ArpRate => (Milliseconds, Division(1, 8)),
+            Self::ArpDecay => (Milliseconds, Division(1, 2)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.

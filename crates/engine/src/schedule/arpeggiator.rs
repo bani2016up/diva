@@ -506,7 +506,11 @@ impl<'a> Controls<'a> {
         }
         let elapsed =
             at.checked_sub(origin.unwrap_or(at))?.as_f64() * self.project.seconds_per_bar() * 1000.;
-        let fraction = (elapsed / self.number(Param::ArpDecay, at)).min(1.);
+        let decay = self
+            .project
+            .value(Target::Node(self.id, Param::ArpDecay), at)
+            .unwrap();
+        let fraction = (elapsed / decay).min(1.);
         let from = f64::from(input);
         let to = self.number(Param::ArpTarget, at);
         Ok((from + fraction * (to - from)).round() as u8)

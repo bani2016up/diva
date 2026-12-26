@@ -18,7 +18,7 @@ The MIDI plots show the actual upstream and generated notes. The Restart light f
 | Groove, Amount | Straight, Swing, or Push & Pull. Amount is 0–100%. Defaults are Straight and 100%. Timing and accents use the same templates as [Oscillator grooves](grooves.md). |
 | Retrigger, Interval | Off keeps the current clock through chord changes. Note restarts on a new attack. Beat restarts on the song grid at the selected bar or note interval. Default Off, with a one-bar interval. |
 | Repeats | Play 1–64 complete passes through the original and transposed cycles. The default ∞ keeps stepping while active. A restart can begin another finite pass. |
-| Velocity, Target, Decay, Reset velocity | Default Velocity off preserves incoming dynamics. When enabled, interpolate from each note's input velocity toward Target 0–127 over Decay 1–60,000 ms. Defaults are 64 and 1000 ms. Zero velocity produces a silent step. Enable Reset velocity to restart the envelope with the pattern. |
+| Velocity, Target, Decay, Reset velocity | Default Velocity off preserves incoming dynamics. When enabled, interpolate from each note's input velocity toward Target 0–127. Target defaults to 64. Decay defaults to Sync 1/2, or one second at 120 BPM. Free Decay accepts 1–60,000 ms. Zero velocity produces a silent step. Enable Reset velocity to restart the envelope with the pattern. |
 | Bypass | Default off. When enabled, pass through source attacks and releases. An automated change cuts gates from the previous state. |
 
 Play Order follows note arrival order. Chord Trigger sounds the whole set at each step.
