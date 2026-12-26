@@ -190,19 +190,24 @@ impl Workspace {
             .iter()
             .map(|&key| (key, self.value(Target::Node(id, key))))
             .collect();
-        let response_eq = (effect == Effect::Eq).then(|| self.eq_response(id));
-        let points: Vec<_> = (0..=160)
-            .map(|i| {
-                let x = i as f32 / 160.;
-                let height = response_eq.as_ref().map_or_else(
-                    || response(effect, x, &values),
-                    |eq| {
-                        (0.5 + eq.gain_db(super::eq::display_hz(x)) as f32 / 36.).clamp(0.03, 0.97)
-                    },
-                );
-                [x * w, h * (1. - height)]
-            })
-            .collect();
+        let point = |x: f32, height: f32| [x * w, h * (1. - height)];
+        let points: Vec<_> = if effect == Effect::Eq {
+            let eq = self.eq_response(id);
+            super::eq::response_grid(node, |target| self.value(target), 160)
+                .into_iter()
+                .map(|x| {
+                    let db = eq.gain_db(super::eq::display_hz(x)) as f32;
+                    point(x, (0.5 + db / 36.).clamp(0.03, 0.97))
+                })
+                .collect()
+        } else {
+            (0..=160)
+                .map(|i| {
+                    let x = i as f32 / 160.;
+                    point(x, response(effect, x, &values))
+                })
+                .collect()
+        };
         shape = shape.stroke(points, 1.5, color);
         let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
         body = body.child(

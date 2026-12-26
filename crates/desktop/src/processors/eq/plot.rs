@@ -22,12 +22,23 @@ fn position(db: f64) -> f32 {
     (0.5 - db / GAIN_SPAN).clamp(0., 1.) as f32
 }
 
-fn curve(w: f32, h: f32, read: impl Fn(f64) -> f64) -> Vec<[f32; 2]> {
-    (0..=320)
-        .map(|i| {
-            let x = i as f32 / 320.;
-            [x * w, position(read(frequency(x))) * h]
-        })
+pub(crate) fn response_grid(node: &Node, value: impl Fn(Target) -> f64, steps: u16) -> Vec<f32> {
+    let mut grid: Vec<_> = (0..=steps)
+        .map(|i| f32::from(i) / f32::from(steps))
+        .collect();
+    // A narrow filter can sit between two regular log samples. Always draw
+    // the band's center, including during a drag or automation sweep.
+    grid.extend(node.bands.iter().map(|band| {
+        fraction(value(Target::Band(node.id, band.id, Param::Frequency))).clamp(0., 1.)
+    }));
+    grid.sort_unstable_by(f32::total_cmp);
+    grid.dedup();
+    grid
+}
+
+fn curve(w: f32, h: f32, grid: &[f32], read: impl Fn(f64) -> f64) -> Vec<[f32; 2]> {
+    grid.iter()
+        .map(|&x| [x * w, position(read(frequency(x))) * h])
         .collect()
 }
 
@@ -291,6 +302,7 @@ impl Workspace {
         let id = node.id;
         let tint = self.target_tint(Target::Node(id, Param::Bypass));
         let response = self.eq_response(id);
+        let grid = response_grid(node, |target| self.value(target), 320);
         let mut shape = Shape::new();
         let mut ticks = Vec::new();
         for (hz, title) in [
@@ -359,14 +371,14 @@ impl Workspace {
             }
         }
         if let Some(band) = self.eq.focused {
-            let points = curve(w, h, |hz| response.band_gain_db(band, hz));
+            let points = curve(w, h, &grid, |hz| response.band_gain_db(band, hz));
             let mut fill = points.clone();
             fill.extend([[w, h * 0.5], [0., h * 0.5]]);
             shape = shape
                 .fill(fill, tint.alpha(0.14))
                 .stroke(points, 1., tint.alpha(0.4));
         }
-        shape = shape.stroke(curve(w, h, |hz| response.gain_db(hz)), 2., tint);
+        shape = shape.stroke(curve(w, h, &grid, |hz| response.gain_db(hz)), 2., tint);
         if let Some(Gesture::Draw(points)) = &self.eq.drag {
             shape = shape.stroke(
                 points
@@ -448,5 +460,21 @@ impl Workspace {
             );
         }
         legend
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diva_domain::{Effect, NodeKind};
+
+    #[test]
+    fn response_grid_samples_a_narrow_band_between_regular_points() {
+        let mut node = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+        let hz = frequency(129.5 / 320.);
+        node.bands.push(EqBand::new(EqShape::Bell, hz, -9.));
+        let grid = response_grid(&node, |_| hz, 320);
+        assert!(grid.iter().any(|&x| (frequency(x) - hz).abs() < 0.0001));
+        assert_eq!(grid.len(), 322);
     }
 }

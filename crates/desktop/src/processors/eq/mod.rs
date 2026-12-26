@@ -4,7 +4,7 @@ mod plot;
 use crate::{Workspace, controls::parameter_value, layout::Layout, menu::Menu, ui::*};
 use diva_domain::{Command, Effect, EqShape, Id, NodeKind, Param, Target};
 use diva_engine::{Analysis, EffectListen, EqResponse};
-pub(crate) use plot::frequency as display_hz;
+pub(crate) use plot::{frequency as display_hz, response_grid};
 use rune::{Drag, El, Phase, Tx, el};
 use std::collections::BTreeSet;
 
