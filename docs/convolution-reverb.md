@@ -62,12 +62,14 @@ The room falls silent in the 2–3 s window. The hall measures −44.56 dBFS RMS
 
 ### Callback timing
 
-Four runs on an arm64 macOS development build used a 48 kHz rate and 128-frame callbacks. Each run measured the callback that installed the graph and 2,250 following callbacks. The hall replaced the short room in the same live graph. Its FFT preparation ran on the control thread.
+Five runs on arm64 macOS development builds used a 48 kHz rate and 128-frame callbacks. Each run measured the callback that installed the graph and 2,250 following callbacks. The hall replaced the short room in the same live graph. Its FFT preparation ran on the control thread.
 
 | Response | Prepare | Callback applying the graph | Playback callback p95 | Playback callback maximum |
 | --- | ---: | ---: | ---: | ---: |
 | 270 ms room | 9.58–16.42 ms | 0.079–0.532 ms | 0.212–0.242 ms | 0.378–28.701 ms |
 | 4.2 s hall | 60.87–73.53 ms | 0.080–0.142 ms | 0.216–0.380 ms | 0.781–3.710 ms |
+
+On the final revision, the hall took 61.04 ms to prepare and 0.086 ms to activate. Its largest sustained callback took 0.897 ms.
 
 The 128-frame deadline is 2.67 ms at 48 kHz. All measured graph changes completed within that period. Two runs had playback callback wall-time maxima above the deadline. The harness measured wall time on a host running other builds and did not measure hardware audio xruns. The callback heap guard passed during both processing and replacement.
 
