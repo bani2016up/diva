@@ -157,6 +157,7 @@ impl Destination {
         for (target, paths) in groups {
             let slot = match target {
                 Target::Node(..) => Slot::Node,
+                Target::Layer(..) => unreachable!("Sampler layers are sampled when a note starts"),
                 Target::Band(_, band, _) => Slot::Band(
                     node.bands
                         .iter()

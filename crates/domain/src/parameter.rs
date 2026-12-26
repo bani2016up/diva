@@ -46,6 +46,10 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    Tune,
+    LayerGain,
+    AmpDecay,
+    Sustain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +103,10 @@ impl Spec {
 impl Param {
     pub const fn spec(self) -> Spec {
         match self {
+            Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
+            Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
+            Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
@@ -164,18 +172,25 @@ pub enum Target {
     Connection(Id, Param),
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
+    Layer(Id, Id, Param),
 }
 
 impl Target {
     pub fn owner(self) -> Id {
         match self {
-            Self::Node(id, _) | Self::Connection(id, _) | Self::Band(id, _, _) => id,
+            Self::Node(id, _)
+            | Self::Connection(id, _)
+            | Self::Band(id, _, _)
+            | Self::Layer(id, _, _) => id,
         }
     }
 
     pub fn param(self) -> Param {
         match self {
-            Self::Node(_, key) | Self::Connection(_, key) | Self::Band(_, _, key) => key,
+            Self::Node(_, key)
+            | Self::Connection(_, key)
+            | Self::Band(_, _, key)
+            | Self::Layer(_, _, key) => key,
         }
     }
 }

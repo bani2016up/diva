@@ -236,10 +236,12 @@ impl Player {
         if pitch > 127 || velocity == 0 || !source.audible.at(self.cursor) {
             return;
         }
-        let scaled = scale_velocity(
-            velocity,
-            source.controls.at(Param::VelocityScale, self.cursor),
-        );
+        let scaled = source
+            .oscillator
+            .as_ref()
+            .map_or(velocity.min(127), |controls| {
+                scale_velocity(velocity, controls.at(Param::VelocityScale, self.cursor))
+            });
         for &(index, mask) in &source.destinations {
             if (mask & (1u128 << pitch)) == 0 {
                 continue;
@@ -248,13 +250,13 @@ impl Player {
             if op.audible(self.cursor)
                 && let Stage::Instrument(Some(synth)) = &mut self.plan.states[index].stage
             {
-                let attack = || op.controls.at(Param::Attack, self.cursor) as f32;
-                if !op
-                    .part
-                    .as_mut()
-                    .unwrap()
-                    .preview(synth, pitch, scaled, attack)
-                {
+                if !op.part.as_mut().unwrap().preview(
+                    synth,
+                    pitch,
+                    scaled,
+                    &op.controls,
+                    self.cursor,
+                ) {
                     continue;
                 }
                 self.programme_held |= self.playing;

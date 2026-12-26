@@ -45,8 +45,9 @@ impl Project {
     /// to its cable, even if several cables arrive from the same source.
     pub fn modulation_targets(&self, id: Id) -> impl Iterator<Item = Target> + '_ {
         let local = self.node(id).into_iter().flat_map(|node| {
-            node.targets()
-                .filter(move |t| node.accepts_modulation(t.param()))
+            node.targets().filter(move |target| {
+                !matches!(target, Target::Layer(..)) && node.accepts_modulation(target.param())
+            })
         });
         let sends = self.connections.iter().filter_map(move |c| {
             (c.to == id && c.target.is_none() && c.controls.contains_key(&Param::Send))

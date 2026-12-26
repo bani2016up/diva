@@ -494,6 +494,149 @@ fn master_meter_shows_live_loudness_phase_and_distinct_peaks_without_editing_the
 }
 
 #[test]
+fn sampler_activity_repaints_even_when_a_short_hit_finished_between_polls() {
+    let mut ws = attached();
+    let layer = diva_domain::Id::new();
+    for on in [true, true, false] {
+        let mut status = AudioStatus::default();
+        if on {
+            status.triggered_layers.insert(layer);
+        }
+        ws.audio.as_mut().unwrap().mail.lock().unwrap().status = Some(status);
+        let was = ws.status.triggered_layers.contains(&layer);
+        assert_eq!(ws.read_status(), was != on);
+    }
+}
+
+#[test]
+fn sampler_mailbox_preserves_short_hits_between_ui_reads_but_discards_stale_transport_generations()
+{
+    let mut ws = attached();
+    let mail = ws.audio.as_ref().unwrap().mail.clone();
+    let a = diva_domain::Id::new();
+    let b = diva_domain::Id::new();
+    let hit = |layer| AudioStatus {
+        triggered_layers: [layer].into(),
+        ..Default::default()
+    };
+    mail.lock().unwrap().publish(0, hit(a));
+    mail.lock().unwrap().publish(0, hit(b));
+    mail.lock().unwrap().publish(0, AudioStatus::default());
+    assert!(ws.read_status());
+    assert_eq!(ws.status.triggered_layers, [a, b].into());
+    mail.lock().unwrap().publish(0, AudioStatus::default());
+    assert!(ws.read_status());
+    assert!(ws.status.triggered_layers.is_empty());
+    mail.lock().unwrap().publish(0, hit(a));
+    ws.send_audio(Request::Seek(Time::ONE));
+    mail.lock().unwrap().publish(0, hit(a));
+    mail.lock().unwrap().publish(1, hit(b));
+    ws.read_status();
+    assert_eq!(ws.status.triggered_layers, [b].into());
+}
+
+#[test]
+fn sampler_audition_at_both_window_sizes_uses_the_graph_and_indicates_all_matching_layers() {
+    use crate::tests::enter;
+    use diva_domain::{Connection, Node, Port, SampleLayer};
+    use diva_storage::ProjectFiles;
+    let mut files = ProjectFiles::default();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/sounds/studio-kit/samples/ClosedHiHat01-01.wav");
+    let (asset, info) = files.collect_recording_with_info(&path).unwrap();
+    let mut project = Project::new("Preview");
+    let mut node = Node::sampler("Sampler", 0., 0.);
+    let id = node.id;
+    let mut low = SampleLayer::new(asset.id, info.frames);
+    low.velocity = [1, 63];
+    let mut high = SampleLayer::new(asset.id, info.frames);
+    high.velocity = [64, 127];
+    high.root = 42;
+    high.keys = [60, 80];
+    high.loop_range = Some(diva_domain::SampleLoop {
+        start: info.frames / 5,
+        end: info.frames * 3 / 4,
+        crossfade: info.frames / 16,
+    });
+    let common = SampleLayer::new(asset.id, info.frames);
+    let (a, b, c) = (low.id, high.id, common.id);
+    node.sampler.as_mut().unwrap().layers = vec![low, high, common];
+    project
+        .connections
+        .push(Connection::new(&node, Port::Out, project.master(), 0));
+    project.nodes.push(node);
+    project.assets.push(asset);
+    for (size, scale) in [((960., 520.), 1.), ((1512., 982.), 2.)] {
+        let mut ws = Workspace::with_project_files(project.clone(), files.clone());
+        ws.audio = Some(Bridge::default());
+        let mut rt = crate::application_for(ws).headless_runtime(size, rune::Env::new(true, scale));
+        rt.frame(0.);
+        click(&mut rt, &format!("fit-node-{id}"));
+        let before = rt.state.session.snapshot();
+        click(&mut rt, &format!("sampler-slot-{b}"));
+        // The first presented frame must match the new selection. Interpolating
+        // old labels into the new marker row obscures the controls.
+        let image = rt
+            .capture_subtree_pixels(&format!("sampler-keys-{id}"))
+            .unwrap();
+        let (w, h) = image.size();
+        let rgba = image.rgba();
+        let blue = |x: u32| rgba[4 * ((h / 3) * w + x) as usize + 2];
+        assert!(
+            blue(w / 2) > blue(w / 10).saturating_add(16),
+            "old zone still drawn at {size:?}"
+        );
+        assert!(rt.presented(&format!("sampler-fade-{id}")).unwrap().1 > 0.95);
+        click(&mut rt, &format!("sampler-audition-{id}"));
+        assert!(matches!(pending(&rt.state).as_slice(),[Request::Audition(n,60,100)] if *n==id));
+        for (field, value) in [("audition-note", "61"), ("audition-velocity", "63")] {
+            click(&mut rt, &format!("sampler-{field}-{id}"));
+            enter(&mut rt, value);
+        }
+        click(&mut rt, &format!("sampler-audition-{id}"));
+        assert!(matches!(pending(&rt.state).as_slice(),[Request::Audition(n,61,63)] if *n==id));
+        for (playing, active) in [(false, vec![a, c]), (true, vec![b, c]), (false, vec![])] {
+            let status = AudioStatus {
+                playing,
+                triggered_layers: active.iter().copied().collect(),
+                ..Default::default()
+            };
+            rt.state.audio.as_ref().unwrap().mail.lock().unwrap().status = Some(status);
+            rt.update(|s, tx| {
+                assert!(s.poll_audio(tx));
+            });
+            rt.frame(0.);
+            for layer in [a, b, c] {
+                assert_eq!(
+                    rt.find(&format!("sampler-hit-{layer}")).is_some(),
+                    active.contains(&layer)
+                );
+            }
+            assert!(
+                rt.find(&format!("node-{id}-{b}-Tune")).is_some(),
+                "activity changed selection"
+            );
+        }
+        assert_eq!(rt.state.session.snapshot(), before);
+        assert!(!rt.state.session.can_undo());
+        for key in [
+            "sampler-wave",
+            "sampler-audition-note",
+            "sampler-audition",
+            "sampler-import",
+        ] {
+            let key = format!("{key}-{id}");
+            let [x, y, w, h] = rt.presented(&key).unwrap().0;
+            let [cx, cy, cw, ch] = rt.presented("canvas").unwrap().0;
+            assert!(
+                x >= cx && x + w <= cx + cw && y >= cy && y + h <= cy + ch,
+                "{key} clipped at {size:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn quantize_publishes_the_audible_preview_and_restores_the_original_on_cancel() {
     let n = diva_domain::Note::new(60, Time::new(1, 10), Time::new(1, 4), 112);
     let (mut rt, id, _) = crate::tests::piano::keyboard(vec![n], 1);

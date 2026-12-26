@@ -8,6 +8,7 @@ mod hosted;
 mod metronome;
 mod modulation;
 pub use modulation::ModulationReading;
+mod multisample;
 mod offline;
 mod parameters;
 mod player;
@@ -54,6 +55,7 @@ pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
+    fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
 }
@@ -264,7 +266,11 @@ impl Plan {
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, |node| {
-            if node.vst_instrument.is_some() {
+            if let Some(map) = &node.sampler {
+                Ok(Some(Voice::Sampler(Box::new(
+                    multisample::Multisample::new(map, recordings, rate)?,
+                ))))
+            } else if node.vst_instrument.is_some() {
                 let plugin = hosted::Hosted::prepare(
                     &instruments[&node.id],
                     node,
@@ -751,6 +757,9 @@ impl Processing {
                             self.source_delays.first_mut(),
                         );
                         observer.voices(op.id, sampler.active_voices());
+                        if let Some((mask, starts)) = sampler.take_layer_activity() {
+                            observer.layers(op.id, mask, starts);
+                        }
                     }
                     Voice::Vst(plugin) => {
                         plugin.process(op, output_time, len, transport, &mut self.source_delays)?

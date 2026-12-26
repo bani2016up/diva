@@ -62,6 +62,8 @@ pub struct AudioStatus {
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
+    /// Stable layer IDs for sounding voices and recent short attacks.
+    pub triggered_layers: std::collections::BTreeSet<Id>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,
     pub xruns: u64,
@@ -101,6 +103,15 @@ pub(crate) enum Action {
     ResetMeter,
 }
 
+impl Action {
+    fn clears_activity(self) -> bool {
+        matches!(
+            self,
+            Self::Stop | Self::Pause | Self::Seek(_) | Self::PlayFrom(_)
+        )
+    }
+}
+
 struct Graph {
     player: Player,
     levels: Levels,
@@ -122,6 +133,7 @@ struct Progress {
     capture: capture::Publication,
     position: AtomicU64,
     meter_resets: AtomicU64,
+    activity_resets: AtomicU64,
     playing: AtomicBool,
     epoch: AtomicU64,
     skipped: AtomicU64,

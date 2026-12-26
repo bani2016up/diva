@@ -170,3 +170,43 @@ fn modulation_does_not_change_a_splitters_signal_type() {
     assert!(!session.project().node(audio.id).unwrap().midi_split.enabled);
     assert!(session.project().node(midi.id).unwrap().midi_split.enabled);
 }
+
+#[test]
+fn modulation_accepts_sampler_mix_controls_but_leaves_layer_settings_at_note_time() {
+    let mut p = Project::new("Sampler modulation");
+    let source = source(false);
+    let mut sampler = Node::sampler("Sampler", 0., 0.);
+    let recording = Id::new();
+    let layer = SampleLayer::new(recording, 100);
+    let gain = Target::Layer(sampler.id, layer.id, Param::LayerGain);
+    let mix = Target::Node(sampler.id, Param::Volume);
+    sampler.sampler.as_mut().unwrap().layers.push(layer);
+    p.nodes.extend([source.clone(), sampler.clone()]);
+    p.assets.push(Asset {
+        id: recording,
+        kind: AssetKind::Recording,
+        path: format!("Assets/{recording}/take.wav"),
+        bytes: 2048,
+        checksum: "a".repeat(64),
+        patches: vec![],
+    });
+    let targets: Vec<_> = p.modulation_targets(sampler.id).collect();
+    assert!(targets.contains(&mix));
+    assert!(!targets.contains(&gain));
+
+    let mut session = Session::new(p.clone()).unwrap();
+    assert!(
+        session
+            .execute(Command::Connect(Connection::modulation(
+                &source, &sampler, gain, 0.5
+            )))
+            .is_err()
+    );
+    assert_eq!(session.project(), &p);
+    session
+        .execute(Command::Connect(Connection::modulation(
+            &source, &sampler, mix, 0.5,
+        )))
+        .unwrap();
+    assert_eq!(session.project().connections[0].target, Some(mix));
+}

@@ -408,6 +408,7 @@ pub(crate) struct Parameters {
     slots: Box<[usize]>,
     lanes: Box<[Lane]>,
     bands: Box<[Parameters]>,
+    layers: Box<[Parameters]>,
     // DSP reads bands in signal order. Score changes pair them in stable ID
     // order, prepared here to avoid sorting or searching on the audio thread.
     band_slots: Box<[(Id, usize)]>,
@@ -416,6 +417,18 @@ pub(crate) struct Parameters {
 impl Parameters {
     pub fn node(p: &Project, n: &Node, clock: Clock) -> Result<Self, EngineError> {
         let mut result = Self::compile(p, &n.controls, |key| Target::Node(n.id, key), clock)?;
+        result.layers = n
+            .layers()
+            .iter()
+            .map(|layer| {
+                Self::compile(
+                    p,
+                    &layer.controls,
+                    |key| Target::Layer(n.id, layer.id, key),
+                    clock,
+                )
+            })
+            .collect::<Result<_, _>>()?;
         result.bands = n
             .bands
             .iter()
@@ -461,6 +474,7 @@ impl Parameters {
             slots,
             lanes: lanes.into_boxed_slice(),
             bands: Box::default(),
+            layers: Box::default(),
             band_slots: Box::default(),
         })
     }
@@ -506,6 +520,9 @@ impl Parameters {
     pub fn sample(&self, key: Param, window: Window, index: usize) -> f64 {
         self.get(key)
             .sample(window.at(index), window.rendered + index as u64, index)
+    }
+    pub(super) fn layer(&self, index: usize, key: Param, frame: u64) -> f64 {
+        self.layers[index].at(key, frame)
     }
     pub fn at(&self, key: Param, frame: u64) -> f64 {
         self.get(key).at(frame)
