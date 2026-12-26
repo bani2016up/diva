@@ -125,3 +125,68 @@ fn vocoder_tracks_a_drum_envelope_and_resolves_unvoiced_detail() {
         "missing consonant synthesis: {results:?}"
     );
 }
+
+#[test]
+fn vocoder_preserves_both_formants_of_distinct_vowels() {
+    let (kind, mut keys) = configuration();
+    let mut vocoder = EffectUnit::new(kind, RATE, 0);
+    keys.extend([
+        (Param::VocoderBands, 3.),
+        (Param::VocoderAttack, 2.),
+        (Param::VocoderRelease, 16.),
+    ]);
+    // An open /ɑ/ and a close /i/ share a 120 Hz pitch. Their first two
+    // formant centers differ, independently of the source level and rhythm.
+    let vowels = [[720., 1200.], [360., 2400.]];
+    let carrier: [f32; 400] = std::array::from_fn(|i| {
+        (1..=64)
+            .map(|h| tone(i + 73, 120. * h as f32, RATE) * 0.10 / (h as f32).sqrt())
+            .sum()
+    });
+    let mut signatures = [[0.; 4]; 2];
+    for (vowel, formants) in vowels.into_iter().enumerate() {
+        let voice: [f32; 400] = std::array::from_fn(|i| {
+            (1..=40)
+                .map(|h| {
+                    let hz = 120. * h as f32;
+                    let near =
+                        |center: f32, width: f32| (-0.5 * ((hz - center) / width).powi(2)).exp();
+                    let envelope = near(formants[0], 82.) + 0.64 * near(formants[1], 150.);
+                    0.23 * envelope * tone(i, hz, RATE)
+                })
+                .sum()
+        });
+        let mut response = [[0.; 2]; 4];
+        vocoder.reset();
+        for i in 0..9600 {
+            let wet = vocoder.process_keyed(
+                [carrier[i % 400]; 2],
+                Some([voice[i % 400]; 2]),
+                &keys,
+                false,
+            );
+            if i >= 4800 {
+                for (probe, hz) in response.iter_mut().zip([360., 720., 1200., 2400.]) {
+                    let phase = std::f32::consts::TAU * hz * (i % 400) as f32 / RATE as f32;
+                    let (sine, cosine) = phase.sin_cos();
+                    probe[0] += wet[0] * sine;
+                    probe[1] += wet[0] * cosine;
+                }
+            }
+        }
+        signatures[vowel] = response.map(|[sine, cosine]| sine.hypot(cosine) / 2400.);
+    }
+    let [open, close] = signatures;
+    assert!(
+        open[1] > open[0] * 2. && close[0] > close[1] * 2.,
+        "F1 contrast {signatures:?}"
+    );
+    assert!(
+        open[2] > open[3] * 3. && close[3] > close[2] * 3.,
+        "F2 contrast {signatures:?}"
+    );
+    assert!(
+        close[3] > close[0] * 0.55,
+        "high formant buried under F1: {signatures:?}"
+    );
+}
