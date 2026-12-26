@@ -5,6 +5,7 @@ pub(crate) mod convolution;
 mod delay;
 mod eq;
 mod flanger;
+mod gate;
 pub(crate) mod master_limiter;
 mod pitch_shifter;
 mod preview;
@@ -16,6 +17,7 @@ pub use compressor::compressor_output_db;
 pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
+pub use gate::{GateReading, GateState};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
 pub use pitch_shifter::pitch_shifter_latency;
@@ -105,6 +107,7 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            Gate(Box<gate::Processor>),
             ConvolutionReverb(Box<convolution::Processor>),
             $($keyed(Box<$keyed_module::Processor>),)*
             Delay(Box<delay::Processor>),
@@ -117,7 +120,7 @@ macro_rules! processors {
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32, lookahead: usize) -> usize {
             match effect {
-                Effect::Eq
+                Effect::Eq | Effect::Gate | Effect::DrumGate
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
                 | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated
                 | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
@@ -133,6 +136,9 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize, latency: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::Gate | Effect::DrumGate => {
+                        Self::Gate(Box::new(gate::Processor::new(effect, output.hz())))
+                    }
                     Effect::ConvolutionReverb => Self::ConvolutionReverb(Box::new(convolution::Processor::new(output.hz()))),
                     $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
                     Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
@@ -155,6 +161,7 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::Gate(gate) => gate.reset(),
                     Self::ConvolutionReverb(unit) => unit.reset(),
                     $(Self::$keyed(unit) => unit.reset(),)*
                     Self::Delay(unit) => unit.reset(),
@@ -169,6 +176,7 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::Gate(gate) => gate.process(input, sidechain, controls),
                     Self::ConvolutionReverb(unit) => unit.process(input, aligned, controls),
                     $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     Self::Delay(unit) => unit.process(input, aligned, controls),
@@ -315,6 +323,13 @@ impl EffectUnit {
     ) -> Frame {
         let aligned = self.dry.delay(input, self.latency());
         self.process_aligned(input, aligned, sidechain, controls, bypass)
+    }
+
+    pub fn gate(&self) -> Option<GateReading> {
+        match &self.processor {
+            Processor::Gate(gate) if !self.bypass => Some(gate.reading()),
+            _ => None,
+        }
     }
 
     pub fn compressor_gain(&self) -> Option<f32> {

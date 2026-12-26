@@ -170,6 +170,11 @@ impl Splitter {
         self.process_keyed(input, None, kind, controls, bypass)
     }
 
+    pub fn gate(&self) -> Option<super::GateReading> {
+        let slot = self.current?.selector()?;
+        self.effects[slot].as_ref()?.gate()
+    }
+
     pub fn compressor_gain(&self) -> Option<f32> {
         let slot = self.current?.selector()?;
         self.effects[slot].as_ref()?.compressor_gain()

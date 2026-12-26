@@ -256,6 +256,7 @@ impl Controller {
         status.master = Default::default();
         status.signals.clear();
         status.compressor_reduction.clear();
+        status.gates.clear();
         status.modulation.clear();
         status.envelopes.clear();
         status.lfo_phases.clear();
@@ -291,6 +292,7 @@ impl Controller {
         status.envelopes.extend(levels.envelopes());
         status.lfo_phases.extend(levels.lfo_phases());
         status.saturators.extend(levels.saturators());
+        status.gates.extend(levels.gates());
         status.multiband.extend(levels.multiband());
         status
             .signals

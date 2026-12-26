@@ -11,6 +11,9 @@ use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
+#[path = "export/gate.rs"]
+mod gate;
+
 #[path = "export/grooves.rs"]
 mod grooves;
 

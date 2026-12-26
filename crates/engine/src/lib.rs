@@ -14,8 +14,9 @@ mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
-    MultibandReading, SaturatorReading, SplitPreview, SplitPreviewSettings, compressor_output_db,
-    guitar_amp_transfer, pitch_shifter_latency, saturator_transfer, splitter_preview,
+    GateReading, GateState, MultibandReading, SaturatorReading, SplitPreview, SplitPreviewSettings,
+    compressor_output_db, guitar_amp_transfer, pitch_shifter_latency, saturator_transfer,
+    splitter_preview,
 };
 mod render;
 mod sampler;

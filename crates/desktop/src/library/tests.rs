@@ -773,3 +773,20 @@ fn factory_synths_use_the_existing_library_and_sound_picker() {
     );
     assert!(rt.state.project().assets.is_empty());
 }
+
+#[test]
+fn gate_library_lists_both_dynamics_processors_under_distinct_identities() {
+    let registry = Registry::default();
+    let dynamics = Filter {
+        section: Some(Section::AudioFx),
+        category: Some("Dynamics".into()),
+        ..Default::default()
+    };
+    let results = dynamics.results(&registry, "gate", &[]);
+    let keys: Vec<_> = results
+        .iter()
+        .map(|&i| registry.entries[i].key.as_str())
+        .collect();
+    assert_eq!(keys.first(), Some(&"add-gate"));
+    assert!(keys.contains(&"add-drum-gate"));
+}
