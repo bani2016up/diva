@@ -1,4 +1,4 @@
-use crate::{Curve, Division, Error, Id, Point, Project, Target, Time};
+use crate::{Curve, Division, Error, Id, Point, Project, Target, Time, VstParameter};
 
 impl Project {
     pub(super) fn upgrade_arpeggiator(&mut self, id: Id) -> Result<(), Error> {
@@ -38,6 +38,14 @@ impl Project {
         if division.is_some() && key.timing().is_none() {
             return Err(Error::Invalid("This control cannot follow tempo"));
         }
+        let value = if matches!(target, Target::Vst3(..)) {
+            let parameter = self
+                .vst_parameter(target)
+                .ok_or(Error::Invalid("This VST3 parameter is unavailable"))?;
+            snap_vst(value, parameter.steps)?
+        } else {
+            value
+        };
         if let Some(curve) = self.curves.iter_mut().find(|curve| curve.target == target) {
             curve.override_value = Some(value);
             curve.override_synced = division.is_some();
@@ -51,6 +59,14 @@ impl Project {
             Target::Layer(id, layer, _) => {
                 let layer = self.sample_layer_mut(id, layer)?;
                 (&mut layer.controls, Some(&mut layer.sync))
+            }
+            Target::Vst3(id, parameter) => {
+                self.node_mut(id)?
+                    .vst_parameters
+                    .get_mut(&parameter)
+                    .ok_or(Error::Invalid("This VST3 parameter is unavailable"))?
+                    .value = value;
+                return Ok(());
             }
             Target::Connection(id, _) => (&mut self.connection_mut(id)?.controls, None),
             Target::Band(id, band, _) => {
@@ -86,6 +102,12 @@ impl Project {
             curve.visible = true;
         } else {
             let mut curve = Curve::new(target, base);
+            if let Some(parameter) = self.vst_parameter(target) {
+                if !parameter.automatable {
+                    return Err(Error::Invalid("This VST3 parameter cannot be automated"));
+                }
+                curve.vst_steps = parameter.steps;
+            }
             curve.synced = self.base_division(target).is_some();
             self.curves.push(curve);
         }
@@ -93,7 +115,24 @@ impl Project {
     }
 }
 
+fn snap_vst(value: f64, steps: u32) -> Result<f64, Error> {
+    if !(0. ..=1.).contains(&value) {
+        return Err(Error::Invalid(
+            "VST3 parameter values must be between zero and one",
+        ));
+    }
+    Ok(VstParameter::snap(value, steps))
+}
+
 impl Curve {
+    pub(super) fn point_value(&self, value: f64) -> Result<f64, Error> {
+        if matches!(self.target, Target::Vst3(..)) {
+            snap_vst(value, self.vst_steps)
+        } else {
+            Ok(value)
+        }
+    }
+
     pub(super) fn resume(&mut self) {
         self.override_value = None;
         self.override_synced = false;

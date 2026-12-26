@@ -10,6 +10,7 @@ pub(super) const CELL: f32 = 24.;
 pub(crate) const MIDI_FIRST: f32 = 92.;
 pub(crate) const MIDI_STEP: f32 = 44.;
 pub(super) const STEP: f32 = CELL / 2.;
+pub(super) const MODULATION_ROW: f32 = 34.;
 
 pub(super) fn nearest(value: f32) -> f32 {
     (value / STEP).round() * STEP
@@ -68,12 +69,15 @@ impl Rect {
                     .map_or(180., |v| vst_row(v.outputs.len() as u32)),
             ),
             NodeKind::AudioPlayer => (384., 274.),
+            #[cfg(feature = "registry-fixtures")]
+            NodeKind::ModulationFixture { .. } => (168., 96.),
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator if node.legacy_arpeggiator() => (198., 162.),
             NodeKind::Arpeggiator => (448., 332.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(_) => (150., 146.),
+            NodeKind::VstEffect => (232., 108.),
             NodeKind::Master => (190., 275. + 24. * inputs.saturating_sub(3) as f32),
             NodeKind::Splitter if node.midi_split.enabled => (
                 336.,
@@ -134,13 +138,20 @@ pub struct Geometry<'a> {
     pub nodes: BTreeMap<Id, Rect>,
     pub groups: BTreeMap<Id, Rect>,
     inputs: BTreeMap<Id, Vec<&'a Connection>>,
+    modulation: BTreeMap<Id, Vec<&'a Connection>>,
 }
 
 impl<'a> Geometry<'a> {
     pub fn new(project: &'a Project) -> Self {
         let mut inputs: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut modulation: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for edge in &project.connections {
-            inputs.entry(edge.to).or_default().push(edge);
+            let list = if edge.target.is_some() {
+                &mut modulation
+            } else {
+                &mut inputs
+            };
+            list.entry(edge.to).or_default().push(edge);
         }
         let nodes: BTreeMap<_, _> = project
             .nodes
@@ -171,6 +182,7 @@ impl<'a> Geometry<'a> {
             nodes,
             groups,
             inputs,
+            modulation,
         }
     }
 
@@ -178,12 +190,22 @@ impl<'a> Geometry<'a> {
         self.inputs.get(&node).map_or(&[], Vec::as_slice)
     }
 
+    pub(super) fn modulation(&self, node: Id) -> &[&'a Connection] {
+        self.modulation.get(&node).map_or(&[], Vec::as_slice)
+    }
+
+    fn node_extent(&self, id: Id) -> Rect {
+        let mut frame = self.nodes[&id];
+        frame.h += MODULATION_ROW * self.modulation(id).len() as f32;
+        frame
+    }
+
     pub fn overview(&self, size: [f32; 2]) -> Camera {
         let bounds = self
             .nodes
-            .values()
-            .chain(self.groups.values())
-            .copied()
+            .keys()
+            .map(|&id| self.node_extent(id))
+            .chain(self.groups.values().copied())
             .reduce(Rect::union)
             .expect("A validated project contains Master");
         let mut camera = bounds.camera(size, 1.3);
@@ -197,8 +219,9 @@ impl<'a> Geometry<'a> {
         if let Some(frame) = self.groups.get(&id) {
             return Some(frame.camera(size, 2.4));
         }
-        let frame = self.nodes.get(&id)?;
-        if project.node(id)?.kind == NodeKind::Splitter {
+        let node = project.node(id)?;
+        let frame = self.node_extent(id);
+        if node.kind == NodeKind::Splitter {
             for blender in project.nodes.iter().filter(|n| n.kind == NodeKind::Blender) {
                 if crate::processors::direct_splitter(project, blender.id) == Some(id) {
                     let pair = frame.union(self.nodes[&blender.id]).camera(size, 1.85);

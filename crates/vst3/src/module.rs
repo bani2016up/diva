@@ -1,4 +1,5 @@
 //! COM object ownership and capability discovery on the macOS main thread.
+use crate::controller::{Handler, Inbox};
 use crate::host::Host;
 use crate::{Bus, Class, Direction, Media, Mode, Role, bundle::Bundle};
 use objc2::MainThreadMarker;
@@ -229,6 +230,7 @@ pub(super) struct Component {
     pub audio: ComPtr<IAudioProcessor>,
     pub component: ComPtr<IComponent>,
     controller_id: (tresult, TUID),
+    pub latency_change: crate::LatencyChange,
     editor: Option<Controller>,
     module: Rc<Module>,
 }
@@ -254,6 +256,7 @@ impl Component {
             audio,
             component,
             controller_id: (result, cid),
+            latency_change: crate::LatencyChange::default(),
             editor: None,
             module,
         })
@@ -279,13 +282,18 @@ impl Component {
             )?;
             (editor, true)
         };
+        let inbox = Rc::new(Inbox::default());
         let mut controller = Controller {
             editor,
             separate,
             links: None,
-            handler: ComWrapper::new(Handler)
-                .to_com_ptr::<IComponentHandler>()
-                .unwrap(),
+            handler: ComWrapper::new(Handler {
+                inbox: inbox.clone(),
+                latency_change: self.latency_change.clone(),
+            })
+            .to_com_ptr::<IComponentHandler>()
+            .unwrap(),
+            inbox,
         };
         check(
             unsafe {
@@ -316,6 +324,12 @@ impl Component {
 
     pub fn controller(&self) -> Option<&ComPtr<IEditController>> {
         self.editor.as_ref().map(|controller| &controller.editor)
+    }
+
+    pub fn inbox(&self) -> Option<&Inbox> {
+        self.editor
+            .as_ref()
+            .map(|controller| controller.inbox.as_ref())
     }
 
     pub fn inspect(&self, product: &Product) -> Result<Class, String> {
@@ -391,33 +405,11 @@ impl Component {
     }
 }
 
-// Controllers require a handler even when no editor is open. Do not
-// acknowledge edits or restart requests that the graph cannot apply yet.
-struct Handler;
-
-impl vst3::Class for Handler {
-    type Interfaces = (IComponentHandler,);
-}
-
-impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, _: ParamID) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn performEdit(&self, _: ParamID, _: ParamValue) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn endEdit(&self, _: ParamID) -> tresult {
-        kNotImplemented
-    }
-    unsafe fn restartComponent(&self, _: i32) -> tresult {
-        kNotImplemented
-    }
-}
-
 struct Controller {
     editor: ComPtr<IEditController>,
     handler: ComPtr<IComponentHandler>,
     separate: bool,
+    inbox: Rc<Inbox>,
     links: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
 }
 
@@ -522,6 +514,9 @@ impl Class {
         }
         if role == Role::Effect && mains(Media::Audio, Direction::Input).count() != 1 {
             return Err("A VST3 Effect needs exactly one main audio input".into());
+        }
+        if role == Role::Effect && mains(Media::Audio, Direction::Output).count() != 1 {
+            return Err("A VST3 Effect needs exactly one main audio output".into());
         }
         Ok(())
     }

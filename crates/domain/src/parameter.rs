@@ -35,6 +35,9 @@ pub enum Param {
     Attack,
     Release,
     Send,
+    Depth,
+    #[cfg(feature = "registry-fixtures")]
+    FixtureLevel,
     Tap,
     LowCut,
     HighShelf,
@@ -88,6 +91,59 @@ pub enum Param {
     LayerGain,
     AmpDecay,
     Sustain,
+    Vst3Normalized,
+    DelayMix,
+    DelayStereo,
+    DelayRightTime,
+    DelayTransition,
+    DelayLowCut,
+    DelayHighCut,
+    DelayModDepth,
+    DelayModRate,
+    TapeDelayTime,
+    TapeDelayFeedback,
+    TapeDelayMix,
+    TapeDelayStereo,
+    TapeDelayRightTime,
+    TapeDelayTransition,
+    TapeDelayLowCut,
+    TapeDelayHighCut,
+    TapeDelayModDepth,
+    TapeDelayModRate,
+    TapeDelayDrive,
+    DiffuseDelayTime,
+    DiffuseDelayFeedback,
+    DiffuseDelayMix,
+    DiffuseDelayStereo,
+    DiffuseDelayRightTime,
+    DiffuseDelayTransition,
+    DiffuseDelayLowCut,
+    DiffuseDelayHighCut,
+    DiffuseDelayModDepth,
+    DiffuseDelayModRate,
+    DiffuseDelayDiffusion,
+    RhythmDelayTime,
+    RhythmDelayFeedback,
+    RhythmDelayMix,
+    RhythmDelayStereo,
+    RhythmDelayRightTime,
+    RhythmDelayTransition,
+    RhythmDelayLowCut,
+    RhythmDelayHighCut,
+    RhythmDelayModDepth,
+    RhythmDelayModRate,
+    RhythmDelayPattern,
+    LofiDelayTime,
+    LofiDelayFeedback,
+    LofiDelayMix,
+    LofiDelayStereo,
+    LofiDelayRightTime,
+    LofiDelayTransition,
+    LofiDelayLowCut,
+    LofiDelayHighCut,
+    LofiDelayModDepth,
+    LofiDelayModRate,
+    LofiDelayWear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,6 +182,11 @@ impl Spec {
             choices,
             ..Self::range(name, "", 0., choices.len() as f64 - 1., 0., 0)
         }
+    }
+
+    /// Apply a sum of signed full-span offsets once, in processor units.
+    pub fn modulated(self, base: f64, offset: f64) -> f64 {
+        (base + (self.max - self.min) * offset).clamp(self.min, self.max)
     }
 
     pub fn accepts(self, value: f64) -> bool {
@@ -198,6 +259,9 @@ impl Param {
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
             Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
             Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
+            Self::Depth => Spec::range("Depth", "", -1., 1., 0.25, 3),
+            #[cfg(feature = "registry-fixtures")]
+            Self::FixtureLevel => Spec::range("Level", "", -1., 1., 1., 3),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
@@ -207,8 +271,69 @@ impl Param {
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
-            Self::Time => Spec::range("Time", "ms", 1., 6000., 324., 0),
-            Self::Feedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::Time
+            | Self::TapeDelayTime
+            | Self::DiffuseDelayTime
+            | Self::RhythmDelayTime
+            | Self::LofiDelayTime => Spec::range("Time", "ms", 1., 6000., 324., 0),
+            Self::Feedback
+            | Self::TapeDelayFeedback
+            | Self::DiffuseDelayFeedback
+            | Self::RhythmDelayFeedback
+            | Self::LofiDelayFeedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::DelayMix
+            | Self::TapeDelayMix
+            | Self::DiffuseDelayMix
+            | Self::RhythmDelayMix
+            | Self::LofiDelayMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::DelayStereo
+            | Self::TapeDelayStereo
+            | Self::DiffuseDelayStereo
+            | Self::RhythmDelayStereo
+            | Self::LofiDelayStereo => Spec::discrete("Stereo", crate::DelayStereo::CHOICES),
+            Self::DelayRightTime
+            | Self::TapeDelayRightTime
+            | Self::DiffuseDelayRightTime
+            | Self::RhythmDelayRightTime
+            | Self::LofiDelayRightTime => Spec::range("Right time", "ms", 1., 6000., 324., 0),
+            Self::DelayTransition => Spec {
+                default: 0.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DiffuseDelayTransition
+            | Self::RhythmDelayTransition
+            | Self::LofiDelayTransition => Spec {
+                default: 1.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::TapeDelayTransition => Spec {
+                default: 2.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DelayLowCut
+            | Self::TapeDelayLowCut
+            | Self::DiffuseDelayLowCut
+            | Self::RhythmDelayLowCut
+            | Self::LofiDelayLowCut => Spec::range("Low cut", "Hz", 0., 4000., 0., 0),
+            Self::DelayHighCut
+            | Self::TapeDelayHighCut
+            | Self::DiffuseDelayHighCut
+            | Self::RhythmDelayHighCut
+            | Self::LofiDelayHighCut => Spec::range("High cut", "Hz", 0., 20_000., 0., 0),
+            Self::DelayModDepth
+            | Self::TapeDelayModDepth
+            | Self::DiffuseDelayModDepth
+            | Self::RhythmDelayModDepth
+            | Self::LofiDelayModDepth => Spec::range("Mod depth", "%", 0., 100., 0., 1),
+            Self::DelayModRate
+            | Self::TapeDelayModRate
+            | Self::DiffuseDelayModRate
+            | Self::RhythmDelayModRate
+            | Self::LofiDelayModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.8, 2),
+            Self::TapeDelayDrive => Spec::range("Drive", "dB", 0., 18., 6., 1),
+            Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
+            Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
+            Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
@@ -259,6 +384,7 @@ impl Param {
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Vst3Normalized => Spec::range("VST3 parameter", "", 0., 1., 0., 3),
         }
     }
 
@@ -275,6 +401,8 @@ pub enum Target {
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
     Layer(Id, Id, Param),
+    /// A native parameter ID is scoped to the node that owns the VST3 instance.
+    Vst3(Id, u32),
 }
 
 impl Target {
@@ -283,7 +411,8 @@ impl Target {
             Self::Node(id, _)
             | Self::Connection(id, _)
             | Self::Band(id, _, _)
-            | Self::Layer(id, _, _) => id,
+            | Self::Layer(id, _, _)
+            | Self::Vst3(id, _) => id,
         }
     }
 
@@ -293,6 +422,33 @@ impl Target {
             | Self::Connection(_, key)
             | Self::Band(_, _, key)
             | Self::Layer(_, _, key) => key,
+            Self::Vst3(..) => Param::Vst3Normalized,
+        }
+    }
+}
+
+/// Portable metadata for a parameter that the project has seen. Retain the
+/// last binding when the installation or its parameter is unavailable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VstParameter {
+    pub name: String,
+    pub units: String,
+    /// Number of intervals between the inclusive normalized endpoints.
+    pub steps: u32,
+    pub automatable: bool,
+    #[serde(default)]
+    pub default: f64,
+    pub value: f64,
+}
+
+impl VstParameter {
+    pub fn snap(value: f64, steps: u32) -> f64 {
+        if steps == 0 {
+            value
+        } else {
+            let steps = f64::from(steps);
+            (value * steps).round() / steps
         }
     }
 }
@@ -400,6 +556,14 @@ pub struct Curve {
     /// Switching the linked control's mode affects only its manual override.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub override_synced: bool,
+    /// The step count at authoring time. An updated plug-in cannot reshape
+    /// existing points or change which parameter they address.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub vst_steps: u32,
+}
+
+fn is_zero(steps: &u32) -> bool {
+    *steps == 0
 }
 
 impl Curve {
@@ -413,6 +577,7 @@ impl Curve {
             override_value: None,
             synced: false,
             override_synced: false,
+            vst_steps: 0,
         }
     }
 
@@ -431,7 +596,7 @@ impl Curve {
     }
 
     pub fn stepped(&self) -> bool {
-        self.synced || self.target.param().stepped()
+        self.synced || self.target.param().stepped() || self.vst_steps > 0
     }
 
     /// Evaluate in the active control's native units. Project::value resolves physical units.

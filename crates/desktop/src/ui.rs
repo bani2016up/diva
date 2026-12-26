@@ -13,6 +13,7 @@ pub const HOVER: u32 = 0x3a3b41;
 pub const TEXT: u32 = 0xe5e6e9;
 pub const MUTED: u32 = 0xacafb7;
 pub const ACCENT: u32 = 0xff854e;
+pub const MODULATION: u32 = 0x62d7c7;
 pub const ACTIVE: u32 = 0x443028;
 
 pub fn rgb(hex: u32) -> Color {

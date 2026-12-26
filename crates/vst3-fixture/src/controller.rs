@@ -1,5 +1,8 @@
 use super::*;
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 use vst3::{ComPtr, ComRef};
 
 // Three bytes exercise embedded NULs, non-UTF8 state and a non-default gain.
@@ -32,13 +35,28 @@ pub(super) fn read_state(stream: *mut IBStream, tag: u8, value: &Cell<u8>) -> tr
     kResultOk
 }
 
-#[derive(Default)]
 pub(super) struct Controller {
-    gain: Cell<u8>,
-    ui: Cell<u8>,
+    pub(super) gain: Rc<Cell<u8>>,
+    pub(super) ui: Rc<Cell<u8>>,
+    pub(super) mode: Rc<Cell<u8>>,
+    pub(super) inventory: Rc<Cell<u8>>,
     handler: RefCell<Option<ComPtr<IComponentHandler>>>,
     linked: Cell<bool>,
     ready: Cell<bool>,
+}
+
+impl Default for Controller {
+    fn default() -> Self {
+        Self {
+            gain: Rc::new(Cell::new(50)),
+            ui: Rc::default(),
+            mode: Rc::default(),
+            inventory: Rc::default(),
+            handler: RefCell::default(),
+            linked: Cell::default(),
+            ready: Cell::default(),
+        }
+    }
 }
 
 impl Controller {
@@ -52,19 +70,18 @@ impl Controller {
 
     fn install(&self, handler: Option<ComRef<'_, IComponentHandler>>) -> tresult {
         if let Some(handler) = handler {
-            if self.attached()
-                || unsafe {
-                    handler.beginEdit(7) != kNotImplemented
-                        || handler.performEdit(7, 0.5) != kNotImplemented
-                        || handler.endEdit(7) != kNotImplemented
-                        || handler.restartComponent(1) != kNotImplemented
-                }
-            {
+            if self.attached() {
                 return kResultFalse;
             }
+            #[cfg(feature = "effect-latency")]
+            RESTARTS.with_borrow_mut(|handlers| handlers.push(handler.to_com_ptr()));
             self.handler.replace(Some(handler.to_com_ptr()));
             HANDLERS.fetch_add(1, Ordering::Relaxed);
-        } else if self.handler.take().is_some() {
+        } else if let Some(_handler) = self.handler.take() {
+            #[cfg(feature = "effect-latency")]
+            RESTARTS.with_borrow_mut(|handlers| {
+                handlers.retain(|candidate| candidate.as_ptr() != _handler.as_ptr())
+            });
             HANDLERS.fetch_sub(1, Ordering::Relaxed);
         }
         kResultOk
@@ -113,19 +130,66 @@ macro_rules! controller {
                 }
             }
             unsafe fn setState(&self, stream: *mut IBStream) -> tresult {
-                read_state(stream, 0xfe, &self.controls().ui)
+                let result = read_state(stream, 0xfe, &self.controls().ui);
+                if result == kResultOk {
+                    self.controls()
+                        .inventory
+                        .set(match self.controls().ui.get() {
+                            27 => 1,
+                            31 => 2,
+                            _ => 0,
+                        });
+                }
+                result
             }
             unsafe fn getState(&self, stream: *mut IBStream) -> tresult {
                 write_state(stream, 0xfe, self.controls().ui.get())
             }
             unsafe fn getParameterCount(&self) -> i32 {
-                0
+                if self.controls().inventory.get() == 2 {
+                    1
+                } else {
+                    2
+                }
             }
-            unsafe fn getParameterInfo(&self, _: i32, _: *mut ParameterInfo) -> tresult {
-                kInvalidArgument
+            unsafe fn getParameterInfo(&self, index: i32, out: *mut ParameterInfo) -> tresult {
+                let key = match (self.controls().inventory.get(), index) {
+                    (0, 0) | (1, 1) => 7,
+                    (0, 1) | (1 | 2, 0) => 701,
+                    _ => return kInvalidArgument,
+                };
+                if out.is_null() {
+                    return kInvalidArgument;
+                }
+                let mut info: ParameterInfo = unsafe { std::mem::zeroed() };
+                info.id = key;
+                info.flags = ParameterInfo_::ParameterFlags_::kCanAutomate;
+                if key == 7 {
+                    wide(&mut info.title, "Gain");
+                    wide(&mut info.units, "%");
+                    info.defaultNormalizedValue = 0.5;
+                } else {
+                    wide(&mut info.title, "Mode");
+                    info.stepCount = 4;
+                }
+                unsafe { out.write(info) };
+                kResultOk
             }
-            unsafe fn getParamStringByValue(&self, _: u32, _: f64, _: *mut String128) -> tresult {
-                kNotImplemented
+            unsafe fn getParamStringByValue(
+                &self,
+                id: u32,
+                value: f64,
+                out: *mut String128,
+            ) -> tresult {
+                let Some(out) = (unsafe { out.as_mut() }) else {
+                    return kInvalidArgument;
+                };
+                match id {
+                    7 => wide(out, &format!("{:.0}", value * 100.)),
+                    701 => wide(out, &format!("Mode {:.0}", value * 4.)),
+                    _ => return kInvalidArgument,
+                }
+                kResultOk
             }
             unsafe fn getParamValueByString(&self, _: u32, _: *mut TChar, _: *mut f64) -> tresult {
                 kNotImplemented
@@ -136,17 +200,39 @@ macro_rules! controller {
             unsafe fn plainParamToNormalized(&self, _: u32, value: f64) -> f64 {
                 value
             }
-            unsafe fn getParamNormalized(&self, _: u32) -> f64 {
-                0.0
+            unsafe fn getParamNormalized(&self, id: u32) -> f64 {
+                match id {
+                    7 => f64::from(self.controls().gain.get()) / 100.,
+                    701 => f64::from(self.controls().mode.get()) / 4.,
+                    _ => 0.,
+                }
             }
-            unsafe fn setParamNormalized(&self, _: u32, _: f64) -> tresult {
-                kInvalidArgument
+            unsafe fn setParamNormalized(&self, id: u32, value: f64) -> tresult {
+                match id {
+                    7 => self.controls().gain.set((value * 100.).round() as u8),
+                    701 => self.controls().mode.set((value * 4.).round() as u8),
+                    _ => return kInvalidArgument,
+                }
+                // Deliberately echo a host set to exercise feedback suppression.
+                if let Some(handler) = self.controls().handler.borrow().as_ref() {
+                    unsafe { handler.performEdit(id, value) };
+                }
+                kResultOk
             }
             unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
                 self.controls()
                     .install(unsafe { ComRef::from_raw(handler) })
             }
-            unsafe fn createView(&self, _: FIDString) -> *mut IPlugView {
+            unsafe fn createView(&self, kind: FIDString) -> *mut IPlugView {
+                let controls = self.controls();
+                let handler = controls.handler.borrow();
+                if controls.linked.get()
+                    && !kind.is_null()
+                    && unsafe { std::ffi::CStr::from_ptr(kind) } == c"editor"
+                    && let Some(handler) = handler.as_ref()
+                {
+                    return super::editor::view(controls, handler.clone());
+                }
                 std::ptr::null_mut()
             }
         }
