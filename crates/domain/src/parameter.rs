@@ -63,6 +63,11 @@ pub enum Param {
     CrusherDrive,
     CrusherTrim,
     CrusherJitter,
+    GuitarAmpMode,
+    GuitarAmpDrive,
+    GuitarAmpTrim,
+    GuitarCabinetVoicing,
+    GuitarCabinetTrim,
     #[cfg(feature = "registry-fixtures")]
     JetDepth,
     #[cfg(feature = "registry-fixtures")]
@@ -428,6 +433,12 @@ impl Param {
             Self::CrusherDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
             Self::CrusherTrim => Spec::range("Trim", "dB", -24., 12., 0., 1),
             Self::CrusherJitter => Spec::range("Jitter", "%", 0., 25., 0., 1),
+            Self::GuitarAmpMode => Spec::discrete("Mode", &["Clean", "Edge of breakup", "Driven"]),
+            Self::GuitarAmpDrive => Spec::range("Drive", "dB", -12., 18., 0., 1),
+            Self::GuitarAmpTrim | Self::GuitarCabinetTrim => {
+                Spec::range("Trim", "dB", -18., 12., 0., 1)
+            }
+            Self::GuitarCabinetVoicing => Spec::discrete("Voicing", &["Open back", "Closed back"]),
             Self::UtilityInvertLeft => Spec::discrete("Invert left", &["Off", "On"]),
             Self::UtilityInvertRight => Spec::discrete("Invert right", &["Off", "On"]),
             Self::UtilityChannel => Spec::discrete("Channel", &["Stereo", "Left", "Right", "Swap"]),

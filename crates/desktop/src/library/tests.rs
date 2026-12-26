@@ -43,6 +43,10 @@ fn short_commands_and_aliases_rank_the_intended_entries_first() {
         ("nyl", "bank-nylon-guitar"),
         ("drive", "add-saturator"),
         ("guitar jazz", "bank-jazz-guitar"),
+        ("guitar di", "bank-direct-electric-guitar"),
+        ("shinyguitar", "bank-archtop-acoustic"),
+        ("guitar amp", "add-guitar-amp"),
+        ("guitar cabinet", "add-guitar-cabinet"),
         ("classical", "bank-nylon-guitar"),
         ("comp", "add-compressor"),
     ] {

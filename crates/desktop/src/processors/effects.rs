@@ -42,6 +42,28 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
                 0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
+            Effect::GuitarAmp => {
+                let transfer = diva_engine::guitar_amp_transfer(
+                    2. * x - 1.,
+                    value(Param::GuitarAmpMode) as usize,
+                    values[&Param::GuitarAmpDrive],
+                    values[&Param::GuitarAmpTrim],
+                );
+                0.5 + 0.42 * transfer
+            }
+            Effect::GuitarCabinet => {
+                let hz = 20. * 1000_f32.powf(x);
+                let closed = value(Param::GuitarCabinetVoicing) == 1.;
+                let (low, high, center) = if closed {
+                    (103., 4_050., 1_700.)
+                } else {
+                    (126., 5_600., 2_500.)
+                };
+                let bass = 1. + (low / hz).powi(4);
+                let treble = 1. + (hz / high).powi(4);
+                let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
+                0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
+            }
             Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
             | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
             Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
@@ -282,6 +304,8 @@ impl Workspace {
             shape = shape.stroke(points, 1.5, color);
             match effect {
                 Effect::Bitcrusher => "Bit depth transfer".into(),
+                Effect::GuitarAmp => "Amp transfer".into(),
+                Effect::GuitarCabinet => "Speaker response".into(),
                 _ if effect.reverb_keys().is_some() => "Reverb reflections and decay".into(),
                 _ => "Control response".into(),
             }
