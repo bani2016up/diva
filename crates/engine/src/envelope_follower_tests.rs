@@ -382,3 +382,30 @@ fn lfo_drives_follower_sensitivity_without_mixing_the_detector_into_master() {
     assert!(status.modulation[&cable].value > 5.9);
     assert!(!status.envelopes[&f.detector].is_empty());
 }
+
+#[test]
+fn follower_monitor_keeps_master_limiter_lookahead_and_meter_preroll() {
+    let dir = tempdir().unwrap();
+    let mut f = fixture(dir.path(), pulses);
+    f.project.connections.retain(|cable| cable.id != f.route);
+    let master = f
+        .project
+        .nodes
+        .iter_mut()
+        .find(|node| node.kind == NodeKind::Master)
+        .unwrap();
+    master.controls.insert(Param::Limiter, 2.);
+    let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+    let mut status = AudioStatus::default();
+    let mut frames = [[0.; 2]; 960];
+    ui.update(&f.project, &f.paths).unwrap();
+    ui.action(Action::Play);
+    for block in frames.chunks_mut(64) {
+        no_heap(|| audio.render(block));
+    }
+    ui.poll(&mut status);
+    assert_eq!(status.programme.frames, 960 - 240);
+    assert!(frames[..240].iter().all(|&s| s == [0.; 2]));
+    assert!(frames[240..].iter().all(|&s| s == [0.25, 0.]));
+    assert!(status.envelopes[&f.detector].iter().any(|&v| v > 0.1));
+}

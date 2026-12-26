@@ -260,6 +260,16 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            if node.synth.is_some() {
+                require(
+                    node.kind == NodeKind::Instrument
+                        && node.patch.is_none()
+                        && node.sampler.is_none()
+                        && node.vst_instrument.is_none()
+                        && node.recordings.is_empty(),
+                    "A built-in synth is an Instrument with no external sound source",
+                )?;
+            }
             if node.sampler.is_some() {
                 require(
                     node.kind == NodeKind::Instrument

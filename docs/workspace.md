@@ -135,7 +135,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
 | Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
-| Arpeggiator | Input and output patterns, direction and bypass |
+| Arpeggiator | [Clocked patterns, Hold, transposition, Groove and velocity](arpeggiator.md). Input and output plots and Bypass. |
 | SFZ Instrument | Sound selector, waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Sampler | Layers, key and velocity ranges, region and loop, layer sound, audition, activity and the shared Instrument envelope and mix |
 | Effect | Response or waveform, parameter dials and bypass |
@@ -606,7 +606,7 @@ Open [index.html](../mockup/index.html) locally. This iteration targets desktop 
 | Drag an Instrument and press Escape before releasing | The node returns to its original location. The timeline stays intact. |
 | Drag the Chords placement at bar 27 into the empty gap | The entrance changes without moving its Oscillator. Overlapping placements snap back in this study. |
 | Zoom into Chords, toggle cells and drag the velocity stems | Placements of MIDI 1 share the changes. Bridge stays independent. The velocity lane can collapse to make room for the grid. |
-| Click the dashed Chords connection and insert an Arpeggiator | Compare the input and output side by side. Switch direction, then bypass the processor. |
+| Click the dashed Chords connection and insert an Arpeggiator | Compare the input and output side by side. Browse Styles, change Rate, then bypass the processor. |
 | Change the Glass Keys color | Chords, Glass Keys, EQ, Delay and their cables follow it. The group tint stays independent. |
 | Disconnect Sub Pulse from Reverb and reconnect it | Reverb returns to neutral when shared. The two incoming cables retain their Instrument colors. |
 | Frame Air & Space and turn a dial | Drag vertically, hold Shift for fine adjustment or double-click to reset. Both effect paths stay visible. |
@@ -651,7 +651,7 @@ Use a visual vocabulary that survives color changes. Direction arrows indicate s
 | MIDI | Note activity or short pulses | Pitch, timing and velocity |
 | Audio | **Spectrum + peak** at Fit and editing zoom | Frequency and magnitude axes, stereo peak hold and a separate clip indicator |
 
-A spectrum can show which frequencies dominate while a peak readout shows the overall level. Keep the two scales explicit. A tall spectral peak alone cannot identify clipping. For native meters, sample after send gain on a cable and after Master Volume at the output. Show the greater absolute channel peak in dBFS on cables and separate L/R at Master. Silence reads −∞. Hold peaks for one second. Flag samples above 0 dBFS. Reset the clip latch on click or Stop. Display frequency in Hz on a logarithmic axis and magnitude in dBFS. Refresh up to 30 Hz. Distinguish unavailable analysis from silence.
+A spectrum can show which frequencies dominate while a peak readout shows the overall level. Keep the two scales explicit. A tall spectral peak alone cannot identify clipping. For native meters, sample after send gain on a cable and after the Master limiter at the output. Show the greater absolute channel peak in dBFS on cables and separate L/R at Master. Silence reads −∞. Hold peaks for one second. Flag samples above 0 dBFS. Reset the clip latch on click or Stop. Display frequency in Hz on a logarithmic axis and magnitude in dBFS. Refresh up to 30 Hz. Distinguish unavailable analysis from silence.
 
 Set a default for all audio connections. Allow an individual connection to inherit the default or override it. Where the wire is too short for a legible plot, keep its inspector reachable. Switching the display changes observation only. Compare an effect's input and output to locate a change.
 
@@ -672,7 +672,7 @@ Creating a connection temporarily hides the panel. The connection inspector take
 | Stereo image | A vertical trace indicates mono. A horizontal trace indicates opposite polarity. Display gain follows the signal. |
 
 **Reset** clears only this measurement. Switching displays leaves playback, levels, project state and history intact.
-The panel measures playback after Master gain. The click is excluded. Stopped keyboard previews never enter the measurement.
+The panel measures playback after Master Volume and the limiter. The click is excluded. Stopped keyboard previews never enter the measurement.
 Audition during playback can feed the same reverb or delay. **Preview** holds the reading through that tail until a clean transport boundary.
 Restart or seek to measure again. A loop restart also clears preview state.
 
@@ -681,6 +681,17 @@ Restart or seek to measure again. A loop restart also clears preview state.
 - Stop holds the result for inspection. The next play starts fresh. Reset also starts fresh during playback.
 - Repeated loop passes count each time you hear them. For a selection, loop that time span or measure a single exported pass.
 - The [WAV result](project.md#stereo-wav) covers the encoded file. Its range, tail and gain can differ from Live Master.
+
+### Master limiter
+
+In **Live Master**, select **Limiter**. **On** applies Drive, the true-peak Ceiling and the stereo-linked gain envelope.
+**Bypass** plays the dry signal with the same delay for A/B. **Off** is the default.
+Adding or removing the prepared limiter changes technical latency and pauses playback.
+
+Use the Release reading to switch between musical divisions and milliseconds. Right-click a control to link automation.
+The graph shows the largest applied gain reduction in each 50 ms window of the last three seconds.
+The true-peak readout shows the highest output peak since the current measurement began.
+Select **Meters** to return to the loudness and stereo readouts. See the [signal path and verification](verification/master-limiter.md).
 
 ## Color and density
 

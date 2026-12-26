@@ -15,6 +15,8 @@ For ducking, connect the follower to the tone's Volume and set Depth below zero.
 
 The detector sees the audio arriving through its tap cables after their Send gains. For a source with a Pre/Post switch, that choice determines whether the tap includes source Volume. Source Pan, Mute and Solo apply in both cases. If a kick is muted or excluded by soloing the tone, the follower receives silence from that kick and releases toward its resting value. For a detector-only kick, connect it to the follower and keep it out of the Master mix.
 
+A detector used only for the trace keeps its own timing. It does not extend Master latency. When the Master limiter is on or bypassed, Live Master skips its lookahead once and measures the audible frames.
+
 ## Controls
 
 | Control | Behavior |
