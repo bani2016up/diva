@@ -43,6 +43,7 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Vocal Pitch Shifter](../pitch-shifter.md) | `vocal-pitch-shifter` | 21 | Yes | Yes | 2,048 frames at 48 kHz |
 | [Phaser](phaser.md) | `phaser` | 26 | Yes | Yes | 0 frames |
 | [Vocoder](vocoder.md) | `vocoder` | — | Yes | — | 0 frames |
+| [Frequency Shifter](frequency-shifter.md) | `frequency-shifter` | 29 | Yes | Yes | 768 frames at 48 kHz |
 
 The table lists the built-in processors. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.

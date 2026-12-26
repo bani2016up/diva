@@ -564,6 +564,9 @@ impl Builtin {
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Phaser => "M2 6h2l3 13 3-13h4l3 13 3-13h2",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
+            Effect::FrequencyShifter => {
+                "M2 18h5m5 0h5M7 6h5m5 0h5M5 14l4-4m-3 0h3v3m6 1 4-4m-3 0h3v3"
+            }
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::PitchShifter => "M5 19v-7m-3 3 3-3 3 3M12 19h10M12 12h8M12 5h6",
             Effect::VocalPitchShifter => "M2 12h3L8 4l4 16 4-12 3 4h3",
