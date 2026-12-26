@@ -15,7 +15,7 @@ The MIDI plots show the actual upstream and generated notes. The Restart light f
 | Distance, Unit, Steps | After playing the original cycle, repeat it up to eight times at cumulative shifts. Distance is a signed value from −48 to +48. The defaults are +12 semitones and zero steps. Octaves and scale degrees are available. |
 | Project scale, Root, Scale | Degree shifts use local C Major by default, or follow the project root and mode. For a shifted pitch between scale degrees, count from the lower degree. Skip results outside MIDI pitch 0–127. |
 | Offset | Rotate the pattern by 0–127 steps. Default 0. |
-| Groove, Amount | Straight, Swing, or Push & Pull. Amount is 0–100%. Defaults are Straight and 100%. Timing and accents use the same templates as Oscillator grooves. |
+| Groove, Amount | Straight, Swing, or Push & Pull. Amount is 0–100%. Defaults are Straight and 100%. Timing and accents use the same templates as [Oscillator grooves](grooves.md). |
 | Retrigger, Interval | Off keeps the current clock through chord changes. Note restarts on a new attack. Beat restarts on the song grid at the selected bar or note interval. Default Off, with a one-bar interval. |
 | Repeats | Play 1–64 complete passes through the original and transposed cycles. The default ∞ keeps stepping while active. A restart can begin another finite pass. |
 | Velocity, Target, Decay, Reset velocity | Default Velocity off preserves incoming dynamics. When enabled, interpolate from each note's input velocity toward Target 0–127 over Decay 1–60,000 ms. Defaults are 64 and 1000 ms. Zero velocity produces a silent step. Enable Reset velocity to restart the envelope with the pattern. |
