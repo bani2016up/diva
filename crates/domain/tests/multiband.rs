@@ -56,6 +56,17 @@ fn multiband_has_stable_band_targets_and_tempo_defaults() {
     assert_eq!(session.project().value(crossover, Time::ONE), Some(180.));
     assert!(session.redo());
 
+    let modulate: Vec<_> = session.project().modulation_targets(id).collect();
+    for target in [
+        low,
+        mid,
+        crossover,
+        Target::Node(id, parameter("multibandHighAttack")),
+    ] {
+        assert!(modulate.contains(&target));
+    }
+    assert!(!modulate.contains(&Target::Node(id, parameter("multibandHighBypass"))));
+
     let encoded = serde_json::to_vec(session.project()).unwrap();
     let decoded: Project = serde_json::from_slice(&encoded).unwrap();
     decoded.validate().unwrap();

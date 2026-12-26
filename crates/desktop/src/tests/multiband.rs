@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Effect, MultibandBand, Param, Target, Time};
+use diva_domain::{Effect, MultibandBand, NodeKind, Param, Target, Time};
 use rune::{Key, Mods};
 
 #[test]
@@ -28,7 +28,10 @@ fn multiband_editor_exposes_accessible_crossovers_band_levels_and_timing() {
                 .get("add-multiband-dynamics")
                 .is_some()
         );
-        rt.state.status.multiband.insert(id, [-4.8, 0., 2.1]);
+        rt.update(|s, tx| {
+            s.status.multiband.insert(id, [-4.8, 0., 2.1]);
+            tx.instant();
+        });
         rt.frame(0.);
         let view = rt.a11y_json();
         assert!(view.contains("Low gain change -4.8 dB"));

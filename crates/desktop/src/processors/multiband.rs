@@ -7,12 +7,12 @@ use rune::{El, Shape, Tx, canvas, el};
 const PAGES: [&str; 4] = ["Downward", "Upward", "Timing", "Output"];
 const RANGE: f32 = 18.;
 
-fn keys(p: MultibandParameters, page: usize) -> [Option<Param>; 2] {
+fn keys(p: MultibandParameters, page: usize) -> (Param, Option<Param>) {
     match page {
-        0 => [Some(p.down_threshold), Some(p.down_ratio)],
-        1 => [Some(p.up_threshold), Some(p.up_ratio)],
-        2 => [Some(p.attack), Some(p.release)],
-        _ => [Some(p.gain), None],
+        0 => (p.down_threshold, Some(p.down_ratio)),
+        1 => (p.up_threshold, Some(p.up_ratio)),
+        2 => (p.attack, Some(p.release)),
+        _ => (p.gain, None),
     }
 }
 
@@ -45,7 +45,7 @@ impl Workspace {
             .unwrap_or(MultibandBand::Low);
         let params = band.parameters();
         let page = (0..PAGES.len())
-            .find(|&page| keys(params, page)[0] == selected)
+            .find(|&page| Some(keys(params, page).0) == selected)
             .unwrap_or(0);
         let bypass = self.value(target(Param::Bypass)) != 0.;
         let readings = self.status.multiband.get(&id).filter(|_| !bypass);
@@ -66,7 +66,7 @@ impl Workspace {
             } else {
                 (rgb(RAISED), rgb(TEXT))
             };
-            let role_page = keys(role.parameters(), page)[0].expect("each page has a parameter");
+            let role_page = keys(role.parameters(), page).0;
             let state = button(key, title)
                 .checked(role == band)
                 .size(tab_width - 2., 20.)
@@ -93,7 +93,7 @@ impl Workspace {
         .on_press(move |s: &mut Workspace, tx: &mut Tx| {
             let mut menu = Menu::new(format!("{} band controls", band.name()));
             for (index, label) in PAGES.iter().enumerate() {
-                let key = keys(params, index)[0].expect("each page has a parameter");
+                let key = keys(params, index).0;
                 menu = menu.item(
                     format!("multiband-page-{index}"),
                     *label,
@@ -110,8 +110,8 @@ impl Workspace {
             .child(self.multiband_solo(id, band).absolute(width - 55., 71.))
             .child(self.multiband_bypass(id, band).absolute(width - 31., 71.));
         let column = inner / 2.;
-        for (i, parameter) in keys(params, page).into_iter().enumerate() {
-            let Some(parameter) = parameter else { continue };
+        let (first, second) = keys(params, page);
+        for (i, parameter) in std::iter::once(first).chain(second).enumerate() {
             let control = target(parameter);
             let name = match (page, i) {
                 (0 | 1, 0) => "Threshold",
