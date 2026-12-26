@@ -81,6 +81,9 @@ Sum left and right independently at unity with floating-point headroom. There is
 - Oscillator mute/solo filters MIDI contributions. Instruments and Audio Players share the audio solo set and gate audio before both taps. Evaluate solo independently within each class. Multiple solos form a set. Mute wins. Shared returns can finish existing tails. Stop clears all tails immediately.
 - For an insert, route Instrument → Reverb → Master. For a shared return, keep the direct route and send each Instrument to a 100% wet Reverb in parallel. Change the send for one source or duplicate Reverb for independent processing.
 
+Use [Utility](utility.md) for branch-local level changes, channel routing, and
+mono compatibility checks.
+
 ## Splitter
 
 A disconnected Splitter takes its mode from the first incoming cable.

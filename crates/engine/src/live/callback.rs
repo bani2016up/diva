@@ -84,6 +84,7 @@ impl Callback {
             }
             Action::ResetMeter => graph.levels.reset_meter(),
             Action::Audition(source, pitch, velocity) => player.audition(source, pitch, velocity),
+            Action::ListenEffect(target) => player.listen_effect(target),
             Action::Release => player.release(),
             Action::ResetClip => graph.levels.reset_clip(),
             Action::Analysis(_) => unreachable!(),

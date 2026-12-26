@@ -8,8 +8,9 @@ pub(crate) use midi_split::group_notes;
 mod saturator;
 mod sounds;
 mod split;
+mod utility;
 use crate::{Workspace, ui::*};
-use diva_domain::{Connection, Id, Node, NodeKind, Param, Target};
+use diva_domain::{Connection, Effect, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
 pub use split::{Comparisons, direct_splitter};
 
@@ -52,10 +53,12 @@ impl Workspace {
                     );
                     top += 14.;
                 }
-                body.child(
+                let controls = if effect == Effect::Utility {
+                    self.utility_panel(id, w, false)
+                } else {
                     self.fx_controls(id, effect, w, 142. - top)
-                        .absolute(0., top),
-                )
+                };
+                body.child(controls.absolute(0., top))
             }
             NodeKind::Master => self.master_levels(body, id, w, incoming).child(
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)
@@ -77,6 +80,10 @@ impl Workspace {
     }
 
     fn compact_range(&self, target: Target, w: f32) -> El {
+        self.compact_range_enabled(target, w, true)
+    }
+
+    fn compact_range_enabled(&self, target: Target, w: f32, enabled: bool) -> El {
         el().size(w, 32.)
             .child(self.parameter_label(target, w - 49.).absolute(0., 1.))
             .child(
@@ -85,7 +92,10 @@ impl Workspace {
                     .center()
                     .child(self.reading(target)),
             )
-            .child(self.fader("node", target, w).absolute(0., 14.))
+            .child(
+                self.fader_enabled("node", target, w, enabled)
+                    .absolute(0., 14.),
+            )
     }
 
     fn vst_instrument(&self, mut body: El, node: &Node, layout: &diva_domain::VstInstrument) -> El {
