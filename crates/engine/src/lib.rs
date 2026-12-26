@@ -13,13 +13,16 @@ mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
-pub use dsp::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub use dsp::{
+    SaturatorReading, SplitPreview, SplitPreviewSettings, saturator_transfer, splitter_preview,
+};
 mod render;
 mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
-    Fault, Offline, PatchPaths, Player as Live, control_value_at, inspect_synth, validate_schedule,
+    EffectListen, Fault, Offline, PatchPaths, Player as Live, control_value_at, inspect_synth,
+    validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,

@@ -205,6 +205,7 @@ impl Controller {
         status.error = progress.failure().map(|fault| fault.to_string());
         status.master = Default::default();
         status.signals.clear();
+        status.saturators.clear();
         status.midi.clear();
         status.voices.clear();
         status.triggered_layers.clear();
@@ -231,6 +232,7 @@ impl Controller {
             status.programme_held = held;
         }
         status.master = levels.master();
+        status.saturators.extend(levels.saturators());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));

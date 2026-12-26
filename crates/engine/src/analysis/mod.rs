@@ -3,8 +3,8 @@
 //! one-shot layer starts independently of the current display mask.
 mod master;
 mod spectrum;
-use crate::{dsp::Frame, render::Observer};
-use diva_domain::{Id, NodeKind, Project, Signal};
+use crate::{SaturatorReading, dsp::Frame, render::Observer};
+use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
 use std::sync::{
@@ -91,6 +91,7 @@ pub(crate) struct Published {
     signals: BTreeMap<Id, Readout>,
     voices: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
+    saturators: BTreeMap<Id, AtomicU64>,
 }
 
 impl Published {
@@ -115,6 +116,20 @@ impl Published {
     }
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
+    }
+    pub fn saturators(&self) -> impl Iterator<Item = (Id, SaturatorReading)> + '_ {
+        self.saturators.iter().filter_map(|(&id, slot)| {
+            let packed = slot.load(Relaxed);
+            (packed != 0).then(|| {
+                (
+                    id,
+                    SaturatorReading {
+                        shaper_peak: f32::from_bits(packed as u32),
+                        change_db: f32::from_bits((packed >> 32) as u32),
+                    },
+                )
+            })
+        })
     }
 }
 
@@ -177,6 +192,12 @@ impl Levels {
                 if node.sampler.is_some() {
                     published.layers.insert(node.id, LayerReadout::default());
                 }
+            }
+            if matches!(
+                node.kind,
+                NodeKind::Effect(Effect::Saturator) | NodeKind::Splitter
+            ) {
+                published.saturators.insert(node.id, AtomicU64::new(0));
             }
         }
         let mut signals = BTreeMap::new();
@@ -285,6 +306,9 @@ impl Levels {
         for count in self.published.voices.values() {
             count.store(0, Relaxed);
         }
+        for reading in self.published.saturators.values() {
+            reading.store(0, Relaxed);
+        }
     }
 
     pub fn observe<'a>(&'a mut self, feed: &'a mut Feed) -> impl Observer + 'a {
@@ -301,6 +325,15 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn saturator(&mut self, id: Id, reading: Option<SaturatorReading>) {
+        if let Some(slot) = self.levels.published.saturators.get(&id) {
+            let packed = reading.map_or(0, |reading| {
+                u64::from(reading.shaper_peak.to_bits())
+                    | (u64::from(reading.change_db.to_bits()) << 32)
+            });
+            slot.store(packed, Relaxed);
+        }
+    }
     fn cable(&mut self, id: Id, frames: &[Frame]) {
         let l = &mut self.levels;
         l.signals

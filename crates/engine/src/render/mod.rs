@@ -5,6 +5,9 @@ mod contributions;
 pub(crate) use activity::MidiScreen;
 mod history;
 mod hosted;
+mod listen;
+pub use listen::EffectListen;
+use listen::Monitor;
 mod metronome;
 mod multisample;
 mod offline;
@@ -50,13 +53,14 @@ pub enum Fault {
     Vst,
 }
 
-/// Analysis is optional and receives post-send and post-Master samples only.
+/// Analysis receives post-send and post-Master samples and processor readings.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
+    fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
 }
 impl Observer for () {}
 
@@ -194,6 +198,7 @@ pub(crate) struct Plan {
     pub score: Score,
     states: Vec<Processing>,
     history: history::History,
+    monitor: Option<Box<Monitor>>,
     rendered: u64,
 }
 
@@ -259,7 +264,7 @@ impl Plan {
             }
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
-        Self::build(project, score, reusable, |node| {
+        Self::build(project, score, reusable, range.is_none(), |node| {
             if let Some(map) = &node.sampler {
                 Ok(Some(Voice::Sampler(Box::new(
                     multisample::Multisample::new(map, recordings, rate)?,
@@ -310,6 +315,7 @@ impl Plan {
             project,
             Score::new(project, rate, range)?,
             reusable,
+            range.is_none(),
             |node| factory(node).map(|voice| voice.map(Voice::Sampler)),
         )
     }
@@ -318,6 +324,7 @@ impl Plan {
         project: &Project,
         score: Score,
         reusable: &Slots,
+        live: bool,
         mut factory: impl FnMut(&Node) -> Result<Option<Voice>, EngineError>,
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
@@ -388,12 +395,16 @@ impl Plan {
             reserve(len * size_of::<Time>())?;
         }
         reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
+        if live {
+            reserve(size_of::<Monitor>() + latency * size_of::<Option<Frame>>())?;
+        }
         for (state, delays) in states.iter_mut().zip(layouts) {
             state.delays = delays.into_iter().map(DelayLine::new).collect();
         }
         Ok(Self {
             score,
             history: history::History::new(latency, &origins),
+            monitor: live.then(|| Box::new(Monitor::new(latency))),
             states,
             rendered: 0,
         })
@@ -585,7 +596,13 @@ impl Plan {
         for (i, op) in self.score.ops.iter_mut().enumerate() {
             let (sources, current) = self.states.split_at_mut(i);
             let state = &mut current[0];
-            if let Err(fault) = state.render(op, sources, timed, transport, out.len(), observer) {
+            let tap = self
+                .monitor
+                .as_mut()
+                .and_then(|m| m.tap(op.id, &op.controls, state.latency));
+            if let Err(fault) =
+                state.render(op, sources, (timed, transport), out.len(), observer, tap)
+            {
                 self.reset();
                 out.fill([0.; 2]);
                 return Err(fault);
@@ -595,6 +612,14 @@ impl Plan {
         self.rendered += out.len() as u64;
         out.copy_from_slice(&master.main[..out.len()]);
         observer.master(out);
+        if let Some(monitor) = &mut self.monitor {
+            let op = self.score.ops.last().expect("Master");
+            monitor.align(
+                &op.controls,
+                timed.delayed(master.latency, op.origin),
+                out.len(),
+            )?;
+        }
         self.history.finish(window, &self.score, out.len());
         Ok(())
     }
@@ -625,10 +650,10 @@ impl Processing {
         &mut self,
         op: &mut Operation,
         sources: &[Self],
-        window: Window,
-        transport: Transport,
+        (window, transport): (Window, Transport),
         len: usize,
         observer: &mut impl Observer,
+        tap: Option<listen::Tap<'_>>,
     ) -> Result<(), Fault> {
         self.main[..len].fill([0.; 2]);
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
@@ -694,9 +719,12 @@ impl Processing {
                     if self.latency > 0 && output_time.begins_cycle(i) {
                         fx.reset_wet();
                     }
-                    let values = controls.effect_values(output_time, i);
+                    let values = controls
+                        .effect_values(output_time, i)
+                        .with_monitor(tap, fx.kind, i);
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
+                observer.saturator(op.id, fx.saturator());
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
@@ -705,9 +733,11 @@ impl Processing {
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
+                    let values = values.with_monitor(tap, kind, i);
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
+                observer.saturator(op.id, split.saturator());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {
@@ -748,3 +778,6 @@ pub(crate) fn check_instruments(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod listen_tests;
