@@ -555,6 +555,16 @@ fn registry_fixture_flanger_family_search_pin_and_recall_select_the_exact_implem
     let mut rt = workspace((1512., 982.));
     show(&mut rt);
     section(&mut rt, '4');
+    // The test family can move below the first two rows as Audio FX grows.
+    let family_visible = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("sounds-Flanger") && e.visible[3] > 15.)
+    };
+    if !family_visible(&rt) {
+        click(&mut rt, "next-categories");
+    }
+    assert!(family_visible(&rt));
     click(&mut rt, "sounds-Flanger");
     assert_eq!(active(&rt), "add-hollow");
     key(&mut rt, Key::Down, Mods::NONE);

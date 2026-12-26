@@ -48,6 +48,11 @@ pub enum Param {
     ShelfFrequency,
     Decay,
     ReverbMix,
+    ConvolutionPreDelay,
+    ConvolutionMix,
+    ConvolutionLowCut,
+    ConvolutionHighCut,
+    ConvolutionGain,
     Time,
     Feedback,
     FollowerSensitivity,
@@ -406,6 +411,11 @@ impl Param {
             Self::Frequency => Spec::range("Frequency", "Hz", 20., 10000., 1000., 0),
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
+            Self::ConvolutionPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 0., 1),
+            Self::ConvolutionMix => Spec::range("Mix", "%", 0., 100., 38., 0),
+            Self::ConvolutionLowCut => Spec::range("Low cut", "Hz", 0., 1200., 0., 0),
+            Self::ConvolutionHighCut => Spec::range("High cut", "Hz", 0., 24000., 0., 0),
+            Self::ConvolutionGain => Spec::range("Wet gain", "dB", -36., 12., 0., 1),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
             Self::Time
             | Self::TapeDelayTime

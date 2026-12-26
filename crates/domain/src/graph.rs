@@ -391,6 +391,12 @@ pub struct Node {
     pub synth: Option<crate::SynthPreset>,
     #[serde(
         default,
+        rename = "impulseResponse",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub impulse_response: Option<crate::ImpulseResponse>,
+    #[serde(
+        default,
         rename = "vstInstrument",
         skip_serializing_if = "Option::is_none"
     )]
@@ -596,6 +602,7 @@ impl Node {
             patch: None,
             sampler: None,
             synth: None,
+            impulse_response: None,
             vst_instrument: None,
             vst_parameters: BTreeMap::new(),
             vst_effect: None,

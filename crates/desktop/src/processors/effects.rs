@@ -9,6 +9,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
         match (effect) {
             Effect::Flanger | Effect::ThroughZeroFlanger => unreachable!("flanger timing plot"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
             Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {
