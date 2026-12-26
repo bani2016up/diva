@@ -237,3 +237,75 @@ fn chorus_rate_automation_keeps_a_steady_tone_continuous_in_splitter() {
         );
     }
 }
+
+#[test]
+#[ignore = "writes the original, level-matched Chorus listening examples"]
+fn chorus_listening_fixture() {
+    use std::{env, f64::consts::TAU, fs, path::PathBuf};
+
+    let folder = PathBuf::from(env::var_os("DIVA_CHORUS_AUDIO").expect("set DIVA_CHORUS_AUDIO"));
+    fs::create_dir_all(&folder).unwrap();
+    let musical_frames = RATE as usize * 27 / 10;
+    let gap_frames = RATE as usize * 3 / 10;
+    let bpm = 120.;
+    let dry_keys = chord(musical_frames, false)
+        .into_iter()
+        .enumerate()
+        .map(|(i, [l, r])| {
+            let t = i as f32 / RATE as f32;
+            let envelope = 0.94 * (-2.8 * t).exp() + 0.06;
+            [l * envelope, r * envelope]
+        })
+        .collect::<Vec<_>>();
+    let tone = (0..musical_frames)
+        .map(|i| {
+            let t = i as f64 / f64::from(RATE);
+            let envelope = (25. * t).min(1.).min(25. * (2.7 - t));
+            [(0.15 * envelope * (TAU * 330. * t).sin()) as f32; 2]
+        })
+        .collect::<Vec<_>>();
+    let pad = chord(musical_frames, true);
+    let mut reel = Vec::new();
+    for (name, mut dry) in [
+        ("Mono keys", dry_keys),
+        ("Steady sine", tone),
+        ("Stereo pad", pad),
+    ] {
+        dry.resize(musical_frames + gap_frames, [0.; 2]);
+        reel.extend_from_slice(&dry);
+        for effect in STYLES.map(style) {
+            let rate = key(effect, "Rate");
+            let timing = rate.timing().unwrap();
+            let hz = timing
+                .unit
+                .resolve(Some(timing.default), rate.spec().default, bpm);
+            let values = settings(effect, &[("Rate", hz)]);
+            let insert = process(effect, &values, &dry);
+            let gain = rms(&dry) / rms(&insert);
+            println!(
+                "{name} / {effect:?}: {:+.2} dB match gain, {:.2}% side",
+                20. * gain.log10(),
+                100. * side_fraction(&insert)
+            );
+            reel.extend(
+                insert
+                    .into_iter()
+                    .map(|frame| frame.map(|sample| sample * gain as f32)),
+            );
+        }
+    }
+
+    let size = reel.len() as u32 * 4;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + size).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    wav.extend(RATE.to_le_bytes());
+    wav.extend((RATE * 4).to_le_bytes());
+    wav.extend(b"\x04\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    for sample in reel.into_iter().flatten() {
+        assert!(sample.is_finite() && sample.abs() <= 1.);
+        wav.extend(((sample * 32767.) as i16).to_le_bytes());
+    }
+    fs::write(folder.join("chorus-ab.wav"), wav).unwrap();
+}
