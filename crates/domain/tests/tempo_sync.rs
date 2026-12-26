@@ -49,6 +49,7 @@ fn free_range_can_hold_every_sync_choice_at_the_slowest_and_fastest_tempos() {
         Param::Release,
         Param::Decay,
         Param::LimiterRelease,
+        Param::AmpDecay,
     ] {
         let scale = if key == Param::Decay { 1. } else { 1000. };
         assert!(
@@ -81,6 +82,7 @@ fn sync_fractions_cover_the_full_transport_range_and_one_lfo_cycle_per_period() 
                 Param::Release,
                 Param::Decay,
                 Param::LimiterRelease,
+                Param::AmpDecay,
                 Param::CrusherRate,
             ] {
                 let physical = key.physical(d.fraction(), true, bpm).unwrap();

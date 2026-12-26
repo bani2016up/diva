@@ -249,6 +249,17 @@ fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
             }
         }
         assert!(rt.a11y_json().contains("Band 2 · Gain"));
+        if kind == NodeKind::Splitter {
+            // The registered Splitter controls precede the repeated EQ bands.
+            let (x, y) = rt.find("menu-items").unwrap();
+            let mut wheel = rune::WheelEvent::new(0., -2000.);
+            wheel.x = x;
+            wheel.y = y;
+            rt.wheel_event(wheel);
+            for _ in 0..15 {
+                rt.frame(0.03);
+            }
+        }
         click(&mut rt, &format!("add-{id}-{b}-Gain"));
         let other = Target::Band(id, b, Param::Gain);
         assert_ne!(rt.state.project().curve(other).unwrap().id, curve);
@@ -482,6 +493,44 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
         });
         rt.frame(0.);
         assert_eq!(checked(&rt), ["division-1-4"]);
+    }
+}
+
+#[test]
+fn saturator_transfer_shows_the_active_curve_and_real_level_change_only_when_available() {
+    for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Saturator");
+        }
+        let meter = format!("saturator-level-{id}");
+        assert!(rt.a11y_json().contains("Tanh transfer"));
+        assert!(rt.find(&meter).is_none());
+        click(&mut rt, &format!("fx-page-{id}"));
+        click(&mut rt, &format!("fx-choose-{id}-SaturatorCurve"));
+        let target = Target::Node(id, Param::SaturatorCurve);
+        rt.update(|s, tx| {
+            s.apply(Command::SetValue(target, 2.));
+            s.status.saturators.insert(
+                id,
+                diva_engine::SaturatorReading {
+                    shaper_peak: 0.75,
+                    change_db: 2.5,
+                },
+            );
+            tx.instant();
+        });
+        rt.frame(0.);
+        let view = rt.a11y_json();
+        assert!(view.contains("Hard transfer"));
+        assert!(view.contains("+2.5 dB"));
+        assert!(rt.find(&meter).is_some());
+        click(&mut rt, &format!("bypass-{id}"));
+        assert!(rt.find(&meter).is_none());
+        click(&mut rt, "undo");
+        click(&mut rt, "undo");
+        assert!(rt.a11y_json().contains("Tanh transfer"));
     }
 }
 

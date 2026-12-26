@@ -9,6 +9,7 @@ mod listen;
 pub use listen::EffectListen;
 use listen::Monitor;
 mod metronome;
+mod multisample;
 mod offline;
 mod parameters;
 mod player;
@@ -51,12 +52,14 @@ pub enum Fault {
     Vst,
 }
 
-/// Analysis is optional and receives post-send and post-Master samples only.
+/// Analysis receives post-send and post-Master samples and processor readings.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
+    fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
 }
 impl Observer for () {}
 
@@ -274,7 +277,11 @@ impl Plan {
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, range.is_none(), |node| {
-            if node.vst_instrument.is_some() {
+            if let Some(map) = &node.sampler {
+                Ok(Some(Voice::Sampler(Box::new(
+                    multisample::Multisample::new(map, recordings, rate)?,
+                ))))
+            } else if node.vst_instrument.is_some() {
                 let plugin = hosted::Hosted::prepare(
                     &instruments[&node.id],
                     node,
@@ -737,6 +744,9 @@ impl Processing {
                     Voice::Sampler(sampler) => {
                         mix_source(op, sampler.layout(), window, frames, &mut self.other);
                         observer.voices(op.id, sampler.active_voices());
+                        if let Some((mask, starts)) = sampler.take_layer_activity() {
+                            observer.layers(op.id, mask, starts);
+                        }
                     }
                     Voice::Vst(plugin) => plugin.process(op, output_time, len, transport)?,
                 }
@@ -755,6 +765,7 @@ impl Processing {
                         .with_monitor(tap, fx.kind, i);
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
+                observer.saturator(op.id, fx.saturator());
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
@@ -767,6 +778,7 @@ impl Processing {
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
+                observer.saturator(op.id, split.saturator());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

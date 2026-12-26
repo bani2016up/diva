@@ -52,7 +52,7 @@ Opening the library from the canvas always starts in **All** with **Oscillator**
 | ⌘0 | All | Every node and bundled sound |
 | ⌘1 | Sources | Oscillator and Audio Player |
 | ⌘2 | MIDI FX | Arpeggiator |
-| ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument |
+| ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument, Sampler |
 | ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb |
 | ⌘5 | Routing | MIDI Combiner, Splitter, Blender |
 
@@ -65,7 +65,8 @@ Pinned items and recent choices stay on this Mac across projects. They leave the
 
 Choosing a [bundled sound](playing-sounds.md) creates an Instrument with its collected patch in one edit.
 Choose **Empty Instrument** to select a sound later or import an SFZ file.
-Click the sound on an existing Instrument to change its patch while keeping the node and its connections.
+Click the sound on an SFZ Instrument to change its patch while keeping the node and its connections.
+Choose **Sampler** to [author a new mapping](#map-recordings-in-sampler) from project recordings.
 Use **Scan VST3** for [installed Instruments](vst3-instruments.md). Each numbered bus has its own output socket.
 
 In the Select tool, drag a node by the title, an edge or a corner.
@@ -123,8 +124,8 @@ Near the midpoint between two possible positions, the editor favors one that ali
   The guides disappear when the match breaks, you hold Control or the drag ends.
 - A moving group aligns by the combined bounds of its members. Only stationary nodes serve as targets.
 
-**Straight MIDI connections.** An Oscillator is 13 cells tall and an Instrument is eight cells tall.
-Place the Instrument 60 units below the Oscillator, measured from their top edges.
+**Straight MIDI connections.** An Oscillator is 13 cells tall. An SFZ Instrument spans eight cells and a Sampler spans 18.
+Place the SFZ Instrument 60 units below the Oscillator or the Sampler 60 units above it, measured from their top edges.
 Their centered ports share the same height, so the cable runs horizontally when the path is clear.
 
 ## Editing by zooming
@@ -135,7 +136,8 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | Input and output patterns, direction and bypass |
-| Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
+| SFZ Instrument | Sound selector, waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
+| Sampler | Layers, key and velocity ranges, region and loop, layer sound, audition, activity and the shared Instrument envelope and mix |
 | Effect | Response or waveform, parameter dials and bypass |
 | Splitter | [MIDI note groups and Remainder](midi-splitter.md), or an audio effect selector, bypass, controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
@@ -157,6 +159,10 @@ The [mixing rules](signal-model.md#stereo-mixing) still apply when combining MID
 Manual zoom stays anchored to the pointer. At a distance, click the body of a small node to center it.
 At working scale, edit any visible control directly. Double-click the title or use **Fit** to frame a node.
 **Esc** restores the previous camera position.
+An explicit **Fit** on a Sampler temporarily folds an open timeline if the resulting scale would fall below 90%.
+This leaves the saved project and the chosen dock height unchanged.
+**Esc**, **Back to graph** or reopening **Timeline** restores the previous view. An already folded timeline stays folded on return.
+Clicking the divider or moving it sideways leaves Fit and the original height intact. A vertical resize exits Fit and sets a new height.
 
 Each node has a fixed layout in canvas coordinates. At 200% zoom, every label, control, gap and chart is twice its size at 100%. The overview shows the same layout. Small ports have extra invisible space around them for easier connections.
 
@@ -291,6 +297,48 @@ Open the pattern menu in an Oscillator header or on a selected placement. Both s
 | **Repeat** or **⌘D** | Add another placement of the same pattern after the selection. |
 
 Select a placement and click **Edit** to center the Oscillator. Its piano roll shows one bar at a time. Use the arrows beside the bar counter to switch pages. Seeking on the ruler opens the relevant source bar for each active Oscillator.
+
+### Map recordings in Sampler
+
+**Sampler** is an [Instrument](instruments.md). It receives MIDI and sends stereo audio to effects or Master.
+An Oscillator supplies the pattern and timeline placements. Sampler also accepts a MIDI Combiner or Arpeggiator output.
+
+1. Press **Shift+A**, type **Sampler** and press **Return**. Connect its output to Master before auditioning.
+2. Click **Import…** and select one or several WAV or [supported FLAC](audio-engine.md#preparing-recordings) files. Each becomes a layer. One Undo removes the batch.
+3. Use **Add…** to make another layer from an existing project recording. The same file can serve several Samplers and Audio Players.
+4. Choose a layer by number or from the searchable menu. New layers cover all keys and velocities, so overlaps initially play together.
+5. Enter the **Root** in MIDI notes. Use **Low key**, **High key**, **Low vel** and **High vel** to enter inclusive bounds.
+   You can also drag across the left strip for keys or the right strip for velocity. The white mark shows the root.
+6. Set **Note** and **Velocity** beside **Audition**. Click **Audition** to send that note through the map and its normal audio connections.
+   Selecting a layer suggests its root and velocity 100, clamped to its ranges. Enter other values to check splits and gaps.
+
+![Sampler in the native Rune editor with the second layer selected, a loop and two lit layer indicators](screenshots/sampler.png)
+
+The outlined number is the edited layer. Lit slots report real layer activity, including short hits.
+A brief hit can finish before a redraw. Its layer still lights on the next update. Several hits on that layer share one indicator.
+Stop, Pause and Seek clear the indicators immediately, even before the next audio status arrives.
+For large maps, hover over a slot to see its number and ranges. Editor selection never filters playback.
+The audition fields are independent of notes arriving through the MIDI input.
+The preview lasts up to 380 ms. Use a sustained pattern note to check long envelopes and Release.
+
+| Edit | Result |
+| --- | --- |
+| Drag on the waveform | Set the region. Use **Start** and **End** to enter native frame positions. End is exclusive. |
+| Click **Full range** | Restore the whole recording, including when a stored region extends beyond the file. |
+| Click **Loop** | Enable a forward loop across the region, or remove the current loop. |
+| Shift-drag inside the waveform | Set the loop directly. **Loop in** is inclusive and **Loop out** is exclusive. |
+| Enter **Fade** | Blend the final frames into the loop head. The maximum is half the loop length. Zero wraps directly. |
+| Shorten the region | Keep the intersecting part of the loop. If the regions are disjoint, loop the new region. Shorten Fade as needed. |
+| Drag the layer faders | Set Tune, Gain, Decay and Sustain. Instrument Attack and Release apply to every layer. |
+| Click a layer’s **Decay** value | Choose a [Sync division or Free milliseconds](#sync-and-free). New layers start at **3/64**, a dotted 1/32. Lower Sustain to hear the decay. |
+| Right-click a sound or mix fader | Add a curve for that target. Layer automation follows the layer ID through replacements. |
+| Click **Replace…** | Choose a project recording or import another file. Keep the mapping and controls. Start with the entire new file and Loop off. |
+| Click the trash icon | Delete the selected layer and its curves. Undo restores both. |
+
+A successful mapping change prepares a new plan and pauses playback. Use **Shift+Space** to continue.
+Changes to layer sound and envelope controls apply to future attacks. Press **Esc** to cancel a drag.
+A failed import or replacement preserves the previous mapping. Resolve missing project files in **Dependencies**.
+See the [four-layer example](sampler.md#editing-and-persistence) and [verification scenarios](verification/sampler.md).
 
 ### Place a recording
 
@@ -442,7 +490,7 @@ See [boundary behavior](signal-model.md#automation-passages) for adjoining and o
 
 ### Sync and Free
 
-Click the value below an Instrument’s Attack or Release label, or below a Delay Time or Reverb Decay dial.
+Click the value below Instrument Attack or Release, Sampler layer Decay, Delay Time or Reverb Decay.
 Splitter and linked timeline rows offer the same menu. **Sync** lists whole-note fractions beside their physical durations at the current BPM.
 Choose **1/2** for 937.5 ms at 128 BPM. Drag the dial or fader to move between divisions. Arrow keys move one choice at a time.
 The checkmark follows the playhead while the menu stays open.

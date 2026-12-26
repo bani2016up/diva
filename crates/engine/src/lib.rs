@@ -13,7 +13,9 @@ mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
-pub use dsp::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub use dsp::{
+    SaturatorReading, SplitPreview, SplitPreviewSettings, saturator_transfer, splitter_preview,
+};
 mod render;
 mod sampler;
 mod schedule;
@@ -85,6 +87,8 @@ mod fixtures;
 mod live_tests;
 #[cfg(test)]
 mod loop_tests;
+#[cfg(test)]
+mod multisample_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]

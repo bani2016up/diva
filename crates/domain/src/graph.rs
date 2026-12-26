@@ -202,6 +202,7 @@ fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Resul
     )
 }
 
+// Fill controls added since the original schema 1 effects shipped.
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
     // Only the original schema-1 Master has a single Volume binding. Partial
@@ -218,6 +219,11 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
         controls
             .entry(Param::ShelfFrequency)
             .or_insert(Param::ShelfFrequency.spec().default);
+    }
+    if controls.contains_key(&Param::SaturatorMix) {
+        for &key in &Effect::Saturator.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
     }
     if controls.contains_key(&Param::Effect) {
         // Original schema-1 keys remain required. Add only settings belonging
@@ -281,6 +287,8 @@ pub struct Node {
     pub name: String,
     pub kind: NodeKind,
     pub patch: Option<Patch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampler: Option<crate::SamplerMap>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -412,24 +420,29 @@ impl Node {
     /// Discover every automatable target, including inactive Splitter settings.
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
-        fixed.chain(self.bands.iter().flat_map(|band| {
-            band.controls
-                .keys()
-                .map(|&key| Target::Band(self.id, band.id, key))
-        }))
+        fixed
+            .chain(self.bands.iter().flat_map(|band| {
+                band.controls
+                    .keys()
+                    .map(|&key| Target::Band(self.id, band.id, key))
+            }))
+            .chain(self.layers().iter().flat_map(|layer| {
+                layer
+                    .controls
+                    .keys()
+                    .map(|&key| Target::Layer(self.id, layer.id, key))
+            }))
     }
 
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
         let controls = kind.controls();
-        let sync = controls
-            .keys()
-            .filter_map(|&key| Some((key, key.timing()?.default)))
-            .collect();
+        let sync = crate::timing::default_sync(&controls);
         Self {
             id: Id::new(),
             name: name.into(),
             kind,
             patch: None,
+            sampler: None,
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),
