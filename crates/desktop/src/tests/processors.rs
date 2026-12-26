@@ -249,18 +249,7 @@ fn shelf_frequency_and_band_editor_are_available_on_both_eq_surfaces() {
             }
         }
         assert!(rt.a11y_json().contains("Band 2 · Gain"));
-        if kind == NodeKind::Splitter {
-            // The registered Splitter controls precede the repeated EQ bands.
-            let (x, y) = rt.find("menu-items").unwrap();
-            let mut wheel = rune::WheelEvent::new(0., -2000.);
-            wheel.x = x;
-            wheel.y = y;
-            rt.wheel_event(wheel);
-            for _ in 0..15 {
-                rt.frame(0.03);
-            }
-        }
-        click(&mut rt, &format!("add-{id}-{b}-Gain"));
+        click_menu_item(&mut rt, &format!("add-{id}-{b}-Gain"));
         let other = Target::Band(id, b, Param::Gain);
         assert_ne!(rt.state.project().curve(other).unwrap().id, curve);
         if kind == NodeKind::Splitter {
