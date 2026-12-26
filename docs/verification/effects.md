@@ -16,6 +16,10 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Reverb | `reverb` | 1 | Yes | Yes | 0 frames |
+| [Room Reverb](reverb-spaces.md) | `reverb-room` | 6 | Yes | Yes | 0 frames |
+| [Hall Reverb](reverb-spaces.md) | `reverb-hall` | 7 | Yes | Yes | 0 frames |
+| [Plate Reverb](reverb-spaces.md) | `reverb-plate` | 8 | Yes | Yes | 0 frames |
+| [Modulated Reverb](reverb-spaces.md) | `reverb-modulated` | 9 | Yes | Yes | 0 frames |
 
 This table follows the default Library order. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.
