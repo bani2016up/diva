@@ -81,6 +81,9 @@ Sum left and right independently at unity with floating-point headroom. There is
 - Oscillator mute/solo filters MIDI contributions. Instruments and Audio Players share the audio solo set and gate audio before both taps. Evaluate solo independently within each class. Multiple solos form a set. Mute wins. Shared returns can finish existing tails. Stop clears all tails immediately.
 - For an insert, route Instrument → Reverb → Master. For a shared return, keep the direct route and send each Instrument to a 100% wet Reverb in parallel. Change the send for one source or duplicate Reverb for independent processing.
 
+Use [Utility](utility.md) for branch-local level changes, channel routing, and
+mono compatibility checks.
+
 ## Splitter
 
 A disconnected Splitter takes its mode from the first incoming cable.
@@ -279,7 +282,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | Delay | Free Time 1–6000 ms (324), Feedback 0–95% (42) | Sync Time 1/6 by default, Bypass off |
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
-| Saturator | Drive 0–24 dB (6), Mix 0–100% (67) | Bypass off |
+| [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
