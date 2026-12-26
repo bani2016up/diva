@@ -150,7 +150,7 @@ impl Project {
                 "The replacement has a different main bus layout",
             ));
         }
-        node.vst_effect = Some(layout);
+        node.vst_effect = Some(Box::new(layout));
         node.disabled = false;
         self.requirements
             .retain(|r| r.kind != "VST3" || r.nodes != [id]);

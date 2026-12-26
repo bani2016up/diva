@@ -46,7 +46,7 @@ fn same_bindings(before: &Project, after: &Project) -> bool {
             (
                 n.id,
                 n.vst_instrument.as_ref(),
-                n.vst_effect.as_ref(),
+                n.vst_effect.as_deref(),
                 n.disabled,
             )
         })

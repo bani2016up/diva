@@ -63,7 +63,7 @@ impl Installed {
         if node.kind == NodeKind::VstEffect {
             let layout = node
                 .vst_effect
-                .as_ref()
+                .as_deref()
                 .ok_or("Missing VST3 Effect layout")?;
             if self.effect_layout(mode)? != *layout {
                 return Err(

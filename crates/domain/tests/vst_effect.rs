@@ -52,7 +52,7 @@ fn effect_keeps_its_routes_bypass_and_requirement_when_disabled() {
     let node = disabled.node(id).unwrap();
     assert!(node.disabled);
     assert_eq!(node.controls[&Param::Bypass], 0.);
-    assert_eq!(node.vst_effect, Some(layout()));
+    assert_eq!(node.vst_effect.as_deref(), Some(&layout()));
     assert_eq!(disabled.vst_node(&requirement), Some(node));
     assert_eq!(disabled.vst_requirement(id), Some(&requirement));
     assert_eq!(disabled.connections, [cable_in, cable_out]);
