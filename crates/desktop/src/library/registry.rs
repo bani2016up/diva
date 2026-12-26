@@ -424,6 +424,8 @@ pub(crate) enum Scope {
     #[default]
     Add,
     Sounds,
+    VstInstruments,
+    VstEffects,
     Grooves,
 }
 
@@ -431,7 +433,8 @@ impl Scope {
     pub fn fixed_section(self) -> Option<Section> {
         match self {
             Self::Add => None,
-            Self::Sounds => Some(Section::Instruments),
+            Self::Sounds | Self::VstInstruments => Some(Section::Instruments),
+            Self::VstEffects => Some(Section::AudioFx),
             Self::Grooves => Some(Section::Grooves),
         }
     }
@@ -447,6 +450,8 @@ impl Scope {
         match self {
             Self::Add => !matches!(entry.action, Action::Groove(_)),
             Self::Sounds => entry.is_sound(),
+            Self::VstInstruments => matches!(entry.action, Action::VstInstrument(_)),
+            Self::VstEffects => matches!(entry.action, Action::VstEffect(_)),
             Self::Grooves => matches!(entry.action, Action::Groove(_)),
         }
     }

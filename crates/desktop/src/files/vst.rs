@@ -1,6 +1,6 @@
 //! Discovery runs explicitly. Project data can identify a class but cannot
 //! select a local module path or initiate a scan.
-use super::{Files, Task, Workspace};
+use super::{Dialog, Files, Task, Workspace};
 use diva_vst3::Scan;
 use rune::Tx;
 use std::{sync::Arc, time::Duration};
@@ -43,14 +43,22 @@ impl Workspace {
                     )
                 });
             if let Err(reason) = restored {
-                self.notice = Some(format!(
+                let message = format!(
                     "Cannot enable {}. {reason} Check the installation and scan VST3 again.",
                     node.name
-                ));
+                );
+                if let Some(Dialog::Dependencies(error)) = &mut self.files.dialog {
+                    *error = Some(message.clone());
+                }
+                self.notice = Some(message);
                 return;
             }
         }
-        self.apply(diva_domain::Command::SetDisabled(id, !node.disabled));
+        if self.apply(diva_domain::Command::SetDisabled(id, !node.disabled))
+            && let Some(Dialog::Dependencies(error)) = &mut self.files.dialog
+        {
+            *error = None;
+        }
     }
 
     pub(crate) fn scan_vst3(
@@ -97,7 +105,6 @@ impl Workspace {
                         || first.reason.clone(),
                         |failure| format!("{} · {}", failure.path.display(), failure.reason),
                     );
-                    s.files.dialog = None;
                     s.notice = Some(format!(
                         "Kept the previous VST3 scan. Could not reload {} · {detail}",
                         first.expected
@@ -119,9 +126,7 @@ impl Workspace {
                 s.files.project.set_vst_scan(scan);
                 s.accept_report(base, report, true);
                 s.notice = Some(message);
-                if s.files.ready() {
-                    resume(s, tx, count);
-                }
+                resume(s, tx, count);
             },
         );
     }

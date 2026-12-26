@@ -33,7 +33,7 @@ Its cables, saved layout, bypass settings and plugin state remain in the project
 
 Open and Save As preserve the installation-independent class requirement and each node's opaque native state.
 After an installation changes, **Scan VST3** checks the saved class and layout.
-If the dependency stays missing, disable that Effect to play or export the rest of the graph.
+If the dependency stays missing, use [VST3 dependency recovery](vst3-recovery.md) to replace that Effect or disable it and play or export the rest of the graph.
 **Enable Effect** verifies and restores the instance before applying the edit.
 [VST3 state and native editing](vst3.md#state-and-editor-boundary) describe the shared host boundary.
 
