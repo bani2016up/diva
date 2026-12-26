@@ -61,24 +61,23 @@ impl Project {
             .iter()
             .flat_map(|layout| layout.outputs.iter().map(|bus| bus.id))
             .collect::<HashSet<_>>();
-        let mut disconnected = HashSet::new();
-        self.connections.retain(|cable| {
-            if cable.from == id
-                && let Port::VstBus(bus) = cable.port
-                && !ports.contains(&bus)
-            {
-                disconnected.insert(cable.id);
-                return false;
-            }
-            true
-        });
+        let disconnected = self
+            .connections
+            .iter()
+            .filter(|cable| {
+                cable.from == id && matches!(cable.port, Port::VstBus(bus) if !ports.contains(&bus))
+            })
+            .map(|cable| cable.id)
+            .collect::<HashSet<_>>();
+        if !disconnected.is_empty() {
+            self.remove_routes(disconnected);
+        }
         self.curves.retain(|curve| match curve.target {
             Target::Vst3(owner, key) if owner == id => {
                 mapped.contains(&key)
                     && parameters[&key].automatable
                     && curve.vst_steps == parameters[&key].steps
             }
-            Target::Connection(cable, _) => !disconnected.contains(&cable),
             _ => true,
         });
 

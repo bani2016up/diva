@@ -221,14 +221,29 @@ fn mapping_details(before: &Project, after: &Project, id: Id) -> Vec<String> {
     let removed = before
         .connections
         .iter()
-        .filter(|c| (c.from == id || c.to == id) && !cables.contains(&c.id));
+        .filter(|c| !cables.contains(&c.id));
     let mut disconnected = BTreeMap::new();
     for cable in removed {
         let destination = &before.node(cable.to).unwrap().name;
-        if let Some(bus) = old.vst_bus(cable.port) {
-            details.push(format!("Disconnect {} → {destination}", bus.label()));
-        }
-        disconnected.insert(cable.id, destination);
+        let route = if let Some(bus) = old.vst_bus(cable.port) {
+            format!("{} → {destination}", bus.label())
+        } else {
+            let source = &before.node(cable.from).unwrap().name;
+            if let Some(Target::Connection(send, key)) = cable.target {
+                let origin = before
+                    .connection(send)
+                    .and_then(|route| old.vst_bus(route.port))
+                    .map_or_else(String::new, |bus| format!(" from {}", bus.label()));
+                format!(
+                    "Modulation {source} → {destination} {}{origin}",
+                    key.spec().name
+                )
+            } else {
+                format!("{source} → {destination}")
+            }
+        };
+        details.push(format!("Disconnect {route}"));
+        disconnected.insert(cable.id, route);
     }
     for curve in &before.curves {
         match curve.target {
@@ -248,11 +263,8 @@ fn mapping_details(before: &Project, after: &Project, id: Id) -> Vec<String> {
                 }
             }
             Target::Connection(cable, key) if disconnected.contains_key(&cable) => {
-                let destination = disconnected[&cable];
-                details.push(format!(
-                    "Remove {} automation on cable to {destination}",
-                    key.spec().name
-                ));
+                let route = &disconnected[&cable];
+                details.push(format!("Remove {} automation on {route}", key.spec().name));
             }
             _ => (),
         }
@@ -311,20 +323,45 @@ mod tests {
                 },
             )]
             .into();
-            assert!(s.apply(Command::Compound(vec![
+            #[cfg(feature = "registry-fixtures")]
+            let send = Target::Connection(cable.id, diva_domain::Param::Send);
+            let edits = vec![
                 Command::AddNode(node),
                 Command::BindVstInstrument(
                     id,
                     VstInstrument {
-                        outputs: vec![old.clone()]
+                        outputs: vec![old.clone()],
                     },
-                    Box::new(product.clone())
+                    Box::new(product.clone()),
                 ),
                 Command::ConfigureVstParameters(id, parameters),
                 Command::Connect(cable),
                 Command::AddCurve(Target::Vst3(id, 7)),
                 Command::SetDisabled(id, true),
-            ])));
+            ];
+            #[cfg(feature = "registry-fixtures")]
+            let edits = {
+                let source = Node::new(
+                    NodeKind::ModulationFixture {
+                        audio: false,
+                        bipolar: true,
+                    },
+                    "Control",
+                    0.,
+                    0.,
+                );
+                let modulation = Connection::modulation(&source, s.project().master(), send, 0.25);
+                let depth = Target::Connection(modulation.id, diva_domain::Param::Depth);
+                edits
+                    .into_iter()
+                    .chain([
+                        Command::AddNode(source),
+                        Command::Connect(modulation),
+                        Command::AddCurve(depth),
+                    ])
+                    .collect()
+            };
+            assert!(s.apply(Command::Compound(edits)));
         });
         drain(&mut rt);
         let before = rt.state.session.snapshot();
@@ -361,7 +398,11 @@ mod tests {
                         "No compatible output for 1 · Stereo",
                         "New output 1 · Mono",
                         "Disconnect 1 · Stereo → Master",
+                        #[cfg(feature = "registry-fixtures")]
+                        "Disconnect Modulation Control → Master Send from 1 · Stereo",
                         "Remove Shape automation (ParamID 7) · Different VST3 class",
+                        #[cfg(feature = "registry-fixtures")]
+                        "Remove Depth automation on Modulation Control → Master Send from 1 · Stereo",
                     ],
                 );
                 s.files.dialog = Some(Dialog::VstReplacement(Box::new(Replacement {

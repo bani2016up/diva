@@ -12,7 +12,7 @@ Disabled state is saved in the project, including after Save As. Disabled nodes 
 
 A replacement keeps the node's canvas identity and uses the new plugin's initial opaque state.
 
-- Instrument outputs keep their project port IDs when Diva can map them unambiguously. One old and one new output map if the speaker layouts match. For multiple outputs, Diva matches the native index and layout within the same class and version. Otherwise it requires a unique matching output name and speaker layout. The preview lists unmapped outputs and the cables and cable automation that will be removed.
+- Instrument outputs keep their project port IDs when Diva can map them unambiguously. One old and one new output map if the speaker layouts match. For multiple outputs, Diva matches the native index and layout within the same class and version. Otherwise it requires a unique matching output name and speaker layout. The preview lists unmapped outputs and the cables and cable automation that will be removed. Removing a cable also removes Modulation targeting its Send and any automation on that Modulation cable.
 - Effect connections use Diva's main audio input and output. Mono and stereo layouts are supported by the host. The preview shows the old and new native main buses. Cable identities and Diva's Bypass control are preserved.
 - VST3 parameter values and automation carry over within the same vendor and class only when the ParamID, name, units, step count and automation flag match. The preview lists plugin automation that will be removed. Diva controls and their automation remain on the node.
 - Undo reinstates the exact previous instance including cables, curves and disabled state. Redo reinstates the confirmed replacement.
