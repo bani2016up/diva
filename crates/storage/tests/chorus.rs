@@ -14,6 +14,7 @@ fn collect_chord(files: &mut ProjectFiles) -> Asset {
     wav.extend(48_000_u32.to_le_bytes());
     wav.extend(192_000_u32.to_le_bytes());
     wav.extend(b"\x04\0\x10\0data");
+    wav.extend(size.to_le_bytes());
     for i in 0..frames {
         let t = f64::from(i) / 48_000.;
         let chord = [164.81, 196., 246.94].map(|hz| (TAU * hz * t).cos());

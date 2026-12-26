@@ -54,7 +54,7 @@ Opening the library from the canvas always starts in **All** with **Oscillator**
 | ⌘2 | MIDI FX | Arpeggiator |
 | ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument, Sampler |
 | ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb |
-| ⌘5 | Routing | MIDI Combiner, Splitter, Blender |
+| ⌘5 | Routing | MIDI Combiner, Splitter, Blender, [Envelope Follower](envelope-follower.md) |
 
 Switching sections keeps your query. Select a family to narrow the results.
 If another section has a match, **Search all sections** widens the search without losing the text.
