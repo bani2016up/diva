@@ -6,6 +6,7 @@ mod chorus;
 mod convolution;
 mod delay;
 mod effects;
+mod flanger;
 mod follower;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
