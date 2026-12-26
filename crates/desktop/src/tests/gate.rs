@@ -84,7 +84,18 @@ fn gate_editor_exposes_timing_detector_and_temporary_listen_in_both_layouts() {
 
         rt.update(|_, tx| tx.focus(key.clone(), true));
         rt.frame(0.);
-        super::key(&mut rt, rune::Key::Text(" ".into()), rune::Mods::NONE);
+        assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
+        let space = rune::Key::Text(" ".into());
+        super::key(&mut rt, space.clone(), rune::Mods::NONE);
+        assert!(rt.state.effect_listen.is_some());
+        rt.key_up(rune::KeyEvent {
+            key: space.clone(),
+            mods: rune::Mods::NONE,
+        });
+        rt.frame(0.);
+        assert!(rt.state.effect_listen.is_none());
+        assert_eq!(rt.state.project(), &snapshot);
+        super::key(&mut rt, space, rune::Mods::NONE);
         assert!(rt.state.effect_listen.is_some());
         click(&mut rt, &format!("bypass-{id}"));
         assert!(rt.state.effect_listen.is_none());

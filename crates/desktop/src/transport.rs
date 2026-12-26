@@ -347,9 +347,9 @@ impl Workspace {
         }
         if matches!(&event.key, Key::Text(c) if c == " ") {
             if event.mods == Mods::NONE
-                && tx
-                    .focused()
-                    .is_some_and(|key| key.starts_with("utility-listen-"))
+                && tx.focused().is_some_and(|key| {
+                    key.starts_with("utility-listen-") || key.starts_with("gate-listen-")
+                })
             {
                 return false;
             }
