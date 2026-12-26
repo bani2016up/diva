@@ -5,8 +5,14 @@ use std::path::PathBuf;
 use vst3::Steinberg::Vst::{BusDirections_, MediaTypes_};
 
 mod activation;
+mod controller;
+pub use controller::ControllerEdits;
+mod editor;
+pub use editor::Editor;
 mod effect;
 mod events;
+mod parameters;
+pub use parameters::ParameterPoint;
 mod host;
 mod instrument;
 pub use instrument::Instruments;
@@ -16,6 +22,7 @@ mod bundle;
 mod module;
 mod scan;
 mod state;
+pub use state::same_processing_state;
 mod stream;
 pub use scan::{command, installed_roots, scan};
 

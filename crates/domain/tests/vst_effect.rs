@@ -81,3 +81,37 @@ fn effect_keeps_its_routes_bypass_and_requirement_when_disabled() {
         .channels = 6;
     assert!(bad_layout.validate().is_err());
 }
+
+#[test]
+fn modulation_does_not_alias_hosted_parameter_ids_as_a_single_control() {
+    use diva_domain::{Target, VstParameter};
+    let mut project = Project::new("Hosted parameter routing");
+    let source = Node::new(NodeKind::AudioPlayer, "Player", 0., 0.);
+    let mut effect = Node::new(NodeKind::VstEffect, "Insert", 200., 0.);
+    let id = effect.id;
+    for key in [101, 202] {
+        effect.vst_parameters.insert(
+            key,
+            VstParameter {
+                name: format!("Control {key}"),
+                units: String::new(),
+                steps: 0,
+                automatable: true,
+                default: 0.5,
+                value: 0.5,
+            },
+        );
+        assert!(
+            effect
+                .targets()
+                .any(|target| target == Target::Vst3(id, key))
+        );
+    }
+    let input = Connection::new(&source, Port::Out, &effect, 0);
+    let send = Target::Connection(input.id, Param::Send);
+    project.nodes.extend([source, effect]);
+    project.connections.push(input);
+    // Plugin lanes belong to the native parameter queue. The Send next to
+    // them remains a continuous Diva control with its own cable identity.
+    assert_eq!(project.modulation_targets(id).collect::<Vec<_>>(), [send]);
+}

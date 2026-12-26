@@ -277,6 +277,7 @@ impl Project {
                 let layer = self.node(id)?.layer(layer)?;
                 (&layer.controls, Some(&layer.sync))
             }
+            Target::Vst3(..) => return self.vst_parameter(target).map(|p| (p.value, None)),
             Target::Connection(id, _) => (&self.connection(id)?.controls, None),
             Target::Band(id, band, _) => (
                 &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls,
@@ -292,6 +293,13 @@ impl Project {
 
     pub fn base_division(&self, target: Target) -> Option<Division> {
         self.stored_control(target)?.1
+    }
+
+    pub fn vst_parameter(&self, target: Target) -> Option<&crate::VstParameter> {
+        let Target::Vst3(node, parameter) = target else {
+            return None;
+        };
+        self.node(node)?.vst_parameters.get(&parameter)
     }
 
     /// The pre-automation value in the curve's units.
