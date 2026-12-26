@@ -37,10 +37,12 @@ fn comparison_plot(
     color: Color,
     scale: f32,
 ) -> El {
-    let count = match effect {
-        Effect::Delay | Effect::Reverb => samples.len(),
-        _ => 1260,
-    };
+    let count =
+        if matches!(effect, Effect::Delay | Effect::Reverb) || effect.reverb_keys().is_some() {
+            samples.len()
+        } else {
+            1260
+        };
     let samples = &samples[..count.min(samples.len())];
     let millis = (samples.len() + 4) / 8;
     let title = format!("{channel} comparison · {millis} ms");
@@ -106,7 +108,10 @@ impl Workspace {
                 dropdown(
                     format!("split-effect-{id}"),
                     "Splitter effect",
-                    choices[index],
+                    match effect {
+                        Effect::ReverbModulated => "Mod. Reverb",
+                        _ => choices[index],
+                    },
                     119.,
                 )
                 .absolute(32., 32.)

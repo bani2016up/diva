@@ -1,6 +1,7 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
 mod eq;
 mod preview;
+mod reverb_space;
 mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
@@ -69,12 +70,13 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            ReverbSpace(Box<reverb_space::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
             match effect {
-                Effect::Eq => 0,
+                Effect::Eq | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -83,6 +85,9 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                        Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -90,6 +95,7 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::ReverbSpace(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -97,6 +103,7 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }

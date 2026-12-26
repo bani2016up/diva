@@ -369,6 +369,7 @@ fn the_three_direct_comparison_plots_cover_the_same_interval_for_each_effect() {
         click(&mut rt, &format!("split-{effect:?}"));
         let millis = match effect {
             Effect::Delay | Effect::Reverb => 1500,
+            _ if effect.reverb_keys().is_some() => 1500,
             _ => 158,
         };
         let view = rt.a11y_json();

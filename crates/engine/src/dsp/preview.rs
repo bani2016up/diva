@@ -152,6 +152,9 @@ impl SplitPreviewSettings {
         let frames = if self.kind == Effect::Delay {
             let tap = (self.controls[&Param::Time] * f64::from(rate) / 1000.).round() as usize;
             12_000.max(tap + rate as usize / 2)
+        } else if let Some(keys) = self.kind.reverb_keys() {
+            let tap = (self.controls[&keys.pre_delay] * f64::from(rate) / 1000.).ceil() as usize;
+            12_000.max(tap + rate as usize / 2)
         } else {
             12_000
         };
