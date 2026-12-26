@@ -390,10 +390,7 @@ fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
     assert_eq!(active(&rt), "add-sampler");
     key(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(rt.state.project().nodes.last().unwrap().name, "Sampler 2");
-    let filter = Filter {
-        sounds_only: true,
-        ..Default::default()
-    };
+    let filter = Mode::Replace(id).initial_filter();
     assert!(
         filter
             .results(&rt.state.files.registry, "multisample", &[])
