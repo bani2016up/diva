@@ -194,6 +194,26 @@ impl Workspace {
                 }
             });
         }
+        if self.piano.selection.count(id, pattern) > 0 {
+            menu = menu.item(
+                "note-action-quantize",
+                "Quantize…",
+                false,
+                move |s, tx| {
+                    s.open_quantize(id, pattern, tx);
+                },
+            );
+        }
+        if self
+            .session
+            .project()
+            .pattern(pattern)
+            .is_some_and(|p| !p.notes.is_empty())
+        {
+            menu = menu.item("note-action-grooves", "Grooves…", false, move |s, tx| {
+                s.open_groove_library(id, pattern, tx);
+            });
+        }
         menu.show(self, tx);
     }
 

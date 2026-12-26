@@ -86,6 +86,7 @@ impl Workspace {
                     .color(rgb(MUTED)),
             )
             .child(self.snap_control(width))
+            .child(self.automation_arm())
             .child(
                 el().absolute(0., TOOLS - 1.)
                     .size(width, 1.)

@@ -285,6 +285,9 @@ impl Workspace {
             .then(|| self.active_schedule_error())
             .flatten();
         self.status = status;
+        if !self.status.playing || self.status.error.is_some() || output_changed {
+            self.cancel_write();
+        }
         if output_changed && (old_error.is_some() || self.active_schedule_error().is_some()) {
             if self.notice == old_error {
                 self.notice = None;
