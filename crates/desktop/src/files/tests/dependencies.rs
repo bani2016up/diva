@@ -611,3 +611,90 @@ fn missing_vst_nodes_offer_individual_recovery_from_the_dependency_panel() {
     assert_eq!(rt.state.session.snapshot(), disabled);
     assert!(rt.state.files.ready());
 }
+
+#[test]
+fn missing_vst_replacement_does_not_change_sound_picker_scope_or_enabled_state() {
+    use diva_domain::SynthPreset;
+    use diva_vst3::{Bus, Class, Direction, Installed, Media, Scan};
+    use std::sync::Arc;
+
+    let (mut rt, affected) = missing_vst_instrument();
+    click(&mut rt, "file-close");
+    let new_class = "22334455667788990011223344556677";
+    let audio = |direction, name: &str| Bus {
+        media: Media::Audio,
+        direction,
+        index: 0,
+        name: name.into(),
+        channels: 2,
+        arrangement: Some(3),
+        auxiliary: false,
+        default_active: true,
+        control_voltage: false,
+    };
+    let scan = Arc::new(Scan {
+        classes: vec![Installed {
+            module: "/missing/Hybrid.vst3".into(),
+            class: Class {
+                id: new_class.into(),
+                name: "Recovery Probe".into(),
+                vendor: "Example".into(),
+                version: "1".into(),
+                subcategories: vec!["Instrument".into(), "Fx".into()],
+                sample32: true,
+                buses: vec![
+                    Bus {
+                        media: Media::Event,
+                        direction: Direction::Input,
+                        index: 0,
+                        name: "Notes".into(),
+                        channels: 16,
+                        arrangement: None,
+                        auxiliary: false,
+                        default_active: true,
+                        control_voltage: false,
+                    },
+                    audio(Direction::Input, "Input"),
+                    audio(Direction::Output, "Output"),
+                ],
+            },
+        }],
+        failures: vec![],
+    });
+    let ordinary = Node::new(NodeKind::Instrument, "Synth", 550., 48.);
+    let ordinary_id = ordinary.id;
+    rt.update(|s, tx| {
+        assert_eq!(s.files.registry.set_vst_plugins(&scan), 2);
+        s.files.project.set_vst_scan(scan);
+        assert!(s.apply(Command::AddNode(ordinary)));
+        s.open_sound_library(ordinary_id, tx);
+    });
+    rt.frame(0.);
+    key(&mut rt, Key::Text("Pulse Lead".into()), Mods::NONE);
+    assert!(rt.find("synth-pulse-lead").is_some());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.project().node(ordinary_id).unwrap().synth,
+        Some(SynthPreset::PulseLead)
+    );
+
+    rt.update(|s, tx| {
+        s.return_to_dependencies();
+        tx.instant();
+    });
+    rt.frame(0.);
+    let before = rt.state.session.snapshot();
+    let revision = rt.state.session.revision();
+    click(&mut rt, &format!("dependency-replace-{affected}"));
+    key(&mut rt, Key::Text("Pulse Lead".into()), Mods::NONE);
+    assert!(rt.find("synth-pulse-lead").is_none());
+    click(&mut rt, "library-clear");
+    key(&mut rt, Key::Text("Recovery Probe".into()), Mods::NONE);
+    assert!(rt.find(&format!("vst3-{new_class}")).is_some());
+    assert!(rt.find(&format!("vst3-effect-{new_class}")).is_none());
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("file-error").is_some());
+    assert_eq!(rt.state.session.snapshot(), before);
+    assert_eq!(rt.state.session.revision(), revision);
+    assert!(!rt.state.project().node(affected).unwrap().disabled);
+}

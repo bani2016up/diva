@@ -1,5 +1,7 @@
 //! Compile project-local MIDI into exact gates, preserving every live contribution
 //! through a MIDI Combiner. The renderer never traverses the editable project.
+mod arpeggiator;
+
 use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, NodeKind, Param, Project, Target, Time};
 use std::collections::{BTreeMap, HashMap};
@@ -18,10 +20,28 @@ pub fn midi_preview(project: &Project) -> Result<BTreeMap<Id, Vec<MidiGate>>, En
     Ok(Sequence::compile(project)?.preview())
 }
 
+/// A single compilation of the MIDI plots and clocked Arpeggiator restart markers.
+#[derive(Default)]
+pub struct MidiPreview {
+    pub gates: BTreeMap<Id, Vec<MidiGate>>,
+    pub restarts: BTreeMap<Id, Vec<Time>>,
+}
+
+pub fn midi_preview_with_restarts(project: &Project) -> Result<MidiPreview, EngineError> {
+    let sequence = Sequence::compile(project)?;
+    Ok(MidiPreview {
+        gates: sequence.preview(),
+        restarts: sequence.restarts,
+    })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub(crate) struct NoteKey {
     pub placement: Id,
     pub note: Id,
+    // Preserve the originating placement while distinguishing generated attacks
+    // from one another and from the original Oscillator gate.
+    generated: Option<(Id, Time, u8)>,
 }
 
 /// One processor owns the pending attack from the input onset up to
@@ -78,6 +98,7 @@ impl Gate {
 
 pub(crate) struct Sequence {
     pub gates: BTreeMap<Id, Vec<Gate>>,
+    restarts: BTreeMap<Id, Vec<Time>>,
 }
 
 impl Sequence {
@@ -88,6 +109,7 @@ impl Sequence {
     pub fn compile_at(project: &Project, rate: Option<u32>) -> Result<Self, EngineError> {
         project.validate()?;
         let mut gates: BTreeMap<Id, Vec<Gate>> = BTreeMap::new();
+        let mut restarts = BTreeMap::new();
         let mut switches: Vec<Time> = project
             .curves
             .iter()
@@ -137,7 +159,7 @@ impl Sequence {
                     feeds.sort_by_key(|(slot, n)| (n.pitch, n.start, *slot, n.parts[0].key.note));
                     merge(feeds)
                 }
-                NodeKind::Arpeggiator => {
+                NodeKind::Arpeggiator if node.legacy_arpeggiator() => {
                     let mut source = inputs()
                         .next()
                         .map(|c| gates[&c.midi_source()].clone())
@@ -145,12 +167,20 @@ impl Sequence {
                     arpeggiate(project, id, &mut source)?;
                     source
                 }
+                NodeKind::Arpeggiator => {
+                    let source = inputs()
+                        .next()
+                        .map_or(&[][..], |c| &gates[&c.midi_source()]);
+                    let (output, markers) = arpeggiator::compile(project, id, source, &switches)?;
+                    restarts.insert(id, markers);
+                    output
+                }
                 _ => continue,
             };
             notes.sort_by_key(|g| (g.start, g.pitch));
             gates.insert(id, notes);
         }
-        Ok(Self { gates })
+        Ok(Self { gates, restarts })
     }
 
     pub fn preview(&self) -> BTreeMap<Id, Vec<MidiGate>> {
@@ -207,6 +237,7 @@ fn oscillator(
             let key = NoteKey {
                 placement: placement.id,
                 note: note.id,
+                generated: None,
             };
             let part = Contribution {
                 delays: Vec::new(),

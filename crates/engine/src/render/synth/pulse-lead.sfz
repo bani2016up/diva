@@ -1,0 +1,10 @@
+<global>
+ampeg_attack_oncc73=9.6 ampeg_release_oncc72=9.6
+ampeg_decay=0.56 ampeg_sustain=77 amp_veltrack=85
+fil_type=lpf_2p cutoff=260 resonance=3.5 cutoff_oncc74=5900 cutoff_smoothcc74=8 fil_veltrack=1150 fil_keytrack=34
+fileg_depth=1450 fileg_attack=0.012 fileg_decay=0.26 fileg_sustain=12
+lfo01_freq=5.1 lfo01_delay=0.09 lfo01_fade=0.24 lfo01_pitch_oncc76=50 lfo01_pitch_smoothcc76=12
+<region>
+sample=*square oscillator=on volume=-16 pan=-9 tune=-2
+<region>
+sample=*saw oscillator=on volume=-23 pan=16 tune=6

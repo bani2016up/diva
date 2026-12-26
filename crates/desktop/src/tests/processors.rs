@@ -165,7 +165,9 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     let mut p = Project::new("MIDI");
     let source = Node::new(NodeKind::Oscillator, "Phrases", 0., 20.);
     let merge = Node::new(NodeKind::MidiCombiner, "Merge", 598., 110.);
-    let arp = Node::new(NodeKind::Arpeggiator, "Sequence", 964., 110.);
+    let mut arp = Node::new(NodeKind::Arpeggiator, "Sequence", 964., 110.);
+    arp.controls = [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+    arp.sync.clear();
     let mut pattern = Pattern::new("Triad", Time::ONE);
     for pitch in [60, 64, 67] {
         pattern
@@ -196,6 +198,15 @@ fn arp_direction_bypass_and_overlap_are_backed_by_the_real_midi_schedule() {
     click(&mut rt, &format!("bypass-{id}"));
     let gates = diva_engine::midi_preview(rt.state.project()).unwrap();
     assert!(gates[&id].iter().all(|n| n.start == 0.));
+    let legacy = rt.state.project().clone();
+    click(&mut rt, &format!("arp-upgrade-{id}"));
+    let node = rt.state.project().node(id).unwrap();
+    assert!(!node.legacy_arpeggiator());
+    assert_eq!(node.controls[&Param::ArpStyle], 1.);
+    assert_eq!(node.controls[&Param::Bypass], 1.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &legacy);
+    assert!(rt.find(&format!("direction-{id}")).is_some());
 }
 
 #[test]
@@ -497,6 +508,43 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
 }
 
 #[test]
+fn arpeggiator_pattern_and_timing_controls_edit_the_real_project() {
+    let (mut rt, id) = processor(NodeKind::Arpeggiator);
+    let initial = rt.state.project().clone();
+    for key in ["midi-input", "midi-output", "arp-pattern", "arp-restart"] {
+        assert!(rt.find(&format!("{key}-{id}")).is_some(), "{key}");
+    }
+    let style = Target::Node(id, Param::ArpStyle);
+    click(&mut rt, &format!("arp-next-{id}"));
+    assert_eq!(rt.state.value(style), 1.);
+    click(&mut rt, &format!("arp-previous-{id}"));
+    assert_eq!(rt.state.project(), &initial);
+    click(&mut rt, &control(id, Param::ArpStyle));
+    click(&mut rt, "arp-choice-ArpStyle-6");
+    assert_eq!(rt.state.value(style), 6.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project(), &initial);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.value(style), 6.);
+    click(&mut rt, &format!("node-timing-{id}-ArpRate"));
+    click(&mut rt, "division-3-16");
+    let rate = Target::Node(id, Param::ArpRate);
+    assert_eq!(
+        rt.state.project().base_division(rate).unwrap().parts(),
+        (3, 16)
+    );
+    click(&mut rt, &control(id, Param::ArpHold));
+    assert_eq!(rt.state.value(Target::Node(id, Param::ArpHold)), 1.);
+    secondary(&mut rt, &control(id, Param::ArpGate));
+    assert!(
+        rt.state
+            .project()
+            .curve(Target::Node(id, Param::ArpGate))
+            .is_some()
+    );
+}
+
+#[test]
 fn saturator_transfer_shows_the_active_curve_and_real_level_change_only_when_available() {
     for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {
         let (mut rt, id) = processor(kind);
@@ -569,6 +617,33 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
             (1, 128)
         );
     }
+}
+
+#[test]
+fn arpeggiator_velocity_decay_exposes_the_shared_sync_and_free_editor() {
+    let (mut rt, id) = processor(NodeKind::Arpeggiator);
+    let decay = Target::Node(id, Param::ArpDecay);
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 2))
+    );
+    let timing = format!("node-timing-{id}-ArpDecay");
+    click(&mut rt, &timing);
+    click(&mut rt, "division-1-4");
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 4))
+    );
+    let physical = rt.state.value(decay);
+    click(&mut rt, &timing);
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.project().base_division(decay), None);
+    assert_eq!(rt.state.value(decay), physical);
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 4))
+    );
 }
 
 #[test]
