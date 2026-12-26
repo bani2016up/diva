@@ -329,7 +329,15 @@ impl Command {
                     .position(|b| b.id == band)
                     .ok_or(Error::Missing("band", band))?;
                 bands.remove(index);
-                p.curves.retain(|curve| !matches!(curve.target, Target::Band(owner, b, _) if owner == id && b == band));
+                let bound = |target| matches!(target, Target::Band(owner, b, _) if owner == id && b == band);
+                p.curves.retain(|curve| !bound(curve.target));
+                p.remove_routes(
+                    p.connections
+                        .iter()
+                        .filter(|c| c.target.is_some_and(bound))
+                        .map(|c| c.id)
+                        .collect(),
+                );
             }
             Self::SetValue(target, value) => p.set_value(target, value, None)?,
             Self::SetDivision(target, division) => {
