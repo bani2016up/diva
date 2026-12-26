@@ -633,7 +633,7 @@ fn midi_expression_lane_edits_preserve_notes_and_support_history() {
     click(&mut rt, &selector);
     click(&mut rt, "lane-bend");
     drag(&mut rt, &cell(1), 0., -h / 3., false);
-    drag(&mut rt, &cell(6), 0., 0., false);
+    drag(&mut rt, &cell(6), 0., -h / 6., false);
     key(&mut rt, Key::Home, Mods::NONE);
     assert!(
         rt.state

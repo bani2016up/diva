@@ -314,6 +314,17 @@ impl Workspace {
             .on_key(move |s: &mut Workspace, event, tx| s.expression_key(pattern, point, event, tx))
     }
 
+    // Let the focused slider handle these keys before transport, note or
+    // timeline shortcuts can claim them.
+    pub(crate) fn expression_shortcut(event: &KeyEvent, tx: &Tx) -> bool {
+        matches!(
+            event.key,
+            Key::Delete | Key::Backspace | Key::Up | Key::Down | Key::Enter | Key::Home
+        ) && tx.focused().is_some_and(|focus| {
+            focus.starts_with("expression-cell-") || focus.starts_with("expression-point-")
+        })
+    }
+
     fn expression_key(
         &mut self,
         pattern: Id,
@@ -321,14 +332,19 @@ impl Workspace {
         event: &KeyEvent,
         tx: &mut Tx,
     ) -> bool {
+        if self.pointer_held.get()
+            || event.mods.cmd
+            || event.mods.ctrl
+            || event.mods.logo
+            || event.mods.alt
+        {
+            return Self::expression_shortcut(event, tx);
+        }
         let command = match event.key {
             Key::Delete | Key::Backspace => {
                 Command::DeleteExpressionPoint(pattern, point.lane, point.time)
             }
             Key::Up | Key::Down | Key::Enter | Key::Home => {
-                if self.pointer_held.get() {
-                    return true;
-                }
                 let delta = match point.lane {
                     Lane::Sustain => 127,
                     Lane::PitchBend => {

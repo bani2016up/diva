@@ -268,6 +268,9 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
         s.vst_controls = None;
         return true;
     }
+    if Workspace::expression_shortcut(event, tx) {
+        return false;
+    }
     if s.transport_key(event, tx) {
         return true;
     }
