@@ -109,7 +109,7 @@ struct Oscillator {
 }
 
 impl Oscillator {
-    fn rotate(&mut self, real: f32, quadrature: f32, hz: f64, seconds: f64) -> f32 {
+    fn weights(&mut self, hz: f64, seconds: f64) -> Frame {
         // Keep the oscillator continuous through signed sweeps. If an offset
         // settles at zero, restore the aligned waveform over five milliseconds.
         let step = 200. * seconds;
@@ -123,8 +123,7 @@ impl Oscillator {
         }
         let (sin, cos) = self.phase.sin_cos();
         self.phase = (self.phase + TAU * hz * seconds).rem_euclid(TAU);
-        let wet = real * cos as f32 - quadrature * sin as f32;
-        real + (wet - real) * (1. - self.neutral as f32)
+        mix([cos as f32, -sin as f32], [1., 0.], self.neutral as f32)
     }
 }
 
@@ -133,6 +132,7 @@ pub(super) struct Processor {
     feedback_delay: DelayLine<Frame>,
     last_wet: Frame,
     oscillators: [Oscillator; 2],
+    stereo_neutral: f64,
     seconds: f64,
 }
 
@@ -147,6 +147,7 @@ impl Processor {
             feedback_delay: DelayLine::new(Self::latency(rate)),
             last_wet: [0.; 2],
             oscillators: [Oscillator::default(); 2],
+            stereo_neutral: 0.,
             seconds: f64::from(rate).recip(),
         }
     }
@@ -156,13 +157,15 @@ impl Processor {
         self.feedback_delay.reset();
         self.last_wet = [0.; 2];
         self.oscillators = [Oscillator::default(); 2];
+        self.stereo_neutral = 0.;
     }
 
     pub fn process(&mut self, input: Frame, aligned: Frame, values: impl EffectValues) -> Frame {
+        let spread = values.value(Param::ShiftStereo);
         let hz = frequency_shift_offsets(
             values.value(Param::ShiftHz),
             values.value(Param::ShiftFine),
-            values.value(Param::ShiftStereo),
+            spread,
         );
         let gain = (values.value(Param::ShiftFeedback) / 100.).clamp(0., 0.85) as f32;
         let feedback = self.last_wet.map(|sample| sample * gain);
@@ -172,8 +175,29 @@ impl Processor {
         let real = self
             .feedback_delay
             .delay(feedback, self.feedback_delay.len());
+        let [left, mut right] = std::array::from_fn(|i| {
+            self.oscillators[i].weights(hz[i], self.seconds)
+        });
+        // Equal offsets hold the accumulated phase difference indefinitely.
+        // Fade to the shared carrier before locking so a moving stereo offset
+        // can return to mono without leaving a phase cancellation behind.
+        let step = 200. * self.seconds;
+        if spread == 0. {
+            self.stereo_neutral = (self.stereo_neutral + step).min(1.);
+        } else {
+            self.stereo_neutral = (self.stereo_neutral - step).max(0.);
+        }
+        let weights = if self.stereo_neutral == 1. {
+            self.oscillators[1] = self.oscillators[0];
+            [left, left]
+        } else {
+            for i in 0..2 {
+                right[i] += (left[i] - right[i]) * self.stereo_neutral as f32;
+            }
+            [left, right]
+        };
         let wet = std::array::from_fn(|i| {
-            self.oscillators[i].rotate(aligned[i] + real[i], imaginary[i], hz[i], self.seconds)
+            (aligned[i] + real[i]) * weights[i][0] + imaginary[i] * weights[i][1]
         });
         // Bound only the recirculated signal. The output preserves dry and wet headroom.
         self.last_wet = wet.map(|sample| {

@@ -237,3 +237,23 @@ fn frequency_shifter_live_callback_matches_offline_musical_automation() {
         assert!(rendered.iter().flatten().any(|x| x.abs() > 0.08));
     }
 }
+
+#[test]
+fn frequency_shifter_returning_to_zero_stereo_restores_mono() {
+    let mut unit = EffectUnit::new(KIND, RATE, 0);
+    let mut controls = settings(50., 0., 10., 0., 100.);
+    let split_frames = RATE as usize / 20;
+    for frame in 0..split_frames {
+        let input = phase(frame, 400., RATE).sin() as f32 * 0.3;
+        unit.process([input; 2], &controls, false);
+    }
+    // A 10 Hz difference accumulates half a cycle in 50 ms.
+    controls.insert(Param::ShiftStereo, 0.);
+    for frame in split_frames..split_frames * 2 {
+        let input = phase(frame, 400., RATE).sin() as f32 * 0.3;
+        let [left, right] = unit.process([input; 2], &controls, false);
+        if frame > split_frames + RATE as usize / 200 {
+            assert_eq!(left, right, "frame {frame}");
+        }
+    }
+}
