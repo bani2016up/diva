@@ -1,7 +1,7 @@
 use super::small;
 use crate::{Workspace, controls::parameter_value, ui::*};
 use diva_domain::{Id, Param, Target, frequency_shift_offsets};
-use rune::El;
+use rune::{El, el};
 
 impl Workspace {
     pub(super) fn shift_response(&self, id: Id, [w, h]: [f32; 2], color: rune::Color) -> El {
