@@ -41,6 +41,7 @@ impl Edit {
                     || a.recordings != b.recordings
                     || a.disabled != b.disabled
                     || a.vst_instrument != b.vst_instrument
+                    || a.vst_effect != b.vst_effect
                     || !a.same_sampler_mapping(b)
             })
         {

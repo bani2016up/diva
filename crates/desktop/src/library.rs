@@ -117,7 +117,7 @@ impl Workspace {
 
     fn scan_library(&mut self, tx: &mut Tx) {
         let Some(browser) = &self.browser else { return };
-        let (mode, point) = (browser.mode, browser.point);
+        let (mode, point, section) = (browser.mode, browser.point, browser.filter.section);
         if matches!(mode, Mode::Grooves { .. }) {
             return;
         }
@@ -125,7 +125,26 @@ impl Workspace {
         self.scan_vst3(move |s, tx, count| {
             s.show_library(mode, point, tx);
             if count != 0 {
-                s.browse(Some(Section::Instruments), Some("VST3".into()), tx);
+                let instruments = s
+                    .files
+                    .registry
+                    .categories(Section::Instruments)
+                    .iter()
+                    .any(|cat| cat == "VST3");
+                let effects = s
+                    .files
+                    .registry
+                    .categories(Section::AudioFx)
+                    .iter()
+                    .any(|cat| cat == "VST3");
+                if effects
+                    && (section == Some(Section::AudioFx) || !instruments)
+                    && matches!(mode, Mode::Add(_))
+                {
+                    s.browse(Some(Section::AudioFx), Some("VST3".into()), tx);
+                } else if instruments {
+                    s.browse(Some(Section::Instruments), Some("VST3".into()), tx);
+                }
             }
         });
     }
@@ -271,6 +290,25 @@ impl Workspace {
                         .bind_instrument(product, id, rate, diva_engine::BLOCK);
                 match result {
                     Ok(bind) => self.finish_vst_instrument(mode, key, &name, bind, tx),
+                    Err(reason) => self.notice = Some(format!("Cannot load {name}. {reason}")),
+                }
+            }
+            (Action::VstEffect(product), Mode::Add(at)) => {
+                let name = entry.name.clone();
+                let node = self.node_at(NodeKind::VstEffect, &name, at);
+                let id = node.id;
+                match self.files.vst_scan().bind_effect(
+                    product,
+                    id,
+                    self.instrument_rate(),
+                    diva_engine::BLOCK,
+                ) {
+                    Ok(bind) => {
+                        if self.apply(Command::Compound(vec![Command::AddNode(node), bind])) {
+                            self.finish_insert(id, tx);
+                            self.record_recent(key.to_owned());
+                        }
+                    }
                     Err(reason) => self.notice = Some(format!("Cannot load {name}. {reason}")),
                 }
             }

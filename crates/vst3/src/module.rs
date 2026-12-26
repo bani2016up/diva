@@ -229,6 +229,7 @@ pub(super) struct Component {
     pub audio: ComPtr<IAudioProcessor>,
     pub component: ComPtr<IComponent>,
     controller_id: (tresult, TUID),
+    pub latency_change: crate::LatencyChange,
     editor: Option<Controller>,
     module: Rc<Module>,
 }
@@ -254,6 +255,7 @@ impl Component {
             audio,
             component,
             controller_id: (result, cid),
+            latency_change: crate::LatencyChange::default(),
             editor: None,
             module,
         })
@@ -283,7 +285,7 @@ impl Component {
             editor,
             separate,
             links: None,
-            handler: ComWrapper::new(Handler)
+            handler: ComWrapper::new(Handler(self.latency_change.clone()))
                 .to_com_ptr::<IComponentHandler>()
                 .unwrap(),
         };
@@ -391,9 +393,9 @@ impl Component {
     }
 }
 
-// Controllers require a handler even when no editor is open. Do not
-// acknowledge edits or restart requests that the graph cannot apply yet.
-struct Handler;
+// Controllers require a handler even when no editor is open. Signal a
+// timing change without querying latency or mutating a live graph here.
+struct Handler(crate::LatencyChange);
 
 impl vst3::Class for Handler {
     type Interfaces = (IComponentHandler,);
@@ -409,8 +411,16 @@ impl IComponentHandlerTrait for Handler {
     unsafe fn endEdit(&self, _: ParamID) -> tresult {
         kNotImplemented
     }
-    unsafe fn restartComponent(&self, _: i32) -> tresult {
-        kNotImplemented
+    unsafe fn restartComponent(&self, flags: i32) -> tresult {
+        let latency = RestartFlags_::kLatencyChanged;
+        if flags & latency != 0 {
+            self.0.invalidate();
+        }
+        if flags == latency {
+            kResultOk
+        } else {
+            kNotImplemented
+        }
     }
 }
 
@@ -522,6 +532,9 @@ impl Class {
         }
         if role == Role::Effect && mains(Media::Audio, Direction::Input).count() != 1 {
             return Err("A VST3 Effect needs exactly one main audio input".into());
+        }
+        if role == Role::Effect && mains(Media::Audio, Direction::Output).count() != 1 {
+            return Err("A VST3 Effect needs exactly one main audio output".into());
         }
         Ok(())
     }

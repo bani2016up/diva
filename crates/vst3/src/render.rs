@@ -5,6 +5,10 @@ use crate::{
 };
 use objc2::MainThreadMarker;
 use std::ptr;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use vst3::{ComWrapper, Steinberg::Vst::*, Steinberg::*};
 
 use diva_domain::{Id, Requirement};
@@ -60,6 +64,8 @@ pub enum Fault {
     Process(i32),
     #[error("Nonfinite VST3 output")]
     NonFinite,
+    #[error("VST3 technical latency changed")]
+    LatencyChanged,
 }
 
 impl Mode {
@@ -110,6 +116,24 @@ impl Transport {
     }
 }
 
+/// Read-only invalidation token shared by the graph compiler and processor.
+#[derive(Clone, Default)]
+pub struct LatencyChange(Arc<AtomicBool>);
+
+impl LatencyChange {
+    pub fn pending(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(super) fn acknowledge(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+
+    pub(super) fn invalidate(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// A prepared instance has one mutable owner. Transfer to the renderer, then
 /// return it to a control worker for retirement outside the audio callback.
 pub struct Instance {
@@ -117,6 +141,7 @@ pub struct Instance {
     setup: Setup,
     control: Control,
     latency: u32,
+    change: LatencyChange,
     tail: Tail,
     events: Option<ComWrapper<Events>>,
     inputs: Buffers,
@@ -161,6 +186,7 @@ impl Installed {
             node,
             setup,
             latency: active.latency,
+            change: active.plugin.latency_change.clone(),
             tail: active.tail,
             control: Control::new(active, main),
             events: self.class.event_input().map(Events::new),
@@ -188,12 +214,18 @@ impl Instance {
     pub fn latency(&self) -> u32 {
         self.latency
     }
+    pub fn latency_change(&self) -> LatencyChange {
+        self.change.clone()
+    }
     pub fn tail(&self) -> Tail {
         self.tail
     }
 
     /// The last successful block, by VST3 audio output bus index.
     pub fn output(&self, bus: usize) -> Option<&[Frame]> {
+        if self.setup.role == Role::Effect && self.outputs.buses.get(bus)?.auxiliary {
+            return None;
+        }
         self.main
             .get(bus)
             .filter(|_| self.valid > 0)
@@ -215,6 +247,9 @@ impl Instance {
         notes: &[Note],
     ) -> Result<(), Fault> {
         self.valid = 0;
+        if self.change.pending() {
+            return Err(Fault::LatencyChanged);
+        }
         if frames == 0
             || frames > self.setup.max_frames
             || input.is_some() != (self.setup.role == Role::Effect)
@@ -253,10 +288,16 @@ impl Instance {
             processContext: &mut context,
         };
         let code = unsafe { self.control.audio().process(&mut data) };
+        if self.change.pending() {
+            return Err(Fault::LatencyChanged);
+        }
         if code != kResultOk {
             return Err(Fault::Process(code));
         }
         for (samples, bus) in self.main.iter_mut().zip(&self.outputs.buses) {
+            if self.setup.role == Role::Effect && bus.auxiliary {
+                continue;
+            }
             let right = bus.channels - 1;
             for (i, sample) in samples.iter_mut().take(frames).enumerate() {
                 *sample = [bus.samples[0][i], bus.samples[right][i]];
@@ -277,6 +318,7 @@ struct Planar {
 }
 
 struct Buffers {
+    direction: Direction,
     buses: Vec<Planar>,
     data: Vec<AudioBusBuffers>,
 }
@@ -295,7 +337,11 @@ impl Buffers {
             })
             .collect::<Vec<_>>();
         let data = vec![unsafe { std::mem::zeroed() }; buses.len()];
-        Self { buses, data }
+        Self {
+            direction,
+            buses,
+            data,
+        }
     }
 
     fn pointer(&mut self) -> *mut AudioBusBuffers {
@@ -325,7 +371,9 @@ impl Buffers {
             }
             *data = AudioBusBuffers {
                 numChannels: bus.channels as i32,
-                silenceFlags: if input.is_some() && bus.auxiliary {
+                silenceFlags: if self.direction == Direction::Input
+                    && (input.is_none() || bus.auxiliary)
+                {
                     (1 << bus.channels) - 1
                 } else {
                     0
