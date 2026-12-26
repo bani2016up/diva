@@ -653,6 +653,16 @@ const ROUTING: &[Builtin] = &[
         glyph: ui::SPLITTER,
     },
     Builtin {
+        id: "envelope-follower",
+        name: "Envelope Follower",
+        action: Action::Node(NodeKind::EnvelopeFollower),
+        section: Section::Routing,
+        category: Some("Modulation"),
+        aliases: "sidechain detector dynamics ducking audio level",
+        description: "Turns an audio tap into a Modulation signal.",
+        glyph: ui::SIGNALS,
+    },
+    Builtin {
         id: "blender",
         name: "Blender",
         action: Action::Node(NodeKind::Blender),

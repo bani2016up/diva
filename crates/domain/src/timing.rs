@@ -199,6 +199,8 @@ impl Param {
             Self::RoomModRate | Self::HallModRate | Self::PlateModRate | Self::ModulatedModRate => {
                 (Hertz, Division(1, 1))
             }
+            Self::FollowerAttack => (Milliseconds, Division(1, 128)),
+            Self::FollowerRelease => (Milliseconds, Division(1, 16)),
             _ => return None,
         };
         Some(TimingSpec { unit, default })
