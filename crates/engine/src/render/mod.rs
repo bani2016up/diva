@@ -5,6 +5,7 @@ mod contributions;
 pub(crate) use activity::MidiScreen;
 mod history;
 mod hosted;
+mod hosted_effect;
 mod listen;
 pub use listen::EffectListen;
 use listen::Monitor;
@@ -47,8 +48,10 @@ pub enum Fault {
     NonFinite,
     #[error("The prepared score belongs to a different graph.")]
     Topology,
-    #[error("VST3 Instrument processing failed. Playback paused.")]
+    #[error("VST3 processing failed. Playback paused.")]
     Vst,
+    #[error("VST3 latency changed. Start playback again to rebuild alignment.")]
+    VstLatency,
 }
 
 /// Analysis receives post-send and post-Master samples and processor readings.
@@ -158,6 +161,8 @@ enum Stage {
     Instrument(Option<Voice>),
     AudioPlayer,
     Effect(EffectUnit),
+    VstEffect(Box<hosted_effect::Effect>),
+    Silent,
     Splitter(Box<Splitter>),
     Blender,
     Master,
@@ -168,7 +173,25 @@ impl Stage {
             Self::Transfer(slot) => slot.latency,
             Self::Instrument(Some(Voice::Vst(plugin))) => plugin.latency(),
             Self::Effect(fx) => fx.latency(),
+            Self::VstEffect(fx) => fx.latency(),
             Self::Splitter(s) => s.latency(),
+            _ => 0,
+        }
+    }
+
+    fn latency_change(&self) -> Option<diva_vst3::LatencyChange> {
+        match self {
+            Self::Transfer(slot) => slot.change.clone(),
+            Self::Instrument(Some(Voice::Vst(plugin))) => Some(plugin.latency_change()),
+            Self::VstEffect(fx) => Some(fx.latency_change()),
+            _ => None,
+        }
+    }
+
+    fn tail(&self) -> usize {
+        match self {
+            Self::Transfer(slot) => slot.tail,
+            Self::VstEffect(fx) => fx.tail(),
             _ => 0,
         }
     }
@@ -177,6 +200,7 @@ impl Stage {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
             Self::Effect(fx) => fx.reset(),
+            Self::VstEffect(fx) => fx.reset(),
             Self::Splitter(s) => s.reset(),
             _ => (),
         }
@@ -186,6 +210,7 @@ impl Stage {
 struct Processing {
     stage: Stage,
     latency: usize,
+    tail: usize,
     delays: Vec<DelayLine<Frame>>,
     main: [Frame; BLOCK],
     // Pre-Volume at Instruments, the signed remainder at Splitters.
@@ -201,11 +226,22 @@ pub(crate) struct Plan {
 }
 
 /// Identity to live processing slot. The compiler never borrows the live processor.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Slot {
     index: usize,
     latency: usize,
+    tail: usize,
+    change: Option<diva_vst3::LatencyChange>,
 }
+
+impl Slot {
+    pub fn latency_changed(&self) -> bool {
+        self.change
+            .as_ref()
+            .is_some_and(diva_vst3::LatencyChange::pending)
+    }
+}
+
 pub(crate) type Slots = BTreeMap<Id, Slot>;
 
 impl Plan {
@@ -264,25 +300,26 @@ impl Plan {
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, range.is_none(), |node| {
             if let Some(map) = &node.sampler {
-                Ok(Some(Voice::Sampler(Box::new(
-                    multisample::Multisample::new(map, recordings, rate)?,
-                ))))
-            } else if node.vst_instrument.is_some() {
-                let plugin = hosted::Hosted::prepare(
-                    &instruments[&node.id],
-                    node,
-                    project
-                        .vst_requirement(node.id)
-                        .expect("validated instance"),
-                    mode,
-                    rate,
-                )?;
-                Ok(Some(Voice::Vst(Box::new(plugin))))
+                let sampler = multisample::Multisample::new(map, recordings, rate)?;
+                Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
+            } else if node.is_vst_hosted() {
+                let installed = &instruments[&node.id];
+                let requirement = project
+                    .vst_requirement(node.id)
+                    .expect("validated instance");
+                if node.kind == NodeKind::VstEffect {
+                    let fx =
+                        hosted_effect::Effect::prepare(installed, node, requirement, mode, rate)?;
+                    Ok(Stage::VstEffect(Box::new(fx)))
+                } else {
+                    let plugin = hosted::Hosted::prepare(installed, node, requirement, mode, rate)?;
+                    Ok(Stage::Instrument(Some(Voice::Vst(Box::new(plugin)))))
+                }
             } else if node.patch.is_some() {
                 let sampler = Sampler::load(&patches[&node.id], rate)?;
-                Ok(Some(Voice::Sampler(Box::new(sampler))))
+                Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
             } else {
-                Ok(None)
+                Ok(Stage::Instrument(None))
             }
         })
     }
@@ -310,7 +347,7 @@ impl Plan {
             Score::new(project, rate, range)?,
             reusable,
             range.is_none(),
-            |node| factory(node).map(|voice| voice.map(Voice::Sampler)),
+            |node| factory(node).map(|voice| Stage::Instrument(voice.map(Voice::Sampler))),
         )
     }
 
@@ -319,31 +356,33 @@ impl Plan {
         score: Score,
         reusable: &Slots,
         live: bool,
-        mut factory: impl FnMut(&Node) -> Result<Option<Voice>, EngineError>,
+        mut factory: impl FnMut(&Node) -> Result<Stage, EngineError>,
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
         let mut states: Vec<Processing> = Vec::with_capacity(score.ops.len());
         // Count all alignment buffers and the shared output clock before
         // allocating delay lines. Many routes can repeat one plugin's delay.
         let mut layouts = Vec::with_capacity(score.ops.len());
+        let mut needs_monitor = false;
         let mut budget = 128_usize * 1024 * 1024;
         let mut reserve = |bytes| -> Result<(), EngineError> {
             budget = budget.checked_sub(bytes).ok_or_else(|| {
                 EngineError::Dependency(
-                    "Latency compensation exceeds 128 MiB. Reduce parallel routes or choose a lower-latency Instrument.".into(),
+                    "Latency compensation exceeds 128 MiB. Reduce parallel routes or choose a lower-latency plugin.".into(),
                 )
             })?;
             Ok(())
         };
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
+            needs_monitor |= live && Monitor::supports(node.kind);
             let stage = if node.disabled {
-                Stage::Instrument(None)
-            } else if let Some(&slot) = reusable.get(&node.id) {
-                Stage::Transfer(slot)
+                Stage::Silent
+            } else if let Some(slot) = reusable.get(&node.id) {
+                Stage::Transfer(slot.clone())
             } else {
                 match node.kind {
-                    NodeKind::Instrument => Stage::Instrument(factory(node)?),
+                    NodeKind::Instrument | NodeKind::VstEffect => factory(node)?,
                     NodeKind::AudioPlayer => Stage::AudioPlayer,
                     NodeKind::Effect(kind) => {
                         Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
@@ -359,7 +398,13 @@ impl Plan {
             let paths: Vec<_> = op
                 .incoming
                 .iter()
-                .map(|feed| states[feed.source].latency)
+                .map(|feed| {
+                    if feed.disabled {
+                        0
+                    } else {
+                        states[feed.source].latency
+                    }
+                })
                 .collect();
             let (latency, mut delays) = alignment(&paths);
             for (route, frames) in op.incoming.iter().zip(&mut delays) {
@@ -369,9 +414,26 @@ impl Plan {
                 }
                 reserve(*frames * size_of::<Frame>())?;
             }
+            if node.kind == NodeKind::VstEffect {
+                reserve(stage.latency() * size_of::<Frame>())?;
+            }
+            let tail = op
+                .incoming
+                .iter()
+                .filter(|feed| !feed.disabled)
+                .map(|feed| states[feed.source].tail)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(stage.tail())
+                .min(rate as usize * 30);
             layouts.push(delays);
             states.push(Processing {
-                latency: latency + stage.latency(),
+                latency: if node.disabled {
+                    0
+                } else {
+                    latency + stage.latency()
+                },
+                tail: if node.disabled { 0 } else { tail },
                 stage,
                 delays: Vec::new(),
                 main: [[0.; 2]; BLOCK],
@@ -389,16 +451,19 @@ impl Plan {
             reserve(len * size_of::<Time>())?;
         }
         reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
-        if live {
+        if needs_monitor {
             reserve(size_of::<Monitor>() + latency * size_of::<Option<Frame>>())?;
         }
         for (state, delays) in states.iter_mut().zip(layouts) {
             state.delays = delays.into_iter().map(DelayLine::new).collect();
+            if let Stage::VstEffect(fx) = &mut state.stage {
+                fx.allocate_dry_delay();
+            }
         }
         Ok(Self {
             score,
             history: history::History::new(latency, &origins),
-            monitor: live.then(|| Box::new(Monitor::new(latency))),
+            monitor: needs_monitor.then(|| Box::new(Monitor::new(latency))),
             states,
             rendered: 0,
         })
@@ -416,16 +481,23 @@ impl Plan {
                     Slot {
                         index,
                         latency: state.stage.latency(),
+                        tail: state.stage.tail(),
+                        change: state.stage.latency_change(),
                     },
                 )
             })
             .collect()
     }
 
+    fn drain_frames(&self) -> usize {
+        self.history.latency() + self.states.last().expect("Master").tail
+    }
+
     fn activate(&mut self, old: &mut Self) {
         for state in &mut self.states {
-            if let Stage::Transfer(slot) = state.stage {
-                std::mem::swap(&mut state.stage, &mut old.states[slot.index].stage);
+            if let Stage::Transfer(slot) = &state.stage {
+                let retired = &mut old.states[slot.index];
+                std::mem::swap(&mut state.stage, &mut retired.stage);
             }
         }
     }
@@ -653,7 +725,7 @@ impl Processing {
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
             let source = &sources[route.source];
             if route.disabled {
-                observer.cable(route.id, &source.main[..len]);
+                observer.cable(route.id, &[[0.; 2]; BLOCK][..len]);
                 continue;
             }
             let (main, other) = match (route.bus, &source.stage) {
@@ -700,6 +772,10 @@ impl Processing {
                     Voice::Vst(plugin) => plugin.process(op, output_time, len, transport)?,
                 }
             }
+            Stage::VstEffect(fx) => {
+                let input_time = window.delayed(self.latency - fx.latency(), op.origin);
+                fx.process(frames, controls, input_time, output_time, transport)?;
+            }
             Stage::AudioPlayer => {
                 recordings::render(&op.regions, window, frames);
                 mix_source(op, crate::Layout::Stereo, window, frames, &mut self.other);
@@ -735,6 +811,7 @@ impl Processing {
                     *sample = sample.map(|v| v * gain);
                 }
             }
+            Stage::Silent => frames.fill([0.; 2]),
             Stage::Instrument(None) | Stage::Blender => (),
         }
         if frames.iter().flatten().any(|v| !v.is_finite()) {
@@ -758,11 +835,18 @@ pub(crate) fn check_instruments(
                 .get(&node.id)
                 .ok_or_else(|| EngineError::Dependency(req.name.clone()))?;
             installed
-                .check_instrument(node, req, mode)
-                .map_err(|reason| EngineError::VstInstrument {
-                    id: node.id,
-                    name: node.name.clone(),
-                    reason,
+                .check_node(node, req, mode)
+                .map_err(|reason| match node.kind {
+                    NodeKind::VstEffect => EngineError::VstEffect {
+                        id: node.id,
+                        name: node.name.clone(),
+                        reason,
+                    },
+                    _ => EngineError::VstInstrument {
+                        id: node.id,
+                        name: node.name.clone(),
+                        reason,
+                    },
                 })?;
         }
     }

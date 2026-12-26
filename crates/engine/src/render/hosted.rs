@@ -72,6 +72,10 @@ impl Hosted {
         self.instance.latency() as usize
     }
 
+    pub fn latency_change(&self) -> diva_vst3::LatencyChange {
+        self.instance.latency_change()
+    }
+
     pub fn note(&mut self, offset: usize, pitch: u8, velocity: u8) {
         if self.notes.len() == EVENT_BUDGET {
             self.fault = Some(Fault::Overflow);
@@ -115,10 +119,7 @@ impl Hosted {
                     self.sent |= 1u128 << note.pitch;
                 }
             }
-            return Err(match error {
-                diva_vst3::Fault::NonFinite => Fault::NonFinite,
-                _ => Fault::Vst,
-            });
+            return Err(vst_fault(error));
         }
         for note in self.notes.drain(..) {
             let bit = 1u128 << note.pitch;
@@ -138,5 +139,13 @@ impl Hosted {
             }
         }
         Ok(())
+    }
+}
+
+pub(super) fn vst_fault(error: diva_vst3::Fault) -> Fault {
+    match error {
+        diva_vst3::Fault::NonFinite => Fault::NonFinite,
+        diva_vst3::Fault::LatencyChanged => Fault::VstLatency,
+        _ => Fault::Vst,
     }
 }

@@ -1,3 +1,5 @@
+#[path = "host/effects.rs"]
+mod effects;
 #[path = "host/instruments.rs"]
 mod instruments;
 use diva_domain::Id;
@@ -809,6 +811,8 @@ fn main() -> std::process::ExitCode {
     isolation(&found);
     processing(&found);
     states(&found);
+    effects::routed(&found);
+    effects::latency_change();
     instruments::bindings(&found);
     instruments::export(&found);
     instruments::playback(&found);
