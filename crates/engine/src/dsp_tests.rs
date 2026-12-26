@@ -1,4 +1,5 @@
 mod bitcrusher;
+mod delay;
 mod utility;
 
 use crate::{
@@ -11,7 +12,7 @@ use diva_domain::*;
 const RATE: u32 = 48_000;
 impl crate::dsp::EffectValues for &Controls {
     fn value(self, key: Param) -> f64 {
-        self[&key]
+        self.get(&key).copied().unwrap_or(key.spec().default)
     }
     fn band(self, _index: usize, _key: Param) -> f64 {
         unreachable!("these fixtures have no extra bands")

@@ -407,8 +407,8 @@ impl Observer for Taps<'_> {
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);
     }
-    fn programme(&mut self, frames: &[Frame]) {
-        self.levels.programme.push(frames);
+    fn programme(&mut self, frames: &[Frame], reduction: Option<&[f32]>) {
+        self.levels.programme.push_with_reduction(frames, reduction);
         self.levels.dirty = true;
     }
     fn master(&mut self, frames: &[Frame]) {

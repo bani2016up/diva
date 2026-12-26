@@ -31,12 +31,8 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
                 wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
                 0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
-            Effect::Delay => {
-                let t = x * 3. / (value(Param::Time) / 1000.);
-                let envelope =
-                    (value(Param::Feedback) / 100.).powf(t.floor()) * (-18. * t.fract()).exp();
-                0.5 + 0.45 * envelope * (2. * std::f32::consts::PI * t * 4.).cos()
-            }
+            Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
+            | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
             Effect::Reverb => {
                 0.5 + 0.46
                     * (-6.91 * x * 4. / value(Param::Decay)).exp()
@@ -65,7 +61,9 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let mut pages = Vec::new();
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if i == 0 {
+            title: if effect.delay_parameters().is_some() {
+                super::delay::PAGES[i].into()
+            } else if i == 0 {
                 "Main".into()
             } else {
                 format!("Page {}", i + 1)
@@ -223,33 +221,42 @@ impl Workspace {
             .iter()
             .map(|&key| (key, self.value(Target::Node(id, key))))
             .collect();
-        let point = |x: f32, height: f32| [x * w, h * (1. - height)];
-        let points: Vec<_> = if effect == Effect::Eq {
-            let eq = self.eq_response(id);
-            super::eq::response_grid(node, |target| self.eq_response_value(target), 160)
-                .into_iter()
-                .map(|x| {
-                    let db = eq.gain_db(super::eq::display_hz(x)) as f32;
-                    point(x, (0.5 + db / 36.).clamp(0.03, 0.97))
-                })
-                .collect()
+        let label = if let Some(params) = effect.delay_parameters() {
+            let (timeline, label) =
+                super::delay::timeline(shape, effect, params, &values, [w, h], color);
+            shape = timeline;
+            label
         } else {
-            (0..=160)
-                .map(|i| {
-                    let x = i as f32 / 160.;
-                    point(x, response(effect, x, &values))
-                })
-                .collect()
+            let point = |x: f32, height: f32| [x * w, h * (1. - height)];
+            let points: Vec<_> = if effect == Effect::Eq {
+                let eq = self.eq_response(id);
+                super::eq::response_grid(node, |target| self.eq_response_value(target), 160)
+                    .into_iter()
+                    .map(|x| {
+                        let db = eq.gain_db(super::eq::display_hz(x)) as f32;
+                        point(x, (0.5 + db / 36.).clamp(0.03, 0.97))
+                    })
+                    .collect()
+            } else {
+                (0..=160)
+                    .map(|i| {
+                        let x = i as f32 / 160.;
+                        point(x, response(effect, x, &values))
+                    })
+                    .collect()
+            };
+            shape = shape.stroke(points, 1.5, color);
+            if effect == Effect::Bitcrusher {
+                "Bit depth transfer".into()
+            } else {
+                "Control response".into()
+            }
         };
-        shape = shape.stroke(points, 1.5, color);
         el().size(w, h)
             .clip_soft(2.)
             .fill(rgb(WELL))
-            .label(if effect == Effect::Bitcrusher {
-                "Bit depth transfer"
-            } else {
-                "Control response"
-            })
+            .label(&label)
+            .help(&label)
             .child(canvas(shape).absolute(0., 0.).size(w, h))
     }
 }

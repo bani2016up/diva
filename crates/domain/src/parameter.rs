@@ -9,6 +9,26 @@ pub enum Param {
     Mute,
     Solo,
     Direction,
+    ArpStyle,
+    ArpRate,
+    ArpGate,
+    ArpHold,
+    ArpDistance,
+    ArpUnit,
+    ArpSteps,
+    ArpFollowScale,
+    ArpRoot,
+    ArpScale,
+    ArpOffset,
+    ArpGroove,
+    ArpGrooveAmount,
+    ArpRetrigger,
+    ArpInterval,
+    ArpRepeats,
+    ArpVelocity,
+    ArpTarget,
+    ArpDecay,
+    ArpVelocityReset,
     Bypass,
     Volume,
     Pan,
@@ -53,6 +73,10 @@ pub enum Param {
     EqQ,
     EqRange,
     EqThreshold,
+    Limiter,
+    LimiterDrive,
+    LimiterCeiling,
+    LimiterRelease,
     SaturatorCurve,
     SaturatorOutput,
     SaturatorBass,
@@ -79,6 +103,60 @@ pub enum Param {
     AmpDecay,
     Sustain,
     Vst3Normalized,
+    DelayMix,
+    DelayStereo,
+    DelayRightTime,
+    DelayTransition,
+    DelayLowCut,
+    DelayHighCut,
+    DelayModDepth,
+    DelayModRate,
+    TapeDelayTime,
+    TapeDelayFeedback,
+    TapeDelayMix,
+    TapeDelayStereo,
+    TapeDelayRightTime,
+    TapeDelayTransition,
+    TapeDelayLowCut,
+    TapeDelayHighCut,
+    TapeDelayModDepth,
+    TapeDelayModRate,
+    TapeDelayDrive,
+    DiffuseDelayTime,
+    DiffuseDelayFeedback,
+    DiffuseDelayMix,
+    DiffuseDelayStereo,
+    DiffuseDelayRightTime,
+    DiffuseDelayTransition,
+    DiffuseDelayLowCut,
+    DiffuseDelayHighCut,
+    DiffuseDelayModDepth,
+    DiffuseDelayModRate,
+    DiffuseDelayDiffusion,
+    RhythmDelayTime,
+    RhythmDelayFeedback,
+    RhythmDelayMix,
+    RhythmDelayStereo,
+    RhythmDelayRightTime,
+    RhythmDelayTransition,
+    RhythmDelayLowCut,
+    RhythmDelayHighCut,
+    RhythmDelayModDepth,
+    RhythmDelayModRate,
+    RhythmDelayPattern,
+    LofiDelayTime,
+    LofiDelayFeedback,
+    LofiDelayMix,
+    LofiDelayStereo,
+    LofiDelayRightTime,
+    LofiDelayTransition,
+    LofiDelayLowCut,
+    LofiDelayHighCut,
+    LofiDelayModDepth,
+    LofiDelayModRate,
+    LofiDelayWear,
+    SynthCutoff,
+    SynthMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,11 +213,62 @@ impl Param {
             Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
             Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
             Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::SynthCutoff => Spec::range("Cutoff", "%", 0., 100., 51., 0),
+            Self::SynthMotion => Spec::range("Motion", "%", 0., 100., 22., 0),
             Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
             Self::Direction => Spec::discrete("Direction", &["Up", "Down"]),
+            Self::ArpStyle => Spec::discrete("Style", crate::ArpeggioStyle::NAMES),
+            Self::ArpRate => Spec::range("Rate", "ms", 1., 6000., 250., 0),
+            Self::ArpGate => Spec::range("Gate", "%", 1., 200., 100., 0),
+            Self::ArpHold => Spec::discrete("Hold", &["Off", "On"]),
+            Self::ArpDistance => Spec::range("Distance", "", -48., 48., 12., 0),
+            Self::ArpUnit => Spec::discrete("Unit", &["Semitones", "Octaves", "Scale degrees"]),
+            Self::ArpSteps => Spec::range("Steps", "", 0., 8., 0., 0),
+            Self::ArpFollowScale => Spec::discrete("Project scale", &["Off", "On"]),
+            Self::ArpRoot => Spec::discrete(
+                "Root",
+                &[
+                    "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+                ],
+            ),
+            Self::ArpScale => Spec::discrete(
+                "Scale",
+                &[
+                    "Major",
+                    "Minor",
+                    "Dorian",
+                    "Phrygian",
+                    "Lydian",
+                    "Mixolydian",
+                    "Locrian",
+                ],
+            ),
+            Self::ArpOffset => Spec::range("Offset", "", 0., 127., 0., 0),
+            Self::ArpGroove => {
+                const GROOVES: &[&str] = &[
+                    crate::Groove::Straight.label(),
+                    crate::Groove::Swing.label(),
+                    crate::Groove::PushPull.label(),
+                ];
+                Spec::discrete("Groove", GROOVES)
+            }
+            Self::ArpGrooveAmount => Spec::range("Amount", "%", 0., 100., 100., 0),
+            Self::ArpRetrigger => Spec::discrete("Retrigger", &["Off", "Note", "Beat"]),
+            Self::ArpInterval => Spec::discrete(
+                "Interval",
+                &[
+                    "1 bar", "2 bars", "4 bars", "8 bars", "1/32", "1/16", "1/12", "1/8", "1/6",
+                    "1/4", "1/3", "1/2", "1/1",
+                ],
+            ),
+            Self::ArpRepeats => Spec::range("Repeats", "", 0., 64., 0., 0),
+            Self::ArpVelocity => Spec::discrete("Velocity", &["Off", "On"]),
+            Self::ArpTarget => Spec::range("Target", "", 0., 127., 64., 0),
+            Self::ArpDecay => Spec::range("Decay", "ms", 1., 60000., 1000., 0),
+            Self::ArpVelocityReset => Spec::discrete("Reset velocity", &["Off", "On"]),
             Self::Bypass => Spec::discrete("Bypass", &["Off", "On"]),
             Self::Volume => Spec::range("Volume", "dB", -30., 6., 0., 1),
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
@@ -167,8 +296,69 @@ impl Param {
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
-            Self::Time => Spec::range("Time", "ms", 1., 6000., 324., 0),
-            Self::Feedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::Time
+            | Self::TapeDelayTime
+            | Self::DiffuseDelayTime
+            | Self::RhythmDelayTime
+            | Self::LofiDelayTime => Spec::range("Time", "ms", 1., 6000., 324., 0),
+            Self::Feedback
+            | Self::TapeDelayFeedback
+            | Self::DiffuseDelayFeedback
+            | Self::RhythmDelayFeedback
+            | Self::LofiDelayFeedback => Spec::range("Feedback", "%", 0., 95., 42., 0),
+            Self::DelayMix
+            | Self::TapeDelayMix
+            | Self::DiffuseDelayMix
+            | Self::RhythmDelayMix
+            | Self::LofiDelayMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::DelayStereo
+            | Self::TapeDelayStereo
+            | Self::DiffuseDelayStereo
+            | Self::RhythmDelayStereo
+            | Self::LofiDelayStereo => Spec::discrete("Stereo", crate::DelayStereo::CHOICES),
+            Self::DelayRightTime
+            | Self::TapeDelayRightTime
+            | Self::DiffuseDelayRightTime
+            | Self::RhythmDelayRightTime
+            | Self::LofiDelayRightTime => Spec::range("Right time", "ms", 1., 6000., 324., 0),
+            Self::DelayTransition => Spec {
+                default: 0.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DiffuseDelayTransition
+            | Self::RhythmDelayTransition
+            | Self::LofiDelayTransition => Spec {
+                default: 1.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::TapeDelayTransition => Spec {
+                default: 2.,
+                ..Spec::discrete("Time move", crate::DelayTransition::CHOICES)
+            },
+            Self::DelayLowCut
+            | Self::TapeDelayLowCut
+            | Self::DiffuseDelayLowCut
+            | Self::RhythmDelayLowCut
+            | Self::LofiDelayLowCut => Spec::range("Low cut", "Hz", 0., 4000., 0., 0),
+            Self::DelayHighCut
+            | Self::TapeDelayHighCut
+            | Self::DiffuseDelayHighCut
+            | Self::RhythmDelayHighCut
+            | Self::LofiDelayHighCut => Spec::range("High cut", "Hz", 0., 20_000., 0., 0),
+            Self::DelayModDepth
+            | Self::TapeDelayModDepth
+            | Self::DiffuseDelayModDepth
+            | Self::RhythmDelayModDepth
+            | Self::LofiDelayModDepth => Spec::range("Mod depth", "%", 0., 100., 0., 1),
+            Self::DelayModRate
+            | Self::TapeDelayModRate
+            | Self::DiffuseDelayModRate
+            | Self::RhythmDelayModRate
+            | Self::LofiDelayModRate => Spec::range("Mod rate", "Hz", 0.1, 128., 0.8, 2),
+            Self::TapeDelayDrive => Spec::range("Drive", "dB", 0., 18., 6., 1),
+            Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
+            Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
+            Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
@@ -219,6 +409,10 @@ impl Param {
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Limiter => Spec::discrete("Limiter", &["Off", "On", "Bypass"]),
+            Self::LimiterDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::LimiterCeiling => Spec::range("Ceiling", "dBTP", -12., 0., -1., 1),
+            Self::LimiterRelease => Spec::range("Release", "ms", 5., 6000., 125., 0),
             Self::Vst3Normalized => Spec::range("VST3 parameter", "", 0., 1., 0., 3),
         }
     }

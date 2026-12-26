@@ -11,7 +11,7 @@ use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Projec
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
     matches!(
         key,
-        Param::Volume | Param::Send | Param::Gain | Param::UtilityGain
+        Param::Volume | Param::Send | Param::Gain | Param::LimiterDrive | Param::UtilityGain
     )
 }
 
@@ -194,7 +194,7 @@ impl Lane {
         // publishes a new score without rebuilding or clearing the processors.
         let key = target.param();
         let physical = |raw, synced| {
-            if synced && key == Param::Time {
+            if synced && key.is_delay_time() {
                 return clock.delay_ms(Division::from_fraction(raw).ok_or(EngineError::Timing)?);
             }
             key.physical(raw, synced, project.bpm)

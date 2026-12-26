@@ -545,3 +545,40 @@ fn tempo_sync_free_controls_match_lane_interpolation_between_rounded_points() {
         }
     }
 }
+
+#[test]
+fn delay_sync_dual_eighth_and_dotted_eighth_retime_independently() {
+    for split in [false, true] {
+        let (mut session, left) = echo(split);
+        let right = Target::Node(left.owner(), Param::DelayRightTime);
+        session
+            .execute(Compound(vec![
+                SetTempo(120.),
+                SetValue(Target::Node(left.owner(), Param::DelayStereo), 1.),
+                SetDivision(left, Division::try_from([1, 8]).unwrap()),
+                SetDivision(right, Division::try_from([3, 16]).unwrap()),
+            ]))
+            .unwrap();
+        let check = |player: &mut Player, l: usize, r: usize, block: usize| {
+            let mut out = vec![[0.; 2]; r + 10];
+            for chunk in out.chunks_mut(block) {
+                player.render(chunk, &mut ()).unwrap();
+            }
+            assert_eq!(out.iter().position(|sample| sample[0] != 0.), Some(l));
+            assert_eq!(out.iter().position(|sample| sample[1] != 0.), Some(r));
+            assert_eq!(out[l], [1., 0.]);
+            assert_eq!(out[r], [0., -0.5]);
+        };
+        let mut player = Player::new(plan(session.project()));
+        player.play();
+        check(&mut player, 12_000, 18_000, 127);
+
+        player.stop();
+        player.play();
+        player.render(&mut [[0.; 2]; 1000], &mut ()).unwrap();
+        session.execute(SetTempo(96.)).unwrap();
+        let mut score = Score::new(session.project(), 48_000, None).unwrap();
+        no_heap(|| player.refresh(&mut score).unwrap());
+        check(&mut player, 14_000, 21_500, 301);
+    }
+}

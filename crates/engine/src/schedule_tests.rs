@@ -247,7 +247,9 @@ fn arpeggiator_uses_shortest_gate_and_samples_bypass_and_direction_at_group_star
             (72, 4, 7, 80),
         ],
     );
-    let arp = Node::new(NodeKind::Arpeggiator, "Arpeggiator", 0., 0.);
+    let mut arp = Node::new(NodeKind::Arpeggiator, "Arpeggiator", 0., 0.);
+    arp.controls = [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+    arp.sync.clear();
     let id = arp.id;
     p.connections[0].to = id;
     p.connections
@@ -311,7 +313,9 @@ fn bend_segment_arpeggiator_switches_match_the_musical_chord_onset() {
         .into_iter()
         .map(|pitch| Note::new(pitch, at, Time::new(1, 4), 92))
         .collect();
-    let arp = Node::new(NodeKind::Arpeggiator, "Arpeggiator", 0., 0.);
+    let mut arp = Node::new(NodeKind::Arpeggiator, "Arpeggiator", 0., 0.);
+    arp.controls = [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+    arp.sync.clear();
     let id = arp.id;
     p.connections[0].to = id;
     p.connections.push(Connection::new(
@@ -375,3 +379,5 @@ fn bend_segment_midi_mute_and_solo_readouts_match_the_exact_gate_time() {
         );
     }
 }
+
+mod arpeggiator;
