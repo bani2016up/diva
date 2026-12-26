@@ -25,6 +25,8 @@ fn factory_synth_ids_and_controls_are_stable_across_save_and_switch() {
     assert_eq!(session.project().value(attack, Time::ZERO), Some(31.25));
     session.execute(Command::SetValue(attack, 11.)).unwrap();
     assert_eq!(session.project().value(attack, Time::ZERO), Some(11.));
+    session.execute(Command::SetTempo(90.)).unwrap();
+    assert_eq!(session.project().value(attack, Time::ZERO), Some(11.));
     session
         .execute(Command::Compound(vec![
             Command::AddCurve(cutoff),

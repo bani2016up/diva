@@ -63,4 +63,4 @@ Surge XT and Dexed are user-installed [VST3 Instrument](../vst3-instruments.md) 
 - Engine tests exercise four-note chords, release, DC and level, held-chord automation, stopped audition, live control changes and hard reset on Stop.
 - Domain tests cover preset identity and Sync and Free envelope state.
 - The Library test adds a built-in synth and replaces its sound through the same picker.
-- The storage test reopens a relocated project and compares its WAV export with the original render.
+- The storage test reopens a relocated project, auditions and plays it, and compares its WAV export with the original render.

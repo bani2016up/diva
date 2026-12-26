@@ -11,6 +11,7 @@ fn factory_synth_and_held_cutoff_automation_export_after_moving_project() {
     project.length = Time::ONE;
     project.loop_range.end = Time::ONE;
     let osc = Node::new(NodeKind::Oscillator, "Chords", 0., 0.);
+    let oscillator = osc.id;
     let instrument = Node::new(NodeKind::Instrument, "Instrument", 0., 0.);
     let id = instrument.id;
     let mut chord = Pattern::new("Chord", Time::ONE);
@@ -59,7 +60,24 @@ fn factory_synth_and_held_cutoff_automation_export_after_moving_project() {
     drop(source);
     let (fresh, reopened) = ProjectFiles::open(&moved).unwrap();
     assert_eq!(&reopened, project);
-    assert!(fresh.check(&reopened).paths.is_empty());
+    let paths = fresh.check(&reopened).paths;
+    assert!(paths.is_empty());
     assert!(reopened.requirements.is_empty());
+
+    let mut live =
+        diva_engine::Live::prepare(&reopened, &paths, &diva_vst3::Instruments::new(), 48_000)
+            .unwrap();
+    let mut stereo = vec![[0.; 2]; 8192];
+    let sounded = |audio: &[[f32; 2]]| audio.iter().flatten().any(|sample| sample.abs() > 0.002);
+    live.audition(oscillator, 63, 103);
+    live.read(&mut stereo).unwrap();
+    assert!(sounded(&stereo));
+    live.stop();
+    live.read(&mut stereo).unwrap();
+    assert!(stereo.iter().flatten().all(|sample| *sample == 0.));
+    live.play();
+    live.read(&mut stereo).unwrap();
+    assert!(sounded(&stereo));
+
     assert_eq!(render(&fresh, &reopened, relocated.path()), original);
 }
