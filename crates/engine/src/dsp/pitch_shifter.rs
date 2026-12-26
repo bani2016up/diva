@@ -15,6 +15,12 @@ pub fn pitch_shifter_latency(rate: u32) -> usize {
     (rate as usize / 24).max(64).next_power_of_two()
 }
 
+fn hann(size: usize) -> Vec<f32> {
+    (0..size)
+        .map(|n| 0.5 - 0.5 * (TAU * n as f32 / size as f32).cos())
+        .collect()
+}
+
 fn principal(phase: f32) -> f32 {
     (phase + PI).rem_euclid(TAU) - PI
 }
@@ -114,7 +120,8 @@ pub(super) struct Processor {
     hop: usize,
     hop_semitones: f64,
     shifted_tail: usize,
-    window: Vec<f32>,
+    analysis_window: Vec<f32>,
+    synthesis_window: Vec<f32>,
     forward: Arc<dyn Fft<f32>>,
     inverse: Arc<dyn Fft<f32>>,
     analysis: [Vec<Complex32>; 2],
@@ -131,8 +138,22 @@ pub(super) struct Processor {
 
 impl Processor {
     pub fn new(params: PitchParameters, rate: u32) -> Self {
-        let size = pitch_shifter_latency(rate);
+        let latency = pitch_shifter_latency(rate);
+        let size = latency * 2;
+        let hop = latency / OVERLAP;
         let bins = size / 2 + 1;
+        let analysis_window = hann(size);
+
+        // A wider analysis separates neighboring notes. Synthesize only
+        // its later half so the overlap-add delay remains one half window.
+        let mut synthesis_window = hann(latency);
+        let mut normalization = vec![0.; hop];
+        for (i, &weight) in synthesis_window.iter().enumerate() {
+            normalization[i % hop] += weight * analysis_window[latency + i];
+        }
+        for (i, weight) in synthesis_window.iter_mut().enumerate() {
+            *weight /= normalization[i % hop];
+        }
         let mut planner = FftPlanner::new();
         let forward = planner.plan_fft_forward(size);
         let inverse = planner.plan_fft_inverse(size);
@@ -144,12 +165,11 @@ impl Processor {
             input: vec![[0.; 2]; size],
             output: vec![[0.; 2]; size],
             cursor: 0,
-            hop: size / OVERLAP,
+            hop,
             hop_semitones: 0.,
             shifted_tail: 0,
-            window: (0..size)
-                .map(|n| 0.5 - 0.5 * (TAU * n as f32 / size as f32).cos())
-                .collect(),
+            analysis_window,
+            synthesis_window,
             forward,
             inverse,
             analysis: [(); 2].map(|_| vec![Complex32::ZERO; size]),
@@ -163,7 +183,7 @@ impl Processor {
             envelope: params
                 .formants
                 .map(|_| Envelope::new(bins, rate as f32 / size as f32)),
-            onset: Onset::new(size, rate),
+            onset: Onset::new(latency, rate),
         }
     }
 
@@ -214,13 +234,14 @@ impl Processor {
     fn synthesize(&mut self, semitones: f64, preserve: bool) {
         let size = self.input.len();
         let mask = size - 1;
+        let latency = self.synthesis_window.len();
         if semitones == 0. {
-            // Sum of four overlapped squared Hann windows is 1.5.
-            for (i, &window) in self.window.iter().enumerate() {
+            for (i, &window) in self.synthesis_window.iter().enumerate() {
                 let at = (self.cursor + i) & mask;
-                let weight = window * window * (2. / 3.);
+                let source = (at + latency) & mask;
+                let weight = window * self.analysis_window[latency + i];
                 for channel in 0..2 {
-                    self.output[at][channel] += weight * self.input[at][channel];
+                    self.output[at][channel] += weight * self.input[source][channel];
                 }
             }
             self.clear_phases();
@@ -228,7 +249,7 @@ impl Processor {
         }
 
         for channel in 0..2 {
-            for (i, &window) in self.window.iter().enumerate() {
+            for (i, &window) in self.analysis_window.iter().enumerate() {
                 let at = (self.cursor + i) & mask;
                 self.analysis[channel][i] = Complex32::new(self.input[at][channel] * window, 0.);
             }
@@ -270,6 +291,7 @@ impl Processor {
         self.next_shift.fill(f32::NAN);
         let ratio = 2_f64.powf(semitones / 12.) as f32;
         let mut from = 0;
+        let step = TAU * self.hop as f32 / size as f32;
         for (index, &peak) in self.peaks.iter().enumerate() {
             let end = self
                 .peaks
@@ -280,7 +302,6 @@ impl Processor {
             let [left, right] = self.previous[peak];
             let across_hops =
                 self.analysis[0][peak] * left.conj() + self.analysis[1][peak] * right.conj();
-            let step = TAU / OVERLAP as f32;
             let expected = peak as f32 * step;
             let actual = if across_hops.norm_sqr() > floor * floor {
                 expected + principal(across_hops.arg() - expected)
@@ -339,12 +360,12 @@ impl Processor {
             }
             self.inverse
                 .process_with_scratch(spectrum, &mut self.scratch);
-            let scale = (2. / 3.) / size as f32;
-            for (i, &window) in self.window.iter().enumerate() {
+            let scale = 1. / size as f32;
+            for (i, &window) in self.synthesis_window.iter().enumerate() {
                 let at = (self.cursor + i) & mask;
-                self.output[at][channel] += spectrum[i].re * (scale * window);
+                self.output[at][channel] += spectrum[latency + i].re * (scale * window);
             }
         }
-        self.shifted_tail = size;
+        self.shifted_tail = latency;
     }
 }
