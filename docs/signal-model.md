@@ -6,7 +6,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
-| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
+| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit notes and [pattern expression](midi-expression.md) for each scheduled slice |
 | Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Generate [clocked note patterns](arpeggiator.md) while input is held |
@@ -175,7 +175,7 @@ Moving the clip leaves that value unchanged. The restored edge meets a neighbor 
 | Entity | Owns |
 | --- | --- |
 | Project | A catalog of patterns, each with a stable project-local ID |
-| MIDI pattern | Name, musical length and notes including pitch, timing and velocity |
+| MIDI pattern | Name, musical length, notes and [pattern expression](midi-expression.md) |
 | Oscillator | One row, outgoing MIDI connections and its own parameter values and curves |
 | Placement | Oscillator association, pattern ID, song start, source offset, duration and playback rate |
 

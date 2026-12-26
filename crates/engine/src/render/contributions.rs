@@ -124,6 +124,15 @@ impl Contributions {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    pub fn has_ended(&self, key: NoteKey, pitch: u8, at: u64) -> bool {
+        self.by_note.get(&key).is_some_and(|c| {
+            c.events.iter().any(|candidate| {
+                let event = self.track.events[candidate.index];
+                event.pitch == pitch && event.end <= at
+            })
+        })
+    }
+
     pub fn pending(&self, source: diva_domain::Id, key: NoteKey, pitch: u8, from: u64) -> bool {
         self.by_note.get(&key).is_some_and(|c| {
             c.events.iter().any(|candidate| {

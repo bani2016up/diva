@@ -1,7 +1,12 @@
 //! Control-side bound for repeated native work inside one processing block.
 //! See docs/verification/engine.md for the release calibration and its limits.
-use crate::{BLOCK, EngineError, clock::Clock, schedule::Sequence};
+use crate::{
+    BLOCK, EngineError,
+    clock::Clock,
+    schedule::{Sequence, expression::Prepared},
+};
 use diva_domain::{Id, Project};
+use std::collections::BTreeMap;
 
 const RENDER_AND_RESET_NS: u128 = 3_700;
 const ATTACK_AND_RELEASE_NS: u128 = 2_600;
@@ -13,6 +18,7 @@ pub(super) fn check(
     project: &Project,
     live_order: &[Id],
     sequence: &Sequence,
+    expression: &BTreeMap<Id, Prepared>,
     clock: Clock,
     rate: u32,
     (start, end): (u64, u64),
@@ -34,6 +40,17 @@ pub(super) fn check(
         // Even a silent assigned Instrument renders and resets at every wrap.
         cycle[cycle.len() - 1] += reset;
         for cable in project.connections.iter().filter(|c| c.to == id) {
+            if let Some(controls) = expression.get(&cable.midi_source()) {
+                for change in controls.range(start, end) {
+                    // A controller can close the current native sub-block.
+                    cycle[(change.at - start) as usize] += reset;
+                }
+                for lane in controls.lanes() {
+                    if controls.before(lane, start).is_some() {
+                        cycle[0] += reset;
+                    }
+                }
+            }
             // A merged pitch can have several contributions but one attack.
             for gate in &sequence.gates[&cable.midi_source()] {
                 let at = clock.at(gate.start)?;

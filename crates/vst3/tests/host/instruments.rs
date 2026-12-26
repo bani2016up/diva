@@ -1291,3 +1291,72 @@ pub(super) fn parameter_project(scan: &Scan) {
         "Verified independent VST3 automation, history and relocated Save As playback/export"
     );
 }
+
+pub(super) fn midi_expression(scan: &Scan) {
+    use diva_domain::{ExpressionLane as Lane, ExpressionPoint};
+    let (mut project, instrument) = bound(scan, 0);
+    project.bpm = 120.;
+    let oscillator = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
+    let mut pattern = Pattern::new("Performance", Time::ONE);
+    pattern.notes.push(Note::new(60, Time::ZERO, at(12), 127));
+    pattern.expression = [
+        (Lane::Sustain, 0, 127),
+        (Lane::PitchBend, 3, 16_383),
+        (Lane::Modulation, 5, 127),
+        (Lane::ChannelPressure, 7, 127),
+        (Lane::NotePressure(60), 8, 127),
+        (Lane::PitchBend, 15, 8192),
+        (Lane::Sustain, 18, 0),
+    ]
+    .map(|(lane, frame, value)| ExpressionPoint {
+        lane,
+        time: at(frame),
+        value,
+    })
+    .to_vec();
+    project
+        .placements
+        .push(Placement::new(oscillator.id, &pattern, Time::ZERO));
+    project.patterns.push(pattern);
+    project.connections.push(Connection::new(
+        &oscillator,
+        Port::Out,
+        project.node(instrument).unwrap(),
+        0,
+    ));
+    project.nodes.push(oscillator);
+    let instruments = [(instrument, scan.classes[0].clone())].into();
+    let mut player =
+        diva_engine::Live::prepare(&project, &Default::default(), &instruments, 48_000).unwrap();
+    player.play();
+    let mut audio = [[0.; 2]; 32];
+    player.read(&mut audio).unwrap();
+    for (frame, value) in [
+        (0, 0.625),
+        (2, 0.625),
+        (3, 0.875),
+        (5, 1.375),
+        (7, 1.875),
+        (8, 2.375),
+        (12, 2.375),
+        (15, 2.125),
+        (17, 2.125),
+        (18, 0.),
+    ] {
+        assert_eq!(audio[frame], [value; 2], "frame {frame}");
+    }
+    player.seek(at(10));
+    let mut after_seek = [[1.; 2]; 16];
+    player.read(&mut after_seek).unwrap();
+    assert_eq!(after_seek, [[0.; 2]; 16]);
+
+    let mut files = ProjectFiles::scratch();
+    files.set_vst_scan(catalog(scan));
+    let dir = tempfile::tempdir().unwrap();
+    files.save_as(&project, dir.path(), "Expression").unwrap();
+    let (mut reopened, reopened_project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    reopened.set_vst_scan(catalog(scan));
+    assert_eq!(project, reopened_project);
+    assert_eq!(wave(&reopened, &reopened_project, 0, 32, 48_000), audio);
+    eprintln!("Verified VST3 expression delivery, sustain, seek, reopen and matching WAV output");
+}

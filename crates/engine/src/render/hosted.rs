@@ -1,12 +1,14 @@
 //! One prepared VST3 Instrument receives all block-relative MIDI events at once.
 //! Every downstream route reads its own bus from that same processing call.
 
+mod midi;
+
 use super::{
     Fault, Frame, Window, hosted_parameters::HostedParameters, mix_source, score::Operation,
 };
 use crate::{BLOCK, EngineError, Layout, schedule::EVENT_BUDGET};
-use diva_domain::{Node, Requirement};
-use diva_vst3::{Installed, Instance, Mode, Note, Role, Setup, Transport};
+use diva_domain::{ExpressionLane, Node, Requirement};
+use diva_vst3::{EventBlock, Installed, Instance, Mode, Note, Role, Setup, Transport};
 
 pub(super) struct Output {
     layout: Layout,
@@ -18,6 +20,7 @@ pub(super) struct Hosted {
     instance: Instance,
     parameters: HostedParameters,
     notes: Vec<Note>,
+    midi: midi::Midi,
     // Only for releasing gates on reset. A plugin owns its voice allocation.
     sent: u128,
     fault: Option<Fault>,
@@ -64,9 +67,10 @@ impl Hosted {
             .collect();
         Ok(Self {
             parameters: HostedParameters::new(&instance),
+            midi: midi::Midi::new(&instance),
             instance,
             outputs,
-            notes: Vec::with_capacity(EVENT_BUDGET),
+            notes: Vec::with_capacity(EVENT_BUDGET + 256),
             sent: 0,
             fault: None,
         })
@@ -81,7 +85,7 @@ impl Hosted {
     }
 
     pub fn note(&mut self, offset: usize, pitch: u8, velocity: u8) {
-        if self.notes.len() == EVENT_BUDGET {
+        if self.notes.len() == self.notes.capacity() {
             self.fault = Some(Fault::Overflow);
         } else {
             self.notes.push(Note {
@@ -92,7 +96,14 @@ impl Hosted {
         }
     }
 
+    pub fn expression(&mut self, offset: usize, lane: ExpressionLane, value: u16) {
+        if !self.midi.event(offset, lane, value) {
+            self.fault = Some(Fault::Overflow);
+        }
+    }
+
     pub fn reset(&mut self) {
+        self.midi.reset();
         self.parameters.reset();
         self.notes.clear();
         self.fault = self.instance.reset().err().map(|_| Fault::Vst);
@@ -117,10 +128,18 @@ impl Hosted {
             return Err(fault);
         }
         let parameters = self.parameters.points(&op.controls, input_time, 0, len);
-        if let Err(error) =
-            self.instance
-                .process_with_parameters(transport, len, None, &self.notes, parameters)
-        {
+        self.midi.collect(len);
+        if let Err(error) = self.instance.process_block(
+            transport,
+            len,
+            None,
+            EventBlock {
+                notes: &self.notes,
+                pressure: &self.midi.pressure,
+                parameters,
+                mapped_midi: self.midi.points(),
+            },
+        ) {
             // The processor may have accepted any prefix of this block.
             // Keep previous gates and every attempted attack. A queued
             // release provides no proof that the processor received it.
@@ -131,6 +150,7 @@ impl Hosted {
             }
             return Err(vst_fault(error));
         }
+        self.midi.pressure.clear();
         for note in self.notes.drain(..) {
             let bit = 1u128 << note.pitch;
             if note.velocity == 0 {

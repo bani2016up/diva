@@ -2,7 +2,7 @@
 //! placements. Each voice refers to a layer by slot and owns its phase and ADSR.
 use super::{Frame, Recordings, recordings::Recording};
 use crate::{EngineError, Instrument, Layout, dsp::amplitude};
-use diva_domain::{Param, SampleLayer, SamplerMap};
+use diva_domain::{ExpressionLane, Param, SampleLayer, SamplerMap};
 use std::{collections::VecDeque, sync::Arc};
 
 const VOICES: usize = 64;
@@ -55,6 +55,17 @@ struct Phase {
 
 impl Phase {
     fn new(native_rate: u32, output_rate: u32, semitones: f64) -> Self {
+        let mut phase = Self {
+            whole: 0,
+            increment: 0,
+            period: u64::from(output_rate) * (1 << 31),
+            remainder: 0,
+        };
+        phase.retune(native_rate, output_rate, semitones);
+        phase
+    }
+
+    fn retune(&mut self, native_rate: u32, output_rate: u32, semitones: f64) {
         let frequency = f64::from(native_rate) * (semitones / 12.).exp2();
         let rate = u64::from(output_rate);
         let whole = frequency as u64 / rate;
@@ -62,12 +73,8 @@ impl Phase {
         // bits, two periods at any u32 output rate still fit in a u64.
         const SCALE: u64 = 1 << 31;
         let residual = frequency - (whole * rate) as f64;
-        Self {
-            whole,
-            increment: (residual * SCALE as f64).round() as u64,
-            period: rate * SCALE,
-            remainder: 0,
-        }
+        self.whole = whole;
+        self.increment = (residual * SCALE as f64).round() as u64;
     }
 
     fn advance(&mut self) -> u64 {
@@ -86,6 +93,7 @@ struct Voice {
     pitch: u8,
     frame: u64,
     phase: Phase,
+    semitones: f64,
     gain: f32,
     age: u64,
     attack: u64,
@@ -146,6 +154,7 @@ pub(super) struct Multisample {
     releasing: usize,
     starts: u64,
     rate: u32,
+    bend: f64,
 }
 
 impl Multisample {
@@ -167,6 +176,7 @@ impl Multisample {
             releasing: 0,
             starts: 0,
             rate,
+            bend: 0.,
         })
     }
 
@@ -208,7 +218,8 @@ impl Multisample {
                 layer: index,
                 pitch,
                 frame: m.start,
-                phase: Phase::new(layer.source.rate, self.rate, semitones),
+                phase: Phase::new(layer.source.rate, self.rate, semitones + self.bend),
+                semitones,
                 gain: f32::from(velocity) / 127. * amplitude(value(Param::LayerGain)),
                 age: 0,
                 attack: frames(attack),
@@ -253,6 +264,18 @@ impl Instrument for Multisample {
             true
         });
     }
+    fn expression(&mut self, lane: ExpressionLane, value: u16) {
+        if lane == ExpressionLane::PitchBend {
+            self.bend = 2. * ExpressionLane::bend(value);
+            for voice in &mut self.voices {
+                voice.phase.retune(
+                    self.layers[voice.layer].source.rate,
+                    self.rate,
+                    voice.semitones + self.bend,
+                );
+            }
+        }
+    }
     fn render(&mut self, out: &mut [Frame]) {
         out.fill([0.; 2]);
         for layer in &mut self.layers {
@@ -288,5 +311,6 @@ impl Instrument for Multisample {
         self.voices.clear();
         self.releasing = 0;
         self.starts = 0;
+        self.bend = 0.;
     }
 }

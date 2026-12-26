@@ -65,11 +65,12 @@ impl Edit {
                 .zip(&new.nodes)
                 .any(|(a, b)| a.audio_loops != b.audio_loops || a.audio_warps != b.audio_warps)
             || old.patterns.len() != new.patterns.len()
-            || old
-                .patterns
-                .iter()
-                .zip(&new.patterns)
-                .any(|(a, b)| a.id != b.id || a.length != b.length || a.notes != b.notes)
+            || old.patterns.iter().zip(&new.patterns).any(|(a, b)| {
+                a.id != b.id
+                    || a.length != b.length
+                    || a.notes != b.notes
+                    || a.expression != b.expression
+            })
             || old.curves.len() != new.curves.len()
         {
             return Self::Score;

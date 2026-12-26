@@ -594,3 +594,85 @@ mod selection;
 mod quantize;
 
 mod humanize;
+
+#[test]
+fn midi_expression_lane_edits_preserve_notes_and_support_history() {
+    use diva_domain::ExpressionLane as Lane;
+    let (mut rt, id, pattern) = keyboard(vec![c4(0, 2)], 1);
+    let selector = format!("performance-lane-{id}");
+    let cell = |step| format!("expression-cell-{id}-{step}");
+    click(&mut rt, &selector);
+    click(&mut rt, "lane-sustain");
+    let h = rt.presented(&cell(0)).unwrap().0[3];
+    drag(&mut rt, &cell(0), 0., -h / 3., false);
+    drag(&mut rt, &cell(4), 0., h / 3., false);
+    let phrase = rt.state.project().pattern(pattern).unwrap();
+    assert_eq!(phrase.notes.len(), 1);
+    assert_eq!(
+        phrase
+            .expression
+            .iter()
+            .map(|p| (p.lane, p.time, p.value))
+            .collect::<Vec<_>>(),
+        [
+            (Lane::Sustain, Time::ZERO, 127),
+            (Lane::Sustain, Time::new(1, 4), 0)
+        ]
+    );
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .expression
+            .len(),
+        1
+    );
+    click(&mut rt, "redo");
+    click(&mut rt, &selector);
+    click(&mut rt, "lane-bend");
+    drag(&mut rt, &cell(1), 0., -h / 3., false);
+    drag(&mut rt, &cell(6), 0., 0., false);
+    key(&mut rt, Key::Home, Mods::NONE);
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .expression
+            .iter()
+            .any(|point| {
+                point.lane == Lane::PitchBend
+                    && point.time == Time::new(3, 8)
+                    && point.value == Lane::BEND_CENTER
+            })
+    );
+    key(&mut rt, Key::Delete, Mods::NONE);
+    assert_eq!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .expression
+            .len(),
+        3
+    );
+    click(&mut rt, &selector);
+    click(&mut rt, "lane-note-pressure");
+    click(&mut rt, "pressure-pitch-60");
+    drag(&mut rt, &cell(2), 0., -h / 4., false);
+    assert!(
+        rt.state
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .expression
+            .iter()
+            .any(|point| {
+                point.lane == Lane::NotePressure(60)
+                    && point.time == Time::new(1, 8)
+                    && point.value > 64
+            })
+    );
+}

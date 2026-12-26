@@ -10,8 +10,9 @@ pub use passage::Passage;
 mod routing;
 
 use crate::{
-    Asset, AudioPlacement, Connection, Division, EqBand, Error, Group, Id, LoopRange, Meter,
-    Metronome, Node, Note, Patch, Pattern, Placement, Project, Scale, SignalDisplay, Target, Time,
+    Asset, AudioPlacement, Connection, Division, EqBand, Error, ExpressionLane, ExpressionPoint,
+    Group, Id, LoopRange, Meter, Metronome, Node, Note, Patch, Pattern, Placement, Project, Scale,
+    SignalDisplay, Target, Time,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,6 +63,8 @@ pub enum Command {
 
     AddPattern(Pattern),
     RenamePattern(Id, String),
+    SetExpressionPoint(Id, ExpressionPoint),
+    DeleteExpressionPoint(Id, ExpressionLane, Time),
     AddNote(Id, Note),
     EditNote(Id, Note),
     EditNotes(Id, Vec<Note>),
@@ -236,6 +239,25 @@ impl Command {
                 p.patterns.push(pattern);
             }
             Self::RenamePattern(id, name) => p.pattern_mut(id)?.name = name,
+            Self::SetExpressionPoint(id, point) => {
+                let pattern = p.pattern_mut(id)?;
+                if let Some(previous) = pattern
+                    .expression
+                    .iter_mut()
+                    .find(|p| p.lane == point.lane && p.time == point.time)
+                {
+                    *previous = point;
+                } else {
+                    pattern.expression.push(point);
+                    pattern
+                        .expression
+                        .sort_unstable_by_key(|p| (p.lane, p.time));
+                }
+            }
+            Self::DeleteExpressionPoint(id, lane, time) => p
+                .pattern_mut(id)?
+                .expression
+                .retain(|p| p.lane != lane || p.time != time),
             Self::AddNote(pattern, note) => p.pattern_mut(pattern)?.notes.push(note),
             Self::EditNote(pattern, note) => {
                 let id = note.id;
