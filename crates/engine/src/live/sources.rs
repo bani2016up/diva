@@ -143,6 +143,10 @@ impl Sources {
                 || old.vst_requirement(id) != project.vst_requirement(id)
                 || prior.bands.len() != node.bands.len()
                 || prior.recordings != node.recordings
+                || prior.impulse_response != node.impulse_response
+                || node
+                    .impulse_response
+                    .is_some_and(|ir| !self.unchanged(ir.recording, previous))
                 || !prior.same_sampler_mapping(node)
                 || node
                     .layers()

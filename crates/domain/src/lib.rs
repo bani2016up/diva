@@ -8,6 +8,8 @@ mod delay;
 mod effects;
 mod flanger;
 mod graph;
+mod impulse;
+pub use impulse::ImpulseResponse;
 mod groove;
 mod history;
 mod lfo;
