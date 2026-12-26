@@ -36,7 +36,7 @@ The graph exposes each [VST3 Instrument output](vst3-instruments.md) separately.
 **Audio Player** appears in Sources. It plays [arranged recordings](signal-model.md#audio-placements) directly, without an Instrument or MIDI input.
 **Sampler** appears in Instruments. Its [inline editor](workspace.md#map-recordings-in-sampler) maps project recordings to key and velocity ranges.
 It uses a [dedicated player](sampler.md#why-a-dedicated-voice-processor) with its own voices and the shared Instrument mix.
-The Instrument sound selector shows SFZ banks and any scanned VST3 Instruments.
+The Instrument sound selector shows SFZ banks, [built-in synth presets](verification/synths.md) and any scanned VST3 Instruments.
 **Empty Instrument** lets the musician choose a sound later.
 
 The [registry](../crates/desktop/src/library/registry.rs) combines built-in node definitions with the [SFZ catalog](../assets/sounds/catalog.json).
@@ -126,7 +126,7 @@ These six FreePats banks are published under [CC0](https://creativecommons.org/p
 
 The selection totals about 53.5 MiB. Additional candidates include [VCSL](https://versilian-studios.com/vcsl/) and [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/). Review each bank's source, license and version before any redistribution.
 
-The first version uses files already available on the creator's Mac. In-app downloads, a store, library distribution and plugin hosting are deferred. A built-in synth can follow the sampler.
+The first version uses files already available on the creator's Mac. In-app downloads, a store, library distribution and plugin hosting are deferred. The [built-in synth presets](verification/synths.md) run offline alongside the sampler.
 
 ## Native acceptance examples
 

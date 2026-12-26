@@ -20,6 +20,8 @@ pub struct Player {
     /// Audition and playback share instruments and nonlinear effect state.
     /// Ignore the contaminated pass until that state is reset.
     pub(crate) programme_held: bool,
+    // At a clean loop restart, delayed audio can still contain the prior preview.
+    programme_skip: usize,
 }
 
 impl Player {
@@ -46,6 +48,7 @@ impl Player {
             preview: None,
             drain: 0,
             programme_held: false,
+            programme_skip: 0,
         }
     }
 
@@ -115,6 +118,7 @@ impl Player {
         self.plan.reset();
         self.preview = None;
         self.programme_held = false;
+        self.programme_skip = 0;
         self.cursor = frame;
         self.since = frame;
     }
@@ -131,6 +135,9 @@ impl Player {
         self.preview = None;
         if let Some((start, _)) = cycle {
             self.plan.wrap();
+            if self.programme_held {
+                self.programme_skip = self.plan.history.latency();
+            }
             self.programme_held = false;
             self.cursor = start;
             self.since = start;
@@ -319,6 +326,7 @@ impl Player {
             let window = if draining {
                 size = size.min(self.drain);
                 Window::frozen(self.cursor.saturating_sub(u64::from(self.playing)))
+                    .ending_in(self.drain as u64)
             } else if self.playing {
                 size = size.min((limit - self.cursor) as usize);
                 Window::running(self.cursor, self.since)
@@ -338,6 +346,12 @@ impl Player {
                     size = size.min((boundary - self.cursor) as usize);
                 }
             }
+            let reduction_start = self.plan.limiter.as_ref().map(|_| {
+                self.plan
+                    .history
+                    .preroll(self.plan.history.latency())
+                    .min(size)
+            });
             if let Err(fault) = self
                 .plan
                 .process(window, &mut out[offset..offset + size], observer)
@@ -349,8 +363,17 @@ impl Player {
             if self.playing {
                 let output = &mut out[offset..offset + size];
                 if !self.programme_held {
-                    observer.programme(output);
+                    let start = reduction_start
+                        .unwrap_or(0)
+                        .max(self.programme_skip.min(size));
+                    if start < size {
+                        observer.programme(
+                            &output[start..],
+                            reduction_start.map(|_| &self.plan.reduction[start..size]),
+                        );
+                    }
                 }
+                self.programme_skip = self.programme_skip.saturating_sub(size);
                 self.plan.history.monitor(
                     self.plan.score.click.as_ref(),
                     self.plan.score.clock,

@@ -2,8 +2,9 @@ use super::*;
 use std::f64::consts::TAU;
 
 const KIND: Effect = Effect::MultibandDynamics;
-const RATE: u32 = 24_000;
-const FRAMES: u32 = RATE * 2;
+const SOURCE_RATE: u32 = 24_000;
+const EXAMPLE_RATE: u32 = 44_100;
+const FRAMES: u32 = SOURCE_RATE * 2;
 
 #[derive(Clone, Copy)]
 enum Example {
@@ -73,12 +74,12 @@ fn source_wav(example: Example) -> Vec<u8> {
     let mut wav = b"RIFF".to_vec();
     wav.extend((36 + 4 * FRAMES).to_le_bytes());
     wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend(RATE.to_le_bytes());
-    wav.extend((RATE * 4).to_le_bytes());
+    wav.extend(SOURCE_RATE.to_le_bytes());
+    wav.extend((SOURCE_RATE * 4).to_le_bytes());
     wav.extend(b"\x04\0\x10\0data");
     wav.extend((4 * FRAMES).to_le_bytes());
     for i in 0..FRAMES {
-        let t = f64::from(i) / f64::from(RATE);
+        let t = f64::from(i) / f64::from(SOURCE_RATE);
         for sample in example.frame(t) {
             wav.extend(((sample * 32767.).round() as i16).to_le_bytes());
         }
@@ -160,31 +161,46 @@ fn node(p: &mut Project, id: Id) -> &mut Node {
 fn multiband_export_reopens_processing_and_aligns_parallel_and_splitter_routes() {
     let dir = tempdir().unwrap();
     let (mut files, mut project, id) = fixture(dir.path(), Example::BassControl);
-    let render = |files, project, name| samples(files, project, dir.path(), name, 48_000);
+    let render = |files: &ProjectFiles, project: &Project, name: &str| {
+        samples(files, project, dir.path(), name, 48_000)
+    };
     let neutral = render(&files, &project, "Neutral");
-    let [source, effect] = [project.nodes[1].clone(), project.node(id).unwrap().clone()];
-    assert_eq!(source.kind, NodeKind::AudioPlayer);
+    let source = project
+        .nodes
+        .iter()
+        .find(|node| node.kind == NodeKind::AudioPlayer)
+        .unwrap()
+        .clone();
     let mut dry = project.clone();
     dry.connections.clear();
     dry.connections
         .push(Connection::new(&source, Port::Out, dry.master(), 0));
     dry.nodes.retain(|n| n.id != id);
-    assert_eq!(render(&files, &dry, "Direct"), neutral);
+    assert!(
+        render(&files, &dry, "Direct") == neutral,
+        "neutral versus direct"
+    );
 
     Example::BassControl.configure(node(&mut project, id));
     let wet = render(&files, &project, "Wet");
-    assert_ne!(wet, neutral);
+    assert!(wet != neutral, "processed versus neutral");
     files.save_as(&project, dir.path(), "Round trip").unwrap();
     let (files, loaded) = ProjectFiles::open(files.root().unwrap()).unwrap();
-    assert_eq!(render(&files, &loaded, "Loaded"), wet);
+    assert!(render(&files, &loaded, "Loaded") == wet, "project reopen");
 
     let mut session = Session::new(loaded).unwrap();
     session
         .execute(Command::SetValue(Target::Node(id, Param::Bypass), 1.))
         .unwrap();
-    assert_eq!(render(&files, session.project(), "Bypass"), neutral);
+    assert!(
+        render(&files, session.project(), "Bypass") == neutral,
+        "node bypass"
+    );
     assert!(session.undo());
-    assert_eq!(render(&files, session.project(), "Undo"), wet);
+    assert!(
+        render(&files, session.project(), "Undo") == wet,
+        "bypass undo"
+    );
 
     // Keep an independent dry path around the FIR and compare it sample by sample.
     let mut parallel = session.project().clone();
@@ -208,7 +224,7 @@ fn multiband_export_reopens_processing_and_aligns_parallel_and_splitter_routes()
     let blend = Node::new(NodeKind::Blender, "Sum", 0., 0.);
     parallel
         .connections
-        .retain(|c| c.to != effect.id && c.from != effect.id && c.from != source.id);
+        .retain(|c| c.to != id && c.from != id && c.from != source.id);
     parallel.connections.extend([
         Connection::new(&source, Port::Out, &split, 0),
         Connection::new(&split, Port::A, &blend, 0),
@@ -252,17 +268,17 @@ fn multiband_examples_match_rms_with_independent_master_gain() {
                     / n)
                     .sqrt()
             };
-            let trial = rms(samples(&files, &project, dir.path(), "Trial", RATE));
+            let trial = rms(samples(&files, &project, dir.path(), "Trial", EXAMPLE_RATE));
             let correction = 20. * (0.10 / trial).log10();
             assert!(Param::Volume.spec().accepts(correction));
             node(&mut project, master)
                 .controls
                 .insert(Param::Volume, correction);
-            let matched = rms(samples(&files, &project, dir.path(), "Match", RATE));
+            let matched = rms(samples(&files, &project, dir.path(), "Match", EXAMPLE_RATE));
             assert!((matched - 0.10).abs() < 1e-6);
             if let Some(output) = &output {
                 let path = output.join(format!("{}-{suffix}.wav", example.name()));
-                export(&files, &project, &path, RATE, WaveFormat::Pcm16);
+                export(&files, &project, &path, EXAMPLE_RATE, WaveFormat::Pcm16);
             }
         }
     }
