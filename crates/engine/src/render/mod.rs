@@ -271,7 +271,7 @@ impl Plan {
             }
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
-        Self::build(project, score, reusable, |node| {
+        Self::build(project, score, reusable, range.is_none(), |node| {
             if node.vst_instrument.is_some() {
                 let plugin = hosted::Hosted::prepare(
                     &instruments[&node.id],
@@ -314,6 +314,7 @@ impl Plan {
             project,
             Score::new(project, rate, range)?,
             reusable,
+            range.is_none(),
             |node| factory(node).map(|voice| voice.map(Voice::Sampler)),
         )
     }
@@ -322,6 +323,7 @@ impl Plan {
         project: &Project,
         score: Score,
         reusable: &Slots,
+        live: bool,
         mut factory: impl FnMut(&Node) -> Result<Option<Voice>, EngineError>,
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
@@ -392,13 +394,16 @@ impl Plan {
             reserve(len * size_of::<Time>())?;
         }
         reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
+        if live {
+            reserve(size_of::<Monitor>() + latency * size_of::<Option<Frame>>())?;
+        }
         for (state, delays) in states.iter_mut().zip(layouts) {
             state.delays = delays.into_iter().map(DelayLine::new).collect();
         }
         Ok(Self {
             score,
             history: history::History::new(latency, &origins),
-            monitor: None,
+            monitor: live.then(|| Box::new(Monitor::new(latency))),
             states,
             rendered: 0,
         })

@@ -72,28 +72,32 @@ fn instrument_mix_faders_accept_drag_keyboard_cancel_and_one_step_undo() {
 fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values() {
     for effect in Effect::ALL {
         let (mut rt, id) = processor(NodeKind::Effect(effect));
-        for (page, keys) in effect.params().chunks(2).enumerate() {
-            if page != 0 {
-                click(&mut rt, &format!("fx-page-{id}"));
-                click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
-            }
-            for &p in keys {
-                let key = control(id, p);
-                let initial = rt.state.value(Target::Node(id, p));
-                let spec = p.spec();
-                let dy = if initial > (spec.min + spec.max) / 2. {
-                    96.
-                } else {
-                    -96.
-                };
-                drag(&mut rt, &key, 0., dy, false);
-                assert_ne!(
-                    rt.state.value(Target::Node(id, p)),
-                    initial,
-                    "{effect:?} {p:?}"
-                );
-                click(&mut rt, "undo");
-                assert_eq!(rt.state.value(Target::Node(id, p)), initial);
+        if effect == Effect::Utility {
+            super::utility::exercise_controls(&mut rt, id);
+        } else {
+            for (page, keys) in effect.params().chunks(2).enumerate() {
+                if page != 0 {
+                    click(&mut rt, &format!("fx-page-{id}"));
+                    click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
+                }
+                for &p in keys {
+                    let key = control(id, p);
+                    let initial = rt.state.value(Target::Node(id, p));
+                    let spec = p.spec();
+                    let dy = if initial > (spec.min + spec.max) / 2. {
+                        96.
+                    } else {
+                        -96.
+                    };
+                    drag(&mut rt, &key, 0., dy, false);
+                    assert_ne!(
+                        rt.state.value(Target::Node(id, p)),
+                        initial,
+                        "{effect:?} {p:?}"
+                    );
+                    click(&mut rt, "undo");
+                    assert_eq!(rt.state.value(Target::Node(id, p)), initial);
+                }
             }
         }
         click(&mut rt, &format!("bypass-{id}"));

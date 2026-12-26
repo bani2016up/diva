@@ -7,6 +7,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Eq => unreachable!("EQ uses its engine transfer"),
             Effect::Compressor => {
                 let threshold = value(Param::Threshold);
