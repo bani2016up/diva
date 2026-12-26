@@ -56,3 +56,67 @@ It keeps up to 2.85 seconds of each natural decay. Short gates and a short Instr
 Diva maps microphone samples and leaves pickup blend, note noises on auxiliary keys, vibrato, damping, unison and Sforzando controls to the full upstream bank.
 
 For both patches, use the normal Instrument Attack and Release controls. Switch them to Free and start at 0–5 ms Attack and 30–80 ms Release for short picking.
+
+## Listening comparison
+
+All examples use the same four-bar exercise at 120 BPM. It moves through short low-string gates, four repeated E3 picks, three staggered chords and a sustained high phrase.
+The guitar has 0 ms Attack and 40 ms Release. Each stereo solo matches −25 dBFS RMS across 8.1 seconds. Each mix adds the same level-matched Finger Bass and Studio Kit stems.
+There is a half-second gap between examples.
+
+| Audio | Excerpts in order |
+| --- | --- |
+| [Amp and cabinet](audio/guitar-amp.mp3) | Dry Direct, Clean / Open back, Edge / Open back, Driven / Open back, Driven / Closed back |
+| [Bank comparison](audio/guitar-banks.mp3) | Small Clean, full Clean, small Jazz, full Jazz, full Direct, Nylon, FSS Steel-String, Archtop |
+| [In a mix](audio/guitar-mix.mp3) | Small Clean, small Jazz, Clean / Open back, Edge / Open back, Driven / Closed back, Nylon, Archtop |
+
+The full Clean and Jazz banks add recorded dynamics and varied attacks, while their amp color remains baked into the samples.
+The compact direct bank alternates two attacks and preserves the pickup sound for the native chain. Clean has little added distortion, Edge adds compression and harmonics, and Driven has the strongest saturation.
+On the exercise, switching Driven from Open back to Closed back moved the median spectral centroid from 1,170 to 1,082 Hz.
+
+Archtop had a brighter pick sound than Nylon in the matched exercise. Their median spectral centroids were 2,479 and 822 Hz. Steel-String measured 2,291 Hz and used one sample per pitch zone.
+Archtop adds alternating attacks, recorded dynamics and release sounds. This made a distinct acoustic choice alongside Nylon without adding a third acoustic set.
+
+### Playing checks
+
+Pinned sfizz accepted all regions and produced a clean attack on every advertised pitch at velocities 35, 79 and 114.
+Hard attacks at E2, G3 and E4 had 7–25 times the power of soft attacks for the direct bank and 6–25 times for the archtop bank.
+Consecutive hard-pick waveform correlation ranged from −0.22 to 0.05 for Direct and 0.64 to 0.89 for Archtop. The same notes in Nylon Guitar had correlation 1.00.
+At 63–167 ms after release, archtop peaks measured 0.0041–0.0115. Direct peaks were near 0.000001. All voices stopped within the checked 600 ms.
+
+The comparison prompted a +12 dB Archtop mapping trim. It raised the unnormalized exercise level from −48.8 to −36.8 dBFS RMS. The recordings were preserved.
+At the sampler output, the loudest isolated velocity-127 pick peaked at −11.2 dBFS.
+A six-string open E chord staggered by 6 ms peaked at −8.8 dBFS with velocities of 102–115. The same chord at full velocity peaked at −4.6 dBFS.
+
+### Footprint and render cost
+
+The PCM column estimates the 32-bit decoded payload of the sample files. Actual resident memory also includes the sampler, renderer and allocator.
+Preparation times include validation and decoding inside the offline engine after collection. This was one debug run on an Apple Silicon Mac at 48 kHz.
+
+| Bank | Sample files | Collected assets | Decoded PCM | Prepare |
+| --- | ---: | ---: | ---: | ---: |
+| Clean Electric Guitar, small | 13 | 3.00 MiB | 20.7 MiB | 0.10 s |
+| Clean Electric Guitar, full | 122 | 122.13 MiB | 856.5 MiB | 3.81 s |
+| Jazz Guitar, small | 13 | 2.39 MiB | 14.8 MiB | 0.07 s |
+| Jazz Guitar, full | 122 | 63.86 MiB | 700.1 MiB | 1.88 s |
+| FSBS Direct, full | 122 | 74.29 MiB | 419.2 MiB | 2.06 s |
+| Direct Electric Guitar | 60 | 4.09 MiB | 31.3 MiB | 0.18 s |
+| Nylon Guitar | 48 | 5.05 MiB | 37.8 MiB | 0.22 s |
+| FSS Steel-String Acoustic Guitar, small | 13 | 5.10 MiB | 10.2 MiB | 0.01 s |
+| Archtop Acoustic | 80 | 4.73 MiB | 29.2 MiB | 0.16 s |
+
+Rendering the 8.1-second guitar part took 0.039 s for Direct alone and 0.121–0.125 s through the native chain.
+These offline wall times indicate relative processing cost in this fixture. Device callback utilization requires a separate timed live run.
+Both effects add settings and no audio assets to a project. The two edited sample sets total 8.81 MiB.
+
+### Reproduce
+
+Extract [full Clean](https://github.com/freepats/electric-guitar-FSBS-clean/releases/download/2026-08-07/EGuitarFSBS-clean-SFZ%2BFLAC-20260807.7z), [full Jazz](https://github.com/freepats/electric-guitar-FSBS-jazz/releases/download/2026-08-07/EGuitarFSBS-jazz-SFZ%2BFLAC-20260807.7z), [full Direct](https://github.com/freepats/electric-guitar-FSBS-direct/releases/download/2022-09-11/EGuitarFSBS-direct-SFZ%2BFLAC-20220911.7z) and [small FSS Steel-String](https://freepats.zenvoid.org/Guitar/FSS-SteelStringGuitar/FSS-SteelStringGuitar-small-SFZ-20200521.tar.xz) under `target/guitar-sources`, keeping their archive directory names.
+The [comparison fixture](../../crates/library/tests/guitar_comparison.rs) reads the other banks from the Library and writes interleaved stereo float32 PCM to `target/guitar-sources/render`.
+
+```sh
+cargo test --locked -p diva-library --test guitar_comparison -- --ignored --nocapture
+cargo test --locked -p diva-library --test guitars
+cargo test --locked -p diva-engine --lib guitar_
+```
+
+The guitar regression opens both banks, auditions and plays them, and checks for byte-identical WAV export after moving the project and removing the imported source.
