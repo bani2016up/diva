@@ -2,7 +2,7 @@ use super::small;
 use crate::{Workspace, canvas::source_title, ui::*};
 use diva_domain::{AudioInput, Connection, Effect, Id, Node, Param, Target};
 use diva_engine::EffectListen;
-use rune::{El, Shape, canvas, el};
+use rune::{El, Shape, Tx, canvas, el};
 
 impl Workspace {
     pub(super) fn vocoder_panel(
@@ -92,7 +92,7 @@ impl Workspace {
                     TEXT
                 })),
             )
-            .on_press(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                 tx.instant();
                 s.listen_effect((s.effect_listen != Some(tap)).then_some(tap));
             })
