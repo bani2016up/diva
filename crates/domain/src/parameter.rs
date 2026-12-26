@@ -243,7 +243,7 @@ impl Param {
             | Self::TapeDelayModDepth
             | Self::DiffuseDelayModDepth
             | Self::RhythmDelayModDepth
-            | Self::LofiDelayModDepth => Spec::range("Mod depth", "ms", 0., 12., 0., 2),
+            | Self::LofiDelayModDepth => Spec::range("Mod depth", "%", 0., 100., 0., 1),
             Self::DelayModRate
             | Self::TapeDelayModRate
             | Self::DiffuseDelayModRate

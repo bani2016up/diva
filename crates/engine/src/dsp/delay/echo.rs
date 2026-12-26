@@ -4,6 +4,7 @@ use diva_domain::{DelayParameters, DelayStereo, DelayTransition, Effect, Param, 
 use std::f64::consts::TAU;
 
 const FADE_SECONDS: f64 = 0.012;
+const MAX_MOD_DEPTH_MS: f64 = 12.;
 const LOOP_LIMIT: f32 = 8.;
 
 #[derive(Default)]
@@ -254,7 +255,7 @@ impl Processor {
         } else {
             &[]
         };
-        let depth = controls.value(params.mod_depth) * self.frames_per_ms;
+        let depth = controls.value(params.mod_depth) / 100. * MAX_MOD_DEPTH_MS * self.frames_per_ms;
         let wobble = if depth == 0. {
             [0.; 2]
         } else {

@@ -167,7 +167,7 @@ fn delay_modulation_and_colored_feedback_stay_bounded_in_splitter() {
             (params.right_time, 16.),
             (params.stereo, 2.),
             (params.feedback, 95.),
-            (params.mod_depth, 5.),
+            (params.mod_depth, 100. * 5. / 12.),
             (params.mod_rate, 3.),
             (params.low_cut, 150.),
             (params.high_cut, 10_000.),

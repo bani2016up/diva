@@ -55,7 +55,7 @@ fn delay_automation_and_wav_tail_match_reopened_offline_render() {
                 target(keys.right_time),
                 Division::try_from([3, 16]).unwrap(),
             ),
-            SetValue(target(keys.mod_depth), 1.25),
+            SetValue(target(keys.mod_depth), 100. * 1.25 / 12.),
             SetValue(target(keys.feedback), 69.),
             AddCurve(target(keys.time)),
             SetPoint(target(keys.time), Time::new(1, 8), 0.0625),

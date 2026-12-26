@@ -10,10 +10,10 @@ Delay keeps the original clean feedback loop. Tape Delay, Diffuse Delay, Rhythm 
 | Routing | Mix · Stereo | Use Mix to blend an insert or leave it at 100% on a send. Linked uses one time for both channels. Dual uses both times with independent feedback. Ping-Pong starts on the left and crosses each repeat into the other channel. |
 | Timing | Right time · Time move | Set the right tap in Dual and Ping-Pong. Choose Jump, Fade, or Repitch. |
 | Tone | Low cut · High cut | Filter subsequent repeats in the feedback loop. Set either cut to 0 Hz for Off. |
-| Motion | Mod depth · Mod rate | Modulate both reads with phase-offset LFOs. Depth is in milliseconds. Rate can be Sync or Free. |
+| Motion | Mod depth · Mod rate | Modulate both reads with phase-offset LFOs. Depth scales the bipolar tap offset from 0 to 100%. Rate can be Sync or Free. |
 | Style | Drive, Diffusion, Pattern, or Wear | Each colored delay exposes the control for its own algorithm. |
 
-New nodes use Sync for Time, Right time, and Mod rate. Mod rate defaults to one cycle per half note. The timing control offers dotted and triplet divisions. Switch to Free to enter milliseconds or hertz. At 120 BPM, an eighth note is 250 ms and a dotted eighth is 375 ms. Ping-Pong folds the incoming stereo signal to mono for its left echo, then applies the right time before its first right echo. The dry path keeps the original stereo signal.
+New nodes use Sync for Time, Right time, and Mod rate. Mod rate defaults to one cycle per half note. At 100% depth, each LFO can move its tap up to 12 ms in either direction. The timing control offers dotted and triplet divisions. Switch to Free to enter milliseconds or hertz. At 120 BPM, an eighth note is 250 ms and a dotted eighth is 375 ms. Ping-Pong folds the incoming stereo signal to mono for its left echo, then applies the right time before its first right echo. The dry path keeps the original stereo signal.
 
 Jump uses the new integer tap on the change frame and preserves the original response to automation. Fade crossfades two stationary taps over 12 ms and accepts the latest requested time for its next crossfade. Repitch glides a fractional read head, bending the pitch while the read speed changes. Tape Delay defaults to Repitch. Diffuse Delay, Rhythm Delay, and Lo-Fi Delay default to Fade. All modes apply modulation independently from time edits.
 
