@@ -35,13 +35,13 @@ impl Processor {
         Self {
             open: Speaker {
                 enclosure: Biquad::high_pass(rate, 126., 0.67),
-                cone: Biquad::low_pass(rate, 5_600., 0.72),
+                cone: Biquad::low_pass(rate, 5_600_f64.min(0.39 * rate), 0.72),
                 presence: Biquad::band_pass(rate, 2_500., 1.15),
                 presence_gain: 0.38,
             },
             closed: Speaker {
                 enclosure: Biquad::high_pass(rate, 103., 1.14),
-                cone: Biquad::low_pass(rate, 4_050., 0.82),
+                cone: Biquad::low_pass(rate, 4_050_f64.min(0.31 * rate), 0.82),
                 presence: Biquad::band_pass(rate, 1_700., 0.85),
                 presence_gain: 0.30,
             },

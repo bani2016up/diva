@@ -77,8 +77,11 @@ fn guitar_cabinet_voicings_filter_stereo_and_reset_at_supported_rates() {
         assert!(open > 1. && closed > 1.);
         assert!(transfer(0., 28.) < open * 0.08);
         assert!(transfer(1., 28.) < closed * 0.08);
-        assert!(transfer(0., high) < open * 0.4);
-        assert!(transfer(1., high) < closed * 0.4);
+        assert!(transfer(0., high) < open * 0.4, "open treble at {rate} Hz");
+        assert!(
+            transfer(1., high) < closed * 0.4,
+            "closed treble at {rate} Hz"
+        );
         let open_body = transfer(0., 150.) / open;
         let closed_body = transfer(1., 150.) / closed;
         assert!((open_body - closed_body).abs() > 0.06);
