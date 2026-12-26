@@ -284,7 +284,9 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::FlangerBaseDelay
         | Param::ThroughZeroFlangerBaseDelay
         | Param::FlangerRate
-        | Param::ThroughZeroFlangerRate => Some(0.),
+        | Param::ThroughZeroFlangerRate
+        | Param::TremoloRate
+        | Param::AutoPanRate => Some(0.),
         _ if key.is_multiband_crossover() => Some(0.),
         _ => None,
     }

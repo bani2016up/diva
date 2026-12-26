@@ -5,6 +5,7 @@ use crate::{
     delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
     multiband::MULTIBAND,
     pitch::{PITCH_SHIFTER, VOCAL_PITCH_SHIFTER},
+    rhythm::{AUTO_PAN, TREMOLO},
 };
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +79,10 @@ catalog! {
          DrumGateRelease, DrumGateHighPass, DrumGateLowPass];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
         "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
+    Tremolo, "tremolo", "Tremolo", "Modulation", "amplitude modulation gain pulse chop",
+        "Pulses the level of both channels together.", Some(Slot::Saved(27)), false, TREMOLO;
+    AutoPan, "auto-pan", "Auto Pan", "Modulation", "autopan panner stereo motion balance",
+        "Moves a signal rhythmically across the stereo field.", Some(Slot::Saved(28)), false, AUTO_PAN;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
         [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,

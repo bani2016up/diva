@@ -34,7 +34,9 @@ pub use score::{validate_convolution_memory, validate_schedule};
 #[cfg(test)]
 use crate::Instrument;
 use crate::dsp::master_limiter::MasterLimiter;
-use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
+use crate::dsp::{
+    DelayLine, EffectUnit, EffectValues, Frame, RhythmTiming, Splitter, alignment, balance,
+};
 use crate::{BLOCK, EngineError, Sampler};
 use diva_domain::{AudioInput, Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use diva_vst3::{Instruments, Mode, Transport};
@@ -164,6 +166,14 @@ impl Window<'_> {
         }
     }
 
+    fn rhythm_timing(self, offset: usize) -> RhythmTiming {
+        RhythmTiming {
+            preroll: offset < self.preroll(),
+            loop_start: self.begins_cycle(offset),
+            playing: self.advances(offset),
+        }
+    }
+
     fn advances(self, offset: usize) -> bool {
         if offset < self.delay {
             self.history
@@ -240,6 +250,14 @@ impl Stage {
             Self::Transfer(slot) => slot.tail,
             Self::VstEffect(fx) => fx.tail(),
             _ => 0,
+        }
+    }
+
+    fn reset_on_loop(&mut self) {
+        match self {
+            Self::Effect(fx) => fx.reset_on_loop(),
+            Self::Splitter(split) => split.reset_on_loop(),
+            _ => self.reset(),
         }
     }
 
@@ -708,21 +726,26 @@ impl Plan {
     }
 
     pub fn reset(&mut self) {
+        self.clear(false);
+    }
+
+    fn clear(&mut self, wrapping: bool) {
         self.rendered = 0;
         self.history.reset();
+        self.history.wrapping = wrapping;
         if let Some(limiter) = &mut self.limiter {
             limiter.reset();
         }
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
-            state.reset(op);
+            state.reset(op, wrapping);
         }
     }
 
     fn wrap(&mut self) {
         self.release();
         if !self.history.has_delays() {
-            self.reset();
+            self.clear(true);
             return;
         }
         // Keep queued samples alive. Each stage handles the loop boundary
@@ -734,9 +757,9 @@ impl Plan {
                 if self.history.latency() == 0 {
                     // A delayed monitor branch must not change how an
                     // undelayed Master and its inputs restart at a wrap.
-                    state.reset(op);
+                    state.reset(op, true);
                 } else {
-                    state.stage.reset();
+                    state.stage.reset_on_loop();
                 }
             }
         }
@@ -1005,8 +1028,12 @@ struct RenderBlock<'a> {
 }
 
 impl Processing {
-    fn reset(&mut self, op: &mut Operation) {
-        self.stage.reset();
+    fn reset(&mut self, op: &mut Operation, wrapping: bool) {
+        if wrapping {
+            self.stage.reset_on_loop();
+        } else {
+            self.stage.reset();
+        }
         for delay in &mut self.control_delays {
             delay.reset();
         }
@@ -1171,7 +1198,8 @@ impl Processing {
                     }
                     let values = controls
                         .effect_values(output_time, i)
-                        .with_monitor(tap, fx.kind, i);
+                        .with_monitor(tap, fx.kind, i)
+                        .with_rhythm(fx.kind, output_time);
                     *sample = fx.process_keyed(
                         *sample,
                         key(i),
@@ -1211,7 +1239,9 @@ impl Processing {
                     if observed {
                         before[i] = split.aligned_input(*sample);
                     }
-                    let values = values.with_monitor(tap, kind, i);
+                    let values = values
+                        .with_monitor(tap, kind, i)
+                        .with_rhythm(kind, output_time);
                     (*sample, self.other[i]) = split.process_keyed(
                         *sample,
                         key(i),

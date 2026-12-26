@@ -6,6 +6,15 @@ use super::{
 };
 use diva_domain::{Effect, Node, NodeKind, Param, Project, Target};
 
+/// The two rhythmic modes share one clock. Their saved selector and controls
+/// stay distinct. The internal slot follows Tremolo for both.
+fn processor_kind(effect: Effect) -> Effect {
+    match effect {
+        Effect::AutoPan => Effect::Tremolo,
+        _ => effect,
+    }
+}
+
 /// Include every possible stepped selection, even under a manual override.
 /// An invalid selector returns None because same_schedule can inspect unchecked edits.
 pub(crate) fn split_choices(p: &Project, node: &Node) -> Option<Vec<Effect>> {
@@ -15,7 +24,7 @@ pub(crate) fn split_choices(p: &Project, node: &Node) -> Option<Vec<Effect>> {
     node.controls.get(&Param::Effect)?;
     let mut needed = Effect::SPLITTER.map(|fx| fx.info().warm);
     for value in selector_values(p, node) {
-        let slot = Effect::from_value(value)?.selector()?;
+        let slot = processor_kind(Effect::from_value(value)?).selector()?;
         needed[slot] = true;
     }
     Some(
@@ -102,7 +111,8 @@ impl Splitter {
             .take(Effect::SPLITTER.len())
             .collect();
         let mut latency = 0;
-        for &kind in choices {
+        for &choice in choices {
+            let kind = processor_kind(choice);
             let fx = EffectUnit::prepare(kind, output, bands, lookahead);
             latency = latency.max(fx.latency());
             effects[kind.selector().expect("registered Splitter effect")] = Some(fx);
@@ -116,14 +126,15 @@ impl Splitter {
 
     #[cfg(test)]
     pub(crate) fn prepared(&self, kind: Effect) -> bool {
-        kind.selector()
+        processor_kind(kind)
+            .selector()
             .is_some_and(|slot| self.effects[slot].is_some())
     }
 
     pub fn update(&mut self, changes: &mut [SplitChange]) {
         for change in changes {
             std::mem::swap(&mut self.effects[change.slot], &mut change.unit);
-            if self.current.and_then(Effect::selector) == Some(change.slot) {
+            if self.current.map(processor_kind).and_then(Effect::selector) == Some(change.slot) {
                 self.current = None;
             }
         }
@@ -172,6 +183,15 @@ impl Splitter {
         self.alignment.reset();
     }
 
+    pub(crate) fn reset_on_loop(&mut self) {
+        if self
+            .current
+            .is_none_or(|kind| kind.rhythm_parameters().is_none())
+        {
+            self.reset();
+        }
+    }
+
     pub(crate) fn wrap_wet(&mut self) {
         if !self.current.is_some_and(super::preserve_wet_on_wrap) {
             self.reset_wet();
@@ -210,13 +230,15 @@ impl Splitter {
         controls: impl EffectValues,
         bypass: bool,
     ) -> (Frame, Frame) {
-        let fx = self.effects[kind.selector().expect("validated Splitter selector")]
+        let prepared = processor_kind(kind);
+        let fx = self.effects[prepared.selector().expect("validated Splitter selector")]
             .as_mut()
             .expect("prepared Splitter choice");
-        if self.current != Some(kind) {
+        if self.current.map(processor_kind) != Some(prepared) {
             fx.reset_wet();
-            self.current = Some(kind);
         }
+        self.current = Some(kind);
+        fx.kind = kind;
 
         // All choices share one aligned input. Shorter processors receive
         // earlier input samples to make up the difference in technical delay.

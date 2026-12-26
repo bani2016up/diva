@@ -10,6 +10,7 @@ pub(crate) mod master_limiter;
 mod pitch_shifter;
 mod preview;
 mod reverb_space;
+mod rhythm;
 mod splitter;
 pub(crate) mod true_peak;
 mod vocoder;
@@ -26,6 +27,8 @@ pub use multiband::MultibandReading;
 pub use phaser::PhaserResponse;
 pub use pitch_shifter::pitch_shifter_latency;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub(crate) use rhythm::RhythmTiming;
+pub use rhythm::rhythm_gains;
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 pub(crate) use vocoder::MAX_BANDS as VOCODER_MAX_BANDS;
@@ -75,6 +78,10 @@ pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
 
+    fn rhythm_timing(self) -> RhythmTiming {
+        RhythmTiming::default()
+    }
+
     fn gain(self, key: Param) -> f32 {
         parameter_gain(key, self.value(key))
     }
@@ -122,6 +129,7 @@ macro_rules! processors {
             ReverbSpace(Box<reverb_space::Processor>),
             Chorus(Box<chorus::Processor>),
             PitchShifter(Box<pitch_shifter::Processor>),
+            Rhythm(Box<rhythm::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
@@ -130,7 +138,7 @@ macro_rules! processors {
                 Effect::Eq | Effect::Gate | Effect::DrumGate | Effect::Vocoder
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
                 | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated
-                | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
+                | Effect::ChorusClassic | Effect::ChorusEnsemble | Effect::Tremolo | Effect::AutoPan => 0,
                 $(Effect::$keyed => lookahead,)*
                 Effect::PitchShifter | Effect::VocalPitchShifter => pitch_shifter_latency(rate),
                 Effect::ConvolutionReverb => convolution::Processor::latency(rate),
@@ -162,6 +170,7 @@ macro_rules! processors {
                     Effect::Flanger | Effect::ThroughZeroFlanger => {
                         Self::Flanger(Box::new(flanger::Processor::new(effect, output.hz())))
                     }
+                    Effect::Tremolo | Effect::AutoPan => Self::Rhythm(Box::new(rhythm::Processor::new(output.hz()))),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -178,11 +187,12 @@ macro_rules! processors {
                     Self::ReverbSpace(unit) => unit.reset(),
                     Self::Chorus(unit) => unit.reset(),
                     Self::PitchShifter(unit) => unit.reset(),
+                    Self::Rhythm(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
 
-            fn process(&mut self, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
+            fn process(&mut self, kind: Effect, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
                     Self::Gate(gate) => gate.process(input, sidechain, controls),
@@ -194,6 +204,7 @@ macro_rules! processors {
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     Self::Chorus(unit) => unit.process(input, aligned, controls),
                     Self::PitchShifter(unit) => unit.process(input, aligned, controls),
+                    Self::Rhythm(unit) => unit.process(kind, input, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -230,6 +241,7 @@ pub(crate) struct EffectUnit {
 fn preserve_wet_on_wrap(kind: Effect) -> bool {
     // Impulse responses keep their arrivals and decay across the loop boundary.
     kind.pitch_parameters().is_some()
+        || kind.rhythm_parameters().is_some()
         || matches!(kind, Effect::ThroughZeroFlanger | Effect::ConvolutionReverb)
 }
 
@@ -336,6 +348,12 @@ impl EffectUnit {
         self.reset_wet();
     }
 
+    pub(crate) fn reset_on_loop(&mut self) {
+        if self.kind.rhythm_parameters().is_none() {
+            self.reset();
+        }
+    }
+
     pub(crate) fn reset_wet(&mut self) {
         self.processor.reset();
     }
@@ -389,15 +407,18 @@ impl EffectUnit {
         if self.kind.pitch_parameters().is_some() {
             // Keep the windows primed while bypass sounds the aligned dry route.
             self.bypass = bypass;
-            let wet = self.processor.process(input, aligned, sidechain, controls);
+            let wet = self
+                .processor
+                .process(self.kind, input, aligned, sidechain, controls);
             return if bypass { aligned } else { wet };
         }
         if bypass && let Processor::MultibandDynamics(unit) = &mut self.processor {
             self.bypass = true;
             return unit.bypass(input, aligned, controls);
         }
+        let rhythmic = matches!(self.processor, Processor::Rhythm(_));
         if bypass != self.bypass {
-            if !matches!(self.processor, Processor::MultibandDynamics(_)) {
+            if !rhythmic && !matches!(self.processor, Processor::MultibandDynamics(_)) {
                 self.reset_wet();
             }
             self.bypass = bypass;
@@ -405,9 +426,14 @@ impl EffectUnit {
         if self.kind == Effect::Vocoder && controls.listening_to_band(None) {
             controls.monitor(aligned);
         }
-        if bypass {
+        // Keep the modulation clock advancing under bypass so enabling it
+        // again resumes on the same beat.
+        if bypass && !rhythmic {
             return aligned;
         }
-        self.processor.process(input, aligned, sidechain, controls)
+        let wet = self
+            .processor
+            .process(self.kind, input, aligned, sidechain, controls);
+        if bypass { aligned } else { wet }
     }
 }
