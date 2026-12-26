@@ -4,12 +4,14 @@ mod audio_player;
 mod effects;
 mod midi;
 mod midi_split;
+mod sampler;
 pub(crate) use midi_split::group_notes;
 mod sounds;
 mod split;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
+pub(crate) use sampler::SamplerEditor;
 pub use split::{Comparisons, direct_splitter};
 
 pub(super) fn small(value: impl Into<String>) -> El {
@@ -26,6 +28,7 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            NodeKind::Instrument if node.sampler.is_some() => self.sampler_view(body, node, w),
             NodeKind::Instrument => match &node.vst_instrument {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, id, incoming.len()),

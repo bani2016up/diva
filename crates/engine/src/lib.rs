@@ -90,6 +90,8 @@ mod live_tests;
 #[cfg(test)]
 mod loop_tests;
 #[cfg(test)]
+mod multisample_tests;
+#[cfg(test)]
 mod render_tests;
 #[cfg(test)]
 mod sampler_tests;

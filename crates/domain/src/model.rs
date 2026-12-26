@@ -267,29 +267,37 @@ impl Project {
         self.curves.iter().find(|curve| curve.target == target)
     }
 
-    pub fn base_division(&self, target: Target) -> Option<Division> {
-        let Target::Node(id, key) = target else {
-            return None;
+    fn stored_control(&self, target: Target) -> Option<(f64, Option<Division>)> {
+        let (controls, sync) = match target {
+            Target::Node(id, _) => {
+                let node = self.node(id)?;
+                (&node.controls, Some(&node.sync))
+            }
+            Target::Layer(id, layer, _) => {
+                let layer = self.node(id)?.layer(layer)?;
+                (&layer.controls, Some(&layer.sync))
+            }
+            Target::Connection(id, _) => (&self.connection(id)?.controls, None),
+            Target::Band(id, band, _) => (
+                &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls,
+                None,
+            ),
         };
-        self.node(id)?.sync.get(&key).copied()
+        let key = target.param();
+        Some((
+            *controls.get(&key)?,
+            sync.and_then(|m| m.get(&key)).copied(),
+        ))
+    }
+
+    pub fn base_division(&self, target: Target) -> Option<Division> {
+        self.stored_control(target)?.1
     }
 
     /// The pre-automation value in the curve's units.
     pub fn base(&self, target: Target) -> Option<f64> {
-        let controls = match target {
-            Target::Node(id, key) => {
-                let node = self.node(id)?;
-                if let Some(division) = node.sync.get(&key) {
-                    return Some(division.fraction());
-                }
-                &node.controls
-            }
-            Target::Connection(id, _) => &self.connection(id)?.controls,
-            Target::Band(id, band, _) => {
-                &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls
-            }
-        };
-        controls.get(&target.param()).copied()
+        let (free, division) = self.stored_control(target)?;
+        Some(division.map_or(free, Division::fraction))
     }
 
     pub fn synced(&self, target: Target) -> bool {

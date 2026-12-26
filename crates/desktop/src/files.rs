@@ -97,6 +97,13 @@ impl Workspace {
         s
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_project_files(project: Project, files: ProjectFiles) -> Self {
+        let mut workspace = Self::default();
+        workspace.install_project(Loaded::new(files, project, Time::ZERO));
+        workspace
+    }
+
     fn startup_interactive() -> Self {
         let directory = if cfg!(test) {
             None

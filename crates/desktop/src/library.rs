@@ -257,6 +257,11 @@ impl Workspace {
                     self.record_recent(key.to_owned());
                 }
             }
+            (Action::Sampler, Mode::Add(at)) => {
+                if self.insert_node(self.sampler_at(at), tx) {
+                    self.record_recent(key.to_owned());
+                }
+            }
             (Action::Sound(sound), Mode::Add(at)) => {
                 let node = self.node_at(NodeKind::Instrument, &sound.name, at);
                 let sound_id = sound.id.clone();

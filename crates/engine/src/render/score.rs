@@ -160,9 +160,9 @@ impl Audibility {
 }
 
 pub(super) struct Audition {
-    /// Instrument operation index and pitches reachable from this Oscillator.
+    /// Instrument operation index and pitches reachable from this source.
     pub destinations: Vec<(usize, u128)>,
-    pub controls: Parameters,
+    pub oscillator: Option<Parameters>,
     pub audible: Audibility,
 }
 
@@ -368,7 +368,7 @@ impl Score {
                         id,
                         Audition {
                             destinations: Vec::new(),
-                            controls: Parameters::node(project, node, clock)?,
+                            oscillator: Some(Parameters::node(project, node, clock)?),
                             audible: Audibility::new(project, id, &switches, clock)?,
                         },
                     );
@@ -433,6 +433,16 @@ impl Score {
                             midi.tracks[&c.midi_source()].clone()
                         })
                         .unwrap_or_default();
+                    if node.sampler.is_some() {
+                        audition.insert(
+                            id,
+                            Audition {
+                                destinations: vec![(ops.len(), u128::MAX)],
+                                oscillator: None,
+                                audible: Audibility::new(project, id, &switches, clock)?,
+                            },
+                        );
+                    }
                     part = Some(Box::new(Part::new(track, onsets)));
                 }
             } else if node.kind == NodeKind::AudioPlayer {

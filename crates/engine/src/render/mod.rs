@@ -7,6 +7,7 @@ mod history;
 mod hosted;
 mod hosted_effect;
 mod metronome;
+mod multisample;
 mod offline;
 mod parameters;
 mod player;
@@ -54,6 +55,7 @@ pub enum Fault {
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
 }
@@ -292,7 +294,10 @@ impl Plan {
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
         Self::build(project, score, reusable, |node| {
-            if node.is_vst_hosted() {
+            if let Some(map) = &node.sampler {
+                let sampler = multisample::Multisample::new(map, recordings, rate)?;
+                Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
+            } else if node.is_vst_hosted() {
                 let installed = &instruments[&node.id];
                 let requirement = project
                     .vst_requirement(node.id)
@@ -733,6 +738,9 @@ impl Processing {
                     Voice::Sampler(sampler) => {
                         mix_source(op, sampler.layout(), window, frames, &mut self.other);
                         observer.voices(op.id, sampler.active_voices());
+                        if let Some((mask, starts)) = sampler.take_layer_activity() {
+                            observer.layers(op.id, mask, starts);
+                        }
                     }
                     Voice::Vst(plugin) => plugin.process(op, output_time, len, transport)?,
                 }
