@@ -1,5 +1,5 @@
 use crate::{Workspace, ui::*};
-use diva_domain::{Command, Connection, Id, NodeKind, Port, Signal};
+use diva_domain::{AudioInput, Command, Connection, Id, NodeKind, Port, Signal};
 use rune::{El, Tx, el};
 
 pub fn source_title(project: &diva_domain::Project, id: Id, port: Port) -> String {
@@ -46,6 +46,8 @@ impl Workspace {
             format!(" · {}", self.modulation_target_title(target))
         } else if dest.kind == NodeKind::MidiCombiner {
             format!(" {}", 1 + cable.input)
+        } else if dest.audio_input(cable.input) == Some(AudioInput::Sidechain) {
+            format!(" · {}", AudioInput::Sidechain.label())
         } else {
             String::new()
         };

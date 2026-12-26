@@ -831,3 +831,30 @@ fn modulation_contacts_and_inspector_keep_each_parameter_separate_from_audio() {
         Some(Param::LowCut.spec().default)
     );
 }
+
+#[test]
+fn compressor_routes_sidechain_at_a_separate_socket_and_undo_restores_it() {
+    let mut p = Project::new("Ducking");
+    let bass = Node::new(NodeKind::AudioPlayer, "Bass", 0., 0.);
+    let kick = Node::new(NodeKind::AudioPlayer, "Kick", 0., 440.);
+    let compressor = Node::new(
+        NodeKind::Effect(Effect::Compressor),
+        "Compressor",
+        612.,
+        201.,
+    );
+    let (bass_id, kick_id, comp_id) = (bass.id, kick.id, compressor.id);
+    p.nodes.extend([bass, kick, compressor]);
+    let mut rt = project_window(p);
+    connect(&mut rt, bass_id, Port::Out, comp_id, 0);
+    connect(&mut rt, kick_id, Port::Out, comp_id, 1);
+    let edges = &rt.state.project().connections;
+    assert_eq!((edges[0].from, edges[0].input), (bass_id, 0));
+    assert_eq!((edges[1].from, edges[1].input), (kick_id, 1));
+    let sidechain = edges[1].id;
+    assert!(rt.state.route_title(sidechain).contains("Sidechain"));
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.project().connections.len(), 1);
+    click(&mut rt, "redo");
+    assert_eq!(rt.state.project().connections[1].id, sidechain);
+}

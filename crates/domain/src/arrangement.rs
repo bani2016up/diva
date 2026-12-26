@@ -96,12 +96,62 @@ impl Note {
     }
 }
 
+/// MIDI 1.0 performance lanes. Note pressure addresses a pitch on the same channel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExpressionLane {
+    Sustain,
+    PitchBend,
+    Modulation,
+    ChannelPressure,
+    NotePressure(u8),
+}
+
+impl ExpressionLane {
+    pub const BEND_CENTER: u16 = 8192;
+
+    pub const fn maximum(self) -> u16 {
+        match self {
+            Self::PitchBend => 16_383,
+            _ => 127,
+        }
+    }
+
+    pub const fn neutral(self) -> u16 {
+        match self {
+            Self::PitchBend => Self::BEND_CENTER,
+            _ => 0,
+        }
+    }
+
+    pub const fn accepts(self, value: u16) -> bool {
+        value <= self.maximum()
+            && !matches!(self, Self::NotePressure(128..))
+            && (!matches!(self, Self::Sustain) || matches!(value, 0 | 127))
+    }
+
+    /// MIDI bend has one extra value below center.
+    pub fn bend(value: u16) -> f64 {
+        let signed = f64::from(value) - f64::from(Self::BEND_CENTER);
+        signed / if signed < 0. { 8192. } else { 8191. }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ExpressionPoint {
+    pub lane: ExpressionLane,
+    pub time: Time,
+    pub value: u16,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Pattern {
     pub id: Id,
     pub name: String,
     pub length: Time,
     pub notes: Vec<Note>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expression: Vec<ExpressionPoint>,
 }
 
 impl Pattern {
@@ -111,6 +161,7 @@ impl Pattern {
             name: name.into(),
             length,
             notes: Vec::new(),
+            expression: Vec::new(),
         }
     }
 }

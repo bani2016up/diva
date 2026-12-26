@@ -260,6 +260,16 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            if node.synth.is_some() {
+                require(
+                    node.kind == NodeKind::Instrument
+                        && node.patch.is_none()
+                        && node.sampler.is_none()
+                        && node.vst_instrument.is_none()
+                        && node.recordings.is_empty(),
+                    "A built-in synth is an Instrument with no external sound source",
+                )?;
+            }
             if node.sampler.is_some() {
                 require(
                     node.kind == NodeKind::Instrument
@@ -369,6 +379,21 @@ impl Project {
                 gates.push((note.pitch, note.start, end));
             }
             disjoint(&mut gates, "Notes at the same pitch cannot overlap")?;
+            let mut locations = HashSet::with_capacity(pattern.expression.len());
+            for point in &pattern.expression {
+                require(
+                    point.time >= Time::ZERO && point.time < pattern.length,
+                    "Keep expression points inside their pattern",
+                )?;
+                require(
+                    point.lane.accepts(point.value),
+                    "Invalid MIDI expression value",
+                )?;
+                require(
+                    locations.insert((point.lane, point.time)),
+                    "Use one expression point per lane at each position",
+                )?;
+            }
         }
         let mut slices = Vec::with_capacity(self.placements.len() + self.audio_placements.len());
         for placement in &self.audio_placements {

@@ -1,17 +1,23 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
 mod biquad;
+mod chorus;
 mod delay;
 mod eq;
+pub(crate) mod master_limiter;
+mod pitch_shifter;
 mod preview;
 mod reverb_space;
 mod splitter;
+pub(crate) mod true_peak;
 use crate::Layout;
+pub use compressor::compressor_output_db;
+pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
 pub use phaser::PhaserResponse;
-
+pub use pitch_shifter::pitch_shifter_latency;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
@@ -92,33 +98,47 @@ impl RenderRate {
 // Generate exhaustive, statically dispatched processors from one entry per
 // module. EQ also needs the render mode and the ordered count of shelf bands.
 macro_rules! processors {
-    ($($kind:ident => $module:ident,)*) => {
+    (keyed { $($keyed:ident => $keyed_module:ident,)* } $($kind:ident => $module:ident,)*) => {
+        $(mod $keyed_module;)*
         $(mod $module;)*
 
         enum Processor {
             Eq(eq::Eq),
+            $($keyed(Box<$keyed_module::Processor>),)*
             Delay(Box<delay::Processor>),
             ReverbSpace(Box<reverb_space::Processor>),
+            Chorus(Box<chorus::Processor>),
+            PitchShifter(Box<pitch_shifter::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
-        pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
+        pub(crate) fn technical_latency(effect: Effect, rate: u32, lookahead: usize) -> usize {
             match effect {
                 Effect::Eq
                 | Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay
-                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => 0,
+                | Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated
+                | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
+                $(Effect::$keyed => lookahead,)*
+                Effect::PitchShifter | Effect::VocalPitchShifter => pitch_shifter_latency(rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
 
         impl Processor {
-            fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
+            fn prepare(effect: Effect, output: RenderRate, bands: usize, latency: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
                     Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
                     Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
                         Self::ReverbSpace(Box::new(reverb_space::Processor::new(effect, output.hz())))
                     }
+                    Effect::ChorusClassic | Effect::ChorusEnsemble => {
+                        Self::Chorus(Box::new(chorus::Processor::new(effect, output.hz())))
+                    }
+                    Effect::PitchShifter | Effect::VocalPitchShifter => Self::PitchShifter(Box::new(
+                        pitch_shifter::Processor::new(effect.pitch_parameters().unwrap(), output.hz()),
+                    )),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -126,17 +146,23 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    $(Self::$keyed(unit) => unit.reset(),)*
                     Self::Delay(unit) => unit.reset(),
                     Self::ReverbSpace(unit) => unit.reset(),
+                    Self::Chorus(unit) => unit.reset(),
+                    Self::PitchShifter(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
 
-            fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
+            fn process(&mut self, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     Self::Delay(unit) => unit.process(input, aligned, controls),
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
+                    Self::Chorus(unit) => unit.process(input, aligned, controls),
+                    Self::PitchShifter(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -146,8 +172,8 @@ macro_rules! processors {
 
 diva_domain::effect_catalog! {
     processors {
+        keyed { Compressor => compressor, }
         Reverb => reverb,
-        Compressor => compressor,
         Saturator => saturator,
         Bitcrusher => bitcrusher,
         GuitarAmp => guitar_amp,
@@ -155,7 +181,6 @@ diva_domain::effect_catalog! {
         Utility => utility,
         MultibandDynamics => multiband,
         Phaser => phaser,
-
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -171,14 +196,19 @@ pub(crate) struct EffectUnit {
 
 impl EffectUnit {
     pub fn new(effect: Effect, rate: u32, bands: usize) -> Self {
-        Self::prepare(effect, RenderRate::Audio(rate), bands)
+        Self::with_lookahead(effect, rate, bands, 0)
     }
 
-    fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
+    pub fn with_lookahead(effect: Effect, rate: u32, bands: usize, lookahead: usize) -> Self {
+        Self::prepare(effect, RenderRate::Audio(rate), bands, lookahead)
+    }
+
+    fn prepare(effect: Effect, output: RenderRate, bands: usize, lookahead: usize) -> Self {
+        let latency = technical_latency(effect, output.hz(), lookahead);
         Self {
             kind: effect,
-            processor: Processor::prepare(effect, output, bands),
-            dry: DelayLine::new(technical_latency(effect, output.hz())),
+            processor: Processor::prepare(effect, output, bands, latency),
+            dry: DelayLine::new(latency),
             bypass: false,
         }
     }
@@ -210,20 +240,53 @@ impl EffectUnit {
         self.processor.reset();
     }
 
+    #[cfg(test)]
     pub fn process(&mut self, input: Frame, controls: impl EffectValues, bypass: bool) -> Frame {
+        self.process_keyed(input, None, controls, bypass)
+    }
+
+    pub fn process_keyed(
+        &mut self,
+        input: Frame,
+        sidechain: Option<Frame>,
+        controls: impl EffectValues,
+        bypass: bool,
+    ) -> Frame {
         let aligned = self.dry.delay(input, self.latency());
-        self.process_aligned(input, aligned, controls, bypass)
+        self.process_aligned(input, aligned, sidechain, controls, bypass)
+    }
+
+    pub fn compressor_gain(&self) -> Option<f32> {
+        match &self.processor {
+            Processor::Compressor(compressor) if !self.bypass => Some(compressor.gain()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn wrap_wet(&mut self) {
+        // The input can already contain the new loop pass by the time the
+        // compensated boundary reaches this windowed effect's output.
+        if self.kind.pitch_parameters().is_none() {
+            self.reset_wet();
+        }
     }
 
     fn process_aligned(
         &mut self,
         input: Frame,
         aligned: Frame,
+        sidechain: Option<Frame>,
         controls: impl EffectValues,
         bypass: bool,
     ) -> Frame {
         // Preserve the filter history while bypassed so re-entry fills
         // the existing alignment window without a crossover reset.
+        if self.kind.pitch_parameters().is_some() {
+            // Keep the windows primed while bypass sounds the aligned dry route.
+            self.bypass = bypass;
+            let wet = self.processor.process(input, aligned, sidechain, controls);
+            return if bypass { aligned } else { wet };
+        }
         if bypass && let Processor::MultibandDynamics(unit) = &mut self.processor {
             self.bypass = true;
             return unit.bypass(input, aligned, controls);
@@ -237,6 +300,6 @@ impl EffectUnit {
         if bypass {
             return aligned;
         }
-        self.processor.process(input, aligned, controls)
+        self.processor.process(input, aligned, sidechain, controls)
     }
 }

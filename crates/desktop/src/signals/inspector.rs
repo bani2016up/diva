@@ -116,6 +116,7 @@ impl Workspace {
     pub fn midi_inspection(&self, mut panel: El, edge: &Connection) -> El {
         let incoming = self
             .scheduled
+            .gates
             .get(&edge.midi_source())
             .map(Vec::as_slice)
             .unwrap_or_default();

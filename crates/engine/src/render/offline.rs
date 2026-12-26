@@ -105,8 +105,11 @@ impl Offline {
                 let count = (end - self.produced).min(BLOCK as u64) as usize;
                 let count = count.min(self.input_remaining);
                 self.input_remaining -= count;
-                self.plan
-                    .process(window, &mut self.block[..count], &mut ())?;
+                self.plan.process(
+                    window.ending_in(self.render_end - self.produced),
+                    &mut self.block[..count],
+                    &mut (),
+                )?;
                 let discard = self.latency.saturating_sub(self.produced).min(count as u64) as usize;
                 self.pending = discard..count;
                 self.produced += count as u64;

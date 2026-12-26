@@ -17,7 +17,9 @@ mod host;
 mod instrument;
 pub use instrument::Instruments;
 mod render;
-pub use render::{Fault, Instance, LatencyChange, Mode, Note, Setup, Tail, Transport};
+pub use render::{
+    EventBlock, Fault, Instance, LatencyChange, Mode, Note, NotePressure, Setup, Tail, Transport,
+};
 mod bundle;
 mod module;
 mod scan;

@@ -1,11 +1,13 @@
 //! Peak holds and clip latches are independent from the lossy spectrum feed.
 //! The callback publishes current levels. The control worker consumes
 //! one-shot layer starts independently of the current display mask.
+mod envelope;
 mod master;
 mod modulation;
 mod spectrum;
 use crate::{MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
+pub use envelope::ENVELOPE_TRACE_POINTS;
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
 use std::sync::{
@@ -64,6 +66,8 @@ impl Readout {
     }
 }
 
+const NO_REDUCTION_READING: u32 = u32::MAX;
+
 #[derive(Default)]
 struct LayerReadout {
     current: AtomicU64,
@@ -90,14 +94,35 @@ pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
+    envelopes: BTreeMap<Id, envelope::Snapshot>,
+    lfo_phases: BTreeMap<Id, AtomicU64>,
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
+    compressor_gains: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
     multiband: BTreeMap<Id, AtomicU64>,
 }
 
 impl Published {
+    pub fn compressor_reduction(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.compressor_gains.iter().filter_map(|(&id, gain)| {
+            let bits = gain.load(Relaxed);
+            (bits != NO_REDUCTION_READING).then(|| {
+                (
+                    id,
+                    (20. * f32::from_bits(bits).max(f32::MIN_POSITIVE).log10()).abs(),
+                )
+            })
+        })
+    }
+
+    pub fn envelopes(&self) -> impl Iterator<Item = (Id, Vec<f32>)> + '_ {
+        self.envelopes
+            .iter()
+            .filter_map(|(&id, snapshot)| Some((id, snapshot.read()?)))
+    }
+
     pub fn programme(&self) -> Option<(MasterReading, bool)> {
         self.programme.read()
     }
@@ -122,6 +147,13 @@ impl Published {
             .iter()
             .filter_map(|(&id, s)| Some((id, s.read()?)))
     }
+    pub fn lfo_phases(&self) -> impl Iterator<Item = (Id, f64)> + '_ {
+        self.lfo_phases.iter().filter_map(|(&id, slot)| {
+            let phase = f64::from_bits(slot.load(Relaxed));
+            phase.is_finite().then_some((id, phase))
+        })
+    }
+
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
@@ -193,6 +225,26 @@ impl Peak {
     }
 }
 
+#[derive(Default)]
+struct ReductionHold {
+    gain: Option<f32>,
+    until: u64,
+}
+
+impl ReductionHold {
+    fn update(&mut self, gain: Option<f32>, now: u64, rate: u64) -> u32 {
+        if let Some(gain) = gain {
+            if self.gain.is_none_or(|held| gain < held) || now >= self.until {
+                self.gain = Some(gain);
+                self.until = now + rate / 12;
+            }
+        } else {
+            self.gain = None;
+        }
+        self.gain.map_or(NO_REDUCTION_READING, f32::to_bits)
+    }
+}
+
 pub(crate) struct Levels {
     published: Arc<Published>,
     master: Peak,
@@ -202,6 +254,7 @@ pub(crate) struct Levels {
     end_of_run: bool,
     monitoring: bool,
     signals: BTreeMap<Id, Peak>,
+    compressor_holds: BTreeMap<Id, ReductionHold>,
     rate: u64,
     now: u64,
 }
@@ -209,7 +262,13 @@ pub(crate) struct Levels {
 impl Levels {
     pub fn new(project: &Project, rate: u32) -> Self {
         let mut published = Published::default();
+        let mut compressor_holds = BTreeMap::new();
         for node in &project.nodes {
+            if node.kind == NodeKind::Lfo {
+                published
+                    .lfo_phases
+                    .insert(node.id, AtomicU64::new(f64::NAN.to_bits()));
+            }
             if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
                 if node.sampler.is_some() {
@@ -221,6 +280,15 @@ impl Levels {
                 NodeKind::Effect(Effect::Saturator) | NodeKind::Splitter
             ) {
                 published.saturators.insert(node.id, AtomicU64::new(0));
+            }
+            if !node.disabled
+                && (node.kind == NodeKind::Effect(Effect::Compressor)
+                    || (node.kind == NodeKind::Splitter && !node.midi_split.enabled))
+            {
+                published
+                    .compressor_gains
+                    .insert(node.id, AtomicU32::new(NO_REDUCTION_READING));
+                compressor_holds.insert(node.id, ReductionHold::default());
             }
             if matches!(
                 node.kind,
@@ -244,6 +312,12 @@ impl Levels {
                 signals.insert(connection.id, Peak::default());
             }
         }
+        published.envelopes = project
+            .nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::EnvelopeFollower)
+            .map(|node| (node.id, envelope::Snapshot::default()))
+            .collect();
         Self {
             published: Arc::new(published),
             master: Peak::default(),
@@ -253,6 +327,7 @@ impl Levels {
             end_of_run: false,
             monitoring: false,
             signals,
+            compressor_holds,
             rate: u64::from(rate),
             now: 0,
         }
@@ -260,6 +335,12 @@ impl Levels {
 
     pub fn published(&self) -> Arc<Published> {
         Arc::clone(&self.published)
+    }
+
+    pub fn reset_envelopes(&mut self) {
+        for snapshot in self.published.envelopes.values() {
+            snapshot.reset();
+        }
     }
 
     pub fn reset_meter(&mut self) {
@@ -332,6 +413,10 @@ impl Levels {
         for (&id, peak) in &mut self.signals {
             peak.update(&[], self.now, self.rate, &self.published.signals[&id]);
         }
+        for (&id, hold) in &mut self.compressor_holds {
+            self.published.compressor_gains[&id]
+                .store(hold.update(None, self.now, self.rate), Relaxed);
+        }
         // Preserve unobserved short hits even when a preview ends naturally.
         for layers in self.published.layers.values() {
             layers.current.store(0, Relaxed);
@@ -395,6 +480,14 @@ impl Observer for Taps<'_> {
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
     }
+    fn envelope(&mut self, id: Id, values: impl ExactSizeIterator<Item = f32>) {
+        self.levels.published.envelopes[&id].publish(values, self.levels.rate as u32);
+    }
+
+    fn lfo_phase(&mut self, id: Id, phase: f64) {
+        self.levels.published.lfo_phases[&id].store(phase.to_bits(), Relaxed);
+    }
+
     fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
         self.levels.published.modulation[&id].publish(reading);
     }
@@ -404,8 +497,15 @@ impl Observer for Taps<'_> {
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);
     }
-    fn programme(&mut self, frames: &[Frame]) {
-        self.levels.programme.push(frames);
+    fn compressor(&mut self, id: Id, gain: Option<f32>) {
+        let levels = &mut self.levels;
+        if let Some(hold) = levels.compressor_holds.get_mut(&id) {
+            levels.published.compressor_gains[&id]
+                .store(hold.update(gain, levels.now, levels.rate), Relaxed);
+        }
+    }
+    fn programme(&mut self, frames: &[Frame], reduction: Option<&[f32]>) {
+        self.levels.programme.push_with_reduction(frames, reduction);
         self.levels.dirty = true;
     }
     fn master(&mut self, frames: &[Frame]) {

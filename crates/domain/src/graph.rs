@@ -14,11 +14,13 @@ pub const PALETTE: [u32; 32] = [
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
     Oscillator,
+    Lfo,
     AudioPlayer,
     MidiCombiner,
     Arpeggiator,
     Instrument,
     Effect(Effect),
+    EnvelopeFollower,
     VstEffect,
     Blender,
     Splitter,
@@ -96,7 +98,36 @@ pub enum Signal {
     Modulation,
 }
 
+/// Logical destination of an audio cable. Each role has its own aligned sum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[repr(u8)]
+pub enum AudioInput {
+    Program = 0,
+    Sidechain = 1,
+}
+
+impl AudioInput {
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Program => "Program",
+            Self::Sidechain => "Sidechain",
+        }
+    }
+}
+
 pub type Controls = BTreeMap<Param, f64>;
+
+const MASTER_CONTROLS: &[Param] = &[
+    Param::Volume,
+    Param::Limiter,
+    Param::LimiterDrive,
+    Param::LimiterCeiling,
+    Param::LimiterRelease,
+];
 
 impl NodeKind {
     pub const fn is_audio_source(self) -> bool {
@@ -111,7 +142,7 @@ impl NodeKind {
         match self {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { audio: false, .. } => None,
-            Self::Oscillator | Self::AudioPlayer => None,
+            Self::Oscillator | Self::Lfo | Self::AudioPlayer => None,
             Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
             _ => Some(Signal::Audio),
         }
@@ -121,6 +152,7 @@ impl NodeKind {
         match (self, port) {
             #[cfg(feature = "registry-fixtures")]
             (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
+            (Self::EnvelopeFollower | Self::Lfo, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -151,7 +183,13 @@ impl NodeKind {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { .. } => &[Param::FixtureLevel],
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
-            Self::Arpeggiator => &[Param::Direction, Param::Bypass],
+            Self::Lfo => &[
+                Param::LfoRate,
+                Param::LfoPhase,
+                Param::LfoShape,
+                Param::LfoPolarity,
+            ],
+            Self::Arpeggiator => crate::arpeggiator::CONTROLS,
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
             Self::Instrument => &[
                 Param::Volume,
@@ -162,8 +200,14 @@ impl NodeKind {
                 Param::Solo,
             ],
             Self::Effect(_) | Self::VstEffect => &[Param::Bypass],
+            Self::EnvelopeFollower => &[
+                Param::FollowerSensitivity,
+                Param::FollowerAttack,
+                Param::FollowerRelease,
+                Param::FollowerPolarity,
+            ],
             Self::Splitter => &[Param::Effect, Param::Bypass],
-            Self::Master => &[Param::Volume],
+            Self::Master => MASTER_CONTROLS,
             Self::Blender | Self::MidiCombiner => &[],
         };
         let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
@@ -222,13 +266,44 @@ impl Default for EqBand {
     }
 }
 
+// Keep the original volume-only representation when all limiter controls are
+// at their defaults. Musical timing and curves have independent bindings.
+fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Result<S::Ok, S::Error> {
+    let omit_limiter = controls.len() == MASTER_CONTROLS.len()
+        && controls.contains_key(&Param::Volume)
+        && MASTER_CONTROLS[1..]
+            .iter()
+            .all(|key| controls.get(key) == Some(&key.spec().default));
+    s.collect_map(
+        controls
+            .iter()
+            .filter(|(key, _)| !omit_limiter || **key == Param::Volume),
+    )
+}
+
 // Fill controls added since the original schema 1 effects shipped.
 fn migrate_node_controls(node: &mut Node) {
     let controls = &mut node.controls;
+    // Only the original schema-1 Master has a single Volume binding. Partial
+    // limiter sets and malformed nodes still fail the exact-key validation.
+    if controls.len() == 1 && controls.contains_key(&Param::Volume) {
+        controls.extend(
+            MASTER_CONTROLS[1..]
+                .iter()
+                .map(|&key| (key, key.spec().default)),
+        );
+    }
+    // Older EQ and Splitter nodes use the original fixed 5 kHz shelf.
     if controls.contains_key(&Param::HighShelf) {
         controls
             .entry(Param::ShelfFrequency)
             .or_insert(Param::ShelfFrequency.spec().default);
+    }
+    if controls.contains_key(&Param::Threshold) {
+        // Missing sync entries preserve the original fixed millisecond times.
+        for &key in &Effect::Compressor.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
     }
     if controls.contains_key(&Param::Time) && controls.contains_key(&Param::Feedback) {
         // The original keys identify Delay controls even in a legacy Splitter.
@@ -312,6 +387,8 @@ pub struct Node {
     pub patch: Option<Patch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sampler: Option<crate::SamplerMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synth: Option<crate::SynthPreset>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -343,6 +420,7 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_warps: BTreeMap<Id, AudioWarp>,
+    #[serde(serialize_with = "write_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -410,6 +488,22 @@ impl Node {
         }
     }
 
+    /// Check the port against the node's signal mode, even when it is disconnected.
+    pub fn audio_input(&self, index: u8) -> Option<AudioInput> {
+        if self.input() != Some(Signal::Audio) {
+            return None;
+        }
+        match index {
+            0 => Some(AudioInput::Program),
+            1 if self.kind == NodeKind::Splitter
+                || matches!(self.kind, NodeKind::Effect(fx) if fx.uses_sidechain()) =>
+            {
+                Some(AudioInput::Sidechain)
+            }
+            _ => None,
+        }
+    }
+
     pub fn emits_midi(&self) -> bool {
         self.midi_split.enabled || self.output(Port::Out) == Some(Signal::Midi)
     }
@@ -454,7 +548,13 @@ impl Node {
     }
 
     pub(crate) fn expected_controls(&self) -> Controls {
+        if self.legacy_arpeggiator() {
+            return [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+        }
         let mut controls = self.kind.controls();
+        if let Some(preset) = self.synth {
+            controls.extend(preset.controls());
+        }
         if self.vst_instrument.is_some() {
             controls.remove(&Param::Attack);
             controls.remove(&Param::Release);
@@ -495,6 +595,7 @@ impl Node {
             kind,
             patch: None,
             sampler: None,
+            synth: None,
             vst_instrument: None,
             vst_parameters: BTreeMap::new(),
             vst_effect: None,
@@ -528,7 +629,7 @@ pub struct Connection {
     pub from: Id,
     pub port: Port,
     pub to: Id,
-    /// MIDI Combiner has inputs 0 and 1. Summing nodes share one input, numbered 0.
+    /// Index into the destination node’s MIDI sockets or `AudioInput` roles.
     pub input: u8,
     /// A named parameter input replaces the numbered socket for Modulation.
     #[serde(default, skip_serializing_if = "Option::is_none")]

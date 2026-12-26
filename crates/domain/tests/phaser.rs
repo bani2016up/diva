@@ -10,8 +10,8 @@ fn param(key: &str) -> Param {
 fn phaser_has_one_library_identity_and_legacy_splitter_defaults() {
     let effect: Effect = serde_json::from_value("phaser".into()).unwrap();
     assert_eq!(effect.info().name, "Phaser");
-    assert_eq!(effect.selector(), Some(18));
-    assert_eq!(Effect::from_selector(18), Some(effect));
+    assert_eq!(effect.selector(), Some(26));
+    assert_eq!(Effect::from_selector(26), Some(effect));
     assert_eq!(Effect::from_selector(17), Some(Effect::MultibandDynamics));
 
     let rate = param("Rate");

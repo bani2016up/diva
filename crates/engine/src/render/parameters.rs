@@ -11,7 +11,7 @@ use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Projec
 pub(crate) fn is_ramped_gain(key: Param) -> bool {
     matches!(
         key,
-        Param::Volume | Param::Send | Param::Gain | Param::UtilityGain
+        Param::Volume | Param::Send | Param::Gain | Param::LimiterDrive | Param::UtilityGain
     ) || key.is_multiband_output()
 }
 

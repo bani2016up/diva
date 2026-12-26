@@ -59,7 +59,11 @@ impl Workspace {
         };
         let h = if roll.lane { 170. } else { 224. };
         let panel = if roll.lane {
-            panel.child(self.velocity_lane(id, roll, pattern))
+            let lane = match roll.expression {
+                Some(lane) => self.expression_lane(id, roll, pattern, lane),
+                None => self.velocity_lane(id, roll, pattern),
+            };
+            panel.child(lane).child(self.lane_selector(id, roll))
         } else {
             panel
         };
@@ -126,7 +130,7 @@ impl Workspace {
             .child(
                 tool(
                     &format!("velocity-{id}"),
-                    "Velocity lane",
+                    "Show or hide performance lane",
                     SIGNALS,
                     roll.lane,
                 )

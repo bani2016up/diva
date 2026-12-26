@@ -103,7 +103,7 @@ fn selection_wav(files: &ProjectFiles, project: &Project) -> Vec<[f32; 2]> {
         .collect()
 }
 
-fn routing(scan: &Scan) -> (Session, Id, [Id; 2]) {
+fn routing(scan: &Scan, source_classes: [usize; 2]) -> (Session, Id, [Id; 2]) {
     let mut project = Project::new("One shared Echo");
     project.bpm = 120.;
     let master = project.master().id;
@@ -118,7 +118,6 @@ fn routing(scan: &Scan) -> (Session, Id, [Id; 2]) {
     let osc = oscillator.id;
     project.nodes.push(oscillator);
     let mut session = Session::new(project).unwrap();
-    let pulse = &scan.classes[0].class.id;
     let echo = &scan.classes[2].class.id;
     let effect = Node::new(NodeKind::VstEffect, "Echo", 200., 0.);
     let fx = effect.id;
@@ -129,13 +128,14 @@ fn routing(scan: &Scan) -> (Session, Id, [Id; 2]) {
                 .unwrap(),
         ]))
         .unwrap();
-    let instruments = std::array::from_fn::<_, 2, _>(|_| {
-        let inst = Node::new(NodeKind::Instrument, "Pulse", 100., 0.);
+    let instruments = source_classes.map(|class| {
+        let source = &scan.classes[class].class;
+        let inst = Node::new(NodeKind::Instrument, &source.name, 100., 0.);
         let id = inst.id;
         session
             .execute(Command::Compound(vec![
                 Command::AddNode(inst),
-                scan.bind_instrument(pulse, id, LIVE.sample_rate, LIVE.max_frames)
+                scan.bind_instrument(&source.id, id, LIVE.sample_rate, LIVE.max_frames)
                     .unwrap(),
             ]))
             .unwrap();
@@ -149,7 +149,7 @@ fn routing(scan: &Scan) -> (Session, Id, [Id; 2]) {
 }
 
 pub(super) fn routed(scan: &Scan) {
-    let (mut session, fx, sources) = routing(scan);
+    let (mut session, fx, sources) = routing(scan, [0, 0]);
     let pulse = &scan.classes[0].class.id;
     let echo = &scan.classes[2].class.id;
     let catalog = Arc::new(Scan {
@@ -341,7 +341,7 @@ pub(super) fn latency_change() {
     let change =
         unsafe { dylib.get::<extern "system" fn(u32) -> u32>(b"DivaFixtureChangeLatency") }
             .unwrap();
-    let (session, _, _) = routing(&scan);
+    let (session, _, _) = routing(&scan, [0, 0]);
     let mut files = ProjectFiles::scratch();
     files.set_vst_scan(Arc::new(scan));
     let project = session.project();
@@ -367,4 +367,205 @@ pub(super) fn latency_change() {
     eprintln!(
         "Verified VST3 restart notification invalidates old compensation and fresh plan aligns the new latency"
     );
+}
+
+pub(super) fn missing_plugin_recovery(scan: &Scan) {
+    let (mut session, effect, [healthy, missing]) = routing(scan, [0, 1]);
+    let master = session.project().master().id;
+    connect(&mut session, missing, master);
+    let drums = &scan.classes[1].class.id;
+    let (_, parameters) = scan
+        .bind_instrument_with_parameters(drums, missing, LIVE.sample_rate, LIVE.max_frames)
+        .unwrap();
+    let parameter = *parameters
+        .iter()
+        .find(|(_, info)| info.automatable)
+        .unwrap()
+        .0;
+    let automation = Target::Vst3(missing, parameter);
+    session
+        .execute(Command::Compound(vec![
+            Command::ConfigureVstParameters(missing, parameters),
+            Command::AddCurve(automation),
+        ]))
+        .unwrap();
+    let cable = session
+        .project()
+        .connections
+        .iter()
+        .find(|c| c.from == missing)
+        .unwrap();
+    let old_output = cable.id;
+    let cable_automation = Target::Connection(cable.id, Param::Send);
+    session
+        .execute(Command::AddCurve(cable_automation))
+        .unwrap();
+    let catalog = Arc::new(Scan {
+        classes: scan.classes.clone(),
+        failures: vec![],
+    });
+    let partial = Arc::new(Scan {
+        classes: vec![scan.classes[0].clone()],
+        failures: vec![],
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let mut files = ProjectFiles::scratch();
+    files.set_vst_scan(catalog.clone());
+    let full = session.snapshot();
+    let original_render = offline(&files, &full, 0, 12, 0);
+    files
+        .save_as(&full, directory.path(), "Unresolved")
+        .unwrap();
+    let (mut moved, loaded) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    moved.set_vst_scan(partial.clone());
+    assert_eq!(loaded, *full);
+    assert_eq!(
+        moved
+            .check(&loaded)
+            .issues
+            .iter()
+            .map(|issue| issue.nodes[0])
+            .collect::<Vec<_>>(),
+        [effect, missing]
+    );
+
+    let mut rejected = loaded.clone();
+    let req = rejected
+        .requirements
+        .iter_mut()
+        .find(|r| r.nodes == [healthy])
+        .unwrap();
+    let state = req.state.as_mut().unwrap();
+    assert!(state.contains("/wAy"));
+    *state = state.replace("/wAy", "/wD/");
+    let mut failures = moved.check(&rejected);
+    failures.verify_instruments(&rejected, LIVE.sample_rate);
+    assert!(
+        failures
+            .issues
+            .iter()
+            .any(|issue| issue.nodes == [healthy] && issue.reason.contains("component.setState")),
+        "Include native restore failures alongside missing classes: {:?}",
+        failures.issues
+    );
+
+    session
+        .execute(Command::Compound(vec![
+            Command::SetValue(Target::Node(effect, Param::Bypass), 1.),
+            Command::SetDisabled(effect, true),
+            Command::SetDisabled(missing, true),
+        ]))
+        .unwrap();
+    let disabled = session.snapshot();
+    moved
+        .save_as(&disabled, directory.path(), "Disabled")
+        .unwrap();
+    let (mut reopened, saved) = ProjectFiles::open(moved.root().unwrap()).unwrap();
+    assert_eq!(saved, *disabled);
+    reopened.set_vst_scan(partial);
+    let known = reopened.check(&saved);
+    assert!(known.is_ready() && known.instruments.contains_key(&healthy));
+    assert_eq!(known.instruments.len(), 1);
+    let mut expected = vec![[0.; 2]; 12];
+    expected[2] = [0.5; 2];
+    let oscillator = saved
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Oscillator)
+        .unwrap()
+        .id;
+    let mut audition = live(&reopened, &saved);
+    audition.audition(oscillator, 60, 127);
+    assert_eq!(read(&mut audition, 5), [[0.5; 2]; 5]);
+    let mut player = live(&reopened, &saved);
+    player.play();
+    assert_eq!(read(&mut player, 12), expected);
+    assert_eq!(offline(&reopened, &saved, 0, 12, 0), expected);
+    assert_eq!(selection_wav(&reopened, &saved), expected[2..8]);
+    for id in [effect, missing] {
+        assert!(
+            reopened
+                .vst_scan()
+                .resolve(saved.vst_requirement(id).unwrap())
+                .is_err()
+        );
+    }
+    reopened.set_vst_scan(catalog);
+    assert!(session.undo());
+    assert_eq!(*session.project(), *full);
+    assert_eq!(
+        offline(&reopened, session.project(), 0, 12, 0),
+        original_render
+    );
+    assert!(session.redo());
+    assert_eq!(*session.project(), saved);
+    // Check activation against the saved requirements after restoring the catalog.
+    let mut enabled = Session::new(saved.clone()).unwrap();
+    for id in [effect, missing] {
+        let requirement = saved.vst_requirement(id).unwrap();
+        reopened
+            .vst_scan()
+            .resolve(requirement)
+            .unwrap()
+            .restore_node(
+                saved.node(id).unwrap(),
+                requirement,
+                diva_vst3::Mode::Live,
+                LIVE.sample_rate,
+                LIVE.max_frames,
+            )
+            .unwrap();
+        enabled.execute(Command::SetDisabled(id, false)).unwrap();
+    }
+    let p = enabled.project();
+    assert_eq!(p.requirements, saved.requirements);
+    assert_eq!(p.connections, saved.connections);
+    assert_eq!(p.curves, saved.curves);
+    assert_eq!(p.node(effect).unwrap().controls[&Param::Bypass], 1.);
+    assert_ne!(offline(&reopened, p, 0, 12, 0), expected);
+
+    let pulse = &scan.classes[0].class.id;
+    let (binding, parameters) = scan
+        .bind_instrument_with_parameters(pulse, missing, LIVE.sample_rate, LIVE.max_frames)
+        .unwrap();
+    let prepared = session
+        .prepare(Command::ReplaceVst(Box::new(binding), parameters))
+        .unwrap();
+    assert_eq!(
+        *session.project(),
+        saved,
+        "replacement preview is still cancelable"
+    );
+    assert!(prepared.project().curve(automation).is_none());
+    assert!(prepared.project().curve(cable_automation).is_none());
+    assert!(prepared.project().connection(old_output).is_none());
+    session.commit(prepared).unwrap();
+    assert!(!session.project().node(missing).unwrap().disabled);
+    let replaced = session.snapshot();
+    assert!(session.undo());
+    assert_eq!(*session.project(), saved);
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), replaced);
+    assert!(session.undo());
+
+    let hybrid = &scan.classes[3].class.id;
+    let (binding, parameters) = scan
+        .bind_effect_with_parameters(hybrid, effect, LIVE.sample_rate, LIVE.max_frames)
+        .unwrap();
+    session
+        .execute(Command::ReplaceVst(Box::new(binding), parameters))
+        .unwrap();
+    let effect_replaced = session.snapshot();
+    assert_eq!(effect_replaced.connections, saved.connections);
+    assert_eq!(effect_replaced.curves, saved.curves);
+    assert!(!effect_replaced.node(effect).unwrap().disabled);
+    assert!(effect_replaced.node(missing).unwrap().disabled);
+    let mut report = reopened.check(&effect_replaced);
+    report.verify_instruments(&effect_replaced, LIVE.sample_rate);
+    assert!(report.is_ready(), "{:?}", report.issues);
+    assert!(session.undo());
+    assert_eq!(*session.project(), saved);
+    assert!(session.redo());
+    assert_eq!(session.snapshot(), effect_replaced);
+    eprintln!("Verified mixed VST3 recovery, audition, playback, WAV, replacement, and Undo/Redo");
 }
