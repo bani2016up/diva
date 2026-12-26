@@ -1,3 +1,5 @@
+#[path = "export/pitch_shifter.rs"]
+mod pitch_shifter;
 #[path = "export/utility.rs"]
 mod utility;
 

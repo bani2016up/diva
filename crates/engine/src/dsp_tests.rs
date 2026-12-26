@@ -1,5 +1,6 @@
 mod bitcrusher;
 mod delay;
+mod pitch_shifter;
 mod utility;
 
 use crate::{
