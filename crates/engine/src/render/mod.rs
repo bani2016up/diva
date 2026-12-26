@@ -363,6 +363,7 @@ impl Plan {
         // Count all alignment buffers and the shared output clock before
         // allocating delay lines. Many routes can repeat one plugin's delay.
         let mut layouts = Vec::with_capacity(score.ops.len());
+        let mut needs_monitor = false;
         let mut budget = 128_usize * 1024 * 1024;
         let mut reserve = |bytes| -> Result<(), EngineError> {
             budget = budget.checked_sub(bytes).ok_or_else(|| {
@@ -374,6 +375,7 @@ impl Plan {
         };
         for op in &score.ops {
             let node = project.node(op.id).unwrap();
+            needs_monitor |= live && Monitor::supports(node.kind);
             let stage = if node.disabled {
                 Stage::Silent
             } else if let Some(slot) = reusable.get(&node.id) {
@@ -449,7 +451,7 @@ impl Plan {
             reserve(len * size_of::<Time>())?;
         }
         reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
-        if live {
+        if needs_monitor {
             reserve(size_of::<Monitor>() + latency * size_of::<Option<Frame>>())?;
         }
         for (state, delays) in states.iter_mut().zip(layouts) {
@@ -461,7 +463,7 @@ impl Plan {
         Ok(Self {
             score,
             history: history::History::new(latency, &origins),
-            monitor: live.then(|| Box::new(Monitor::new(latency))),
+            monitor: needs_monitor.then(|| Box::new(Monitor::new(latency))),
             states,
             rendered: 0,
         })
