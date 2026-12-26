@@ -189,6 +189,7 @@ fn vocoder_live_meter_and_dry_monitor_leave_the_recording_path_unchanged() {
     let vocoder = Node::new(NodeKind::Effect(effect), "Vocoder", 0., 0.);
     let (key, id) = (source.id, vocoder.id);
     let dry = project.connections.pop().unwrap();
+    let parallel = dry.id;
     project.connections.extend([
         Connection::new(project.node(oscillator).unwrap(), Port::Out, &source, 0),
         Connection::new(project.node(carrier).unwrap(), Port::Out, &vocoder, 0),
@@ -249,13 +250,22 @@ fn vocoder_live_meter_and_dry_monitor_leave_the_recording_path_unchanged() {
     unmonitored.render(&mut baseline);
     assert_frames(&mixed, &baseline);
 
-    let mut unplugged = project.clone();
-    unplugged.connections.retain(|route| route.from != carrier);
-    control.update(&unplugged, &paths).unwrap();
-    no_heap(|| callback.render(&mut mixed));
-    assert!(mixed.iter().all(|&frame| frame == [0.; 2]));
-    control.update(&project, &paths).unwrap();
-    no_heap(|| callback.render(&mut mixed));
+    for input in [0, 1] {
+        let mut unplugged = project.clone();
+        unplugged
+            .connections
+            .retain(|route| route.id != parallel && (route.to != id || route.input != input));
+        control.update(&unplugged, &paths).unwrap();
+        // A topology edit pauses the transport. Verify isolation after resuming.
+        control.action(Action::Play);
+        no_heap(|| callback.render(&mut mixed));
+        control.poll(&mut status);
+        assert!(status.playing);
+        assert!(mixed.iter().all(|&frame| frame == [0.; 2]));
+        control.update(&project, &paths).unwrap();
+        control.action(Action::Play);
+        no_heap(|| callback.render(&mut mixed));
+    }
     node_mut(&mut project, id)
         .controls
         .insert(Param::Bypass, 1.);

@@ -733,3 +733,30 @@ fn revision_transfers_local_plugin_resolution_outside_project_data() {
             .contains("Private.vst3")
     );
 }
+
+#[test]
+fn vocoder_dry_monitor_clears_after_an_engine_pause() {
+    use diva_domain::{Effect, Node, NodeKind};
+    let mut workspace = attached();
+    let vocoder = Node::new(NodeKind::Effect(Effect::Vocoder), "Vocoder", 0., 0.);
+    let tap = diva_engine::EffectListen {
+        node: vocoder.id,
+        effect: Effect::Vocoder,
+        band: None,
+    };
+    assert!(workspace.apply(Command::AddNode(vocoder)));
+    workspace.status.playing = true;
+    workspace.listen_effect(Some(tap));
+    pending(&workspace);
+    {
+        let mut mail = workspace.audio.as_ref().unwrap().mail.lock().unwrap();
+        let generation = mail.generation;
+        mail.publish(generation, AudioStatus::default());
+    }
+    assert!(workspace.read_audio());
+    assert_eq!(workspace.effect_listen, None);
+    assert!(matches!(
+        pending(&workspace).as_slice(),
+        [Request::ListenEffect(None)]
+    ));
+}

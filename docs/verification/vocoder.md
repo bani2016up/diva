@@ -32,7 +32,7 @@ The filter banks use logarithmically spaced center frequencies. The detector ave
 
 **Listen dry** monitors only the aligned Carrier through the Master volume. Press again to return to the mix. It leaves the project and WAV export settings intact. Bypass sends the aligned Carrier through the graph and clears the band display. Mix at 0% also sends the aligned Carrier through the graph.
 
-With Modulator disconnected, the wet component is silent and Mix controls the remaining dry level. A plugged-in silent modulator lets the current band envelopes release. With Carrier disconnected, output is silent, including with Unvoiced enabled. Rewiring either input clears both filter banks. Modulator audio reaches the output through band gains and generated detail. Route it separately if the arrangement calls for dry voice alongside the Vocoder.
+With Modulator disconnected, the wet component is silent and Mix controls the remaining dry level. A plugged-in silent modulator lets the current band envelopes release. With Carrier disconnected, output is silent, including with Unvoiced enabled. Rewiring either input pauses playback and clears both filter banks and the dry monitor. Modulator audio reaches the output through band gains and generated detail. Route it separately if the arrangement calls for dry voice alongside the Vocoder.
 
 Vocoder is a standalone effect. Diva aligns its incoming audio roles to the longest incoming path before processing. The processor adds zero frames of technical latency. Its causal filters and envelope timing shape musical attacks. Routing compensation aligns the wet, dry-monitor and bypass paths with parallel routes.
 
