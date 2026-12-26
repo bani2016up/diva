@@ -320,6 +320,18 @@ pub enum Param {
     PhaserStages,
     PhaserFeedback,
     PhaserBlend,
+    TremoloRate,
+    TremoloDepth,
+    TremoloWaveform,
+    TremoloSmoothness,
+    TremoloPhase,
+    TremoloRestart,
+    AutoPanRate,
+    AutoPanDepth,
+    AutoPanWaveform,
+    AutoPanSmoothness,
+    AutoPanPhase,
+    AutoPanRestart,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -576,6 +588,20 @@ impl Param {
             Self::PhaserStages => Spec::discrete("Stages", &["4", "8", "12"]),
             Self::PhaserFeedback => Spec::range("Feedback", "%", -80., 80., 0., 0),
             Self::PhaserBlend => Spec::range("Blend", "%", 0., 100., 50., 0),
+            Self::TremoloRate | Self::AutoPanRate => {
+                Spec::range("Rate", "Hz", 1. / 6., 128., 2., 2)
+            }
+            Self::TremoloDepth | Self::AutoPanDepth => Spec::range("Depth", "%", 0., 100., 65., 0),
+            Self::TremoloWaveform | Self::AutoPanWaveform => {
+                Spec::discrete("Waveform", &["Sine", "Triangle", "Square", "Saw"])
+            }
+            Self::TremoloSmoothness | Self::AutoPanSmoothness => {
+                Spec::range("Smoothness", "%", 0., 100., 12., 0)
+            }
+            Self::TremoloPhase | Self::AutoPanPhase => Spec::range("Phase", "°", 0., 360., 0., 0),
+            Self::TremoloRestart | Self::AutoPanRestart => {
+                Spec::discrete("Restart", &["Transport", "Continuous"])
+            }
             Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
             Self::MultibandUpperCrossover => {
                 Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)

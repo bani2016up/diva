@@ -9,6 +9,7 @@ mod multiband;
 mod phaser;
 mod pitch_shifter;
 mod reverb_spaces;
+mod rhythm;
 mod utility;
 
 use crate::{

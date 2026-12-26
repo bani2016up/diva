@@ -14,6 +14,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
             Effect::Gate | Effect::DrumGate => unreachable!("Gates show their current state"),
             Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
             Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
+            Effect::Tremolo | Effect::AutoPan => unreachable!("Rhythm uses channel envelopes"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Vocoder => unreachable!("Vocoder displays live modulator envelopes"),
             Effect::Compressor => {
@@ -142,6 +143,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 super::flanger::PAGES[i].into()
             } else if effect == Effect::Phaser {
                 super::phaser::PAGES[i].into()
+            } else if effect.rhythm_parameters().is_some() {
+                ["Rhythm", "Shape", "Phase"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -265,6 +268,8 @@ impl Workspace {
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
         } else if effect.pitch_parameters().is_some() {
             self.pitch_latency(w, h)
+        } else if let Some(keys) = effect.rhythm_parameters() {
+            self.rhythm_envelopes(id, effect, keys, w, h)
         } else if effect == Effect::Vocoder {
             self.vocoder_bands(id, w, h, color)
         } else {

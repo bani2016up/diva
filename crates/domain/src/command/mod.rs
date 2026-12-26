@@ -7,6 +7,7 @@ mod midi_split;
 mod notes;
 mod passage;
 pub use passage::Passage;
+mod rhythm;
 mod routing;
 mod vst_replacement;
 
@@ -93,6 +94,7 @@ pub enum Command {
     Trim(Id, Time, Time),
     SetRate(Id, Time),
 
+    CopyRhythm(Id, crate::Effect),
     AddBand(Id, EqBand),
     MoveBand(Id, Id, usize),
     DeleteBand(Id, Id),
@@ -375,6 +377,7 @@ impl Command {
                         .collect(),
                 );
             }
+            Self::CopyRhythm(id, effect) => p.copy_rhythm(id, effect)?,
             Self::SetValue(target, value) => p.set_value(target, value, None)?,
             Self::SetDivision(target, division) => {
                 p.set_value(target, division.fraction(), Some(division))?

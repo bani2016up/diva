@@ -19,7 +19,7 @@ mod dsp;
 pub use dsp::{
     EqResponse, GateReading, GateState, MultibandReading, PhaserResponse, SaturatorReading,
     SplitPreview, SplitPreviewSettings, VocoderReading, compressor_output_db, guitar_amp_transfer,
-    pitch_shifter_latency, saturator_transfer, splitter_preview,
+    pitch_shifter_latency, rhythm_gains, saturator_transfer, splitter_preview,
 };
 mod render;
 mod sampler;

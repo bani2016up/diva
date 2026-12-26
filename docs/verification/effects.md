@@ -18,6 +18,8 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Drum Gate](gate.md) | `drum-gate` | 25 | Yes | Yes | 0 frames |
 | [Multiband Dynamics](../multiband-dynamics.md) | `multiband-dynamics` | 17 | Yes | Yes | 516 frames at 48 kHz |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
+| [Tremolo](rhythm-effects.md) | `tremolo` | 27 | Yes | Yes | 0 frames |
+| [Auto Pan](rhythm-effects.md) | `auto-pan` | 28 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
 | [Guitar Cabinet](guitars.md) | `guitar-cabinet` | 16 | Yes | Yes | 0 frames |

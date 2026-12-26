@@ -3,7 +3,7 @@ use super::{Frame, Window, listen::Tap};
 use crate::{
     EngineError,
     clock::Clock,
-    dsp::{EffectValues, parameter_gain},
+    dsp::{EffectValues, RhythmTiming, parameter_gain},
 };
 use diva_domain::{Connection, Controls, Division, Id, Node, Param, Point, Project, Target, Time};
 
@@ -588,6 +588,7 @@ impl Parameters {
             controls: self,
             index,
             monitor: None,
+            rhythm: RhythmTiming::default(),
             frame: window.at(index),
             rendered: window.rendered + index as u64,
         }
@@ -636,6 +637,7 @@ impl Parameters {
 #[derive(Clone, Copy)]
 pub(crate) struct FrameValues<'a> {
     monitor: Option<(Tap<'a>, usize)>,
+    rhythm: RhythmTiming,
     controls: &'a Parameters,
     index: usize,
     frame: u64,
@@ -643,6 +645,13 @@ pub(crate) struct FrameValues<'a> {
 }
 
 impl<'a> FrameValues<'a> {
+    pub(super) fn with_rhythm(mut self, effect: diva_domain::Effect, window: Window) -> Self {
+        if effect.rhythm_parameters().is_some() {
+            self.rhythm = window.rhythm_timing(self.index);
+        }
+        self
+    }
+
     pub(super) fn with_monitor(
         mut self,
         tap: Option<Tap<'a>>,
@@ -655,6 +664,10 @@ impl<'a> FrameValues<'a> {
 }
 
 impl EffectValues for FrameValues<'_> {
+    fn rhythm_timing(self) -> RhythmTiming {
+        self.rhythm
+    }
+
     fn gain(self, key: Param) -> f32 {
         self.controls
             .get(key)
