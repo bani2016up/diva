@@ -233,3 +233,61 @@ fn individual_eq_bands_keep_their_modulation_and_automation_targets() {
     assert!(response.gain_db(600.).abs() < 0.02);
     assert_eq!(rt.state.project().curve(expected).unwrap().id, linked);
 }
+
+#[test]
+fn legacy_frequency_fields_fit_their_labels_and_full_values_at_minimum_width() {
+    use diva_domain::Node;
+
+    let mut project = Project::new("Compact EQ");
+    let mut node = Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.);
+    let id = node.id;
+    node.controls.insert(Param::LowCut, 500.);
+    node.controls.insert(Param::ShelfFrequency, 10000.);
+    project.nodes.push(node);
+    let mut rt = application_for(Workspace::for_project(project)).headless_runtime(
+        (960., 520.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    rt.update(|s, tx| s.open_eq(id, tx));
+    rt.frame(0.);
+
+    for (param, label, reading, required_width) in [
+        (Param::LowCut, "Low cut", "500 Hz", 45.),
+        (Param::ShelfFrequency, "Shelf Hz", "10000 Hz", 60.),
+    ] {
+        let key = format!("eq-entry-{param:?}");
+        let [left, top, width, height] = rt.presented(&key).expect("frequency field").0;
+        let elements = rt.elements();
+        let bounds = |text| {
+            elements
+                .iter()
+                .find(|element| {
+                    let [x, y, _, _] = element.rect;
+                    element.text.as_deref() == Some(text)
+                        && (left..left + width).contains(&x)
+                        && (top..top + height).contains(&y)
+                })
+                .unwrap_or_else(|| panic!("missing {text:?} in {key}"))
+                .rect
+        };
+        let [label_x, _, label_width, _] = bounds(label);
+        let [reading_x, _, reading_width, _] = bounds(reading);
+        assert!(
+            label_x + label_width + 4. <= reading_x,
+            "{key}: label collides with value"
+        );
+        assert!(
+            reading_width >= required_width,
+            "{key}: the full value needs room"
+        );
+        assert!(
+            reading_x + reading_width + 4. <= left + width,
+            "{key}: value runs into the field edge"
+        );
+        assert!(left + width <= 960., "{key}: field runs past the window");
+    }
+}
