@@ -89,7 +89,17 @@ impl Midi {
                     binding.values[at] = Some(1.);
                     binding.queued = true;
                 }
-                if value == 127 && binding.values[offset] == Some(0.) {
+                if value == 127
+                    && binding.values[offset] == Some(0.)
+                    && binding.values[..offset]
+                        .iter()
+                        .rev()
+                        .flatten()
+                        .next()
+                        .copied()
+                        .or(binding.previous)
+                        == Some(1.)
+                {
                     // One VST3 parameter queue cannot express both pedal
                     // transitions at one sample. Keep pedal-up there so the
                     // instrument can release the previous phrase's notes.
@@ -110,9 +120,11 @@ impl Midi {
     pub fn reset(&mut self) {
         self.pedal_return = None;
         self.pressure.clear();
-        for binding in &mut self.bindings {
+        for (index, binding) in self.bindings.iter_mut().enumerate() {
             binding.values.fill(None);
-            binding.previous = None;
+            if Some(index) != self.index[0] {
+                binding.previous = None;
+            }
             binding.queued = false;
         }
         for (index, lane) in CHANNELS.into_iter().enumerate() {

@@ -172,7 +172,7 @@ fn motion(reading: ModulationReading, width: f32) -> El {
 }
 
 impl Workspace {
-    pub(super) fn modulation_target_title(&self, target: Target) -> String {
+    pub(crate) fn modulation_target_title(&self, target: Target) -> String {
         let name = self.full_parameter_name(target);
         if let Target::Connection(id, _) = target
             && let Some(edge) = self.project().connection(id)

@@ -1293,7 +1293,7 @@ pub(super) fn parameter_project(scan: &Scan) {
 }
 
 pub(super) fn midi_expression(scan: &Scan) {
-    use diva_domain::{ExpressionLane as Lane, ExpressionPoint};
+    use diva_domain::{ExpressionLane as Lane, ExpressionPoint, Target};
     let (mut project, instrument) = bound(scan, 0);
     project.bpm = 120.;
     let oscillator = Node::new(NodeKind::Oscillator, "Phrases", 0., 0.);
@@ -1325,6 +1325,17 @@ pub(super) fn midi_expression(scan: &Scan) {
         0,
     ));
     project.nodes.push(oscillator);
+    let (_, inventory) = scan
+        .bind_instrument_with_parameters(&scan.classes[0].class.id, instrument, 48_000, 128)
+        .unwrap();
+    let mut lifecycle = Session::new(project).unwrap();
+    lifecycle
+        .execute(Command::Compound(vec![
+            Command::ConfigureVstParameters(instrument, inventory),
+            Command::SetValue(Target::Vst3(instrument, 7), 0.25),
+        ]))
+        .unwrap();
+    let project = lifecycle.project().clone();
     let instruments = [(instrument, scan.classes[0].clone())].into();
     let mut player =
         diva_engine::Live::prepare(&project, &Default::default(), &instruments, 48_000).unwrap();
@@ -1343,12 +1354,50 @@ pub(super) fn midi_expression(scan: &Scan) {
         (17, 2.125),
         (18, 0.),
     ] {
-        assert_eq!(audio[frame], [value; 2], "frame {frame}");
+        assert_eq!(audio[frame], [value * 0.5; 2], "frame {frame}");
     }
     player.seek(at(10));
     let mut after_seek = [[1.; 2]; 16];
     player.read(&mut after_seek).unwrap();
     assert_eq!(after_seek, [[0.; 2]; 16]);
+    player.stop();
+    player.play();
+    assert_eq!(run(&mut player, 32), audio);
+
+    let missing = diva_vst3::Instruments::new();
+    assert!(matches!(
+        diva_engine::Live::prepare(&project, &Default::default(), &missing, 48_000),
+        Err(diva_engine::EngineError::Dependency(_))
+    ));
+    lifecycle
+        .execute(Command::SetDisabled(instrument, true))
+        .unwrap();
+    let disabled = lifecycle.project();
+    let mut silent =
+        diva_engine::Live::prepare(disabled, &Default::default(), &missing, 48_000).unwrap();
+    silent.play();
+    assert_eq!(run(&mut silent, 32), [[0.; 2]; 32]);
+    assert_eq!(
+        disabled.vst_requirement(instrument),
+        project.vst_requirement(instrument)
+    );
+    assert_eq!(
+        disabled.value(Target::Vst3(instrument, 7), Time::ZERO),
+        Some(0.25)
+    );
+    lifecycle
+        .execute(Command::SetDisabled(instrument, false))
+        .unwrap();
+    assert_eq!(lifecycle.project(), &project);
+    let mut restored = diva_engine::Live::prepare(
+        lifecycle.project(),
+        &Default::default(),
+        &instruments,
+        48_000,
+    )
+    .unwrap();
+    restored.play();
+    assert_eq!(run(&mut restored, 32), audio);
 
     let mut files = ProjectFiles::scratch();
     files.set_vst_scan(catalog(scan));
@@ -1382,9 +1431,9 @@ pub(super) fn midi_expression(scan: &Scan) {
     let mut handoff_audio = [[0.; 2]; 32];
     player.read(&mut handoff_audio[..17]).unwrap();
     player.read(&mut handoff_audio[17..]).unwrap();
-    assert_eq!(handoff_audio[15], [0.625; 2]);
+    assert_eq!(handoff_audio[15], [0.3125; 2]);
     assert_eq!(handoff_audio[16..], [[0.; 2]; 16]);
     eprintln!(
-        "Verified VST3 expression delivery, sustain, pedal handoff, seek, reopen and matching WAV output"
+        "Verified VST3 expression delivery, sustain, pedal handoff, seek, Stop, reactivation, reopen and matching WAV output"
     );
 }

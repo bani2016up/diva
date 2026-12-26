@@ -792,8 +792,12 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
-    if std::env::args().nth(1).as_deref() == Some("midi-expression") {
+    if std::env::args().any(|arg| arg == "--midi-expression") {
         instruments::midi_expression(&found);
+        return std::process::ExitCode::SUCCESS;
+    }
+    if std::env::args().any(|arg| arg == "--missing-plugin-recovery") {
+        effects::missing_plugin_recovery(&found);
         return std::process::ExitCode::SUCCESS;
     }
     declared_roles();
@@ -821,6 +825,7 @@ fn main() -> std::process::ExitCode {
     parameters::editors(&found);
     instruments::parameter_project(&found);
     effects::routed(&found);
+    effects::missing_plugin_recovery(&found);
     effects::latency_change();
     instruments::bindings(&found);
     instruments::midi_expression(&found);

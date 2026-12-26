@@ -39,9 +39,14 @@ fn short_commands_and_aliases_rank_the_intended_entries_first() {
         ("wav", "add-audio-player"),
         ("audio player", "add-audio-player"),
         ("arp", "add-arp"),
+        ("lfo", "add-lfo"),
         ("nyl", "bank-nylon-guitar"),
         ("drive", "add-saturator"),
         ("guitar jazz", "bank-jazz-guitar"),
+        ("guitar di", "bank-direct-electric-guitar"),
+        ("shinyguitar", "bank-archtop-acoustic"),
+        ("guitar amp", "add-guitar-amp"),
+        ("guitar cabinet", "add-guitar-cabinet"),
         ("classical", "bank-nylon-guitar"),
         ("comp", "add-compressor"),
     ] {
@@ -116,9 +121,24 @@ fn type_immediately_change_sections_broaden_the_search_and_confirm_only_once() {
     click(&mut rt, "library-reset");
     section(&mut rt, '4');
     click(&mut rt, "sounds-Time & Space");
-    key(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(active(&rt), "add-delay");
+    let reverb = rt
+        .state
+        .browser
+        .as_ref()
+        .unwrap()
+        .results
+        .iter()
+        .position(|&i| rt.state.files.registry.entries[i].key == "add-reverb")
+        .unwrap();
+    assert!(reverb > 0);
+    for _ in 0..reverb {
+        key(&mut rt, Key::Down, Mods::NONE);
+    }
     assert_eq!(active(&rt), "add-reverb");
-    key(&mut rt, Key::Up, Mods::NONE);
+    for _ in 0..reverb {
+        key(&mut rt, Key::Up, Mods::NONE);
+    }
     assert_eq!(active(&rt), "add-delay");
     assert!(!rt.state.session.is_dirty());
     key(&mut rt, Key::Enter, Mods::NONE);

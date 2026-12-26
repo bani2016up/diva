@@ -2,11 +2,12 @@
 mod filter;
 mod gate;
 pub(super) mod snapshot;
-use crate::dsp::Frame;
-use filter::{Filter, Interpolator};
+use crate::dsp::{Frame, true_peak::Interpolator};
+use filter::Filter;
 use gate::Gate;
 
 const DOTS: usize = 96;
+const REDUCTION_BUCKETS: usize = 60;
 
 /// A missing time window is different from a complete silent window.
 /// Balance is -1 at the left and +1 at the right. A silent channel has no correlation.
@@ -21,6 +22,8 @@ pub struct MasterReading {
     pub balance: Option<f32>,
     pub correlation: Option<f32>,
     pub scope: [Frame; DOTS],
+    /// Maximum applied gain reduction in each 50 ms programme window, newest first.
+    pub reduction_db: [f32; REDUCTION_BUCKETS],
 }
 
 impl Default for MasterReading {
@@ -35,6 +38,7 @@ impl Default for MasterReading {
             balance: None,
             correlation: None,
             scope: [[0.; 2]; DOTS],
+            reduction_db: [0.; REDUCTION_BUCKETS],
         }
     }
 }
@@ -80,6 +84,7 @@ pub struct MasterMeter {
     boundary: u64,
     sample_period: u64,
     next_dot: usize,
+    reduction_bucket: u64,
     status: MasterReading,
 }
 
@@ -98,6 +103,7 @@ impl MasterMeter {
             boundary: (u64::from(rate) + 5) / 10,
             sample_period: u64::from((rate / 5500).max(1)) * 4,
             next_dot: 0,
+            reduction_bucket: 1,
             status: MasterReading::default(),
         }
     }
@@ -112,11 +118,27 @@ impl MasterMeter {
         self.boundary = (self.rate + 5) / 10;
         self.current = Slice::default();
         self.next_dot = 0;
+        self.reduction_bucket = 1;
         self.status = MasterReading::default();
     }
     /// No allocations, locks or changes to sample data.
     pub fn push(&mut self, frames: &[Frame]) {
-        for &frame in frames {
+        self.push_with_reduction(frames, None);
+    }
+
+    pub(super) fn push_with_reduction(&mut self, frames: &[Frame], reduction: Option<&[f32]>) {
+        debug_assert!(reduction.is_none_or(|db| db.len() == frames.len()));
+        for (i, &frame) in frames.iter().enumerate() {
+            if self.status.frames == (self.reduction_bucket * self.rate + 10) / 20 {
+                self.reduction_bucket += 1;
+                self.status
+                    .reduction_db
+                    .copy_within(..REDUCTION_BUCKETS - 1, 1);
+                self.status.reduction_db[0] = 0.;
+            }
+            if let Some(reduction) = reduction {
+                self.status.reduction_db[0] = self.status.reduction_db[0].max(reduction[i]);
+            }
             self.tp.push(frame);
             let mut energy = 0.;
             for (i, s) in frame.into_iter().enumerate() {
