@@ -371,6 +371,8 @@ pub(super) fn latency_change() {
 
 pub(super) fn missing_plugin_recovery(scan: &Scan) {
     let (mut session, effect, [healthy, missing]) = routing(scan, [0, 1]);
+    let master = session.project().master().id;
+    connect(&mut session, missing, master);
     let drums = &scan.classes[1].class.id;
     let (_, parameters) = scan
         .bind_instrument_with_parameters(drums, missing, LIVE.sample_rate, LIVE.max_frames)
@@ -498,6 +500,7 @@ pub(super) fn missing_plugin_recovery(scan: &Scan) {
     assert!(session.redo());
     assert_eq!(*session.project(), saved);
     // Check activation against the saved requirements after restoring the catalog.
+    let mut enabled = Session::new(saved.clone()).unwrap();
     for id in [effect, missing] {
         let requirement = saved.vst_requirement(id).unwrap();
         reopened
@@ -512,7 +515,15 @@ pub(super) fn missing_plugin_recovery(scan: &Scan) {
                 LIVE.max_frames,
             )
             .unwrap();
+        enabled.execute(Command::SetDisabled(id, false)).unwrap();
     }
+    let p = enabled.project();
+    assert_eq!(p.requirements, saved.requirements);
+    assert_eq!(p.connections, saved.connections);
+    assert_eq!(p.curves, saved.curves);
+    assert_eq!(p.node(effect).unwrap().controls[&Param::Bypass], 1.);
+    assert_ne!(offline(&reopened, p, 0, 12, 0), expected);
+
     let pulse = &scan.classes[0].class.id;
     let (binding, parameters) = scan
         .bind_instrument_with_parameters(pulse, missing, LIVE.sample_rate, LIVE.max_frames)

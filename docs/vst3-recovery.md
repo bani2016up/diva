@@ -29,7 +29,8 @@ Run the focused macOS integration check from the repository root.
 
 ```sh
 cargo test --locked --offline -p diva-vst3 --test host -- --missing-plugin-recovery
-cargo test --locked --offline -p diva-desktop --bin diva missing_vst
+cargo test --locked --offline -p diva-desktop --features registry-fixtures --bin diva missing_vst
+cargo test --locked --offline -p diva-domain --features registry-fixtures --test vst_parameters replacing_a_vst3
 ```
 
 The native check uses the repository's synthetic test plugin in a temporary directory. It exercises missing classes, rejected native state, Save As, audition, playback, WAV, replacement, and Undo and Redo.
