@@ -462,7 +462,7 @@ impl Workspace {
                 dropdown(
                     "eq-slope",
                     "Cut slope",
-                    &parameter_value(Param::EqSlope, slope),
+                    parameter_value(Param::EqSlope, slope),
                     114.,
                 )
                 .absolute(0., 63.)
@@ -508,7 +508,7 @@ impl Workspace {
             .child(self.eq_legend(id).absolute(376., 10.))
             .child(self.eq_inspector(id, pw).absolute(w - INSPECTOR - 11., 37.))
             .child(
-                dropdown("eq-band-menu", "Select band", &band_label, 100.)
+                dropdown("eq-band-menu", "Select band", band_label, 100.)
                     .absolute(w - 148., 5.)
                     .disabled(count == 0)
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| s.eq_band_menu(id, tx)),
