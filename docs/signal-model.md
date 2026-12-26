@@ -287,6 +287,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
+| [Frequency Shifter](verification/frequency-shifter.md) | Shift ±2,000 Hz (+50), Fine ±10 Hz (0), Stereo ±100 Hz (0), Feedback 0–85% (0), Dry/Wet 0–100% (100) | Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | — |
 
