@@ -32,9 +32,13 @@ fn vocoder_transfers_spectral_energy_without_transferring_the_modulator_signal()
         vocoder.reset();
         let mut keys = keys.clone();
         keys.insert(key("vocoderShift"), shift);
-        let mut energy = [0.; 3];
+        let mut energy = [[0f64; 2]; 3];
         for i in 0..24_000 {
-            let bands = [440., 880., 1777.].map(|hz| tone(i, hz, RATE));
+            let phases = [440., 880., 1777.].map(|hz| {
+                let phase = std::f32::consts::TAU * hz * i as f32 / RATE as f32;
+                phase.sin_cos()
+            });
+            let bands = phases.map(|(sine, _)| sine);
             // Opposite polarities prove the analyser observes stereo energy.
             let voice = 0.3 * bands[0] + 0.002 * bands[2];
             let wet = vocoder.process_keyed(
@@ -45,12 +49,14 @@ fn vocoder_transfers_spectral_energy_without_transferring_the_modulator_signal()
             );
             assert_eq!(wet[1], 0.);
             if i >= 12_000 {
-                for (value, carrier) in energy.iter_mut().zip(bands) {
-                    *value += f64::from(wet[0] * carrier);
+                for (value, (sine, cosine)) in energy.iter_mut().zip(phases) {
+                    value[0] += f64::from(wet[0] * sine);
+                    value[1] += f64::from(wet[0] * cosine);
                 }
             }
         }
-        let energy = energy.map(|value| value.abs() / 12_000.);
+        // Synthesis can rotate the carrier phase. Measure the tone's magnitude.
+        let energy = energy.map(|[sine, cosine]| sine.hypot(cosine) / 12_000.);
         let focus = usize::from(shift > 0.);
         assert!(energy[focus] > 0.02, "shift {shift}, energy {energy:?}");
         assert!(
@@ -189,4 +195,43 @@ fn vocoder_preserves_both_formants_of_distinct_vowels() {
         close[3] > close[0] * 0.55,
         "high formant buried under F1: {signatures:?}"
     );
+}
+
+#[test]
+fn vocoder_shapes_unvoiced_noise_with_the_modulator_spectrum() {
+    let (kind, mut keys) = configuration();
+    let mut vocoder = EffectUnit::new(kind, RATE, 0);
+    keys.extend([(Param::VocoderBands, 3.), (Param::VocoderUnvoiced, 100.)]);
+    let mut bands = [[0f32; 2]; 2];
+    for (trial, hz) in [2700., 6100.].into_iter().enumerate() {
+        vocoder.reset();
+        let mut response = [[[0.; 2]; 9]; 2];
+        for i in 0..9600 {
+            let carrier = tone(i, 220., RATE) * 0.3;
+            let modulator = tone(i, hz, RATE) * 0.4;
+            let [left, right] =
+                vocoder.process_keyed([carrier; 2], Some([modulator; 2]), &keys, false);
+            if i < 1600 {
+                continue;
+            }
+            // Identical tonal carriers cancel in L–R. The difference measures
+            // only the two independent generated noise signals.
+            for (probes, center) in response.iter_mut().zip([2700., 6100.]) {
+                for (probe, offset) in probes.iter_mut().zip(-4..=4) {
+                    let phase = std::f32::consts::TAU * (center + 55. * offset as f32) * i as f32
+                        / RATE as f32;
+                    let (sine, cosine) = phase.sin_cos();
+                    probe[0] += (left - right) * sine;
+                    probe[1] += (left - right) * cosine;
+                }
+            }
+        }
+        bands[trial] = response.map(|probes| probes.iter().map(|[a, b]| a * a + b * b).sum());
+    }
+    for (trial, power) in bands.iter().enumerate() {
+        assert!(
+            power[trial] > power[1 - trial] * 8.,
+            "fricative band power {bands:?}"
+        );
+    }
 }

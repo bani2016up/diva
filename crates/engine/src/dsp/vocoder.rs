@@ -1,7 +1,7 @@
 //! A causal logarithmic filter bank. The modulator controls gains only.
 use super::{EffectValues, Frame, mix};
 use diva_domain::Param;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 pub(crate) const MAX_BANDS: usize = 24;
 const BAND_COUNTS: [usize; 4] = [8, 12, 16, MAX_BANDS];
@@ -48,6 +48,10 @@ struct Bandpass {
 }
 
 impl Bandpass {
+    fn cascade([first, second]: &mut [Self; 2], input: f32, coefficients: Coefficients) -> f32 {
+        second.filter(first.filter(input, coefficients), coefficients)
+    }
+
     fn filter(&mut self, input: f32, p: Coefficients) -> f32 {
         let band = (self.band_state + p.g * (input - self.low_state)) * p.scale;
         let low = self.low_state + p.g * band;
@@ -60,10 +64,13 @@ impl Bandpass {
 
 #[derive(Clone, Copy, Default)]
 struct Band {
-    coefficients: Coefficients,
-    analysis: [Bandpass; 2],
-    synthesis: [Bandpass; 2],
+    analysis_coefficients: Coefficients,
+    synthesis_coefficients: Coefficients,
+    analysis: [[Bandpass; 2]; 2],
+    synthesis: [[Bandpass; 2]; 2],
     envelope: f32,
+    emphasis: f32,
+    polarity: f32,
 }
 
 #[derive(Default)]
@@ -84,9 +91,7 @@ impl Timing {
 
 struct Noise {
     random: u32,
-    low: Frame,
     carrier: Frame,
-    highpass: f32,
     follower: f32,
 }
 
@@ -94,9 +99,7 @@ impl Noise {
     fn new(rate: f32) -> Self {
         Self {
             random: NOISE_SEED,
-            low: [0.; 2],
             carrier: [0.; 2],
-            highpass: -(-TAU * 2200. / rate).exp_m1(),
             follower: -(-1. / (0.008 * rate)).exp_m1(),
         }
     }
@@ -117,8 +120,7 @@ impl Noise {
             self.random ^= self.random >> 17;
             self.random ^= self.random << 5;
             let white = (self.random as i32) as f32 / i32::MAX as f32;
-            self.low[channel] += self.highpass * (white - self.low[channel]);
-            amount * self.carrier[channel] * (white - self.low[channel])
+            amount * self.carrier[channel] * white
         })
     }
 }
@@ -184,11 +186,21 @@ impl Processor {
         self.spacing = (range.1 / range.0).ln() / (count - 1) as f32;
         let ratio = (self.spacing * 0.5).exp();
         let width = ratio - ratio.recip();
-        let damping = (1.2 * width).max(0.12);
-        self.normalization = 2.8 * (width / damping);
+        let analysis_damping = (1.35 * width).max(0.13);
+        // Each synthesis section is wider than its analysis counterpart.
+        // Their combined slope rejects leakage while adjacent bands overlap.
+        let synthesis_damping = (1.65 * width).max(0.16);
+        self.normalization = 4.35 * (width / synthesis_damping);
         for (index, band) in self.bands[..count].iter_mut().enumerate() {
             let center = range.0 * (index as f32 * self.spacing).exp();
-            band.coefficients = Coefficients::new(center, damping, self.rate);
+            band.analysis_coefficients = Coefficients::new(center, analysis_damping, self.rate);
+            band.synthesis_coefficients = Coefficients::new(center, synthesis_damping, self.rate);
+            // The cascaded responses rotate in opposite directions between two
+            // centers. Alternating polarity keeps their overlap audible.
+            band.polarity = if index.is_multiple_of(2) { 1. } else { -1. };
+            // Compensate for falling speech and carrier spectra. Cap the lift
+            // so that sibilants and boosted high bands stay controllable.
+            band.emphasis = (center / 400.).sqrt().clamp(0.85, 3.8);
             // Blend into consonant detail over the upper analysis bands.
             self.detail_weight[index] = ((center - 1500.) / 2200.).clamp(0., 1.);
         }
@@ -209,9 +221,10 @@ impl Processor {
         let mut envelopes = [0.; MAX_BANDS];
         for (band, envelope) in self.bands[..self.count].iter_mut().zip(&mut envelopes) {
             let [left, right] = &mut band.analysis;
-            let detect = (left.filter(modulator[0], band.coefficients).abs()
-                + right.filter(modulator[1], band.coefficients).abs())
-                * 0.5;
+            let coefficients = band.analysis_coefficients;
+            let left = Bandpass::cascade(left, modulator[0], coefficients);
+            let right = Bandpass::cascade(right, modulator[1], coefficients);
+            let detect = (left.abs() + right.abs()) * 0.5;
             let weight = if detect > band.envelope {
                 attack
             } else {
@@ -221,13 +234,14 @@ impl Processor {
             if band.envelope < MIN_SIGNAL {
                 band.envelope = 0.;
             }
-            *envelope = band.envelope;
+            *envelope = band.envelope * band.emphasis;
         }
         envelopes
     }
 
-    fn synthesize(&mut self, carrier: Frame, envelopes: &[f32], shift: f32) -> Frame {
+    fn synthesize(&mut self, carrier: Frame, noise: Frame, envelopes: &[f32], shift: f32) -> Frame {
         let mut wet = [0.; 2];
+        let skirt = 0.075 * envelopes.iter().copied().fold(0., f32::max);
         let offset = shift * (std::f32::consts::LN_2 / (12. * self.spacing));
         let steps = offset.floor();
         let fraction = offset - steps;
@@ -236,9 +250,17 @@ impl Processor {
         for (index, band) in self.bands[..self.count].iter_mut().enumerate() {
             let source = index as isize - steps;
             let gain = envelope(source) * (1. - fraction) + envelope(source - 1) * fraction;
+            // Attenuate quiet skirts from neighboring formants without hard gating.
+            let gain = band.polarity * gain * gain / (gain + skirt).max(MIN_SIGNAL);
+            let detail = self.detail_weight[index];
             for (channel, sample) in wet.iter_mut().enumerate() {
-                *sample +=
-                    gain * band.synthesis[channel].filter(carrier[channel], band.coefficients);
+                let excitation = carrier[channel] + detail * noise[channel];
+                *sample += gain
+                    * Bandpass::cascade(
+                        &mut band.synthesis[channel],
+                        excitation,
+                        band.synthesis_coefficients,
+                    );
             }
         }
         wet.map(|sample| sample * self.normalization)
@@ -267,23 +289,23 @@ impl Processor {
             .update(controls.value(Param::VocoderRelease), self.rate);
         let envelopes = self.analyze(modulator, attack, release);
         let envelopes = &envelopes[..self.count];
+        let upper = self.bands[..self.count]
+            .iter()
+            .zip(self.detail_weight)
+            .map(|(band, weight)| band.envelope * weight)
+            .fold(0., f32::max);
+        let lower = self.bands[..self.count]
+            .iter()
+            .zip(self.detail_weight)
+            .map(|(band, weight)| band.envelope * (1. - weight))
+            .fold(0., f32::max);
+        // Filter generated detail through the same bands so fricatives retain
+        // their spectral shape. The raw Modulator never reaches this input.
+        let consonant = (upper - 0.5 * lower).max(0.) / upper.max(MIN_SIGNAL);
+        let detail = 3.4 * consonant * controls.value(Param::VocoderUnvoiced) as f32 / 100.;
+        let noise = self.noise.detail(carrier, detail);
         let shift = controls.value(Param::VocoderShift) as f32;
-        let mut wet = self.synthesize(carrier, envelopes, shift);
-        let upper = envelopes
-            .iter()
-            .zip(self.detail_weight)
-            .map(|(&level, weight)| level * weight)
-            .fold(0., f32::max);
-        let lower = envelopes
-            .iter()
-            .zip(self.detail_weight)
-            .map(|(&level, weight)| level * (1. - weight))
-            .fold(0., f32::max);
-        let consonant = 3. * (upper - 0.5 * lower).max(0.);
-        let detail = consonant * controls.value(Param::VocoderUnvoiced) as f32 / 100.;
-        for (sample, noise) in wet.iter_mut().zip(self.noise.detail(carrier, detail)) {
-            *sample += noise;
-        }
+        let wet = self.synthesize(carrier, noise, envelopes, shift);
         let level = controls.gain(Param::VocoderLevel);
         mix(carrier, wet.map(|sample| sample * level), blend)
     }
