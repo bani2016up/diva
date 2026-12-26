@@ -35,6 +35,17 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 let wet = (drive * input).tanh();
                 0.5 + 0.46 * (input + (wet - input) * value(Param::SaturatorMix) / 100.)
             }
+            Effect::Bitcrusher => {
+                let input = 2. * x - 1.;
+                let mut wet = input * 10_f32.powf(value(Param::CrusherDrive) / 20.);
+                let depth = value(Param::CrusherDepth) as u32;
+                if depth != 0 {
+                    let scale = (1_u32 << (depth - 1)) as f32;
+                    wet = (wet * scale).round().clamp(-scale, scale - 1.) / scale;
+                }
+                wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
+                0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
+            }
             Effect::Delay => {
                 let t = x * 3. / (value(Param::Time) / 1000.);
                 let envelope =
@@ -211,7 +222,11 @@ impl Workspace {
                 .size(w, h)
                 .clip_soft(2.)
                 .fill(rgb(WELL))
-                .label("Control response")
+                .label(if effect == Effect::Bitcrusher {
+                    "Bit depth transfer"
+                } else {
+                    "Control response"
+                })
                 .opacity(if bypass { 0.4 } else { 1. })
                 .child(canvas(shape).absolute(0., 0.).size(w, h)),
         );

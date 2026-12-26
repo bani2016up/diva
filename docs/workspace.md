@@ -132,7 +132,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Node | Controls on the canvas |
 | --- | --- |
 | Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
-| Audio Player | Recording menu, Import, waveform, source offset, window duration, Volume, Pan, mute, solo and branch color |
+| Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
@@ -323,7 +323,7 @@ Repairing the file preserves the placement and its edits.
 If export finds a missing file, Diva checks the current project again. Close **Dependencies** to continue arranging.
 Other verified recordings keep their waveforms, placement controls and click placement.
 Playback, audition and export wait until all resources are available. Retry the export after repair.
-Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
+Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements) when Warp is off.
 
 ### Loop a recording
 
@@ -334,6 +334,20 @@ The highlighted area shows the region. Drag inside it to set the placement's sta
 Use **Exact** to preserve attacks. Click it for **Smooth**, a short fade to silence on each side of the join.
 Shorten the placement to stop a repetition early. A left trim keeps the phase of the remaining sound.
 Other recordings on this row and other Audio Players have independent settings. The transport loop can span all of them.
+
+### Warp a recording
+
+Choose a recording in its Audio Player. Enter its original tempo in **Source BPM** and its downbeat's native frame index in **First beat**.
+For example, a downbeat 100 ms into a 48 kHz file is frame 4800. The orange waveform marker shows the selected frame when Warp is on.
+Enable **Warp** to follow the song tempo at the original pitch. A new recording starts with Warp off. Source BPM initially shows 120 and First beat shows 0.
+
+A click on the row places the warped phrase from the first beat to file end. With Loop enabled, a click places one cycle.
+Both round up to the snap grid, subject to the space available. Existing placement starts and windows stay fixed when changing Warp or Loop.
+
+With Warp on, **Offset** measures source seconds forward from the first beat. The waveform drag starts there when Loop is off.
+With Loop on, the phase wraps within In and Out. If the region excludes the first beat, zero offset plays from In.
+Other recordings and Audio Players keep their own Warp and Loop settings.
+See [Warp timing and listening checks](audio-warp.md).
 
 ### Place a pattern
 
@@ -362,7 +376,7 @@ Trim the second placement from the left. Only this placement starts later. Press
 1. Click **Glass Keys** in the Volume row. Seek from bar 9 to bar 13. The Instrument slider and the timeline slider follow the same rise.
 2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A curve icon identifies a linked control. Choosing it again reveals its existing row.
 3. Click the curve area to add a point. Drag it horizontally for time and vertically for value. Right-click a point to remove it. **Esc** cancels a drag.
-4. Move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
+4. With recording off, move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
@@ -388,6 +402,22 @@ At the start of the song, clicking the first grid line sets the initial value di
 Only continuous parameters support pairs. Diva rejects a third point at the same time.
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+
+### Record a control gesture
+
+1. Click the curve with the recording dot beside **+ Parameter**. A red dot means the editor is armed.
+2. Start playback. Drag a node dial or a fader in the corresponding automation row. Both address the same parameter.
+3. Listen to the temporary value while dragging. Release to keep the gesture as editable points. The existing curve resumes at release.
+4. Disarm with the same button. Use **⌘Z** to undo one gesture, including creation of a new row.
+
+A successful take shows its row and re-enables that parameter. Other manual overrides stay in place.
+A dial holds its current value on press. A single press and release without moving it creates no take.
+If an override switched between Sync and Free, re-enable the original mode before recording into that row.
+An armed editor only records drags during playback. Stopped edits and edits while disarmed retain the normal manual behavior.
+
+**Esc**, a transport interruption or a project edit cancels the unfinished take. On a loop, the most recent pass wins for each touched frame.
+Hold a value through the loop boundary to hear a continuous change. Release before pausing to keep the take.
+For the exact timing rules, see [touch recording](signal-model.md#touch-recording).
 
 ### Reuse an automation range
 

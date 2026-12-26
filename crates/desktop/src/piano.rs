@@ -3,6 +3,9 @@
 mod activity;
 mod catalog;
 mod edit;
+mod groove;
+mod note_preview;
+mod quantize;
 mod selection;
 mod velocity;
 mod view;
@@ -16,6 +19,7 @@ use std::collections::BTreeMap;
 pub struct Piano {
     views: BTreeMap<Id, Roll>,
     note_edit: Option<edit::NoteEdit>,
+    note_preview: Option<note_preview::NotePreview>,
     selection: selection::Selection,
     marquee: Option<selection::Marquee>,
     clipboard: Vec<diva_domain::Note>,

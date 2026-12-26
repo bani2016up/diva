@@ -56,7 +56,7 @@ impl Edit {
                 .nodes
                 .iter()
                 .zip(&new.nodes)
-                .any(|(a, b)| a.audio_loops != b.audio_loops)
+                .any(|(a, b)| a.audio_loops != b.audio_loops || a.audio_warps != b.audio_warps)
             || old.patterns.len() != new.patterns.len()
             || old
                 .patterns
