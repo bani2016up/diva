@@ -8,7 +8,7 @@ fn effect_listen_resolves_a_stable_band_after_reordering_and_ignores_missing_tar
     let mut node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
     node.bands.extend([EqBand::default(), EqBand::default()]);
     let band = node.bands[0].id;
-    let mut monitor = Monitor::new(0);
+    let mut monitor = Monitor::new(0, 0);
     monitor.select(Some(EffectListen {
         node: node.id,
         effect: Effect::Eq,
@@ -105,7 +105,7 @@ mod registry_fixture {
         fn master(&mut self, frames: &[[f32; 2]]) {
             self.master.extend_from_slice(frames);
         }
-        fn programme(&mut self, frames: &[[f32; 2]]) {
+        fn programme(&mut self, frames: &[[f32; 2]], _: Option<&[f32]>) {
             self.programme.extend_from_slice(frames);
         }
     }
@@ -137,6 +137,70 @@ mod registry_fixture {
             reference.render(&mut normal, &mut ()).unwrap();
             assert_eq!(heard, normal, "release must recover the uninterrupted mix");
         }
+    }
+
+    #[test]
+    fn effect_listen_bypasses_limiting_but_keeps_master_volume_aligned() {
+        let (mut p, _, instrument) = crate::fixtures::reference();
+        let target = route(&mut p, instrument, NodeKind::Splitter);
+        let master = p.master().id;
+        crate::fixtures::node_mut(&mut p, master).controls.extend([
+            (Param::Limiter, 1.),
+            (Param::LimiterDrive, 20.),
+            (Param::LimiterCeiling, -10.),
+        ]);
+        let mut modulator = Node::new(
+            NodeKind::ModulationFixture {
+                audio: false,
+                bipolar: false,
+            },
+            "Control",
+            0.,
+            0.,
+        );
+        modulator.controls.insert(Param::FixtureLevel, 0.5);
+        let master_node = p.master();
+        let routes = [Param::Volume, Param::LimiterCeiling].map(|key| {
+            Connection::modulation(
+                &modulator,
+                master_node,
+                Target::Node(master, key),
+                if key == Param::Volume { 0.25 } else { -0.25 },
+            )
+        });
+        p.connections.extend(routes);
+        p.nodes.push(modulator);
+        let jump = Time::new(1, 320);
+        crate::fixtures::automation(
+            &mut p,
+            Target::Node(master, Param::Volume),
+            &[(Time::ZERO, -6.), (jump, -6.), (jump, -12.)],
+        );
+        let latency = 11 + 240;
+        let mut reference = Player::new(plan(&p));
+        let mut player = Player::new(plan(&p));
+        let mut observer = Capture::default();
+        let mut normal = [[0.; 2]; 640];
+        let mut heard = normal;
+        reference.play();
+        player.play();
+        player.listen_effect(Some(target));
+        reference.render(&mut normal, &mut ()).unwrap();
+        player.render(&mut heard, &mut observer).unwrap();
+        assert_eq!(observer.master, normal);
+        assert_eq!(observer.programme, normal[latency..]);
+        let ceiling = crate::dsp::amplitude(Param::LimiterCeiling.spec().modulated(-10., -0.125));
+        assert!(normal.iter().flatten().all(|v| v.abs() <= ceiling));
+        assert_eq!(heard[..latency], [[0.; 2]; 251]);
+        for (i, &frame) in heard[latency..].iter().enumerate() {
+            let base = if i < 300 { -6. } else { -12. };
+            let gain = crate::dsp::amplitude(Param::Volume.spec().modulated(base, 0.125));
+            assert_eq!(frame, [-0.5 * gain, gain], "tap frame {i}");
+        }
+        player.listen_effect(None);
+        no_heap(|| player.render(&mut heard, &mut ()).unwrap());
+        reference.render(&mut normal, &mut ()).unwrap();
+        assert_eq!(heard, normal);
     }
 
     #[test]

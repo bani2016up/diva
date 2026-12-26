@@ -1,8 +1,10 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
 mod delay;
 mod eq;
+pub(crate) mod master_limiter;
 mod preview;
 mod splitter;
+pub(crate) mod true_peak;
 use crate::Layout;
 pub use compressor::compressor_output_db;
 pub(crate) use compressor::{compressor_lookahead, lookahead_frames};

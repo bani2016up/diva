@@ -136,6 +136,7 @@ impl Sources {
             if slot.latency_changed()
                 || prior.kind != node.kind
                 || prior.patch != node.patch
+                || prior.synth != node.synth
                 || prior.vst_instrument != node.vst_instrument
                 || prior.vst_effect != node.vst_effect
                 || prior.disabled != node.disabled

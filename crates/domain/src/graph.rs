@@ -119,6 +119,14 @@ impl AudioInput {
 
 pub type Controls = BTreeMap<Param, f64>;
 
+const MASTER_CONTROLS: &[Param] = &[
+    Param::Volume,
+    Param::Limiter,
+    Param::LimiterDrive,
+    Param::LimiterCeiling,
+    Param::LimiterRelease,
+];
+
 impl NodeKind {
     pub const fn is_audio_source(self) -> bool {
         matches!(self, Self::Instrument | Self::AudioPlayer)
@@ -172,7 +180,7 @@ impl NodeKind {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { .. } => &[Param::FixtureLevel],
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
-            Self::Arpeggiator => &[Param::Direction, Param::Bypass],
+            Self::Arpeggiator => crate::arpeggiator::CONTROLS,
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
             Self::Instrument => &[
                 Param::Volume,
@@ -184,7 +192,7 @@ impl NodeKind {
             ],
             Self::Effect(_) | Self::VstEffect => &[Param::Bypass],
             Self::Splitter => &[Param::Effect, Param::Bypass],
-            Self::Master => &[Param::Volume],
+            Self::Master => MASTER_CONTROLS,
             Self::Blender | Self::MidiCombiner => &[],
         };
         let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
@@ -243,9 +251,34 @@ impl Default for EqBand {
     }
 }
 
+// Keep the original volume-only representation when all limiter controls are
+// at their defaults. Musical timing and curves have independent bindings.
+fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Result<S::Ok, S::Error> {
+    let omit_limiter = controls.len() == MASTER_CONTROLS.len()
+        && controls.contains_key(&Param::Volume)
+        && MASTER_CONTROLS[1..]
+            .iter()
+            .all(|key| controls.get(key) == Some(&key.spec().default));
+    s.collect_map(
+        controls
+            .iter()
+            .filter(|(key, _)| !omit_limiter || **key == Param::Volume),
+    )
+}
+
 // Fill controls added since the original schema 1 effects shipped.
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
+    // Only the original schema-1 Master has a single Volume binding. Partial
+    // limiter sets and malformed nodes still fail the exact-key validation.
+    if controls.len() == 1 && controls.contains_key(&Param::Volume) {
+        controls.extend(
+            MASTER_CONTROLS[1..]
+                .iter()
+                .map(|&key| (key, key.spec().default)),
+        );
+    }
+    // Older EQ and Splitter nodes use the original fixed 5 kHz shelf.
     if controls.contains_key(&Param::HighShelf) {
         controls
             .entry(Param::ShelfFrequency)
@@ -332,6 +365,8 @@ pub struct Node {
     pub patch: Option<Patch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sampler: Option<crate::SamplerMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synth: Option<crate::SynthPreset>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -363,7 +398,10 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_warps: BTreeMap<Id, AudioWarp>,
-    #[serde(deserialize_with = "read_node_controls")]
+    #[serde(
+        serialize_with = "write_node_controls",
+        deserialize_with = "read_node_controls"
+    )]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -477,7 +515,13 @@ impl Node {
     }
 
     pub(crate) fn expected_controls(&self) -> Controls {
+        if self.legacy_arpeggiator() {
+            return [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+        }
         let mut controls = self.kind.controls();
+        if let Some(preset) = self.synth {
+            controls.extend(preset.controls());
+        }
         if self.vst_instrument.is_some() {
             controls.remove(&Param::Attack);
             controls.remove(&Param::Release);
@@ -518,6 +562,7 @@ impl Node {
             kind,
             patch: None,
             sampler: None,
+            synth: None,
             vst_instrument: None,
             vst_parameters: BTreeMap::new(),
             vst_effect: None,
