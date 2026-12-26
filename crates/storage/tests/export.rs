@@ -1,3 +1,5 @@
+#[path = "export/multiband.rs"]
+mod multiband;
 #[path = "export/pitch_shifter.rs"]
 mod pitch_shifter;
 #[path = "export/utility.rs"]
@@ -1452,4 +1454,75 @@ fn automation_write_reopened_partial_wav_matches_the_recording_on_both_boundarie
         };
         assert!((sample - dry[i] * 10f32.powf(db / 20.)).abs() < 1e-6, "{i}");
     }
+}
+
+#[test]
+fn clocked_arpeggiator_hold_exports_the_same_bounded_eighths_after_reopen() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    project.placements.truncate(1);
+    project.loop_range = LoopRange {
+        enabled: true,
+        start: Time::new(1, 2),
+        end: Time::ONE,
+    };
+    let mut arp = Node::new(NodeKind::Arpeggiator, "Clocked hits", 0., 0.);
+    arp.controls.insert(Param::ArpGate, 50.);
+    arp.controls.insert(Param::ArpHold, 1.);
+    let id = arp.id;
+    project.connections[0].to = id;
+    project.connections.push(Connection::new(
+        &arp,
+        Port::Out,
+        project.node(instrument).unwrap(),
+        0,
+    ));
+    project.nodes.push(arp);
+
+    // Independent score with the same sixteenth-note gates written into the
+    // pattern. The source project still has the original single note.
+    let mut baked = project.clone();
+    baked
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == id)
+        .unwrap()
+        .controls
+        .insert(Param::Bypass, 1.);
+    baked.placements[0].duration = baked.length;
+    baked.patterns[0].length = baked.length;
+    baked.patterns[0].notes = (0..24)
+        .map(|step| Note::new(60, Time::new(step, 8), Time::new(1, 16), 127))
+        .collect();
+
+    let directory = tempdir().unwrap();
+    files
+        .save_as(&project, directory.path(), "Arpeggiator")
+        .unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened.patterns, project.patterns);
+    assert_eq!(reopened, project);
+
+    let export = |song: &Project, name: &str| {
+        let path = directory.path().join(name);
+        let options = ExportOptions {
+            start: Time::ONE,
+            end: Time::new(9, 8),
+            format: WaveFormat::Float32,
+            ..ExportOptions::defaults(song, &[])
+        };
+        let report = files
+            .export(song, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        assert_eq!(report.frames, 12_000);
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+
+    let expected = export(&baked, "written.wav");
+    let actual = export(&reopened, "held.wav");
+    assert!(actual == expected);
+    assert!(actual.iter().any(|byte| *byte != 0));
 }

@@ -14,6 +14,7 @@ pub const PALETTE: [u32; 32] = [
 #[serde(rename_all = "camelCase")]
 pub enum NodeKind {
     Oscillator,
+    Lfo,
     AudioPlayer,
     MidiCombiner,
     Arpeggiator,
@@ -98,6 +99,14 @@ pub enum Signal {
 
 pub type Controls = BTreeMap<Param, f64>;
 
+const MASTER_CONTROLS: &[Param] = &[
+    Param::Volume,
+    Param::Limiter,
+    Param::LimiterDrive,
+    Param::LimiterCeiling,
+    Param::LimiterRelease,
+];
+
 impl NodeKind {
     pub const fn is_audio_source(self) -> bool {
         matches!(self, Self::Instrument | Self::AudioPlayer)
@@ -111,7 +120,7 @@ impl NodeKind {
         match self {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { audio: false, .. } => None,
-            Self::Oscillator | Self::AudioPlayer => None,
+            Self::Oscillator | Self::Lfo | Self::AudioPlayer => None,
             Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
             _ => Some(Signal::Audio),
         }
@@ -121,6 +130,7 @@ impl NodeKind {
         match (self, port) {
             #[cfg(feature = "registry-fixtures")]
             (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
+            (Self::Lfo, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -151,7 +161,13 @@ impl NodeKind {
             #[cfg(feature = "registry-fixtures")]
             Self::ModulationFixture { .. } => &[Param::FixtureLevel],
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
-            Self::Arpeggiator => &[Param::Direction, Param::Bypass],
+            Self::Lfo => &[
+                Param::LfoRate,
+                Param::LfoPhase,
+                Param::LfoShape,
+                Param::LfoPolarity,
+            ],
+            Self::Arpeggiator => crate::arpeggiator::CONTROLS,
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
             Self::Instrument => &[
                 Param::Volume,
@@ -163,7 +179,7 @@ impl NodeKind {
             ],
             Self::Effect(_) | Self::VstEffect => &[Param::Bypass],
             Self::Splitter => &[Param::Effect, Param::Bypass],
-            Self::Master => &[Param::Volume],
+            Self::Master => MASTER_CONTROLS,
             Self::Blender | Self::MidiCombiner => &[],
         };
         let mut controls: Controls = keys.iter().map(|&key| (key, key.spec().default)).collect();
@@ -222,9 +238,34 @@ impl Default for EqBand {
     }
 }
 
+// Keep the original volume-only representation when all limiter controls are
+// at their defaults. Musical timing and curves have independent bindings.
+fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Result<S::Ok, S::Error> {
+    let omit_limiter = controls.len() == MASTER_CONTROLS.len()
+        && controls.contains_key(&Param::Volume)
+        && MASTER_CONTROLS[1..]
+            .iter()
+            .all(|key| controls.get(key) == Some(&key.spec().default));
+    s.collect_map(
+        controls
+            .iter()
+            .filter(|(key, _)| !omit_limiter || **key == Param::Volume),
+    )
+}
+
 // Fill controls added since the original schema 1 effects shipped.
-fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
-    let mut controls = Controls::deserialize(d)?;
+fn migrate_node_controls(node: &mut Node) {
+    let controls = &mut node.controls;
+    // Only the original schema-1 Master has a single Volume binding. Partial
+    // limiter sets and malformed nodes still fail the exact-key validation.
+    if controls.len() == 1 && controls.contains_key(&Param::Volume) {
+        controls.extend(
+            MASTER_CONTROLS[1..]
+                .iter()
+                .map(|&key| (key, key.spec().default)),
+        );
+    }
+    // Older EQ and Splitter nodes use the original fixed 5 kHz shelf.
     if controls.contains_key(&Param::HighShelf) {
         controls
             .entry(Param::ShelfFrequency)
@@ -246,13 +287,19 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
         // to choices introduced after the original five shipped.
         for effect in &Effect::SPLITTER[5..] {
             for &key in effect.params() {
-                controls
-                    .entry(key)
-                    .or_insert_with(|| NodeKind::Splitter.control_default(key));
+                if let std::collections::btree_map::Entry::Vacant(slot) = controls.entry(key) {
+                    slot.insert(NodeKind::Splitter.control_default(key));
+                    // New controls start in Sync even when added to a legacy
+                    // Splitter. A stored absence still records an explicit Free choice.
+                    if *effect == Effect::MultibandDynamics
+                        && let Some(timing) = key.timing()
+                    {
+                        node.sync.entry(key).or_insert(timing.default);
+                    }
+                }
             }
         }
     }
-    Ok(controls)
 }
 
 /// Source frame limits are independent of project tempo and output sample rate.
@@ -298,6 +345,7 @@ impl AudioWarp {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Node {
     pub id: Id,
     pub name: String,
@@ -305,6 +353,8 @@ pub struct Node {
     pub patch: Option<Patch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sampler: Option<crate::SamplerMap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synth: Option<crate::SynthPreset>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -336,7 +386,7 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_warps: BTreeMap<Id, AudioWarp>,
-    #[serde(deserialize_with = "read_node_controls")]
+    #[serde(serialize_with = "write_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -352,6 +402,20 @@ pub struct Node {
         skip_serializing_if = "crate::MidiSplit::is_default"
     )]
     pub midi_split: crate::MidiSplit,
+}
+
+impl Serialize for Node {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Node::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut node = Node::deserialize(deserializer)?;
+        migrate_node_controls(&mut node);
+        Ok(node)
+    }
 }
 
 impl Node {
@@ -434,7 +498,13 @@ impl Node {
     }
 
     pub(crate) fn expected_controls(&self) -> Controls {
+        if self.legacy_arpeggiator() {
+            return [(Param::Direction, 0.), (Param::Bypass, 0.)].into();
+        }
         let mut controls = self.kind.controls();
+        if let Some(preset) = self.synth {
+            controls.extend(preset.controls());
+        }
         if self.vst_instrument.is_some() {
             controls.remove(&Param::Attack);
             controls.remove(&Param::Release);
@@ -475,6 +545,7 @@ impl Node {
             kind,
             patch: None,
             sampler: None,
+            synth: None,
             vst_instrument: None,
             vst_parameters: BTreeMap::new(),
             vst_effect: None,

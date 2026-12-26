@@ -1,7 +1,8 @@
-//! Signal display is observational. Graph values are read from the engine's immutable snapshots.
+//! Signal displays read immutable engine snapshots. Master controls edit the project.
 
 mod display;
 mod inspector;
+mod limiter;
 pub(crate) mod master;
 
 use crate::{Workspace, ui::*};

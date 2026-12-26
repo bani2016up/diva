@@ -11,4 +11,4 @@ the original files. Diva uses the original softest and hardest recorded layers,
 two alternating recordings per layer, and one recorded release per anchor.
 Diva shortened and faded tails and encoded 16-bit mono FLAC at the original
 44.1 kHz. The new SFZ maps keys 40–84, calibrates sample levels by anchor,
-and triggers a separate, quiet release layer. Playback uses Diva's Instrument.
+applies a +12 dB bank trim and triggers a quiet release layer. Playback uses Diva's Instrument.

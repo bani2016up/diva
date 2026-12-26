@@ -6,9 +6,33 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub enum Param {
     VelocityScale,
+    LfoRate,
+    LfoPhase,
+    LfoShape,
+    LfoPolarity,
     Mute,
     Solo,
     Direction,
+    ArpStyle,
+    ArpRate,
+    ArpGate,
+    ArpHold,
+    ArpDistance,
+    ArpUnit,
+    ArpSteps,
+    ArpFollowScale,
+    ArpRoot,
+    ArpScale,
+    ArpOffset,
+    ArpGroove,
+    ArpGrooveAmount,
+    ArpRetrigger,
+    ArpInterval,
+    ArpRepeats,
+    ArpVelocity,
+    ArpTarget,
+    ArpDecay,
+    ArpVelocityReset,
     Bypass,
     Volume,
     Pan,
@@ -51,6 +75,10 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    Limiter,
+    LimiterDrive,
+    LimiterCeiling,
+    LimiterRelease,
     SaturatorCurve,
     SaturatorOutput,
     SaturatorBass,
@@ -173,6 +201,44 @@ pub enum Param {
     ModulatedModulation,
     ModulatedModRate,
     ModulatedWidth,
+    SynthCutoff,
+    SynthMotion,
+    MultibandLowerCrossover,
+    MultibandUpperCrossover,
+    MultibandLowUpThreshold,
+    MultibandLowUpRatio,
+    MultibandLowDownThreshold,
+    MultibandLowDownRatio,
+    MultibandLowAttack,
+    MultibandLowRelease,
+    MultibandLowGain,
+    MultibandLowBypass,
+    MultibandMidUpThreshold,
+    MultibandMidUpRatio,
+    MultibandMidDownThreshold,
+    MultibandMidDownRatio,
+    MultibandMidAttack,
+    MultibandMidRelease,
+    MultibandMidGain,
+    MultibandMidBypass,
+    MultibandHighUpThreshold,
+    MultibandHighUpRatio,
+    MultibandHighDownThreshold,
+    MultibandHighDownRatio,
+    MultibandHighAttack,
+    MultibandHighRelease,
+    MultibandHighGain,
+    MultibandHighBypass,
+    ClassicChorusRate,
+    ClassicChorusDepth,
+    ClassicChorusWidth,
+    ClassicChorusMix,
+    ClassicChorusLowCut,
+    EnsembleChorusRate,
+    EnsembleChorusDepth,
+    EnsembleChorusWidth,
+    EnsembleChorusMix,
+    EnsembleChorusLowCut,
     PitchSemitones,
     PitchCents,
     PitchWet,
@@ -236,11 +302,66 @@ impl Param {
             Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
             Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
             Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::SynthCutoff => Spec::range("Cutoff", "%", 0., 100., 51., 0),
+            Self::SynthMotion => Spec::range("Motion", "%", 0., 100., 22., 0),
             Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
+            Self::LfoRate => Spec::range("Rate", "Hz", 0.01, 128., 2., 2),
+            Self::LfoPhase => Spec::range("Phase offset", "°", 0., 360., 0., 0),
+            Self::LfoShape => Spec::discrete("Waveform", &crate::LfoShape::CHOICES),
+            Self::LfoPolarity => Spec::discrete("Polarity", &["Bipolar", "Unipolar"]),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
             Self::Direction => Spec::discrete("Direction", &["Up", "Down"]),
+            Self::ArpStyle => Spec::discrete("Style", crate::ArpeggioStyle::NAMES),
+            Self::ArpRate => Spec::range("Rate", "ms", 1., 6000., 250., 0),
+            Self::ArpGate => Spec::range("Gate", "%", 1., 200., 100., 0),
+            Self::ArpHold => Spec::discrete("Hold", &["Off", "On"]),
+            Self::ArpDistance => Spec::range("Distance", "", -48., 48., 12., 0),
+            Self::ArpUnit => Spec::discrete("Unit", &["Semitones", "Octaves", "Scale degrees"]),
+            Self::ArpSteps => Spec::range("Steps", "", 0., 8., 0., 0),
+            Self::ArpFollowScale => Spec::discrete("Project scale", &["Off", "On"]),
+            Self::ArpRoot => Spec::discrete(
+                "Root",
+                &[
+                    "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+                ],
+            ),
+            Self::ArpScale => Spec::discrete(
+                "Scale",
+                &[
+                    "Major",
+                    "Minor",
+                    "Dorian",
+                    "Phrygian",
+                    "Lydian",
+                    "Mixolydian",
+                    "Locrian",
+                ],
+            ),
+            Self::ArpOffset => Spec::range("Offset", "", 0., 127., 0., 0),
+            Self::ArpGroove => {
+                const GROOVES: &[&str] = &[
+                    crate::Groove::Straight.label(),
+                    crate::Groove::Swing.label(),
+                    crate::Groove::PushPull.label(),
+                ];
+                Spec::discrete("Groove", GROOVES)
+            }
+            Self::ArpGrooveAmount => Spec::range("Amount", "%", 0., 100., 100., 0),
+            Self::ArpRetrigger => Spec::discrete("Retrigger", &["Off", "Note", "Beat"]),
+            Self::ArpInterval => Spec::discrete(
+                "Interval",
+                &[
+                    "1 bar", "2 bars", "4 bars", "8 bars", "1/32", "1/16", "1/12", "1/8", "1/6",
+                    "1/4", "1/3", "1/2", "1/1",
+                ],
+            ),
+            Self::ArpRepeats => Spec::range("Repeats", "", 0., 64., 0., 0),
+            Self::ArpVelocity => Spec::discrete("Velocity", &["Off", "On"]),
+            Self::ArpTarget => Spec::range("Target", "", 0., 127., 64., 0),
+            Self::ArpDecay => Spec::range("Decay", "ms", 1., 60000., 1000., 0),
+            Self::ArpVelocityReset => Spec::discrete("Reset velocity", &["Off", "On"]),
             Self::Bypass => Spec::discrete("Bypass", &["Off", "On"]),
             Self::Volume => Spec::range("Volume", "dB", -30., 6., 0., 1),
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
@@ -321,6 +442,38 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
+            Self::MultibandUpperCrossover => {
+                Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)
+            }
+            Self::MultibandLowUpThreshold
+            | Self::MultibandMidUpThreshold
+            | Self::MultibandHighUpThreshold => {
+                Spec::range("Up threshold", "dB", -72., 0., -42., 1)
+            }
+            Self::MultibandLowUpRatio | Self::MultibandMidUpRatio | Self::MultibandHighUpRatio => {
+                Spec::range("Up ratio", ":1", 1., 12., 1., 1)
+            }
+            Self::MultibandLowDownThreshold
+            | Self::MultibandMidDownThreshold
+            | Self::MultibandHighDownThreshold => {
+                Spec::range("Down threshold", "dB", -72., 0., -18., 1)
+            }
+            Self::MultibandLowDownRatio
+            | Self::MultibandMidDownRatio
+            | Self::MultibandHighDownRatio => Spec::range("Down ratio", ":1", 1., 12., 1., 1),
+            Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
+                Spec::range("Attack", "ms", 0.1, 6000., 16., 1)
+            }
+            Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
+                Spec::range("Release", "ms", 0.1, 6000., 125., 1)
+            }
+            Self::MultibandLowGain | Self::MultibandMidGain | Self::MultibandHighGain => {
+                Spec::range("Output", "dB", -12., 12., 0., 1)
+            }
+            Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
+                Spec::discrete("Bypass", &["Off", "On"])
+            }
             Self::PitchSemitones | Self::VocalPitchSemitones => {
                 Spec::range("Semitones", "st", -24., 24., 0., 1)
             }
@@ -431,7 +584,25 @@ impl Param {
             Self::HallWidth => Spec::range("Width", "%", 0., 150., 100., 0),
             Self::PlateWidth => Spec::range("Width", "%", 0., 150., 105., 0),
             Self::ModulatedWidth => Spec::range("Width", "%", 0., 150., 130., 0),
+            Self::ClassicChorusRate | Self::EnsembleChorusRate => {
+                Spec::range("Rate", "Hz", 0.1, 128., 0.5, 2)
+            }
+            Self::ClassicChorusDepth | Self::EnsembleChorusDepth => {
+                Spec::range("Depth", "%", 0., 100., 65., 0)
+            }
+            Self::ClassicChorusWidth => Spec::range("Width", "%", 0., 150., 75., 0),
+            Self::EnsembleChorusWidth => Spec::range("Width", "%", 0., 150., 135., 0),
+            Self::ClassicChorusMix | Self::EnsembleChorusMix => {
+                Spec::range("Mix", "%", 0., 100., 35., 0)
+            }
+            Self::ClassicChorusLowCut | Self::EnsembleChorusLowCut => {
+                Spec::range("Low cut", "Hz", 0., 1000., 110., 0)
+            }
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Limiter => Spec::discrete("Limiter", &["Off", "On", "Bypass"]),
+            Self::LimiterDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::LimiterCeiling => Spec::range("Ceiling", "dBTP", -12., 0., -1., 1),
+            Self::LimiterRelease => Spec::range("Release", "ms", 5., 6000., 125., 0),
             Self::Vst3Normalized => Spec::range("VST3 parameter", "", 0., 1., 0., 3),
         }
     }

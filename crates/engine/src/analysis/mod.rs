@@ -4,7 +4,7 @@
 mod master;
 mod modulation;
 mod spectrum;
-use crate::{SaturatorReading, dsp::Frame, render::Observer};
+use crate::{MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
@@ -90,10 +90,12 @@ pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
+    lfo_phases: BTreeMap<Id, AtomicU64>,
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
+    multiband: BTreeMap<Id, AtomicU64>,
 }
 
 impl Published {
@@ -121,9 +123,31 @@ impl Published {
             .iter()
             .filter_map(|(&id, s)| Some((id, s.read()?)))
     }
+    pub fn lfo_phases(&self) -> impl Iterator<Item = (Id, f64)> + '_ {
+        self.lfo_phases.iter().filter_map(|(&id, slot)| {
+            let phase = f64::from_bits(slot.load(Relaxed));
+            phase.is_finite().then_some((id, phase))
+        })
+    }
+
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
+    pub fn multiband(&self) -> impl Iterator<Item = (Id, MultibandReading)> + '_ {
+        self.multiband.iter().filter_map(|(&id, slot)| {
+            let packed = slot.load(Relaxed);
+            (packed != 0).then(|| {
+                (
+                    id,
+                    std::array::from_fn(|i| {
+                        let value = (packed >> (16 * i)) as i16;
+                        f32::from(value) / 100.
+                    }),
+                )
+            })
+        })
+    }
+
     pub fn saturators(&self) -> impl Iterator<Item = (Id, SaturatorReading)> + '_ {
         self.saturators.iter().filter_map(|(&id, slot)| {
             let packed = slot.load(Relaxed);
@@ -194,6 +218,11 @@ impl Levels {
     pub fn new(project: &Project, rate: u32) -> Self {
         let mut published = Published::default();
         for node in &project.nodes {
+            if node.kind == NodeKind::Lfo {
+                published
+                    .lfo_phases
+                    .insert(node.id, AtomicU64::new(f64::NAN.to_bits()));
+            }
             if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
                 if node.sampler.is_some() {
@@ -205,6 +234,12 @@ impl Levels {
                 NodeKind::Effect(Effect::Saturator) | NodeKind::Splitter
             ) {
                 published.saturators.insert(node.id, AtomicU64::new(0));
+            }
+            if matches!(
+                node.kind,
+                NodeKind::Effect(Effect::MultibandDynamics) | NodeKind::Splitter
+            ) {
+                published.multiband.insert(node.id, AtomicU64::new(0));
             }
         }
         let mut signals = BTreeMap::new();
@@ -317,7 +352,12 @@ impl Levels {
         for count in self.published.voices.values() {
             count.store(0, Relaxed);
         }
-        for reading in self.published.saturators.values() {
+        for reading in self
+            .published
+            .saturators
+            .values()
+            .chain(self.published.multiband.values())
+        {
             reading.store(0, Relaxed);
         }
     }
@@ -336,6 +376,21 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn multiband(&mut self, id: Id, reading: Option<MultibandReading>) {
+        if let Some(slot) = self.levels.published.multiband.get(&id) {
+            // Publish all three signed centidecibel readings together.
+            let packed = reading.map_or(0, |reading| {
+                reading
+                    .into_iter()
+                    .enumerate()
+                    .fold(1_u64 << 63, |bits, (i, db)| {
+                        bits | (u64::from((db * 100.).round() as i16 as u16) << (16 * i))
+                    })
+            });
+            slot.store(packed, Relaxed);
+        }
+    }
+
     fn saturator(&mut self, id: Id, reading: Option<SaturatorReading>) {
         if let Some(slot) = self.levels.published.saturators.get(&id) {
             let packed = reading.map_or(0, |reading| {
@@ -353,6 +408,10 @@ impl Observer for Taps<'_> {
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
     }
+    fn lfo_phase(&mut self, id: Id, phase: f64) {
+        self.levels.published.lfo_phases[&id].store(phase.to_bits(), Relaxed);
+    }
+
     fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
         self.levels.published.modulation[&id].publish(reading);
     }
@@ -362,8 +421,8 @@ impl Observer for Taps<'_> {
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);
     }
-    fn programme(&mut self, frames: &[Frame]) {
-        self.levels.programme.push(frames);
+    fn programme(&mut self, frames: &[Frame], reduction: Option<&[f32]>) {
+        self.levels.programme.push_with_reduction(frames, reduction);
         self.levels.dirty = true;
     }
     fn master(&mut self, frames: &[Frame]) {

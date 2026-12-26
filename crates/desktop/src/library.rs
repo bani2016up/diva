@@ -5,8 +5,9 @@ mod tests;
 mod view;
 
 use crate::{Workspace, canvas::Insertion, files::PatchTarget, layout::TOOLBAR, ui::field};
-use diva_domain::{Command, Id, NodeKind};
-use registry::{Action, Filter, Scope, Section, Sort};
+use diva_domain::{Command, Id, NodeKind, SynthPreset};
+use diva_vst3::Role;
+use registry::{Action, Filter, Scope, Section, Sort, synth_key};
 pub(crate) use registry::{Registry, bank_key};
 use rune::{Key, KeyEvent, Tx};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ pub(crate) struct History {
 enum Mode {
     Add(Insertion),
     Replace(Id),
+    ReplaceVst(Id, Role),
     Grooves { osc: Id, pattern: Id },
 }
 
@@ -40,6 +42,8 @@ impl Mode {
         let scope = match self {
             Self::Add(_) => Scope::Add,
             Self::Replace(_) => Scope::Sounds,
+            Self::ReplaceVst(_, Role::Instrument) => Scope::VstInstruments,
+            Self::ReplaceVst(_, Role::Effect) => Scope::VstEffects,
             Self::Grooves { .. } => Scope::Grooves,
         };
         Filter {
@@ -89,14 +93,23 @@ impl Workspace {
         self.show_library(Mode::Replace(id), picker_point(tx), tx);
     }
 
+    pub(crate) fn open_vst_replacement_library(&mut self, id: Id, role: Role, tx: &mut Tx) {
+        self.show_library(Mode::ReplaceVst(id, role), picker_point(tx), tx);
+    }
+
     pub(crate) fn open_groove_library(&mut self, osc: Id, pattern: Id, tx: &mut Tx) {
         self.show_library(Mode::Grooves { osc, pattern }, picker_point(tx), tx);
     }
 
     fn show_library(&mut self, mode: Mode, point: [f32; 2], tx: &mut Tx) {
         let current = match mode {
-            Mode::Add(_) | Mode::Grooves { .. } => None,
-            Mode::Replace(id) => self.bank(id).map(|sound| bank_key(&sound.id)),
+            Mode::Add(_) | Mode::ReplaceVst(..) | Mode::Grooves { .. } => None,
+            Mode::Replace(id) => self
+                .project()
+                .node(id)
+                .and_then(|node| node.synth)
+                .map(synth_key)
+                .or_else(|| self.bank(id).map(|sound| bank_key(&sound.id))),
         };
         let mut browser = Browser {
             point,
@@ -123,6 +136,13 @@ impl Workspace {
         }
         self.close_library(tx);
         self.scan_vst3(move |s, tx, count| {
+            if let Mode::ReplaceVst(id, _) = mode {
+                s.begin_vst_replacement(id, tx);
+                return;
+            }
+            if !s.files.ready() {
+                return;
+            }
             s.show_library(mode, point, tx);
             if count != 0 {
                 let instruments = s
@@ -152,10 +172,13 @@ impl Workspace {
     fn close_library(&mut self, tx: &mut Tx) {
         let mode = self.browser.take().map(|b| b.mode);
         tx.instant();
-        if let Some(Mode::Grooves { osc, .. }) = mode {
-            tx.focus(format!("roll-{osc}"), false);
-        } else {
-            tx.blur();
+        match mode {
+            Some(Mode::Grooves { osc, .. }) => tx.focus(format!("roll-{osc}"), false),
+            Some(Mode::ReplaceVst(..)) => {
+                self.return_to_dependencies();
+                tx.blur();
+            }
+            _ => tx.blur(),
         }
     }
 
@@ -237,12 +260,18 @@ impl Workspace {
     fn choose_entry(&mut self, key: &str, tx: &mut Tx) {
         let Some(b) = &self.browser else { return };
         let mode = b.mode;
+        let scope = b.filter.scope;
         let current = b.current.as_deref() == Some(key);
         self.close_library(tx);
         if current {
             return;
         }
-        let Some(entry) = self.files.registry.get(key) else {
+        let Some(entry) = self
+            .files
+            .registry
+            .get(key)
+            .filter(|entry| scope.includes(entry))
+        else {
             return;
         };
         match (&entry.action, mode) {
@@ -276,11 +305,19 @@ impl Workspace {
                     self.record_recent(key.to_owned());
                 }
             }
+            (Action::Synth(preset), mode) => self.choose_synth(*preset, mode, key, tx),
+            (
+                Action::VstInstrument(product) | Action::VstEffect(product),
+                Mode::ReplaceVst(id, _),
+            ) => {
+                let product = product.clone();
+                self.preview_vst_replacement(id, key, &product);
+            }
             (Action::VstInstrument(product), mode) => {
                 let id = match mode {
                     Mode::Add(_) => Id::new(),
                     Mode::Replace(id) => id,
-                    Mode::Grooves { .. } => return,
+                    Mode::Grooves { .. } | Mode::ReplaceVst(..) => return,
                 };
                 let rate = self.instrument_rate();
                 let name = entry.name.clone();
@@ -324,6 +361,21 @@ impl Workspace {
         }
     }
 
+    fn choose_synth(&mut self, preset: SynthPreset, mode: Mode, key: &str, tx: &mut Tx) {
+        if let Err(error) = diva_engine::inspect_synth(preset, self.instrument_rate()) {
+            self.notice = Some(error.to_string());
+            return;
+        }
+        let changed = match mode {
+            Mode::Add(at) => self.insert_node(self.synth_at(preset, at), tx),
+            Mode::Replace(id) => self.apply(Command::SetSynth(id, preset)),
+            Mode::ReplaceVst(..) | Mode::Grooves { .. } => false,
+        };
+        if changed {
+            self.record_recent(key.to_owned());
+        }
+    }
+
     fn finish_vst_instrument(
         &mut self,
         mode: Mode,
@@ -343,7 +395,7 @@ impl Workspace {
                 vec![Command::AddNode(node), bind, configure]
             }
             Mode::Replace(_) => vec![bind, configure],
-            Mode::Grooves { .. } => return,
+            Mode::Grooves { .. } | Mode::ReplaceVst(..) => return,
         };
         if self.apply(Command::Compound(edits)) {
             if matches!(mode, Mode::Add(_)) {

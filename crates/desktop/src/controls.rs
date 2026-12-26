@@ -126,12 +126,21 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
     if value == 0.
         && (param.is_delay_cut()
-            || matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter))
+            || matches!(
+                param,
+                Param::CrusherPreFilter
+                    | Param::CrusherPostFilter
+                    | Param::ClassicChorusLowCut
+                    | Param::EnsembleChorusLowCut
+            ))
     {
         return "Off".into();
     }
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
+    }
+    if param == Param::ArpRepeats && value.round() == 0. {
+        return "∞".into();
     }
     if param == Param::Depth {
         return format!("{:+.0}%", value * 100.);
@@ -265,6 +274,7 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::HallModRate
         | Param::PlateModRate
         | Param::ModulatedModRate => Some(0.),
+        _ if key.is_multiband_crossover() => Some(0.),
         _ => None,
     }
 }
@@ -327,14 +337,19 @@ impl Workspace {
             return parameter.default;
         }
         let key = target.param();
+        let node = self.project().node(target.owner());
+        let synth = node.and_then(|node| node.synth);
         if let Some(timing) = key.timing()
             && self.project().synced(target)
         {
-            return timing.default.fraction();
+            return synth
+                .and_then(|preset| preset.default_division(key))
+                .unwrap_or(timing.default)
+                .fraction();
         }
-        self.project()
-            .node(target.owner())
-            .map_or(key.spec().default, |n| n.kind.control_default(key))
+        synth
+            .and_then(|preset| preset.control_default(key))
+            .unwrap_or_else(|| node.map_or(key.spec().default, |n| n.kind.control_default(key)))
     }
 
     pub fn parameter_details(&self, target: Target) -> String {
@@ -352,10 +367,10 @@ impl Workspace {
         }
         let key = target.param();
         let spec = key.spec();
-        if let Some(timing) = key.timing()
-            && self.project().synced(target)
-        {
-            let default = timing::fraction(timing.default);
+        if key.timing().is_some() && self.project().synced(target) {
+            let division = Division::from_fraction(self.control_default(target))
+                .expect("known control division");
+            let default = timing::fraction(division);
             return format!("Sync · 1/128 to 1/1 · Default {default} · Stepped");
         }
         let default = parameter_value(key, self.control_default(target));
@@ -442,12 +457,16 @@ impl Workspace {
         if !enabled {
             return control.disabled(true).opacity(0.45);
         }
+        let control = if scope == "crossover" {
+            control
+        } else {
+            control.hover(rgb(BAR))
+        };
         control
             .cursor(pointer)
             .radius(2.)
             .focusable(true)
             .focus_border(self.target_tint(target))
-            .hover(rgb(BAR))
             .on_drag(move |s: &mut Workspace, d, tx| {
                 if d.phase == Phase::Down {
                     tx.focus(id.clone(), false);
@@ -467,6 +486,11 @@ impl Workspace {
                 s.apply(scale.command(target, value));
                 true
             })
+    }
+
+    pub(crate) fn crossover_control(&self, target: Target, width: f32) -> El {
+        self.control("crossover", target, Motion::Horizontal, true)
+            .size(width, 24.)
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {

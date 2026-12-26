@@ -113,7 +113,7 @@ fn pitch_shifter_wav_reopens_with_automation_and_compensates_octave_onset() {
             Command::SetPoint(cents, Time::new(3, 8), 50.),
         ]))
         .unwrap();
-    let render = |files: &ProjectFiles, p, name: &str| {
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
         export(files, p, &dir.path().join(name), WaveFormat::Float32)
     };
     let wet = render(&files, session.project(), "Wet.wav");
@@ -148,11 +148,11 @@ fn pitch_shifter_wav_reopens_with_automation_and_compensates_octave_onset() {
 
     for (channel, hz) in [400., 800.].into_iter().enumerate() {
         let steady = &recalled[12_000..19_200];
-        let amplitude = |frequency| {
+        let amplitude = |frequency: f64| {
             let bin = steady
                 .iter()
                 .enumerate()
-                .fold([0., 0.], |[s, c], (i, frame)| {
+                .fold([0_f64; 2], |[s, c], (i, frame)| {
                     let v = f64::from(frame[channel]);
                     let (sin, cos) = (TAU * frequency * i as f64 / f64::from(RATE)).sin_cos();
                     [s + v * sin, c + v * cos]
@@ -254,7 +254,7 @@ fn write_examples(output: &Path) {
                 &dir.path().join(format!("{name}-{variation}-trial.wav")),
                 WaveFormat::Float32,
             );
-            let target = 10_f64.powf(-22. / 20.);
+            let target = 10_f64.powf(-26. / 20.);
             let trim = 20. * (target / rms(&trial)).log10();
             assert!(
                 Param::Volume.spec().accepts(trim),
