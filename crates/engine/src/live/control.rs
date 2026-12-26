@@ -239,9 +239,12 @@ impl Controller {
         status.master = Default::default();
         status.signals.clear();
         status.equalizer = None;
+        status.compressor_reduction.clear();
         status.modulation.clear();
+        status.envelopes.clear();
         status.lfo_phases.clear();
         status.saturators.clear();
+        status.multiband.clear();
         status.midi.clear();
         status.voices.clear();
         status.triggered_layers.clear();
@@ -269,14 +272,19 @@ impl Controller {
         }
         status.master = levels.master();
         status.modulation.extend(levels.modulation());
+        status.envelopes.extend(levels.envelopes());
         status.lfo_phases.extend(levels.lfo_phases());
         status.saturators.extend(levels.saturators());
+        status.multiband.extend(levels.multiband());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));
         status
             .voices
             .extend(levels.instruments().map(|id| (id, levels.voices(id))));
+        status
+            .compressor_reduction
+            .extend(levels.compressor_reduction());
         // Suppress stale hits between queueing a transport change and
         // applying it. Do not consume fresh starts until the reset lands.
         if progress

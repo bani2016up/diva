@@ -5,13 +5,16 @@ Keep presets and alternate settings inside the same processor.
 
 ## Availability and identity
 
-Standalone effects mix their incoming audio connections into one stereo signal and produce one stereo output.
-A Splitter accepts one audio connection and produces two stereo outputs.
+Standalone effects sum the connections to each input separately and produce one stereo output.
+Compressor has a Program input and a separate Sidechain detector. The detector never enters the Program mix.
+An audio Splitter accepts a Program source and an optional Sidechain, then produces two stereo outputs.
+Its A and B outputs reconstruct the aligned Program signal, including when a key is connected.
 
 | Library name | Project ID | Saved Splitter value | Standalone | Splitter | Technical latency |
 | --- | --- | ---: | --- | --- | ---: |
 | EQ | `eq` | 0 | Yes | Yes | 0 frames |
-| Compressor | `compressor` | 3 | Yes | Yes | 0 frames |
+| [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
+| [Multiband Dynamics](../multiband-dynamics.md) | `multiband-dynamics` | 17 | Yes | Yes | 516 frames at 48 kHz |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
@@ -22,12 +25,17 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | Rhythm Delay | `rhythm-delay` | 9 | Yes | Yes | 0 frames |
 | Lo-Fi Delay | `lofi-delay` | 10 | Yes | Yes | 0 frames |
 | Reverb | `reverb` | 1 | Yes | Yes | 0 frames |
+| [Utility](../utility.md) | `utility` | 6 | Yes | Yes | 0 frames |
 | [Room Reverb](reverb-spaces.md) | `reverb-room` | 11 | Yes | Yes | 0 frames |
 | [Hall Reverb](reverb-spaces.md) | `reverb-hall` | 12 | Yes | Yes | 0 frames |
 | [Plate Reverb](reverb-spaces.md) | `reverb-plate` | 13 | Yes | Yes | 0 frames |
 | [Modulated Reverb](reverb-spaces.md) | `reverb-modulated` | 14 | Yes | Yes | 0 frames |
+| [Classic Chorus](chorus.md) | `chorus-classic` | 18 | Yes | Yes | 0 frames |
+| [Ensemble Chorus](chorus.md) | `chorus-ensemble` | 19 | Yes | Yes | 0 frames |
+| [Pitch Shifter](../pitch-shifter.md) | `pitch-shifter` | 20 | Yes | Yes | 2,048 frames at 48 kHz |
+| [Vocal Pitch Shifter](../pitch-shifter.md) | `vocal-pitch-shifter` | 21 | Yes | Yes | 2,048 frames at 48 kHz |
 
-This table follows the default Library order. A standalone node saves the permanent ID.
+The table lists the built-in processors. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.
 The numeric selector identifies a Splitter effect in saved controls, curve bases, overrides and points.
 Names and display order may change independently.
@@ -41,9 +49,10 @@ EQ also addresses repeated bands by ID.
 1. Define the control keys and their specifications in [parameter.rs](../../crates/domain/src/parameter.rs).
    Add one entry to the [effect catalog](../../crates/domain/src/effects.rs) with a permanent ID, Library metadata and the keys in dial order.
 2. Use `Some(Slot::Saved(n))` for the next unused selector. Keep published slots permanent and contiguous.
-   The compiler rejects duplicate and missing slots. Use `None` for standalone effects incompatible with the single Splitter input.
+   The compiler rejects duplicate and missing slots. Use `None` when an effect needs a different input layout or its own assets.
 3. Add a module in [dsp](../../crates/engine/src/dsp) and one `Variant => module,` entry in [processors](../../crates/engine/src/dsp/mod.rs).
    Its `Processor` provides `new(rate)`, `latency(rate)`, `reset()` and `process(input, aligned, controls)`.
+   Processors in the `keyed` group also receive the aligned Sidechain frame when connected.
    The second frame is the dry signal aligned to the declared latency. Musical echoes belong to the sound.
    Allocate in `new`. Keep `reset` and `process` free of allocation, disposal and blocking work.
 4. Draw the response in [the editor](../../crates/desktop/src/processors/effects.rs). A custom Library glyph is optional.

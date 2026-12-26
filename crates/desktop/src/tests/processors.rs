@@ -74,6 +74,8 @@ fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values
         let (mut rt, id) = processor(NodeKind::Effect(effect));
         if effect == Effect::Utility {
             super::utility::exercise_controls(&mut rt, id);
+        } else if effect == Effect::MultibandDynamics {
+            super::multiband::exercise_controls(&mut rt, id);
         } else {
             for (page, keys) in effect.params().chunks(2).enumerate() {
                 if page != 0 {
@@ -714,6 +716,79 @@ fn reverb_spaces_show_sync_free_and_undo_for_all_timed_controls() {
 }
 
 #[test]
+fn envelope_follower_exposes_audio_and_modulation_ports_and_native_timing_controls() {
+    let (mut rt, id) = processor(NodeKind::EnvelopeFollower);
+    let node = rt.state.project().node(id).unwrap();
+    let entry = rt
+        .state
+        .files
+        .registry
+        .get("add-envelope-follower")
+        .unwrap();
+    assert_eq!(entry.section.label(), "Routing");
+    assert_eq!(entry.detail(), "Audio → Modulation");
+    let a11y = rt.a11y_json();
+    for label in [
+        "Audio input",
+        "Modulation output",
+        "Live envelope trace",
+        "Sensitivity",
+        "Attack",
+        "Release",
+        "Output range",
+    ] {
+        assert!(a11y.contains(label), "missing {label}");
+    }
+    let attack = Target::Node(id, Param::FollowerAttack);
+    let existing = node.sync[&Param::FollowerAttack];
+    click(&mut rt, &format!("node-timing-{id}-FollowerAttack"));
+    click(&mut rt, "division-3-64");
+    assert_eq!(
+        rt.state
+            .project()
+            .division(attack, Time::ZERO)
+            .unwrap()
+            .parts(),
+        (3, 64)
+    );
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().division(attack, Time::ZERO),
+        Some(existing)
+    );
+    let range = Target::Node(id, Param::FollowerPolarity);
+    click(&mut rt, &format!("node-{id}-FollowerPolarity"));
+    assert_eq!(rt.state.value(range), 1.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.value(range), 0.);
+
+    click(&mut rt, &format!("node-timing-{id}-FollowerAttack"));
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "0");
+    assert_eq!(rt.state.project().division(attack, Time::ZERO), None);
+    assert_eq!(rt.state.value(attack), 0.);
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().division(attack, Time::ZERO),
+        Some(existing)
+    );
+
+    let trace = format!("envelope-trace-{id}");
+    let baseline = rt.capture_subtree_pixels(&trace).unwrap();
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.status
+            .envelopes
+            .insert(id, vec![0., 0.8, 0.4, 0.2, 0.1, 0.7, 0.3]);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Live envelope trace · 0.30"));
+    let live = rt.capture_subtree_pixels(&trace).unwrap();
+    assert_ne!(baseline.rgba(), live.rgba());
+}
+
+#[test]
 fn arpeggiator_velocity_decay_exposes_the_shared_sync_and_free_editor() {
     let (mut rt, id) = processor(NodeKind::Arpeggiator);
     let decay = Target::Node(id, Param::ArpDecay);
@@ -784,4 +859,31 @@ fn delay_native_pages_expose_right_time_mix_and_variant_controls() {
         assert!(rt.a11y_json().contains("Even"));
         assert!(rt.a11y_json().contains("Echo timing"));
     }
+}
+
+#[test]
+fn compressor_opens_timing_and_sidechain_pages_and_exposes_a_meter() {
+    let (mut rt, id) = processor(NodeKind::Effect(Effect::Compressor));
+    let page = format!("fx-page-{id}");
+    click(&mut rt, &page);
+    assert!(rt.a11y_json().contains("Timing · Attack · Release"));
+    click(&mut rt, &format!("fx-choose-{id}-CompressorAttack"));
+    assert!(
+        rt.state
+            .project()
+            .synced(Target::Node(id, Param::CompressorAttack))
+    );
+    assert!(rt.find(&control(id, Param::CompressorRelease)).is_some());
+    click(&mut rt, &page);
+    click(&mut rt, &format!("fx-choose-{id}-SidechainHighPass"));
+    assert!(rt.find(&control(id, Param::CompressorLookahead)).is_some());
+    assert!(rt.a11y_json().contains("Processor audio Sidechain"));
+    rt.update(|ws, tx| {
+        ws.status.compressor_reduction.insert(id, 4.25);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Gain reduction 4.2 dB"));
+    click(&mut rt, &format!("bypass-{id}"));
+    assert!(!rt.a11y_json().contains("Gain reduction 4.2 dB"));
 }

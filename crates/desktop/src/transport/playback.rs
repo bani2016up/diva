@@ -88,6 +88,7 @@ impl Workspace {
     }
 
     pub fn flush_activity(&mut self) {
+        self.status.envelopes.clear();
         self.status.voices.clear();
         self.status.triggered_layers.clear();
         self.status.midi.clear();

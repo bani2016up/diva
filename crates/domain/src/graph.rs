@@ -20,6 +20,7 @@ pub enum NodeKind {
     Arpeggiator,
     Instrument,
     Effect(Effect),
+    EnvelopeFollower,
     VstEffect,
     Blender,
     Splitter,
@@ -97,6 +98,27 @@ pub enum Signal {
     Modulation,
 }
 
+/// Logical destination of an audio cable. Each role has its own aligned sum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[repr(u8)]
+pub enum AudioInput {
+    Program = 0,
+    Sidechain = 1,
+}
+
+impl AudioInput {
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Program => "Program",
+            Self::Sidechain => "Sidechain",
+        }
+    }
+}
+
 pub type Controls = BTreeMap<Param, f64>;
 
 const MASTER_CONTROLS: &[Param] = &[
@@ -130,7 +152,7 @@ impl NodeKind {
         match (self, port) {
             #[cfg(feature = "registry-fixtures")]
             (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
-            (Self::Lfo, Port::Out) => Some(Signal::Modulation),
+            (Self::EnvelopeFollower | Self::Lfo, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -178,6 +200,12 @@ impl NodeKind {
                 Param::Solo,
             ],
             Self::Effect(_) | Self::VstEffect => &[Param::Bypass],
+            Self::EnvelopeFollower => &[
+                Param::FollowerSensitivity,
+                Param::FollowerAttack,
+                Param::FollowerRelease,
+                Param::FollowerPolarity,
+            ],
             Self::Splitter => &[Param::Effect, Param::Bypass],
             Self::Master => MASTER_CONTROLS,
             Self::Blender | Self::MidiCombiner => &[],
@@ -228,8 +256,8 @@ fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Resul
 }
 
 // Fill controls added since the original schema 1 effects shipped.
-fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
-    let mut controls = Controls::deserialize(d)?;
+fn migrate_node_controls(node: &mut Node) {
+    let controls = &mut node.controls;
     // Only the original schema-1 Master has a single Volume binding. Partial
     // limiter sets and malformed nodes still fail the exact-key validation.
     if controls.len() == 1 && controls.contains_key(&Param::Volume) {
@@ -249,6 +277,12 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
             controls.entry(key).or_insert(key.spec().default);
         }
     }
+    if controls.contains_key(&Param::Threshold) {
+        // Missing sync entries preserve the original fixed millisecond times.
+        for &key in &Effect::Compressor.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
+    }
     if controls.contains_key(&Param::Time) && controls.contains_key(&Param::Feedback) {
         // The original keys identify Delay controls even in a legacy Splitter.
         for &key in &Effect::Delay.params()[2..] {
@@ -265,13 +299,19 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
         // to choices introduced after the original five shipped.
         for effect in &Effect::SPLITTER[5..] {
             for &key in effect.params() {
-                controls
-                    .entry(key)
-                    .or_insert_with(|| NodeKind::Splitter.control_default(key));
+                if let std::collections::btree_map::Entry::Vacant(slot) = controls.entry(key) {
+                    slot.insert(NodeKind::Splitter.control_default(key));
+                    // New controls start in Sync even when added to a legacy
+                    // Splitter. A stored absence still records an explicit Free choice.
+                    if *effect == Effect::MultibandDynamics
+                        && let Some(timing) = key.timing()
+                    {
+                        node.sync.entry(key).or_insert(timing.default);
+                    }
+                }
             }
         }
     }
-    Ok(controls)
 }
 
 /// Source frame limits are independent of project tempo and output sample rate.
@@ -317,6 +357,7 @@ impl AudioWarp {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Node {
     pub id: Id,
     pub name: String,
@@ -357,10 +398,7 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_warps: BTreeMap<Id, AudioWarp>,
-    #[serde(
-        serialize_with = "write_node_controls",
-        deserialize_with = "read_node_controls"
-    )]
+    #[serde(serialize_with = "write_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -376,6 +414,20 @@ pub struct Node {
         skip_serializing_if = "crate::MidiSplit::is_default"
     )]
     pub midi_split: crate::MidiSplit,
+}
+
+impl Serialize for Node {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Node::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut node = Node::deserialize(deserializer)?;
+        migrate_node_controls(&mut node);
+        Ok(node)
+    }
 }
 
 impl Node {
@@ -411,6 +463,22 @@ impl Node {
             Some(Signal::Midi)
         } else {
             self.kind.input()
+        }
+    }
+
+    /// Check the port against the node's signal mode, even when it is disconnected.
+    pub fn audio_input(&self, index: u8) -> Option<AudioInput> {
+        if self.input() != Some(Signal::Audio) {
+            return None;
+        }
+        match index {
+            0 => Some(AudioInput::Program),
+            1 if self.kind == NodeKind::Splitter
+                || matches!(self.kind, NodeKind::Effect(fx) if fx.uses_sidechain()) =>
+            {
+                Some(AudioInput::Sidechain)
+            }
+            _ => None,
         }
     }
 
@@ -539,7 +607,7 @@ pub struct Connection {
     pub from: Id,
     pub port: Port,
     pub to: Id,
-    /// MIDI Combiner has inputs 0 and 1. Summing nodes share one input, numbered 0.
+    /// Index into the destination node’s MIDI sockets or `AudioInput` roles.
     pub input: u8,
     /// A named parameter input replaces the numbered socket for Modulation.
     #[serde(default, skip_serializing_if = "Option::is_none")]

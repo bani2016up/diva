@@ -54,7 +54,7 @@ Opening the library from the canvas always starts in **All** with **Oscillator**
 | ⌘2 | MIDI FX | Arpeggiator |
 | ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument, Sampler |
 | ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb |
-| ⌘5 | Routing | MIDI Combiner, Splitter, Blender |
+| ⌘5 | Routing | MIDI Combiner, Splitter, Blender, [Envelope Follower](envelope-follower.md) |
 
 Switching sections keeps your query. Select a family to narrow the results.
 If another section has a match, **Search all sections** widens the search without losing the text.
@@ -132,7 +132,7 @@ Their centered ports share the same height, so the cable runs horizontally when 
 
 | Node | Controls on the canvas |
 | --- | --- |
-| Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
+| Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible [performance lane](midi-expression.md) |
 | Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | [Clocked patterns, Hold, transposition, Groove and velocity](arpeggiator.md). Input and output plots and Bypass. |
@@ -297,6 +297,8 @@ Open the pattern menu in an Oscillator header or on a selected placement. Both s
 | **Repeat** or **⌘D** | Add another placement of the same pattern after the selection. |
 
 Select a placement and click **Edit** to center the Oscillator. Its piano roll shows one bar at a time. Use the arrows beside the bar counter to switch pages. Seeking on the ruler opens the relevant source bar for each active Oscillator.
+
+Use the performance lane below the keys to edit [sustain, pitch bend, modulation and pressure](midi-expression.md).
 
 ### Map recordings in Sampler
 

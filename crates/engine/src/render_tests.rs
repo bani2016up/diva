@@ -1677,6 +1677,7 @@ fn bend_segment_velocity_readout_uses_the_musical_side_of_a_jump_on_a_flat_attac
 }
 
 mod arpeggiator;
+mod midi_expression;
 mod midi_splitter;
 
 #[test]
@@ -1840,3 +1841,5 @@ fn automation_write_live_render_releases_on_the_same_sample_for_every_buffer_siz
         }
     }
 }
+
+mod compressor;

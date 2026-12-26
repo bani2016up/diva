@@ -555,10 +555,13 @@ impl Builtin {
         let info = effect.info();
         let glyph = match effect {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
+            Effect::MultibandDynamics => "M2 13h20M8 3v18m8-18v18M3 16v4m9-14v4m9 6v4",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
+            Effect::PitchShifter => "M5 19v-7m-3 3 3-3 3 3M12 19h10M12 12h8M12 5h6",
+            Effect::VocalPitchShifter => "M2 12h3L8 4l4 16 4-12 3 4h3",
             Effect::Delay
             | Effect::TapeDelay
             | Effect::DiffuseDelay
@@ -651,6 +654,16 @@ const ROUTING: &[Builtin] = &[
         aliases: "split MIDI drum groups pitch range key zones remainder",
         description: "Splits audio into A/B or MIDI into note groups and Remainder.",
         glyph: ui::SPLITTER,
+    },
+    Builtin {
+        id: "envelope-follower",
+        name: "Envelope Follower",
+        action: Action::Node(NodeKind::EnvelopeFollower),
+        section: Section::Routing,
+        category: Some("Modulation"),
+        aliases: "sidechain detector dynamics ducking audio level",
+        description: "Turns an audio tap into a Modulation signal.",
+        glyph: ui::SIGNALS,
     },
     Builtin {
         id: "blender",

@@ -6,7 +6,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
-| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
+| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit notes and [pattern expression](midi-expression.md) for each scheduled slice |
 | Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Generate [clocked note patterns](arpeggiator.md) while input is held |
@@ -93,6 +93,7 @@ Master starts at −3 dB in Night Drive and 0 dB in new native projects. The [Ma
 
 Use [Utility](utility.md) for branch-local level changes, channel routing, and
 mono compatibility checks.
+Use [Pitch Shifter](pitch-shifter.md) to transpose a shared audio branch at its original duration.
 
 ## Splitter
 
@@ -178,7 +179,7 @@ Moving the clip leaves that value unchanged. The restored edge meets a neighbor 
 | Entity | Owns |
 | --- | --- |
 | Project | A catalog of patterns, each with a stable project-local ID |
-| MIDI pattern | Name, musical length and notes including pitch, timing and velocity |
+| MIDI pattern | Name, musical length, notes and [pattern expression](midi-expression.md) |
 | Oscillator | One row, outgoing MIDI connections and its own parameter values and curves |
 | Placement | Oscillator association, pattern ID, song start, source offset, duration and playback rate |
 
@@ -292,7 +293,8 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | [Room, Hall, Plate and Modulated Reverb](verification/reverb-spaces.md) | Free Decay 0.001–12 s, Pre-delay 0–6000 ms and Mod rate 0.1–128 Hz. Size, Reflections, Diffusion, Low decay, High decay, Modulation, Width and Mix are percentages. | Decay, Pre-delay and Mod rate start in Sync. Bypass off. |
 | Delay, Tape Delay, Diffuse Delay, Rhythm Delay, Lo-Fi Delay | Free Time and Right time 1–6000 ms (324), Feedback 0–95% (42), Mix 0–100% (100), Stereo, Time move, feedback cuts, modulation | Sync Time and Right time 1/6, Sync Mod rate 1/2, Linked, Bypass off. See [Delay controls](verification/delay.md). |
-| Compressor | Threshold −48…0 dB (−18), Ratio 1–10 (3) | Bypass off |
+| [Classic and Ensemble Chorus](verification/chorus.md) | Free Rate 0.1–128 Hz, Depth 0–100%, Width 0–150%, Mix 0–100%, wet Low cut 0–1000 Hz | Rate starts in Sync at 1/1. Bypass off. |
+| [Compressor](verification/compressor.md) | Threshold −48…0 dB (−18), Ratio 1–10 (3), Attack, Release, Knee, Response, Makeup, Mix, Detector HP, Lookahead | Bypass off, Peak, lookahead Off |
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |

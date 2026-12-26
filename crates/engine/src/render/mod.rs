@@ -36,7 +36,7 @@ use crate::Instrument;
 use crate::dsp::master_limiter::MasterLimiter;
 use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
 use crate::{BLOCK, EngineError, Sampler};
-use diva_domain::{Effect, Id, Node, NodeKind, Param, Port, Project, Time};
+use diva_domain::{AudioInput, Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use diva_vst3::{Instruments, Mode, Transport};
 use score::Operation;
 use std::collections::BTreeMap;
@@ -64,8 +64,10 @@ pub enum Fault {
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn compressor(&mut self, _id: Id, _gain: Option<f32>) {}
     fn lfo_phase(&mut self, _id: Id, _phase: f64) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
+    fn envelope(&mut self, _id: Id, _values: impl ExactSizeIterator<Item = f32>) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
@@ -82,6 +84,7 @@ pub(crate) trait Observer {
     ) {
     }
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
+    fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
 }
 impl Observer for () {}
 
@@ -439,7 +442,15 @@ impl Plan {
                         Stage::Modulator(modulation::Generator::new(node, rate)?)
                     }
                     NodeKind::Effect(kind) => {
-                        Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
+                        let choice = crate::dsp::compressor_lookahead(project, node)
+                            .expect("validated lookahead");
+                        let frames = crate::dsp::lookahead_frames(choice as f64, rate);
+                        Stage::Effect(EffectUnit::with_lookahead(
+                            kind,
+                            rate,
+                            node.bands.len(),
+                            frames,
+                        ))
                     }
                     NodeKind::Splitter => {
                         Stage::Splitter(Box::new(Splitter::for_node(project, node, rate)))
@@ -538,7 +549,13 @@ impl Plan {
         for &(_, len) in &origins {
             reserve(len * size_of::<Time>())?;
         }
-        reserve(latency * (size_of::<history::Stamp>() + size_of::<f32>()))?;
+        // The meter also needs the limiter's lookahead. A monitor-only
+        // detector can be later still, without delaying the audible mix.
+        let longest_path = states
+            .iter()
+            .map(|state| state.latency)
+            .fold(latency, usize::max);
+        reserve(longest_path * size_of::<history::Stamp>() + latency * size_of::<f32>())?;
         if needs_monitor {
             reserve(size_of::<Monitor>() + latency * size_of::<Option<Frame>>())?;
         }
@@ -552,7 +569,7 @@ impl Plan {
         }
         Ok(Self {
             score,
-            history: history::History::new(latency, &origins),
+            history: history::History::new(latency, longest_path, &origins),
             limiter,
             reduction: [0.; BLOCK],
             monitor: needs_monitor.then(|| Box::new(Monitor::new(graph_latency, limiter_latency))),
@@ -602,36 +619,29 @@ impl Plan {
         }
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
-            state.stage.reset();
-            for delay in &mut state.control_delays {
-                delay.reset();
-            }
-            for delay in state.delays.iter_mut().chain(&mut state.source_delays) {
-                delay.reset()
-            }
-            if let Some(part) = &mut op.part {
-                part.reset()
-            }
-            op.controls.reset();
-            for route in &mut op.incoming {
-                route.parameters.reset()
-            }
+            state.reset(op);
         }
     }
 
     fn wrap(&mut self) {
         self.release();
-        if self.history.latency() == 0 {
+        if !self.history.has_delays() {
             self.reset();
             return;
         }
-        // Keep the queued samples alive. Each effect resets wet history when
-        // the first frame of the new cycle actually reaches its output.
+        // Keep queued samples alive. Each stage handles the loop boundary
+        // when the first frame of the new cycle reaches its aligned output.
         self.score.activity.reset();
         self.history.wrapping = true;
-        for state in &mut self.states {
+        for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
             if state.latency == 0 {
-                state.stage.reset();
+                if self.history.latency() == 0 {
+                    // A delayed monitor branch must not change how an
+                    // undelayed Master and its inputs restart at a wrap.
+                    state.reset(op);
+                } else {
+                    state.stage.reset();
+                }
             }
         }
     }
@@ -888,6 +898,23 @@ struct RenderBlock<'a> {
 }
 
 impl Processing {
+    fn reset(&mut self, op: &mut Operation) {
+        self.stage.reset();
+        for delay in &mut self.control_delays {
+            delay.reset();
+        }
+        for delay in self.delays.iter_mut().chain(&mut self.source_delays) {
+            delay.reset();
+        }
+        if let Some(part) = &mut op.part {
+            part.reset();
+        }
+        op.controls.reset();
+        for route in &mut op.incoming {
+            route.parameters.reset();
+        }
+    }
+
     fn render(
         &mut self,
         op: &mut Operation,
@@ -905,6 +932,7 @@ impl Processing {
         if !op.modulation.is_empty() && len != 0 {
             self.modulate(op, sources, window, len, observer)?;
         }
+        let mut sidechain = op.sidechain.then_some([[0.; 2]; BLOCK]);
         for (route, delay) in op.incoming.iter().zip(&mut self.delays) {
             let source = &sources[route.source];
             if route.disabled {
@@ -925,6 +953,10 @@ impl Processing {
                 route.origin,
             );
             let window = window.delayed(source.latency, route.origin);
+            let target = match route.input {
+                AudioInput::Program => &mut self.main,
+                AudioInput::Sidechain => sidechain.as_mut().expect("connected sidechain"),
+            };
             let mut observed = [[0.; 2]; BLOCK];
             for (i, frame) in observed[..len].iter_mut().enumerate() {
                 let at = window.at(i);
@@ -945,13 +977,14 @@ impl Processing {
                 } else {
                     delay.delay(*frame, delay.len())
                 };
-                self.main[i][0] += aligned[0];
-                self.main[i][1] += aligned[1];
+                target[i][0] += aligned[0];
+                target[i][1] += aligned[1];
             }
             observer.cable(route.id, &observed[..len]);
         }
         let frames = &mut self.main[..len];
         let controls = &op.controls;
+        let key = |i: usize| sidechain.as_ref().map(|frames| frames[i]);
         let output_time = window.delayed(self.latency, op.origin);
         match &mut self.stage {
             Stage::Transfer(_) => return Err(Fault::Topology),
@@ -998,6 +1031,7 @@ impl Processing {
             }
             Stage::Modulator(source) => {
                 source.render(controls, output_time, frames)?;
+                source.observe_envelope(op.id, len, observer);
                 if let Some(phase) = source.lfo_phase() {
                     observer.lfo_phase(op.id, phase);
                 }
@@ -1023,14 +1057,21 @@ impl Processing {
                 if observed {
                     before[..len].copy_from_slice(frames);
                 }
+                let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
-                        fx.reset_wet();
+                        fx.wrap_wet();
                     }
                     let values = controls
                         .effect_values(output_time, i)
                         .with_monitor(tap, fx.kind, i);
-                    *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
+                    *sample = fx.process_keyed(
+                        *sample,
+                        key(i),
+                        values,
+                        values.value(Param::Bypass) == 1.,
+                    );
+                    minimum = fx.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
                 if observed {
                     observer.equalizer(
@@ -1041,14 +1082,17 @@ impl Processing {
                         |index| fx.eq_movement(index),
                     );
                 }
+                observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
+                observer.multiband(op.id, fx.multiband());
             }
             Stage::Splitter(split) => {
                 let mut observed = observer.equalizer_selected(op.id);
                 let mut before = [[0.; 2]; BLOCK];
+                let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
-                        split.reset_wet();
+                        split.wrap_wet();
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
@@ -1057,8 +1101,14 @@ impl Processing {
                         before[i] = split.aligned_input(*sample);
                     }
                     let values = values.with_monitor(tap, kind, i);
-                    (*sample, self.other[i]) =
-                        split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
+                    (*sample, self.other[i]) = split.process_keyed(
+                        *sample,
+                        key(i),
+                        kind,
+                        values,
+                        values.value(Param::Bypass) == 1.,
+                    );
+                    minimum = split.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
                 if observed {
                     observer.equalizer(
@@ -1069,7 +1119,9 @@ impl Processing {
                         |index| split.eq_movement(index),
                     );
                 }
+                observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, split.saturator());
+                observer.multiband(op.id, split.multiband());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

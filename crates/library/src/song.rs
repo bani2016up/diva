@@ -12,10 +12,15 @@ pub(crate) struct Song<'a> {
 
 impl<'a> Song<'a> {
     pub fn new(library: &'a Library, files: &'a mut ProjectFiles, name: &str) -> Self {
+        let mut project = Project::new(name);
+        // Master is already present, so it never goes through Song::node.
+        for node in &mut project.nodes {
+            node.sync.clear();
+        }
         Self {
             library,
             files,
-            project: Project::new(name),
+            project,
             edits: Vec::new(),
         }
     }

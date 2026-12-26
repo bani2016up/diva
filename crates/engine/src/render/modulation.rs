@@ -7,6 +7,8 @@ use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, ModulationRange, Node, Param, Project, Target};
 use std::collections::BTreeMap;
 
+mod follower;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModulationReading {
     pub source: f64,
@@ -42,6 +44,9 @@ trait Source: Send {
 }
 
 fn prepare(node: &Node, rate: u32) -> Result<Box<dyn Source>, EngineError> {
+    if node.kind == diva_domain::NodeKind::EnvelopeFollower {
+        return Ok(Box::new(follower::Follower::new(rate)));
+    }
     if node.kind == diva_domain::NodeKind::Lfo {
         return Ok(Box::new(lfo::Lfo::new(rate)));
     }
@@ -89,6 +94,7 @@ impl Source for Fixture {
 pub(super) struct Generator {
     processor: Box<dyn Source>,
     samples: [Sample; BLOCK],
+    envelope_follower: bool,
 }
 
 impl Generator {
@@ -96,6 +102,7 @@ impl Generator {
         Ok(Box::new(Self {
             processor: prepare(node, rate)?,
             samples: [Sample::default(); BLOCK],
+            envelope_follower: node.kind == diva_domain::NodeKind::EnvelopeFollower,
         }))
     }
 
@@ -122,6 +129,15 @@ impl Generator {
             sample.value = sample.value.clamp(sample.range.min(), 1.);
         }
         Ok(())
+    }
+
+    pub fn observe_envelope(&self, id: Id, len: usize, observer: &mut impl Observer) {
+        if self.envelope_follower {
+            observer.envelope(
+                id,
+                self.samples[..len].iter().map(|sample| sample.value as f32),
+            );
+        }
     }
 }
 

@@ -94,6 +94,7 @@ impl Callback {
             graph.levels.pause_interpolation();
         }
         if action.clears_activity() || !player.active() {
+            graph.levels.reset_envelopes();
             self.feed.invalidate();
         }
     }
@@ -198,6 +199,7 @@ impl Callback {
                 graph.levels.clear_layers();
                 // The device discards the entire block, including any already observed prefix.
                 graph.levels.reset_meter();
+                graph.levels.reset_envelopes();
                 out.fill([0.; 2]);
             }
             if playing && !graph.player.playing && failure.is_none() {

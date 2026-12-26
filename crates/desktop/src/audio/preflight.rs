@@ -42,7 +42,7 @@ impl Preflight {
 }
 
 impl Workspace {
-    fn output_rate(&self) -> u32 {
+    pub(crate) fn output_rate(&self) -> u32 {
         self.status
             .device
             .as_ref()

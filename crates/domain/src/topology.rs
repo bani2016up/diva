@@ -1,4 +1,6 @@
-use crate::{Connection, Error, Id, Node, NodeKind, Param, Port, Project, Signal, Target, Time};
+use crate::{
+    AudioInput, Connection, Error, Id, Node, NodeKind, Param, Port, Project, Signal, Target, Time,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 impl Project {
@@ -27,6 +29,10 @@ impl Project {
             let Some(output) = from.output(cable.port) else {
                 return Err(invalid("Start at a MIDI, audio or Modulation output."));
             };
+            let audio_input = match output {
+                Signal::Audio => to.audio_input(cable.input),
+                _ => None,
+            };
             if output == Signal::Modulation {
                 let targets = destinations
                     .entry(to.id)
@@ -43,15 +49,20 @@ impl Project {
                 if to.input() != Some(output) {
                     return Err(invalid(match output {
                         Signal::Midi => "Connect MIDI to an Instrument before routing audio.",
-                        Signal::Audio => "Connect audio to an effect, Blender, Splitter or Master.",
+                        Signal::Audio => "Choose a destination with an audio input.",
                         Signal::Modulation => unreachable!(),
                     }));
                 }
-                if cable.input > u8::from(to.kind == NodeKind::MidiCombiner) {
+                let valid_input = match output {
+                    Signal::Audio => audio_input.is_some(),
+                    Signal::Midi => cable.input <= u8::from(to.kind == NodeKind::MidiCombiner),
+                    Signal::Modulation => unreachable!(),
+                };
+                if !valid_input {
                     return Err(invalid("Choose an existing input on the destination."));
                 }
             }
-            if !pairs.insert((from.id, cable.port, to.id, cable.target)) {
+            if !pairs.insert((from.id, cable.port, to.id, audio_input, cable.target)) {
                 return Err(invalid(
                     "This route already exists. Use a different output or destination.",
                 ));
@@ -204,7 +215,8 @@ impl Project {
                 if midi {
                     (edge.from == next).then_some(edge.to)
                 } else {
-                    (edge.to == next).then_some(edge.from)
+                    (edge.to == next && edge.input == AudioInput::Program.index())
+                        .then_some(edge.from)
                 }
             }));
         }

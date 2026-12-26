@@ -139,3 +139,85 @@ fn live_synth_automation_keeps_held_voices_and_stop_resets_them() {
     assert_eq!(status.voices[&instrument], 0);
     assert_eq!(peak(&out), 0.);
 }
+
+#[test]
+fn midi_expression_bends_all_factory_synths_and_releases_the_pedal() {
+    use diva_domain::{ExpressionLane as Lane, ExpressionPoint};
+    let at = |frame| Time::new(frame, 96_000);
+    for preset in SynthPreset::ALL {
+        let (mut project, _, id) = chord(preset);
+        project.patterns[0].notes = vec![Note::new(69, at(0), at(24_000), 103)];
+        let synth = node_mut(&mut project, id);
+        synth.sync.clear();
+        synth.controls.insert(Param::Attack, 0.);
+        synth.controls.insert(Param::Release, 6.);
+        let baseline = offline(&project);
+        project.patterns[0].expression = [
+            (Lane::Sustain, 0, 127),
+            (Lane::PitchBend, 6000, 16_383),
+            (Lane::PitchBend, 16_000, 8192),
+            (Lane::Sustain, 34_000, 0),
+        ]
+        .map(|(lane, frame, value)| ExpressionPoint {
+            lane,
+            time: at(frame),
+            value,
+        })
+        .to_vec();
+        let audio = offline(&project);
+        assert!(
+            audio[..4500]
+                .iter()
+                .flatten()
+                .zip(baseline[..4500].iter().flatten())
+                .all(|(a, b)| (a - b).abs() < 1e-5),
+            "{preset:?} changed before bend"
+        );
+        let delta = audio[8000..15_000]
+            .iter()
+            .flatten()
+            .zip(baseline[8000..15_000].iter().flatten())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0., f32::max);
+        assert!(delta > 0.01, "{preset:?} did not respond to bend");
+        assert!(
+            peak(&audio[26_000..32_000]) > 0.008,
+            "{preset:?} pedal did not sustain"
+        );
+        assert!(
+            peak(&audio[40_000..]) < 0.0001,
+            "{preset:?} pedal did not release"
+        );
+    }
+}
+
+#[test]
+fn midi_expression_mod_wheel_moves_vibrato_on_a_held_pulse_lead() {
+    use diva_domain::{ExpressionLane, ExpressionPoint};
+    let (mut project, _, id) = chord(SynthPreset::PulseLead);
+    project.patterns[0].notes.truncate(1);
+    node_mut(&mut project, id)
+        .controls
+        .insert(Param::SynthMotion, 0.);
+    let baseline = offline(&project);
+    project.patterns[0].expression.push(ExpressionPoint {
+        lane: ExpressionLane::Modulation,
+        time: Time::new(1, 4),
+        value: 127,
+    });
+    let modulated = offline(&project);
+    assert!(
+        baseline[..24_000]
+            .iter()
+            .flatten()
+            .zip(modulated[..24_000].iter().flatten())
+            .all(|(a, b)| (a - b).abs() <= 2. * f32::EPSILON)
+    );
+    let delta = baseline[28_000..60_000]
+        .iter()
+        .flatten()
+        .zip(modulated[28_000..60_000].iter().flatten())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0., f32::max);
+    assert!(delta > 0.02, "no modulation on the held voice");
+}

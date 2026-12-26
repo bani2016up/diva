@@ -9,14 +9,15 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Eq => unreachable!("EQ uses its engine transfer"),
+            Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
+            Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Compressor => {
                 let threshold = value(Param::Threshold);
                 let db = -48. + 48. * x;
-                let out = if db > threshold {
-                    threshold + (db - threshold) / value(Param::Ratio)
-                } else {
-                    db
-                };
+                let out = diva_engine::compressor_output_db(
+                    db, threshold, value(Param::Ratio), value(Param::CompressorKnee),
+                    value(Param::CompressorResponse) == 4.,
+                );
                 (out + 48.) / 48.
             }
             Effect::Saturator => unreachable!("Saturator has its own transfer plot"),
@@ -53,6 +54,7 @@ fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
                 let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
                 0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
             }
+            Effect::ChorusClassic | Effect::ChorusEnsemble => unreachable!("Chorus modulation plot"),
             Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
             | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
             Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
@@ -117,10 +119,16 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let labels = ["Main", "Space", "Shape", "Tone", "Motion", "Stereo"];
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if effect.reverb_keys().is_some() {
+            title: if effect == Effect::Compressor {
+                ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
+            } else if effect.reverb_keys().is_some() {
                 labels[i].into()
             } else if effect.delay_parameters().is_some() {
                 super::delay::PAGES[i].into()
+            } else if effect.chorus_parameters().is_some() {
+                super::chorus::PAGES[i].into()
+            } else if effect.pitch_parameters().is_some() {
+                ["Pitch", "Output"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -218,7 +226,8 @@ impl Workspace {
         let color = self.target_tint(selected);
         let mut body = el().size(width, height);
         let mut w = width - 16.;
-        let h = height - 72.;
+        let compressor = effect == Effect::Compressor;
+        let h = height - if compressor { 84. } else { 72. };
         if pages.len() > 1 {
             w -= 73.;
             body = body.child(
@@ -234,6 +243,8 @@ impl Workspace {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else if effect.pitch_parameters().is_some() {
+            self.pitch_latency(w, h)
         } else {
             self.effect_response(node, effect, w, h, color)
         };
@@ -246,6 +257,35 @@ impl Workspace {
                     .fill(rgb(RAISED))
                     .child(super::small("Edit EQ"))
                     .on_press(move |s: &mut Workspace, tx: &mut Tx| s.open_eq(id, tx)),
+            );
+        }
+        if compressor {
+            let reduction = if bypass {
+                None
+            } else {
+                self.status.compressor_reduction.get(&id).copied()
+            };
+            let meter =
+                reduction.map_or_else(|| "GR  —".to_owned(), |db| format!("GR  {db:.1} dB"));
+            let extent = ((width - 16.) * reduction.unwrap_or_default().min(24.) / 24.).max(0.);
+            let accessible = reduction.map_or_else(
+                || "Gain reduction".to_owned(),
+                |db| format!("Gain reduction {db:.1} dB"),
+            );
+            body = body.child(
+                el().key(format!("compressor-reduction-{id}"))
+                    .role("group")
+                    .label(&accessible)
+                    .help(accessible)
+                    .absolute(8., h + 7.)
+                    .size(width - 16., 14.)
+                    .child(
+                        el().absolute(0., 0.)
+                            .size(width - 16., 2.)
+                            .fill(rgb(RAISED)),
+                    )
+                    .child(el().absolute(0., 0.).size(extent, 2.).fill(rgb(ACCENT)))
+                    .child(super::small(meter).absolute(0., 3.).color(rgb(NEUTRAL))),
             );
         }
         let spacing = (width - 4.) / page.targets.len() as f32;
@@ -279,10 +319,17 @@ impl Workspace {
             .iter()
             .map(|&key| (key, self.value(Target::Node(id, key))))
             .collect();
+        let mut range = None;
         let label = if let Some(params) = effect.delay_parameters() {
             let (timeline, label) =
                 super::delay::timeline(shape, effect, params, &values, [w, h], color);
             shape = timeline;
+            label
+        } else if let Some(params) = effect.chorus_parameters() {
+            let (sweeps, label, caption) =
+                super::chorus::sweeps(shape, params, &values, [w, h], color);
+            shape = sweeps;
+            range = Some(caption);
             label
         } else {
             let point = |x: f32, height: f32| [x * w, h * (1. - height)];
@@ -312,11 +359,16 @@ impl Workspace {
                 _ => "Control response".into(),
             }
         };
-        el().size(w, h)
+        let mut plot = el()
+            .size(w, h)
             .clip_soft(2.)
             .fill(rgb(WELL))
             .label(&label)
             .help(&label)
-            .child(canvas(shape).absolute(0., 0.).size(w, h))
+            .child(canvas(shape).absolute(0., 0.).size(w, h));
+        if let Some(caption) = range {
+            plot = plot.child(super::small(caption).absolute(3., 1.).color(rgb(NEUTRAL)));
+        }
+        plot
     }
 }

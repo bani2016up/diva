@@ -178,6 +178,8 @@ impl Param {
             Self::ArpDecay => (Milliseconds, Division(1, 2)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
+            Self::CompressorAttack => (Milliseconds, Division(1, 128)),
+            Self::CompressorRelease => (Milliseconds, Division(1, 24)),
             Self::LimiterRelease => (Milliseconds, Division(1, 16)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),
@@ -185,8 +187,15 @@ impl Param {
             // fits the 380 ms stopped audition at the initial 124 BPM.
             p if p.is_delay_time() => (Milliseconds, Division(1, 6)),
             p if p.is_delay_mod_rate() => (Hertz, Division(1, 2)),
+            Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
+                (Milliseconds, Division(1, 128))
+            }
+            Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
+                (Milliseconds, Division(1, 16))
+            }
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
+            Self::ClassicChorusRate | Self::EnsembleChorusRate => (Hertz, Division(1, 1)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             Self::RoomDecay => (Seconds, Division(1, 4)),
             Self::HallDecay => (Seconds, Division(1, 2)),
@@ -199,6 +208,8 @@ impl Param {
             Self::RoomModRate | Self::HallModRate | Self::PlateModRate | Self::ModulatedModRate => {
                 (Hertz, Division(1, 1))
             }
+            Self::FollowerAttack => (Milliseconds, Division(1, 128)),
+            Self::FollowerRelease => (Milliseconds, Division(1, 16)),
             _ => return None,
         };
         Some(TimingSpec { unit, default })

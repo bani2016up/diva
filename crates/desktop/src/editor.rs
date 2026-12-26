@@ -14,6 +14,7 @@ fn live_edit(command: &Command) -> bool {
         | Command::InsertPoint(..)
         | Command::MovePoint(..)
         | Command::BendSegment(..)
+        | Command::SetExpressionPoint(..)
         | Command::AddBand(..) => true,
         _ => false,
     }

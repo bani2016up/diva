@@ -1,6 +1,7 @@
 //! Compile project-local MIDI into exact gates, preserving every live contribution
 //! through a MIDI Combiner. The renderer never traverses the editable project.
 mod arpeggiator;
+pub(crate) mod expression;
 
 use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, NodeKind, Param, Project, Target, Time};
@@ -98,6 +99,7 @@ impl Gate {
 
 pub(crate) struct Sequence {
     pub gates: BTreeMap<Id, Vec<Gate>>,
+    pub expression: BTreeMap<Id, expression::Expression>,
     restarts: BTreeMap<Id, Vec<Time>>,
 }
 
@@ -110,6 +112,7 @@ impl Sequence {
         project.validate()?;
         let mut gates: BTreeMap<Id, Vec<Gate>> = BTreeMap::new();
         let mut restarts = BTreeMap::new();
+        let mut expression = BTreeMap::<Id, expression::Expression>::new();
         let mut switches: Vec<Time> = project
             .curves
             .iter()
@@ -122,10 +125,21 @@ impl Sequence {
         switches.sort_unstable();
         switches.dedup();
         for id in project.topological_order()? {
-            let inputs = || project.connections.iter().filter(|c| c.to == id);
+            let inputs = || {
+                project
+                    .connections
+                    .iter()
+                    .filter(|c| c.to == id && c.target.is_none())
+            };
             let node = project.node(id).unwrap();
             let mut notes = match node.kind {
-                NodeKind::Oscillator => oscillator(project, id, &switches, rate)?,
+                NodeKind::Oscillator => {
+                    expression.insert(
+                        id,
+                        expression::Expression::oscillator(project, id, &switches)?,
+                    );
+                    oscillator(project, id, &switches, rate)?
+                }
                 NodeKind::Splitter if node.midi_split.enabled => {
                     // Named and unconnected outputs need streams too. Partitioning
                     // whole gates preserves order, held contributions and releases.
@@ -144,10 +158,29 @@ impl Sequence {
                             outputs.get_mut(&output).unwrap().push(gate.clone());
                         }
                     }
+                    let source = inputs()
+                        .next()
+                        .map(|connection| expression[&connection.midi_source()].clone())
+                        .unwrap_or_default();
+                    let mut remainder = u128::MAX;
+                    for group in &node.midi_split.groups {
+                        let mask = group.mask();
+                        expression.insert(group.id, source.split(mask));
+                        remainder &= !mask;
+                    }
+                    expression.insert(id, source.split(remainder));
                     gates.extend(outputs);
                     continue;
                 }
                 NodeKind::MidiCombiner => {
+                    let mut connections = inputs().collect::<Vec<_>>();
+                    connections.sort_unstable_by_key(|connection| connection.input);
+                    let controls = expression::Expression::combine(
+                        connections
+                            .into_iter()
+                            .map(|connection| &expression[&connection.midi_source()]),
+                    );
+                    expression.insert(id, controls);
                     let mut feeds = inputs()
                         .flat_map(|c| {
                             gates[&c.midi_source()]
@@ -177,10 +210,21 @@ impl Sequence {
                 }
                 _ => continue,
             };
+            if node.kind == NodeKind::Arpeggiator {
+                let controls = inputs()
+                    .next()
+                    .map(|connection| expression[&connection.midi_source()].clone())
+                    .unwrap_or_default();
+                expression.insert(id, controls);
+            }
             notes.sort_by_key(|g| (g.start, g.pitch));
             gates.insert(id, notes);
         }
-        Ok(Self { gates, restarts })
+        Ok(Self {
+            gates,
+            expression,
+            restarts,
+        })
     }
 
     pub fn preview(&self) -> BTreeMap<Id, Vec<MidiGate>> {
