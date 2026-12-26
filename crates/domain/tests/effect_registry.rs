@@ -167,6 +167,15 @@ fn reverb_spaces_keep_independent_parameters_and_timing_in_old_splitters() {
             assert_eq!(session.project().base(target), Some(param.spec().default));
             if ["Pre-delay", "Decay", "Mod rate"].contains(&param.spec().name) {
                 let timing = param.timing().expect("time and rate support Sync");
+                for bpm in [40., 240.] {
+                    for &division in Division::ALL {
+                        let time = timing.unit.resolve(Some(division), 0., bpm);
+                        assert!(
+                            param.spec().accepts(time),
+                            "{param:?} {division:?} {bpm} BPM"
+                        );
+                    }
+                }
                 let fresh = Node::new(NodeKind::Effect(space), "Space", 0., 0.);
                 assert_eq!(fresh.sync.get(&param), Some(&timing.default));
                 assert_eq!(session.project().division(target, Time::ZERO), None);
