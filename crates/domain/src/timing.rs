@@ -193,6 +193,7 @@ impl Param {
             }
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
+            Self::ClassicChorusRate | Self::EnsembleChorusRate => (Hertz, Division(1, 1)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             Self::RoomDecay => (Seconds, Division(1, 4)),
             Self::HallDecay => (Seconds, Division(1, 2)),

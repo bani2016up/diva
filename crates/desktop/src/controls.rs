@@ -126,7 +126,13 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     let spec = param.spec();
     if value == 0.
         && (param.is_delay_cut()
-            || matches!(param, Param::CrusherPreFilter | Param::CrusherPostFilter))
+            || matches!(
+                param,
+                Param::CrusherPreFilter
+                    | Param::CrusherPostFilter
+                    | Param::ClassicChorusLowCut
+                    | Param::EnsembleChorusLowCut
+            ))
     {
         return "Off".into();
     }

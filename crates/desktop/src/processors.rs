@@ -2,6 +2,7 @@
 
 mod arpeggiator;
 mod audio_player;
+mod chorus;
 mod delay;
 mod effects;
 mod follower;

@@ -2,6 +2,7 @@
 
 mod arpeggiator;
 mod arrangement;
+mod chorus;
 mod command;
 mod delay;
 mod effects;
@@ -23,6 +24,7 @@ mod validation;
 
 pub use arpeggiator::ArpeggioStyle;
 pub use arrangement::*;
+pub use chorus::{ChorusParameters, ChorusVoice};
 pub use command::{Command, Passage};
 pub use delay::{DelayParameters, DelayStereo, DelayTransition, delay_pattern};
 pub use effects::*;
