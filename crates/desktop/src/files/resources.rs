@@ -1,4 +1,5 @@
 //! Prepare a collected patch or recording before the one global editing command becomes visible.
+mod convolution;
 mod sampler;
 
 use super::{Dialog, Files, Task, Workspace};
@@ -74,6 +75,8 @@ fn same_bindings(before: &Project, after: &Project, report: &DependencyReport) -
         && bindings(before).eq(bindings(after))
         && plugins(before).eq(plugins(after))
         && invalid_regions(before, report).eq(invalid_regions(after, report))
+        && convolution::invalid_regions(before, report)
+            .eq(convolution::invalid_regions(after, report))
 }
 
 impl Files {

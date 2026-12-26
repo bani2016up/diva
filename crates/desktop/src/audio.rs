@@ -34,6 +34,7 @@ pub(crate) enum Request {
     ResetClip,
     ResetMeter,
     Audition(diva_domain::Id, u8, u8),
+    AuditionImpulse(diva_domain::Id),
     ListenEffect(Option<diva_engine::EffectListen>),
     Release,
     ListDevices,
@@ -72,6 +73,7 @@ impl Mailbox {
                 Request::Play
                     | Request::PlayFrom(_)
                     | Request::Audition(..)
+                    | Request::AuditionImpulse(_)
                     | Request::ListenEffect(Some(_))
             )
     }

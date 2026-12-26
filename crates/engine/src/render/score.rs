@@ -231,6 +231,36 @@ pub fn validate_schedule(project: &Project, rate: u32) -> Result<(), EngineError
     Ok(())
 }
 
+/// Preflight a candidate binding at the device rate using verified recording metadata.
+pub fn validate_convolution_memory(
+    project: &Project,
+    rate: u32,
+    info: impl Fn(Id) -> Option<crate::RecordingInfo>,
+) -> Result<(), EngineError> {
+    use crate::dsp::convolution::{BUDGET, MEMORY_LIMIT, memory_cost};
+    let reachable = live_inputs(project);
+    let mut budget = BUDGET;
+    for node in &project.nodes {
+        if let Some(response) = node.impulse_response
+            && let Some(details) = info(response.recording)
+            && let Ok(region) = response.region(details.frames, details.sample_rate)
+        {
+            let (_, bytes) = memory_cost(region.end - region.start, details.sample_rate, rate);
+            let remaining = if reachable.contains(&node.id) {
+                budget
+            } else {
+                BUDGET
+            }
+            .checked_sub(bytes)
+            .ok_or_else(|| EngineError::Dependency(MEMORY_LIMIT.into()))?;
+            if reachable.contains(&node.id) {
+                budget = remaining;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One timed track per source. Each connected Instrument and each visible
 /// MIDI stream consumes those events independently, so charge every copy.
 struct RoutedMidi {

@@ -379,6 +379,7 @@ pub(crate) fn at(
 }
 mod automation;
 mod chorus;
+mod flanger;
 mod multiband;
 mod night_drive;
 mod playback;

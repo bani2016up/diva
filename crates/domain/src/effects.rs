@@ -82,6 +82,14 @@ catalog! {
     GuitarCabinet, "guitar-cabinet", "Guitar Cabinet", "EQ & Filters", "cab speaker open back closed back",
         "Voices the amp output as an open-back or closed-back guitar speaker.", Some(Slot::Saved(16)), false,
         [GuitarCabinetVoicing, GuitarCabinetTrim];
+    Flanger, "flanger", "Flanger", "Modulation", "classic flanging swept comb",
+        "Sweeps a short delay against the dry input for a moving comb.", Some(Slot::Saved(22)), false,
+        [FlangerBaseDelay, FlangerDepth, FlangerRate, FlangerStereoPhase,
+         FlangerFeedback, FlangerMix, FlangerSweepMode, FlangerPosition];
+    ThroughZeroFlanger, "through-zero-flanger", "Through-Zero Flanger", "Modulation", "tape flanging phase null cancellation comb",
+        "Sweeps an inverted delay across the dry reference for tape-style cancellation.", Some(Slot::Saved(23)), false,
+        [ThroughZeroFlangerBaseDelay, ThroughZeroFlangerDepth, ThroughZeroFlangerRate, ThroughZeroFlangerStereoPhase,
+         ThroughZeroFlangerFeedback, ThroughZeroFlangerMix, ThroughZeroFlangerSweepMode, ThroughZeroFlangerPosition];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, DELAY;
     TapeDelay, "tape-delay", "Tape Delay", "Time & Space", "tape echo drive flutter",
@@ -94,6 +102,9 @@ catalog! {
         "Degrades each repeat with a lower clock rate and reduced resolution.", Some(Slot::Saved(10)), false, LOFI_DELAY;
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    ConvolutionReverb, "convolution-reverb", "Convolution Reverb", "Time & Space", "impulse response convolution ir space",
+        "Recreates a space from a collected stereo or mono impulse response.", None, false,
+        [ConvolutionPreDelay, ConvolutionMix, ConvolutionLowCut, ConvolutionHighCut, ConvolutionGain];
     Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
         "Routes channels and adjusts level, stereo image and mono compatibility.",
         Some(Slot::Saved(6)), false,

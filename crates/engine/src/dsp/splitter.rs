@@ -173,10 +173,7 @@ impl Splitter {
     }
 
     pub(crate) fn wrap_wet(&mut self) {
-        if self
-            .current
-            .is_none_or(|kind| kind.pitch_parameters().is_none())
-        {
+        if !self.current.is_some_and(super::preserve_wet_on_wrap) {
             self.reset_wet();
         }
     }
