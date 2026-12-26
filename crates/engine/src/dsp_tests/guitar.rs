@@ -53,7 +53,7 @@ fn guitar_cabinet_voicings_filter_stereo_and_reset_at_supported_rates() {
     let effect = Effect::GuitarCabinet;
     let mut setup = controls(effect);
     for rate in [8_000, 44_100, 48_000, 96_000, 384_000] {
-        let mut transfer = |voicing, hz| {
+        let mut transfer = |voicing: f64, hz: f32| {
             let mut unit = EffectUnit::new(effect, rate, 0);
             assert_eq!(unit.latency(), 0);
             setup.insert(Param::GuitarCabinetVoicing, voicing);

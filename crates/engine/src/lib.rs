@@ -13,7 +13,7 @@ mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
-pub use dsp::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub use dsp::{SplitPreview, SplitPreviewSettings, guitar_amp_transfer, splitter_preview};
 mod render;
 mod sampler;
 mod schedule;

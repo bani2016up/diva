@@ -1,10 +1,12 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
+mod biquad;
 mod eq;
 mod preview;
 mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
+pub use guitar_amp::guitar_amp_transfer;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 
@@ -111,6 +113,8 @@ diva_domain::effect_catalog! {
         Compressor => compressor,
         Saturator => saturator,
         Bitcrusher => bitcrusher,
+        GuitarAmp => guitar_amp,
+        GuitarCabinet => guitar_cabinet,
     } fixtures {
         Jet => jet,
         Hollow => hollow,

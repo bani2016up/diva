@@ -59,6 +59,12 @@ catalog! {
         "Reduces bit depth and holds samples at a lower rate.", Some(Slot::Saved(5)), false,
         [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
             CrusherDrive, CrusherTrim, CrusherJitter];
+    GuitarAmp, "guitar-amp", "Guitar Amp", "Distortion", "electric preamp overdrive breakup",
+        "Shapes a direct guitar with clean, edge of breakup or driven gain.", Some(Slot::Saved(6)), false,
+        [GuitarAmpMode, GuitarAmpDrive, GuitarAmpTrim];
+    GuitarCabinet, "guitar-cabinet", "Guitar Cabinet", "EQ & Filters", "cab speaker open back closed back",
+        "Voices the amp output as an open-back or closed-back guitar speaker.", Some(Slot::Saved(7)), false,
+        [GuitarCabinetVoicing, GuitarCabinetTrim];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",

@@ -46,6 +46,28 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
                 0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
+            Effect::GuitarAmp => {
+                let transfer = diva_engine::guitar_amp_transfer(
+                    2. * x - 1.,
+                    value(Param::GuitarAmpMode) as usize,
+                    values[&Param::GuitarAmpDrive],
+                    values[&Param::GuitarAmpTrim],
+                );
+                0.5 + 0.42 * transfer
+            }
+            Effect::GuitarCabinet => {
+                let hz = 20. * 1000_f32.powf(x);
+                let closed = value(Param::GuitarCabinetVoicing) == 1.;
+                let (low, high, center) = if closed {
+                    (103., 4_050., 1_700.)
+                } else {
+                    (126., 5_600., 2_500.)
+                };
+                let bass = 1. + (low / hz).powi(4);
+                let treble = 1. + (hz / high).powi(4);
+                let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
+                0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
+            }
             Effect::Delay => {
                 let t = x * 3. / (value(Param::Time) / 1000.);
                 let envelope =
@@ -222,10 +244,11 @@ impl Workspace {
                 .size(w, h)
                 .clip_soft(2.)
                 .fill(rgb(WELL))
-                .label(if effect == Effect::Bitcrusher {
-                    "Bit depth transfer"
-                } else {
-                    "Control response"
+                .label(match effect {
+                    Effect::Bitcrusher => "Bit depth transfer",
+                    Effect::GuitarAmp => "Amp transfer",
+                    Effect::GuitarCabinet => "Speaker response",
+                    _ => "Control response",
                 })
                 .opacity(if bypass { 0.4 } else { 1. })
                 .child(canvas(shape).absolute(0., 0.).size(w, h)),
