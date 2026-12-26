@@ -248,6 +248,14 @@ fn vocoder_live_meter_and_dry_monitor_leave_the_recording_path_unchanged() {
     );
     unmonitored.render(&mut baseline);
     assert_frames(&mixed, &baseline);
+
+    let mut unplugged = project.clone();
+    unplugged.connections.retain(|route| route.from != carrier);
+    control.update(&unplugged, &paths).unwrap();
+    no_heap(|| callback.render(&mut mixed));
+    assert!(mixed.iter().all(|&frame| frame == [0.; 2]));
+    control.update(&project, &paths).unwrap();
+    no_heap(|| callback.render(&mut mixed));
     node_mut(&mut project, id)
         .controls
         .insert(Param::Bypass, 1.);
