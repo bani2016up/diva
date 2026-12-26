@@ -95,6 +95,8 @@ mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod lfo_tests;
+#[cfg(test)]
 mod live_tests;
 #[cfg(test)]
 mod loop_tests;

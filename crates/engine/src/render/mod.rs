@@ -64,6 +64,7 @@ pub enum Fault {
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
+    fn lfo_phase(&mut self, _id: Id, _phase: f64) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
@@ -143,6 +144,16 @@ impl Window<'_> {
             history.prior(self.delay - offset).is_some_and(|s| s.wrap)
         } else {
             offset == self.delay && history.wrapping
+        }
+    }
+
+    fn advances(self, offset: usize) -> bool {
+        if offset < self.delay {
+            self.history
+                .and_then(|(history, _)| history.prior(self.delay - offset))
+                .is_some_and(|stamp| stamp.moving)
+        } else {
+            self.moving
         }
     }
 
@@ -932,7 +943,12 @@ impl Processing {
                     )?,
                 }
             }
-            Stage::Modulator(source) => source.render(controls, output_time, frames)?,
+            Stage::Modulator(source) => {
+                source.render(controls, output_time, frames)?;
+                if let Some(phase) = source.lfo_phase() {
+                    observer.lfo_phase(op.id, phase);
+                }
+            }
             Stage::VstEffect(fx) => {
                 let input_time = window.delayed(self.latency - fx.latency(), op.origin);
                 fx.process(frames, controls, input_time, output_time, transport)?;

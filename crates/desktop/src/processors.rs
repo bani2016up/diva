@@ -4,6 +4,8 @@ mod arpeggiator;
 mod audio_player;
 mod delay;
 mod effects;
+mod lfo;
+pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
 mod sampler;
@@ -34,6 +36,7 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            NodeKind::Lfo => self.lfo_view(body, node, w),
             #[cfg(feature = "registry-fixtures")]
             NodeKind::ModulationFixture { .. } => body
                 .child(

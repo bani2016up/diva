@@ -78,6 +78,7 @@ fn shift_a_captures_the_pointer_after_zoom_and_pan_not_the_menu_item_location() 
     shift_a(&mut rt);
     let [x, y, _, h] = rt.presented("menu").expect("Shift+A opens Add node").0;
     assert_eq!((x, y), (442., (683. - 8. - h).min(256.)));
+    key(&mut rt, Key::Text("Reverb".into()), Mods::NONE);
     let (u, v) = rt.find("add-reverb").unwrap();
     rt.pointer_move(u, v);
     click(&mut rt, "add-reverb");
@@ -151,6 +152,7 @@ fn compact_canvas_keeps_the_chooser_and_new_node_above_transport() {
     let [x, y, w, h] = rt.presented("menu").expect("menu near bottom corner").0;
     assert_eq!(x + w, width - 8.);
     assert!(x >= 0. && y >= top && y + h <= top + height);
+    key(&mut rt, Key::Text("EQ".into()), Mods::NONE);
     click(&mut rt, "add-eq");
     let id = rt.state.project().nodes[1].id;
     let [x, y, w, h] = rt.presented(&format!("node-{id}")).unwrap().0;
@@ -357,6 +359,7 @@ fn resizing_while_the_menu_is_open_clamps_placement_to_the_current_canvas() {
     secondary_at(&mut rt, 1450., 615.);
     rt.set_viewport((960., 520.), 2.);
     rt.frame(0.);
+    key(&mut rt, Key::Text("EQ".into()), Mods::NONE);
     click(&mut rt, "add-eq");
     let id = rt.state.project().nodes[1].id;
     let [x, y, w, _] = rt.presented(&format!("node-{id}")).unwrap().0;

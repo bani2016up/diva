@@ -382,7 +382,7 @@ impl Registry {
     pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
         self.entries
             .iter()
-            .filter(|e| matches!(e.action, Action::Node(_)))
+            .filter(|e| matches!(e.action, Action::Node(_) | Action::Sampler))
             .map(|e| e.key.as_str())
     }
 
@@ -583,6 +583,16 @@ const SOURCES: &[Builtin] = &[
         aliases: "pattern midi sequencer piano roll",
         description: "Plays notes from a MIDI pattern.",
         glyph: WAVE,
+    },
+    Builtin {
+        id: "lfo",
+        name: "LFO",
+        action: Action::Node(NodeKind::Lfo),
+        section: Section::Sources,
+        category: None,
+        aliases: "modulation low frequency oscillator tempo cycle",
+        description: "Moves connected parameters with a repeating waveform.",
+        glyph: ui::LFO_WAVE,
     },
     Builtin {
         id: "arp",

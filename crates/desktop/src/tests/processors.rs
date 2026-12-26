@@ -508,6 +508,73 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
 }
 
 #[test]
+fn lfo_card_exposes_waveform_phase_timing_and_polarity_through_native_controls() {
+    let (mut rt, id) = processor(NodeKind::Lfo);
+    let shape = Target::Node(id, Param::LfoShape);
+    let phase = Target::Node(id, Param::LfoPhase);
+    let rate = Target::Node(id, Param::LfoRate);
+    assert!(rt.find(&format!("lfo-waveform-{id}")).is_some());
+    assert!(rt.find(&format!("lfo-current-phase-{id}")).is_some());
+    click(&mut rt, &control(id, Param::LfoShape));
+    click(&mut rt, "lfo-shape-4");
+    assert_eq!(rt.state.value(shape), 4.);
+    assert!(rt.a11y_json().contains("Square"));
+    click(&mut rt, &control(id, Param::LfoPolarity));
+    assert!(rt.a11y_json().contains("Unipolar"));
+    click(&mut rt, "undo");
+    assert!(rt.a11y_json().contains("Bipolar"));
+    click(&mut rt, "redo");
+    assert!(rt.a11y_json().contains("Unipolar"));
+    at(
+        &mut rt,
+        &control(id, Param::LfoPhase),
+        (0.027, 0.5),
+        (0.473, 0.),
+        false,
+    );
+    assert!((rt.state.value(phase) - 180.).abs() < 3.);
+    let timing = format!("node-timing-{id}-LfoRate");
+    click(&mut rt, &timing);
+    assert!(rt.a11y_json().contains("1/4"));
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "2");
+    assert_eq!(rt.state.value(rate), 2.);
+    assert_eq!(rt.state.project().division(rate, Time::ZERO), None);
+}
+
+#[test]
+fn lfo_destinations_open_the_existing_inspector_and_follow_disconnect_and_undo() {
+    let mut project = diva_domain::Project::new("Patch");
+    let lfo = Node::new(NodeKind::Lfo, "LFO", 0., 0.);
+    let filter = Node::new(NodeKind::Effect(Effect::Eq), "Filter", 384., 0.);
+    let player = Node::new(NodeKind::AudioPlayer, "Voice", 384., 252.);
+    let cutoff =
+        Connection::modulation(&lfo, &filter, Target::Node(filter.id, Param::LowCut), 0.25);
+    let pan = Connection::modulation(&lfo, &player, Target::Node(player.id, Param::Pan), -0.5);
+    let first = cutoff.id;
+    let second = pan.id;
+    let id = lfo.id;
+    project.connections.extend([cutoff, pan]);
+    project.nodes.extend([lfo, filter, player]);
+    let mut rt = project_window(project);
+    click(&mut rt, &format!("fit-node-{id}"));
+    let a = format!("lfo-destination-{first}");
+    let b = format!("lfo-destination-{second}");
+    assert!(rt.find(&a).is_some());
+    assert!(rt.find(&b).is_some());
+    assert!(rt.a11y_json().contains("Filter · Low cut"));
+    assert!(rt.a11y_json().contains("Voice · Pan"));
+    click(&mut rt, &b);
+    assert!(rt.find("modulation-range").is_some());
+    assert!(rt.find(&format!("inspector-{second}-Depth")).is_some());
+    click(&mut rt, "disconnect");
+    assert!(rt.find(&a).is_some());
+    assert!(rt.find(&b).is_none());
+    click(&mut rt, "undo");
+    assert!(rt.find(&b).is_some());
+}
+
+#[test]
 fn arpeggiator_pattern_and_timing_controls_edit_the_real_project() {
     let (mut rt, id) = processor(NodeKind::Arpeggiator);
     let initial = rt.state.project().clone();
