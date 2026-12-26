@@ -8,6 +8,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     diva_domain::effect_catalog! {
         match (effect) {
             Effect::Flanger | Effect::ThroughZeroFlanger => unreachable!("flanger timing plot"),
+            Effect::Phaser => unreachable!("Phaser uses its own notch response"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Gate | Effect::DrumGate => unreachable!("Gates show their current state"),
             Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
@@ -147,6 +148,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 ["Pitch", "Output"][i].into()
             } else if effect.flanger_keys().is_some() {
                 super::flanger::PAGES[i].into()
+            } else if effect == Effect::Phaser {
+                super::phaser::PAGES[i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -355,6 +358,16 @@ impl Workspace {
             let (timeline, label) =
                 super::delay::timeline(shape, effect, params, &values, [w, h], color);
             shape = timeline;
+            label
+        } else if effect == Effect::Phaser {
+            let (plot, label) = super::phaser::response(
+                shape,
+                self.playback_rate().unwrap_or(48_000),
+                &values,
+                [w, h],
+                color,
+            );
+            shape = plot;
             label
         } else if let Some(params) = effect.chorus_parameters() {
             let (sweeps, label, caption) =

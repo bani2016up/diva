@@ -1,5 +1,7 @@
 #[path = "export/multiband.rs"]
 mod multiband;
+#[path = "export/phaser.rs"]
+mod phaser;
 #[path = "export/pitch_shifter.rs"]
 mod pitch_shifter;
 #[path = "export/utility.rs"]

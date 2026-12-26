@@ -15,6 +15,7 @@ mod listen;
 mod midi;
 mod midi_split;
 mod multiband;
+mod phaser;
 mod pitch;
 mod sampler;
 pub(crate) use midi_split::group_notes;

@@ -142,6 +142,10 @@ catalog! {
         "Transposes stereo audio at its original duration.", Some(Slot::Saved(20)), false, PITCH_SHIFTER;
     VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
         "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(21)), false, VOCAL_PITCH_SHIFTER;
+    Phaser, "phaser", "Phaser", "Modulation", "vintage all-pass notch sweep",
+        "Sweeps notches with four, eight or twelve all-pass stages.", Some(Slot::Saved(26)), false,
+        [PhaserCenter, PhaserSpan, PhaserSweep, PhaserPosition, PhaserRate, PhaserStereo,
+            PhaserStages, PhaserFeedback, PhaserBlend];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
