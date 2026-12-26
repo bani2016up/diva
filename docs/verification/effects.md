@@ -36,6 +36,8 @@ Each instance owns its processor state. Curves address the node ID and parameter
 Each selectable implementation needs distinct keys so switching back restores its settings and automation.
 EQ also addresses repeated bands by ID.
 
+[Convolution Reverb](../convolution-reverb.md) uses the project-owned recording resolver and has 128 frames of technical latency. Its standalone catalog entry has no saved Splitter value.
+
 ## Add a processor
 
 1. Define the control keys and their specifications in [parameter.rs](../../crates/domain/src/parameter.rs).

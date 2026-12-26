@@ -53,7 +53,7 @@ Opening the library from the canvas always starts in **All** with **Oscillator**
 | ⌘1 | Sources | Oscillator and Audio Player |
 | ⌘2 | MIDI FX | Arpeggiator |
 | ⌘3 | Instruments | Nylon Guitar, Studio Kit, Empty Instrument, Sampler |
-| ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb |
+| ⌘4 | Audio FX | EQ, Compressor, Saturator, Delay, Reverb, [Convolution Reverb](convolution-reverb.md) |
 | ⌘5 | Routing | MIDI Combiner, Splitter, Blender |
 
 Switching sections keeps your query. Select a family to narrow the results.
