@@ -514,3 +514,81 @@ fn band_solo_follows_the_modulated_frequency_after_live_reordering() {
     assert!((level(&out, 2200.) - 0.2).abs() < 0.002);
     assert!(level(&out, 600.) < 0.008);
 }
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn eq_solo_uses_modulated_master_gain_before_the_limiter_lookahead() {
+    use crate::{
+        dsp::master_limiter::MasterLimiter,
+        fixtures::automation,
+        render::{Plan, Player},
+    };
+
+    let (mut project, listen) = tone_graph(NodeKind::Splitter);
+    let master = project.master().id;
+    let volume = Target::Node(master, Param::Volume);
+    let jump = Time::new(1, 100);
+    automation(
+        &mut project,
+        volume,
+        &[(Time::ZERO, -6.), (jump, -6.), (jump, -12.)],
+    );
+    let mut source = Node::new(
+        NodeKind::ModulationFixture {
+            audio: false,
+            bipolar: false,
+        },
+        "Master movement",
+        0.,
+        0.,
+    );
+    source.controls.insert(Param::FixtureLevel, 0.5);
+    project.connections.push(Connection::modulation(
+        &source,
+        project.master(),
+        volume,
+        0.25,
+    ));
+    project.nodes.push(source);
+
+    let latency = MasterLimiter::new(48_000).latency();
+    let create = |project: &Project, solo: bool| {
+        let plan = Plan::with_factory(project, 48_000, None, |_| {
+            Ok(Some(Box::<TwoTones>::default()))
+        })
+        .unwrap();
+        let mut player = Player::new(plan);
+        player.play();
+        player.listen_effect(solo.then_some(listen));
+        player
+    };
+
+    let mut dry_solo = create(&project, true);
+    let mut expected = vec![[0.; 2]; 2048];
+    dry_solo.render(&mut expected, &mut ()).unwrap();
+    node_mut(&mut project, master).controls.extend([
+        (Param::Limiter, 1.),
+        (Param::LimiterDrive, 20.),
+        (Param::LimiterCeiling, -10.),
+    ]);
+    let mut player = create(&project, true);
+    let mut reference = create(&project, false);
+    let mut heard = vec![[0.; 2]; expected.len() + latency];
+    let mut normal = heard.clone();
+    no_heap(|| {
+        for block in heard.chunks_mut(71) {
+            player.render(block, &mut ()).unwrap();
+        }
+        for block in normal.chunks_mut(103) {
+            reference.render(block, &mut ()).unwrap();
+        }
+    });
+    assert!(heard[..latency].iter().all(|frame| *frame == [0.; 2]));
+    assert_eq!(heard[latency..], expected);
+    assert_ne!(heard, normal);
+
+    player.listen_effect(None);
+    no_heap(|| player.render(&mut heard, &mut ()).unwrap());
+    reference.render(&mut normal, &mut ()).unwrap();
+    assert_eq!(heard, normal);
+}
