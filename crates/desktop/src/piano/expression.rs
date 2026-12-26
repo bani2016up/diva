@@ -35,7 +35,7 @@ fn height(lane: Lane, value: u16) -> f32 {
 }
 
 impl Workspace {
-    pub(super) fn lane_selector(&self, id: Id, roll: Roll, pattern: &Pattern) -> El {
+    pub(super) fn lane_selector(&self, id: Id, roll: Roll) -> El {
         let short = match roll.expression {
             None => "Vel".into(),
             Some(Lane::Sustain) => "CC64".into(),
@@ -55,11 +55,6 @@ impl Workspace {
                 "Values run from 0 to 127. SFZ and VST3 patches choose a response. Sampler has no mapping."
             }
         };
-        let selected = self.piano.selected_notes(id, pattern);
-        let pitch = selected
-            .first()
-            .filter(|_| selected.len() == 1)
-            .map(|note| note.pitch);
         let mut selector = el().absolute(0., 254.).size(KEYS, H).child(
             button(
                 format!("performance-lane-{id}"),
@@ -70,9 +65,7 @@ impl Workspace {
             .size(45., 23.)
             .child(tiny(short).absolute(5., 5.))
             .child(icon("M4 6l4 4 4-4", 12., rgb(MUTED)).absolute(31., 6.))
-            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
-                s.choose_expression_lane(id, roll, pitch, tx)
-            }),
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| s.choose_expression_lane(id, roll, tx)),
         );
         if let Some(lane) = roll.expression {
             let (top, bottom) = match lane {
@@ -87,7 +80,17 @@ impl Workspace {
         selector
     }
 
-    fn choose_expression_lane(&mut self, id: Id, roll: Roll, selected: Option<u8>, tx: &mut Tx) {
+    fn choose_expression_lane(&mut self, id: Id, roll: Roll, tx: &mut Tx) {
+        let selected = roll
+            .pattern
+            .and_then(|pid| self.project().pattern(pid))
+            .filter(|pattern| self.piano.selection.count(id, pattern.id) == 1)
+            .and_then(|pattern| {
+                self.piano
+                    .selected_notes(id, pattern)
+                    .first()
+                    .map(|note| note.pitch)
+            });
         let mut menu = Menu::new("Performance lane").item(
             "lane-velocity",
             "Velocity",

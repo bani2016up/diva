@@ -53,50 +53,53 @@ impl Controllers {
         self.sounding = 0;
     }
 
-    pub fn adopt(&mut self, old: &Self, notes: &Contributions, at: u64, synth: &mut Voice) {
+    pub fn adopt(
+        &mut self,
+        old: &Self,
+        notes: &Contributions,
+        at: u64,
+        mut removed: u128,
+        synth: &mut Voice,
+    ) {
         self.sounding = old.sounding;
         if old.touched {
             self.values = old.values;
             self.pending = old.pending;
             self.touched = true;
             self.chase = true;
-            let orphaned = self
-                .pending
-                .iter()
-                .enumerate()
-                .fold(0u128, |mask, (pitch, key)| {
-                    if key.is_some_and(|key| !notes.has_ended(key, pitch as u8, at)) {
-                        mask | 1 << pitch
-                    } else {
-                        mask
-                    }
-                });
-            if orphaned != 0 {
-                // A native patch can react to CC64 itself. Send pedal-up
-                // around missing notes before restoring the active pedal.
-                synth.expression(0, Lane::Sustain, 0);
-                for pitch in 0..=127 {
-                    if orphaned & (1u128 << pitch) != 0 {
-                        self.off(0, pitch, synth);
-                    }
+            for (pitch, key) in self.pending.iter().enumerate() {
+                if key.is_some_and(|key| !notes.has_ended(key, pitch as u8, at)) {
+                    removed |= 1u128 << pitch;
                 }
-                synth.expression(
-                    0,
-                    Lane::Sustain,
-                    self.values[slot(Lane::Sustain)].unwrap_or(0),
-                );
             }
         }
+        let lift = removed != 0 && self.values[slot(Lane::Sustain)] == Some(127);
+        if lift {
+            // A native patch can react to CC64 itself. Lift its pedal
+            // while releasing contributions removed by a live edit.
+            synth.expression(0, Lane::Sustain, 0);
+        }
+        while removed != 0 {
+            self.off(0, removed.trailing_zeros() as u8, synth);
+            removed &= removed - 1;
+        }
+        if lift {
+            synth.expression(0, Lane::Sustain, 127);
+        }
+    }
+
+    pub fn holding(&self, pitch: u8) -> bool {
+        self.pending[usize::from(pitch)].is_some()
     }
 
     pub fn chase(&mut self, start: u64, synth: &mut Voice) {
         if std::mem::take(&mut self.chase) {
             for lane in lanes() {
-                let previous = self.track.before(lane, start);
-                if let Some(value) =
-                    previous.or_else(|| self.values[slot(lane)].map(|_| lane.neutral()))
-                {
+                if let Some(value) = self.track.before(lane, start) {
                     self.apply(0, lane, value, synth);
+                } else if self.values[slot(lane)].is_some() {
+                    self.apply(0, lane, lane.neutral(), synth);
+                    self.values[slot(lane)] = None;
                 }
             }
         }
@@ -129,7 +132,7 @@ impl Controllers {
     }
 
     pub fn before_attack(&mut self, offset: usize, pitch: u8, synth: &mut Voice) {
-        if self.pending[usize::from(pitch)].is_some() {
+        if self.holding(pitch) {
             self.off(offset, pitch, synth);
         }
     }
@@ -150,7 +153,7 @@ impl Controllers {
 
     fn flush(&mut self, offset: usize, synth: &mut Voice) {
         for pitch in 0..=127 {
-            if self.pending[usize::from(pitch)].is_some() {
+            if self.holding(pitch) {
                 self.off(offset, pitch, synth);
             }
         }

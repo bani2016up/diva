@@ -22,6 +22,7 @@ pub(super) struct Midi {
     points: Vec<ParameterPoint>,
     pub pressure: Vec<NotePressure>,
     seen: u8,
+    pedal_return: Option<usize>,
 }
 
 impl Midi {
@@ -56,6 +57,7 @@ impl Midi {
                 .collect(),
             pressure: Vec::with_capacity(EVENT_BUDGET + 128),
             seen: 0,
+            pedal_return: None,
         }
     }
 
@@ -80,6 +82,21 @@ impl Midi {
         if let Some(key) = self.index[index] {
             self.seen |= 1 << index;
             let binding = &mut self.bindings[key];
+            if lane == Lane::Sustain {
+                if let Some(at) = self.pedal_return.take()
+                    && at < offset
+                {
+                    binding.values[at] = Some(1.);
+                    binding.queued = true;
+                }
+                if value == 127 && binding.values[offset] == Some(0.) {
+                    // One VST3 parameter queue cannot express both pedal
+                    // transitions at one sample. Keep pedal-up there so the
+                    // instrument can release the previous phrase's notes.
+                    self.pedal_return = Some(offset + 1);
+                    return true;
+                }
+            }
             binding.values[offset] = Some(if lane == Lane::PitchBend {
                 0.5 + Lane::bend(value) * 0.5
             } else {
@@ -91,6 +108,7 @@ impl Midi {
     }
 
     pub fn reset(&mut self) {
+        self.pedal_return = None;
         self.pressure.clear();
         for binding in &mut self.bindings {
             binding.values.fill(None);
@@ -106,6 +124,17 @@ impl Midi {
 
     pub fn collect(&mut self, frames: usize) {
         self.points.clear();
+        if let Some(at) = self.pedal_return {
+            if at < frames {
+                let key = self.index[0].expect("mapped pedal");
+                let binding = &mut self.bindings[key];
+                binding.values[at] = Some(1.);
+                binding.queued = true;
+                self.pedal_return = None;
+            } else {
+                self.pedal_return = Some(at - frames);
+            }
+        }
         for binding in &mut self.bindings {
             if !std::mem::take(&mut binding.queued) {
                 continue;

@@ -263,6 +263,24 @@ impl RoutedMidi {
                         frames.extend(std::iter::repeat_n(change.at, instruments));
                     }
                 }
+                if controls
+                    .lanes()
+                    .any(|lane| matches!(lane, diva_domain::ExpressionLane::NotePressure(_)))
+                {
+                    for event in &track.events {
+                        if event.velocity > 0
+                            && controls
+                                .before(
+                                    diva_domain::ExpressionLane::NotePressure(event.pitch),
+                                    event.frame,
+                                )
+                                .is_some()
+                        {
+                            // A new voice can post one more pressure event at its attack.
+                            frames.extend(std::iter::repeat_n(event.frame, instruments));
+                        }
+                    }
+                }
                 if let Some((start, end)) = loop_range {
                     for lane in controls.lanes() {
                         if controls.before(lane, start).is_some() {

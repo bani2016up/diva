@@ -1358,5 +1358,33 @@ pub(super) fn midi_expression(scan: &Scan) {
     reopened.set_vst_scan(catalog(scan));
     assert_eq!(project, reopened_project);
     assert_eq!(wave(&reopened, &reopened_project, 0, 32, 48_000), audio);
-    eprintln!("Verified VST3 expression delivery, sustain, seek, reopen and matching WAV output");
+    // A native pedal must lift at a phrase handoff before the new phrase
+    // engages it again. The fixture retains notes on its own pedal mapping.
+    let mut handoff = project.clone();
+    handoff.placements[0].duration = at(16);
+    handoff.patterns[0]
+        .expression
+        .retain(|p| p.lane == Lane::Sustain && p.time == Time::ZERO);
+    let mut second = Pattern::new("Pedal handoff", Time::ONE);
+    second.expression.push(ExpressionPoint {
+        lane: Lane::Sustain,
+        time: Time::ZERO,
+        value: 127,
+    });
+    let source = handoff.placements[0].oscillator;
+    handoff
+        .placements
+        .push(Placement::new(source, &second, at(16)));
+    handoff.patterns.push(second);
+    let mut player =
+        diva_engine::Live::prepare(&handoff, &Default::default(), &instruments, 48_000).unwrap();
+    player.play();
+    let mut handoff_audio = [[0.; 2]; 32];
+    player.read(&mut handoff_audio[..17]).unwrap();
+    player.read(&mut handoff_audio[17..]).unwrap();
+    assert_eq!(handoff_audio[15], [0.625; 2]);
+    assert_eq!(handoff_audio[16..], [[0.; 2]; 16]);
+    eprintln!(
+        "Verified VST3 expression delivery, sustain, pedal handoff, seek, reopen and matching WAV output"
+    );
 }

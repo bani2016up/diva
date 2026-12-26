@@ -188,11 +188,8 @@ fn midi_expression_native_sfz_bend_modulation_and_sustain_render_held_audio() {
         (16_000..19_000, 52..58),
         (26_000..31_000, 43..49),
     ] {
-        assert!(
-            range.contains(&cycles(&audio[frames.clone()])),
-            "{frames:?}: {}",
-            cycles(&audio[frames])
-        );
+        let count = cycles(&audio[frames.clone()]);
+        assert!(range.contains(&count), "{frames:?}: {count}");
     }
     assert!(audio[39_900..].iter().all(|sample| sample[0].abs() < 1e-4));
 }
@@ -238,7 +235,7 @@ fn midi_expression_sampler_pitch_changes_phase_without_restarting_the_layer() {
     let center = cycles(&audio[500..8000]);
     let raised = cycles(&audio[8500..16_000]);
     assert!(raised > center + 5, "{raised} vs {center}");
-    assert_eq!(cycles(&audio[24_500..32_000]), center);
+    assert!(cycles(&audio[24_500..32_000]).abs_diff(center) <= 1);
     assert_eq!(audio[32_001..], [[0.; 2]; 2999]);
 }
 

@@ -26,6 +26,7 @@ struct Memory {
     voices: [f32; 128],
     pressure: [f32; 128],
     midi: [f32; 4],
+    sustained: u128,
     failed_once: bool,
     delay: [[f32; 2]; 7],
     cursor: usize,
@@ -37,6 +38,7 @@ impl Memory {
             voices: [0.; 128],
             pressure: [0.; 128],
             midi: [0., 0.5, 0., 0.],
+            sustained: 0,
             failed_once: false,
             delay: [[0.; 2]; 7],
             cursor: 0,
@@ -389,6 +391,13 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                         self.gain.set((value * 100.).round() as u8);
                     } else {
                         memory.midi[slot] = value as f32;
+                        if slot == 0 && value < 0.5 {
+                            let mut sustained = std::mem::take(&mut memory.sustained);
+                            while sustained != 0 {
+                                memory.voices[sustained.trailing_zeros() as usize] = 0.;
+                                sustained &= sustained - 1;
+                            }
+                        }
                     }
                     *index += 1;
                 }
@@ -406,6 +415,7 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                     let note = unsafe { event.__field0.noteOn };
                     memory.voices[note.pitch as usize] = note.velocity;
                     memory.pressure[note.pitch as usize] = 0.;
+                    memory.sustained &= !(1u128 << note.pitch);
                     // Consume an attack, fail once and keep the voice through
                     // setProcessing(false) until the host sends Note Off.
                     if cfg!(feature = "instrument-failure")
@@ -429,7 +439,12 @@ impl<const COMBINED: bool> IAudioProcessorTrait for Processor<COMBINED> {
                     }
                     memory.pressure[pressure.pitch as usize] = pressure.pressure;
                 } else {
-                    memory.voices[unsafe { event.__field0.noteOff.pitch } as usize] = 0.;
+                    let pitch = unsafe { event.__field0.noteOff.pitch } as usize;
+                    if memory.midi[0] >= 0.5 {
+                        memory.sustained |= 1u128 << pitch;
+                    } else {
+                        memory.voices[pitch] = 0.;
+                    }
                 }
                 next += 1;
             }

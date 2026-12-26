@@ -63,9 +63,7 @@ impl Workspace {
                 Some(lane) => self.expression_lane(id, roll, pattern, lane),
                 None => self.velocity_lane(id, roll, pattern),
             };
-            panel
-                .child(lane)
-                .child(self.lane_selector(id, roll, pattern))
+            panel.child(lane).child(self.lane_selector(id, roll))
         } else {
             panel
         };

@@ -130,13 +130,13 @@ impl Part {
     ) -> Result<(), Fault> {
         self.preview = old.preview;
         self.notes.adopt(Some(&old.notes), previous, from, at)?;
+        let removed = old
+            .notes
+            .pitches()
+            .filter(|&pitch| !self.notes.contains(pitch))
+            .fold(0u128, |mask, pitch| mask | (1 << pitch));
         self.controllers
-            .adopt(&old.controllers, &self.notes, at, synth);
-        for pitch in old.notes.pitches() {
-            if !self.notes.contains(pitch) {
-                self.controllers.off(0, pitch, synth);
-            }
-        }
+            .adopt(&old.controllers, &self.notes, at, removed, synth);
         Ok(())
     }
 
@@ -163,7 +163,7 @@ impl Part {
         params: &Parameters,
         frame: u64,
     ) -> bool {
-        if self.notes.contains(pitch) {
+        if self.notes.contains(pitch) || self.controllers.holding(pitch) {
             return false;
         }
         let started = synth.note_on(0, pitch, velocity, params, frame, true);
