@@ -2,10 +2,11 @@
 
 mod inspector;
 pub use inspector::source_title;
+mod modulation;
 mod path;
 use super::{Camera, Geometry};
 use crate::{Workspace, ui::*};
-use diva_domain::{Command, Connection, Id, NodeKind, Port, Project, Signal};
+use diva_domain::{Command, Connection, Id, NodeKind, Param, Port, Project, Signal, Target};
 use path::{Point, Wire};
 use rune::{Cursor, Drag, El, Key, LineCap, Phase, Shape, Tx, canvas, el};
 
@@ -13,6 +14,7 @@ use rune::{Cursor, Drag, El, Key, LineCap, Phase, Shape, Tx, canvas, el};
 enum Side {
     Output(Port),
     Input(u8),
+    Parameter(Target),
 }
 
 #[derive(Default)]
@@ -47,10 +49,20 @@ impl Contact {
     fn contains(self, point: Point, camera: Camera) -> bool {
         let [x, y] = camera.screen(self.point);
         let [w, h] = self.dimensions(camera);
+        if matches!(self.side, Side::Parameter(_)) {
+            let left = x - modulation::SOCKET_GUTTER * camera.zoom;
+            return (left..=left + w).contains(&point[0]) && (y - point[1]).abs() <= h / 2.;
+        }
         (x - point[0]).abs() <= w / 2. && (y - point[1]).abs() <= h / 2.
     }
 
     fn dimensions(self, camera: Camera) -> Point {
+        if matches!(self.side, Side::Parameter(_)) {
+            return [
+                (self.node_width + modulation::SOCKET_GUTTER) * camera.zoom,
+                (self.gap - 3.) * camera.zoom,
+            ];
+        }
         let size = (camera.zoom * 17.).max(22.);
         // Keep the center of a distant editor clear of the expanded sockets.
         [
@@ -60,6 +72,10 @@ impl Contact {
     }
 
     fn view(self, s: &Workspace, camera: Camera) -> El {
+        if let Side::Parameter(target) = self.side {
+            let (row, title) = self.parameter_row(s, camera, target);
+            return self.interactive(row, title, s, rgb(MODULATION));
+        }
         let node = s
             .project()
             .node(self.node)
@@ -83,9 +99,13 @@ impl Contact {
                 format!("input {}", 1 + index),
                 false,
             ),
+            Side::Parameter(_) => unreachable!("parameter rows have their own view"),
         };
-        let midi = self.signal == Signal::Midi;
-        let signal = if midi { "MIDI" } else { "audio" };
+        let signal = match self.signal {
+            Signal::Midi => "MIDI",
+            Signal::Audio => "audio",
+            Signal::Modulation => "Modulation",
+        };
         let title = format!("{} {signal} {direction}", node.name);
         let [x, y] = camera.screen(self.point);
         let [w, h] = self.dimensions(camera);
@@ -98,18 +118,33 @@ impl Contact {
                 Side::Output(Port::Remainder) => s.project().midi_output_color(node.id),
                 _ => s.project().branch_color(node.id),
             });
-        let color = tint(branch);
-        let face = el()
-            .size(dot, dot)
-            .radius(if midi { 1. } else { dot / 2. })
-            .fill(if pending { rgb(ACCENT) } else { rgb(WELL) })
-            .border((2. * camera.zoom).max(1.).min(dot / 3.), color);
+        let color = if self.signal == Signal::Modulation {
+            rgb(MODULATION)
+        } else {
+            tint(branch)
+        };
+        let face = if self.signal == Signal::Modulation {
+            modulation::socket(dot, pending)
+        } else {
+            el().size(dot, dot)
+                .radius(if self.signal == Signal::Midi {
+                    1.
+                } else {
+                    dot / 2.
+                })
+                .fill(if pending { rgb(ACCENT) } else { rgb(WELL) })
+                .border((2. * camera.zoom).max(1.).min(dot / 3.), color)
+        };
         let hit = el()
             .key(key)
             .absolute(x - w / 2., y - h / 2.)
             .size(w, h)
             .center()
             .child(face);
+        self.interactive(hit, title, s, color)
+    }
+
+    fn interactive(self, hit: El, title: String, s: &Workspace, color: rune::Color) -> El {
         if s.canvas.pan_tool {
             return hit;
         }
@@ -132,7 +167,7 @@ impl Contact {
     }
 }
 
-fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
+fn contacts(project: &Project, geometry: &Geometry, modulator: Option<Id>) -> Vec<Contact> {
     let mut list = Vec::new();
     for node in &project.nodes {
         let id = node.id;
@@ -184,6 +219,7 @@ fn contacts(project: &Project, geometry: &Geometry) -> Vec<Contact> {
                 });
             }
         }
+        modulation::append_contacts(&mut list, project, geometry, id, rect, modulator);
         for port in node.output_ports() {
             let Some(signal) = node.output(port) else {
                 continue;
@@ -230,8 +266,13 @@ impl Routes {
         self.contacts.iter().any(|c| c.contains(point, camera)) || self.wire_at(point).is_some()
     }
 
-    pub fn new(project: &Project, geometry: &Geometry, camera: Camera) -> Self {
-        let contacts = contacts(project, geometry);
+    pub fn new(
+        project: &Project,
+        geometry: &Geometry,
+        camera: Camera,
+        modulator: Option<Id>,
+    ) -> Self {
+        let contacts = contacts(project, geometry, modulator);
         let wires = project
             .connections
             .iter()
@@ -265,15 +306,13 @@ impl Routes {
         let [width, height] = s.canvas.size.get();
         let mut wire_layer = Shape::new();
         for (id, wire, signal) in &self.wires {
-            let color = tint(s.project().connection_color(*id));
+            let color = if *signal == Signal::Modulation {
+                rgb(MODULATION)
+            } else {
+                tint(s.project().connection_color(*id))
+            };
             let selected = s.canvas.routing.inspected == Some(*id);
-            wire_layer = wire.draw(
-                wire_layer,
-                color,
-                *signal == Signal::Midi,
-                selected,
-                camera.zoom,
-            );
+            wire_layer = wire.draw(wire_layer, color, *signal, selected, camera.zoom);
             if !s.canvas.pan_tool {
                 let cable = *id;
                 let [x, y] = wire.middle;
@@ -309,11 +348,15 @@ impl Routes {
                 point,
                 2.,
                 LineCap::Round,
-                rgb(ACCENT),
+                if source.signal == Signal::Modulation {
+                    rgb(MODULATION)
+                } else {
+                    rgb(ACCENT)
+                },
             );
         }
         for (id, wire, signal) in &self.wires {
-            if wire.can_display {
+            if wire.can_display && *signal != Signal::Modulation {
                 graph = graph.child(s.cable_display(*id, *signal, wire.middle, camera.zoom));
             }
         }
@@ -345,7 +388,7 @@ impl Workspace {
 
     pub(super) fn select_route(&mut self, point: Point) {
         let geometry = Geometry::new(self.project());
-        let routes = Routes::new(self.project(), &geometry, self.canvas.camera());
+        let routes = Routes::new(self.project(), &geometry, self.canvas.camera(), None);
         self.inspect(routes.wire_at(point));
     }
 
@@ -378,6 +421,11 @@ impl Workspace {
         }
     }
 
+    pub(super) fn pending_modulator(&self) -> Option<Id> {
+        let (id, port) = self.canvas.routing.pending?;
+        (self.project().node(id)?.output(port) == Some(Signal::Modulation)).then_some(id)
+    }
+
     fn press_contact(&mut self, contact: Contact) {
         match contact.side {
             Side::Output(port) => {
@@ -386,7 +434,8 @@ impl Workspace {
                 self.inspect(None);
                 self.canvas.routing.pending = changed.then_some(next);
             }
-            Side::Input(input) => {
+            Side::Parameter(_) if contact.cable.is_some() => self.inspect(contact.cable),
+            side @ (Side::Input(_) | Side::Parameter(_)) => {
                 let Some((from, port)) = self.canvas.routing.pending else {
                     if contact.cable.is_some() {
                         self.inspect(contact.cable);
@@ -402,7 +451,13 @@ impl Workspace {
                 let Some(dest) = self.project().node(contact.node) else {
                     return;
                 };
-                let route = Connection::new(source, port, dest, input);
+                let route = match side {
+                    Side::Input(input) => Connection::new(source, port, dest, input),
+                    Side::Parameter(target) => {
+                        Connection::modulation(source, dest, target, Param::Depth.spec().default)
+                    }
+                    Side::Output(_) => unreachable!("an input finishes a connection"),
+                };
                 if self.apply(Command::Connect(route)) {
                     self.inspect(None);
                 }
@@ -439,9 +494,17 @@ impl Workspace {
             self.canvas.routing.pointer = None;
             let camera = self.canvas.camera();
             let geometry = Geometry::new(self.project());
-            let hit = contacts(self.project(), &geometry)
-                .into_iter()
-                .find(|c| matches!(c.side, Side::Input(_)) && c.contains(point, camera));
+            let mut sockets =
+                contacts(self.project(), &geometry, self.pending_modulator()).into_iter();
+            let hit = if contact.signal == Signal::Modulation {
+                sockets.rfind(|c| {
+                    matches!(c.side, Side::Parameter(_))
+                        && c.cable.is_none()
+                        && c.contains(point, camera)
+                })
+            } else {
+                sockets.find(|c| matches!(c.side, Side::Input(_)) && c.contains(point, camera))
+            };
             if let Some(dest) = hit {
                 self.press_contact(dest);
             }
