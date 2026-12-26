@@ -342,3 +342,43 @@ fn envelope_follower_aligns_a_delayed_tap_without_delaying_a_monitor_only_master
     );
     assert!(buffer.iter().all(|&sample| sample == [0.25, 0.]));
 }
+
+#[test]
+fn lfo_drives_follower_sensitivity_without_mixing_the_detector_into_master() {
+    let dir = tempdir().unwrap();
+    let mut f = fixture(dir.path(), |_| [0, 8_192]);
+    let detector = f.project.nodes.last_mut().unwrap();
+    detector.controls.insert(Param::FollowerAttack, 0.);
+    detector.controls.insert(Param::FollowerRelease, 0.);
+    let mut lfo = Node::new(NodeKind::Lfo, "Sensitivity sweep", 0., 0.);
+    lfo.controls.insert(Param::LfoPhase, 90.);
+    let route = Connection::modulation(
+        &lfo,
+        detector,
+        Target::Node(f.detector, Param::FollowerSensitivity),
+        0.1,
+    );
+    let (source, cable) = (lfo.id, route.id);
+    f.project.connections.push(route);
+    f.project.nodes.push(lfo);
+    let reference = live(&f.project, &f.paths, 1, CYCLE);
+    assert_eq!(reference, live(&f.project, &f.paths, 257, CYCLE));
+    // The quarter-note sine starts at its peak. A depth of 0.1 spans 6 dB.
+    for i in [0, 79, 257, 2048, CYCLE - 1] {
+        let phase = (i as f64 / 24_000.) * std::f64::consts::TAU;
+        let level = 0.25 * 10_f64.powf(6. * phase.cos() / 20.);
+        assert!((reference[i][0] - attenuated(level)).abs() < 1e-6);
+        assert_eq!(reference[i][1], 0.);
+    }
+    let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+    let mut status = AudioStatus::default();
+    let mut frames = [[0.; 2]; 480];
+    ui.update(&f.project, &f.paths).unwrap();
+    ui.action(Action::Play);
+    no_heap(|| audio.render(&mut frames));
+    ui.poll(&mut status);
+    assert_eq!(frames, reference[..480]);
+    assert!((status.lfo_phases[&source] - (0.25 + 479. / 24_000.)).abs() < 1e-10);
+    assert!(status.modulation[&cable].value > 5.9);
+    assert!(!status.envelopes[&f.detector].is_empty());
+}
