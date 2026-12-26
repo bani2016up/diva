@@ -1,9 +1,13 @@
 //! Compile parameter inputs once. A source renders one normalized block for all
 //! consumers. Only the last sample of each aligned cable is sent to the UI.
+mod lfo;
+
 use super::{Fault, Frame, Observer, Parameters, Processing, Stage, Window, score::Route};
 use crate::{BLOCK, EngineError, clock::Clock};
 use diva_domain::{Id, ModulationRange, Node, Param, Project, Target};
 use std::collections::BTreeMap;
+
+mod follower;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModulationReading {
@@ -27,6 +31,9 @@ pub(super) struct Sample {
 /// delayed side inputs. A seek or stop calls reset before the next block.
 trait Source: Send {
     fn reset(&mut self) {}
+    fn lfo_phase(&self) -> Option<f64> {
+        None
+    }
     fn process(
         &mut self,
         controls: &Parameters,
@@ -36,12 +43,18 @@ trait Source: Send {
     );
 }
 
-fn prepare(_node: &Node, _rate: u32) -> Result<Box<dyn Source>, EngineError> {
+fn prepare(node: &Node, rate: u32) -> Result<Box<dyn Source>, EngineError> {
+    if node.kind == diva_domain::NodeKind::EnvelopeFollower {
+        return Ok(Box::new(follower::Follower::new(rate)));
+    }
+    if node.kind == diva_domain::NodeKind::Lfo {
+        return Ok(Box::new(lfo::Lfo::new(rate)));
+    }
     #[cfg(feature = "registry-fixtures")]
-    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = _node.kind {
+    if let diva_domain::NodeKind::ModulationFixture { audio, .. } = node.kind {
         return Ok(Box::new(Fixture {
             audio,
-            range: _node.modulation_range().expect("registered source"),
+            range: node.modulation_range().expect("registered source"),
         }));
     }
     Err(diva_domain::Error::Invalid("Unknown Modulation source").into())
@@ -81,6 +94,7 @@ impl Source for Fixture {
 pub(super) struct Generator {
     processor: Box<dyn Source>,
     samples: [Sample; BLOCK],
+    envelope_follower: bool,
 }
 
 impl Generator {
@@ -88,11 +102,16 @@ impl Generator {
         Ok(Box::new(Self {
             processor: prepare(node, rate)?,
             samples: [Sample::default(); BLOCK],
+            envelope_follower: node.kind == diva_domain::NodeKind::EnvelopeFollower,
         }))
     }
 
     pub fn reset(&mut self) {
         self.processor.reset();
+    }
+
+    pub fn lfo_phase(&self) -> Option<f64> {
+        self.processor.lfo_phase()
     }
 
     pub fn render(
@@ -110,6 +129,15 @@ impl Generator {
             sample.value = sample.value.clamp(sample.range.min(), 1.);
         }
         Ok(())
+    }
+
+    pub fn observe_envelope(&self, id: Id, len: usize, observer: &mut impl Observer) {
+        if self.envelope_follower {
+            observer.envelope(
+                id,
+                self.samples[..len].iter().map(|sample| sample.value as f32),
+            );
+        }
     }
 }
 

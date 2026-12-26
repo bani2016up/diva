@@ -290,6 +290,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
 | Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
+| [Room, Hall, Plate and Modulated Reverb](verification/reverb-spaces.md) | Free Decay 0.001–12 s, Pre-delay 0–6000 ms and Mod rate 0.1–128 Hz. Size, Reflections, Diffusion, Low decay, High decay, Modulation, Width and Mix are percentages. | Decay, Pre-delay and Mod rate start in Sync. Bypass off. |
 | Delay, Tape Delay, Diffuse Delay, Rhythm Delay, Lo-Fi Delay | Free Time and Right time 1–6000 ms (324), Feedback 0–95% (42), Mix 0–100% (100), Stereo, Time move, feedback cuts, modulation | Sync Time and Right time 1/6, Sync Mod rate 1/2, Linked, Bypass off. See [Delay controls](verification/delay.md). |
 | [Compressor](verification/compressor.md) | Threshold −48…0 dB (−18), Ratio 1–10 (3), Attack, Release, Knee, Response, Makeup, Mix, Detector HP, Lookahead | Bypass off, Peak, lookahead Off |
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
@@ -362,7 +363,7 @@ A Free curve can pair incoming and outgoing values at one position. A Sync curve
 
 Register a duration or repetition rate in `Param::timing` with its processor unit and initial division.
 Use `TimingUnit::Milliseconds` for pre-delay, `Seconds` for decay in seconds and `Hertz` for an LFO completing one cycle per period.
-The registry describes the timing contract. Reverb currently exposes Decay and Mix. A standalone LFO and editable pre-delay are separate features.
+The registry describes the timing contract. Room, Hall, Plate and Modulated Reverb also expose Pre-delay and Mod rate. Each space owns its timing and automation keys.
 
 ## Instrument identity
 

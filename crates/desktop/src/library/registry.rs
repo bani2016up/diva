@@ -382,7 +382,7 @@ impl Registry {
     pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
         self.entries
             .iter()
-            .filter(|e| matches!(e.action, Action::Node(_)))
+            .filter(|e| matches!(e.action, Action::Node(_) | Action::Sampler))
             .map(|e| e.key.as_str())
     }
 
@@ -424,6 +424,8 @@ pub(crate) enum Scope {
     #[default]
     Add,
     Sounds,
+    VstInstruments,
+    VstEffects,
     Grooves,
 }
 
@@ -431,7 +433,8 @@ impl Scope {
     pub fn fixed_section(self) -> Option<Section> {
         match self {
             Self::Add => None,
-            Self::Sounds => Some(Section::Instruments),
+            Self::Sounds | Self::VstInstruments => Some(Section::Instruments),
+            Self::VstEffects => Some(Section::AudioFx),
             Self::Grooves => Some(Section::Grooves),
         }
     }
@@ -447,6 +450,8 @@ impl Scope {
         match self {
             Self::Add => !matches!(entry.action, Action::Groove(_)),
             Self::Sounds => entry.is_sound(),
+            Self::VstInstruments => matches!(entry.action, Action::VstInstrument(_)),
+            Self::VstEffects => matches!(entry.action, Action::VstEffect(_)),
             Self::Grooves => matches!(entry.action, Action::Groove(_)),
         }
     }
@@ -585,6 +590,16 @@ const SOURCES: &[Builtin] = &[
         glyph: WAVE,
     },
     Builtin {
+        id: "lfo",
+        name: "LFO",
+        action: Action::Node(NodeKind::Lfo),
+        section: Section::Sources,
+        category: None,
+        aliases: "modulation low frequency oscillator tempo cycle",
+        description: "Moves connected parameters with a repeating waveform.",
+        glyph: ui::LFO_WAVE,
+    },
+    Builtin {
         id: "arp",
         name: "Arpeggiator",
         action: Action::Node(NodeKind::Arpeggiator),
@@ -636,6 +651,16 @@ const ROUTING: &[Builtin] = &[
         aliases: "split MIDI drum groups pitch range key zones remainder",
         description: "Splits audio into A/B or MIDI into note groups and Remainder.",
         glyph: ui::SPLITTER,
+    },
+    Builtin {
+        id: "envelope-follower",
+        name: "Envelope Follower",
+        action: Action::Node(NodeKind::EnvelopeFollower),
+        section: Section::Routing,
+        category: Some("Modulation"),
+        aliases: "sidechain detector dynamics ducking audio level",
+        description: "Turns an audio tap into a Modulation signal.",
+        glyph: ui::SIGNALS,
     },
     Builtin {
         id: "blender",

@@ -1,11 +1,13 @@
 //! Peak holds and clip latches are independent from the lossy spectrum feed.
 //! The callback publishes current levels. The control worker consumes
 //! one-shot layer starts independently of the current display mask.
+mod envelope;
 mod master;
 mod modulation;
 mod spectrum;
 use crate::{SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
+pub use envelope::ENVELOPE_TRACE_POINTS;
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
 use std::sync::{
@@ -92,6 +94,8 @@ pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
     signals: BTreeMap<Id, Readout>,
+    envelopes: BTreeMap<Id, envelope::Snapshot>,
+    lfo_phases: BTreeMap<Id, AtomicU64>,
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
     compressor_gains: BTreeMap<Id, AtomicU32>,
@@ -110,6 +114,12 @@ impl Published {
                 )
             })
         })
+    }
+
+    pub fn envelopes(&self) -> impl Iterator<Item = (Id, Vec<f32>)> + '_ {
+        self.envelopes
+            .iter()
+            .filter_map(|(&id, snapshot)| Some((id, snapshot.read()?)))
     }
 
     pub fn programme(&self) -> Option<(MasterReading, bool)> {
@@ -136,6 +146,13 @@ impl Published {
             .iter()
             .filter_map(|(&id, s)| Some((id, s.read()?)))
     }
+    pub fn lfo_phases(&self) -> impl Iterator<Item = (Id, f64)> + '_ {
+        self.lfo_phases.iter().filter_map(|(&id, slot)| {
+            let phase = f64::from_bits(slot.load(Relaxed));
+            phase.is_finite().then_some((id, phase))
+        })
+    }
+
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
@@ -231,6 +248,11 @@ impl Levels {
         let mut published = Published::default();
         let mut compressor_holds = BTreeMap::new();
         for node in &project.nodes {
+            if node.kind == NodeKind::Lfo {
+                published
+                    .lfo_phases
+                    .insert(node.id, AtomicU64::new(f64::NAN.to_bits()));
+            }
             if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
                 if node.sampler.is_some() {
@@ -268,6 +290,12 @@ impl Levels {
                 signals.insert(connection.id, Peak::default());
             }
         }
+        published.envelopes = project
+            .nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::EnvelopeFollower)
+            .map(|node| (node.id, envelope::Snapshot::default()))
+            .collect();
         Self {
             published: Arc::new(published),
             master: Peak::default(),
@@ -285,6 +313,12 @@ impl Levels {
 
     pub fn published(&self) -> Arc<Published> {
         Arc::clone(&self.published)
+    }
+
+    pub fn reset_envelopes(&mut self) {
+        for snapshot in self.published.envelopes.values() {
+            snapshot.reset();
+        }
     }
 
     pub fn reset_meter(&mut self) {
@@ -404,6 +438,14 @@ impl Observer for Taps<'_> {
             .update(frames, l.now, l.rate, &l.published.signals[&id]);
         self.feed.offer(Some(id), l.now, frames);
     }
+    fn envelope(&mut self, id: Id, values: impl ExactSizeIterator<Item = f32>) {
+        self.levels.published.envelopes[&id].publish(values, self.levels.rate as u32);
+    }
+
+    fn lfo_phase(&mut self, id: Id, phase: f64) {
+        self.levels.published.lfo_phases[&id].store(phase.to_bits(), Relaxed);
+    }
+
     fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
         self.levels.published.modulation[&id].publish(reading);
     }

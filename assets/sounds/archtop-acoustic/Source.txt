@@ -1,0 +1,14 @@
+Diva Archtop Acoustic, mapping version 2026-12-26
+
+Source: Shinyguitar by D. Smolken, Karoryfer Samples, 2015/2018 bank.
+https://shop.karoryfer.com/pages/free-shinyguitar
+https://github.com/sfzinstruments/karoryfer.shinyguitar/tree/57243cca85277dbcc120ce17c6178032f93c80f3
+https://github.com/sfzinstruments/karoryfer.shinyguitar/blob/57243cca85277dbcc120ce17c6178032f93c80f3/LICENSE
+
+The pinned repository dedicates the bank under CC0 1.0. See ../CC0.txt.
+All selected recordings are from Samples/acoustic. The sample stems identify
+the original files. Diva uses the original softest and hardest recorded layers,
+two alternating recordings per layer, and one recorded release per anchor.
+Diva shortened and faded tails and encoded 16-bit mono FLAC at the original
+44.1 kHz. The new SFZ maps keys 40–84, calibrates sample levels by anchor,
+applies a +12 dB bank trim and triggers a quiet release layer. Playback uses Diva's Instrument.

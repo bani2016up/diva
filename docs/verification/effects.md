@@ -14,12 +14,18 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
+| [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
+| [Guitar Cabinet](guitars.md) | `guitar-cabinet` | 16 | Yes | Yes | 0 frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Tape Delay | `tape-delay` | 7 | Yes | Yes | 0 frames |
 | Diffuse Delay | `diffuse-delay` | 8 | Yes | Yes | 0 frames |
 | Rhythm Delay | `rhythm-delay` | 9 | Yes | Yes | 0 frames |
 | Lo-Fi Delay | `lofi-delay` | 10 | Yes | Yes | 0 frames |
 | Reverb | `reverb` | 1 | Yes | Yes | 0 frames |
+| [Room Reverb](reverb-spaces.md) | `reverb-room` | 11 | Yes | Yes | 0 frames |
+| [Hall Reverb](reverb-spaces.md) | `reverb-hall` | 12 | Yes | Yes | 0 frames |
+| [Plate Reverb](reverb-spaces.md) | `reverb-plate` | 13 | Yes | Yes | 0 frames |
+| [Modulated Reverb](reverb-spaces.md) | `reverb-modulated` | 14 | Yes | Yes | 0 frames |
 
 This table follows the default Library order. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.

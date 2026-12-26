@@ -62,7 +62,8 @@ impl Browser {
                     .then(|| entry_link(item, true))
             }
             Pin::Category(section, name) => {
-                if !self.filter.scope.shows_section(Some(*section))
+                if matches!(self.mode, Mode::ReplaceVst(..))
+                    || !self.filter.scope.shows_section(Some(*section))
                     || !registry.categories(*section).contains(name)
                 {
                     return None;
@@ -87,7 +88,7 @@ impl Browser {
             + match self.mode {
                 Mode::Add(_) => rh * 6.,
                 Mode::Replace(_) => rh + 28.,
-                Mode::Grooves { .. } => rh,
+                Mode::Grooves { .. } | Mode::ReplaceVst(..) => rh,
             };
         let keep_nav = h - nav_height >= 56.;
         let mut side = col()

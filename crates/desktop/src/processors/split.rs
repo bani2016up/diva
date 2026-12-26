@@ -40,7 +40,10 @@ fn comparison_plot(
     color: Color,
     scale: f32,
 ) -> El {
-    let count = if effect == Effect::Reverb || effect.delay_parameters().is_some() {
+    let count = if effect == Effect::Reverb
+        || effect.delay_parameters().is_some()
+        || effect.reverb_keys().is_some()
+    {
         samples.len()
     } else {
         1260
@@ -115,7 +118,10 @@ impl Workspace {
                 dropdown(
                     format!("split-effect-{id}"),
                     "Splitter effect",
-                    choices[index],
+                    match effect {
+                        Effect::ReverbModulated => "Mod. Reverb",
+                        _ => choices[index],
+                    },
                     119.,
                 )
                 .absolute(32., 32.)

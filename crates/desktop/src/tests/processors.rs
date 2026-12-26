@@ -82,13 +82,15 @@ fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values
                 }
                 for &p in keys {
                     let key = control(id, p);
-                    let initial = rt.state.value(Target::Node(id, p));
+                    let target = Target::Node(id, p);
+                    let initial = rt.state.value(target);
                     let spec = p.spec();
-                    let dy = if initial > (spec.min + spec.max) / 2. {
-                        96.
-                    } else {
-                        -96.
-                    };
+                    let toward_min = rt
+                        .state
+                        .project()
+                        .division(target, Time::ZERO)
+                        .map_or(initial > (spec.min + spec.max) / 2., |d| d.fraction() > 0.5);
+                    let dy = if toward_min { 96. } else { -96. };
                     drag(&mut rt, &key, 0., dy, false);
                     assert_ne!(
                         rt.state.value(Target::Node(id, p)),
@@ -497,6 +499,73 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
 }
 
 #[test]
+fn lfo_card_exposes_waveform_phase_timing_and_polarity_through_native_controls() {
+    let (mut rt, id) = processor(NodeKind::Lfo);
+    let shape = Target::Node(id, Param::LfoShape);
+    let phase = Target::Node(id, Param::LfoPhase);
+    let rate = Target::Node(id, Param::LfoRate);
+    assert!(rt.find(&format!("lfo-waveform-{id}")).is_some());
+    assert!(rt.find(&format!("lfo-current-phase-{id}")).is_some());
+    click(&mut rt, &control(id, Param::LfoShape));
+    click(&mut rt, "lfo-shape-4");
+    assert_eq!(rt.state.value(shape), 4.);
+    assert!(rt.a11y_json().contains("Square"));
+    click(&mut rt, &control(id, Param::LfoPolarity));
+    assert!(rt.a11y_json().contains("Unipolar"));
+    click(&mut rt, "undo");
+    assert!(rt.a11y_json().contains("Bipolar"));
+    click(&mut rt, "redo");
+    assert!(rt.a11y_json().contains("Unipolar"));
+    at(
+        &mut rt,
+        &control(id, Param::LfoPhase),
+        (0.027, 0.5),
+        (0.473, 0.),
+        false,
+    );
+    assert!((rt.state.value(phase) - 180.).abs() < 3.);
+    let timing = format!("node-timing-{id}-LfoRate");
+    click(&mut rt, &timing);
+    assert!(rt.a11y_json().contains("1/4"));
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "2");
+    assert_eq!(rt.state.value(rate), 2.);
+    assert_eq!(rt.state.project().division(rate, Time::ZERO), None);
+}
+
+#[test]
+fn lfo_destinations_open_the_existing_inspector_and_follow_disconnect_and_undo() {
+    let mut project = diva_domain::Project::new("Patch");
+    let lfo = Node::new(NodeKind::Lfo, "LFO", 0., 0.);
+    let filter = Node::new(NodeKind::Effect(Effect::Eq), "Filter", 384., 0.);
+    let player = Node::new(NodeKind::AudioPlayer, "Voice", 384., 252.);
+    let cutoff =
+        Connection::modulation(&lfo, &filter, Target::Node(filter.id, Param::LowCut), 0.25);
+    let pan = Connection::modulation(&lfo, &player, Target::Node(player.id, Param::Pan), -0.5);
+    let first = cutoff.id;
+    let second = pan.id;
+    let id = lfo.id;
+    project.connections.extend([cutoff, pan]);
+    project.nodes.extend([lfo, filter, player]);
+    let mut rt = project_window(project);
+    click(&mut rt, &format!("fit-node-{id}"));
+    let a = format!("lfo-destination-{first}");
+    let b = format!("lfo-destination-{second}");
+    assert!(rt.find(&a).is_some());
+    assert!(rt.find(&b).is_some());
+    assert!(rt.a11y_json().contains("Filter · Low cut"));
+    assert!(rt.a11y_json().contains("Voice · Pan"));
+    click(&mut rt, &b);
+    assert!(rt.find("modulation-range").is_some());
+    assert!(rt.find(&format!("inspector-{second}-Depth")).is_some());
+    click(&mut rt, "disconnect");
+    assert!(rt.find(&a).is_some());
+    assert!(rt.find(&b).is_none());
+    click(&mut rt, "undo");
+    assert!(rt.find(&b).is_some());
+}
+
+#[test]
 fn arpeggiator_pattern_and_timing_controls_edit_the_real_project() {
     let (mut rt, id) = processor(NodeKind::Arpeggiator);
     let initial = rt.state.project().clone();
@@ -606,6 +675,115 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
             (1, 128)
         );
     }
+}
+
+#[test]
+fn reverb_spaces_show_sync_free_and_undo_for_all_timed_controls() {
+    for effect in [
+        Effect::ReverbRoom,
+        Effect::ReverbHall,
+        Effect::ReverbPlate,
+        Effect::ReverbModulated,
+    ] {
+        let (mut rt, id) = processor(NodeKind::Effect(effect));
+        for (page, keys) in effect.params().chunks(2).enumerate() {
+            if keys.iter().all(|key| key.timing().is_none()) {
+                continue;
+            }
+            if page != 0 {
+                click(&mut rt, &format!("fx-page-{id}"));
+                click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
+            }
+            for &key in keys.iter().filter(|key| key.timing().is_some()) {
+                let target = Target::Node(id, key);
+                let original = rt.state.value(target);
+                let sync = format!("node-timing-{id}-{key:?}");
+                click(&mut rt, &sync);
+                click(&mut rt, "timing-free");
+                assert_eq!(rt.state.project().division(target, Time::ZERO), None);
+                assert_eq!(rt.state.value(target), original);
+                click(&mut rt, "undo");
+                assert_eq!(
+                    rt.state.project().division(target, Time::ZERO),
+                    Some(key.timing().unwrap().default)
+                );
+            }
+        }
+        assert!(rt.a11y_json().contains("Reverb reflections and decay"));
+    }
+}
+
+#[test]
+fn envelope_follower_exposes_audio_and_modulation_ports_and_native_timing_controls() {
+    let (mut rt, id) = processor(NodeKind::EnvelopeFollower);
+    let node = rt.state.project().node(id).unwrap();
+    let entry = rt
+        .state
+        .files
+        .registry
+        .get("add-envelope-follower")
+        .unwrap();
+    assert_eq!(entry.section.label(), "Routing");
+    assert_eq!(entry.detail(), "Audio → Modulation");
+    let a11y = rt.a11y_json();
+    for label in [
+        "Audio input",
+        "Modulation output",
+        "Live envelope trace",
+        "Sensitivity",
+        "Attack",
+        "Release",
+        "Output range",
+    ] {
+        assert!(a11y.contains(label), "missing {label}");
+    }
+    let attack = Target::Node(id, Param::FollowerAttack);
+    let existing = node.sync[&Param::FollowerAttack];
+    click(&mut rt, &format!("node-timing-{id}-FollowerAttack"));
+    click(&mut rt, "division-3-64");
+    assert_eq!(
+        rt.state
+            .project()
+            .division(attack, Time::ZERO)
+            .unwrap()
+            .parts(),
+        (3, 64)
+    );
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().division(attack, Time::ZERO),
+        Some(existing)
+    );
+    let range = Target::Node(id, Param::FollowerPolarity);
+    click(&mut rt, &format!("node-{id}-FollowerPolarity"));
+    assert_eq!(rt.state.value(range), 1.);
+    click(&mut rt, "undo");
+    assert_eq!(rt.state.value(range), 0.);
+
+    click(&mut rt, &format!("node-timing-{id}-FollowerAttack"));
+    click(&mut rt, "timing-entry");
+    enter(&mut rt, "0");
+    assert_eq!(rt.state.project().division(attack, Time::ZERO), None);
+    assert_eq!(rt.state.value(attack), 0.);
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().division(attack, Time::ZERO),
+        Some(existing)
+    );
+
+    let trace = format!("envelope-trace-{id}");
+    let baseline = rt.capture_subtree_pixels(&trace).unwrap();
+    rt.update(|s, tx| {
+        s.status.playing = true;
+        s.status
+            .envelopes
+            .insert(id, vec![0., 0.8, 0.4, 0.2, 0.1, 0.7, 0.3]);
+        tx.instant();
+    });
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("Live envelope trace · 0.30"));
+    let live = rt.capture_subtree_pixels(&trace).unwrap();
+    assert_ne!(baseline.rgba(), live.rgba());
 }
 
 #[test]

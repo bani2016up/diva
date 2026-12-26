@@ -110,6 +110,7 @@ pub fn icon(path: &'static str, size: f32, color: Color) -> El {
 pub const LINE: u32 = 0x393a40;
 pub const RAISED: u32 = 0x303136;
 pub const NEUTRAL: u32 = 0xcbcbd3;
+pub const LFO_WAVE: &str = "M2 12c4 0 3-7 6-7s5 14 8 14 3-7 6-7";
 pub const OSC: &str = "M3 16h4m-1-5h5m-1-5h6m-2 10h6m-3-5h4";
 pub const INST: &str = "M2 12h3l3-9 4 18 4-15 3 6h3";
 pub const COMBINER: &str = "M2 5h4c5 0 5 7 11 7h5M2 19h4c5 0 5-7 11-7";

@@ -77,7 +77,7 @@ Never package plugin binaries, activation data, external content libraries or ma
 
 **Open** or **⌘O** validates the format, schema, finite values, ID uniqueness, references, port matrix, graph, slices and curves in isolation. Reject unsupported versions and structural corruption before replacing the current project. Resolve asset paths under the chosen root. Reject absolute paths, traversal and links escaping the root.
 
-For a valid project with missing, corrupt or incompatible dependencies, show **all** failures with expected path or product, version, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. Recheck external requirements after installation. Never substitute another sound. Unsupported hosts stay blocked. A clean open starts stopped at bar 1.
+For a valid project with missing, corrupt or incompatible dependencies, show **all** detected failures with expected path or product, vendor and version where applicable, affected nodes and reason. Keep the arrangement editable. Block Play, audition and export, including shortcuts, while blocking issues remain. Preserve unresolved data on save. Offer Locate for assets, copy verified replacements into Assets and Recheck. For a hosted VST3 Instrument or Effect, offer [Replace and Disable](vst3-recovery.md) on each affected instance. A disabled instance keeps its saved dependency and outputs silence. It no longer blocks playback, audition or export of healthy branches. Unsupported hosts and other unresolved assets still block these operations. A clean open starts stopped at bar 1.
 
 ### Autosaves
 
