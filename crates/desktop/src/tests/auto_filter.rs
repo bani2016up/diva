@@ -88,6 +88,10 @@ fn auto_filter_routing_keeps_lfo_and_follower_cables_distinct_and_reports_cutoff
             click(&mut rt, "close-inspector");
         }
     }
+    for cable in &routes {
+        assert!(rt.find(&format!("wire-{cable}")).is_some());
+        assert!(rt.find(&format!("mod-cable-{cable}")).is_some());
+    }
     rt.update(|s, tx| {
         tx.instant();
         for &cable in &routes {
@@ -99,6 +103,11 @@ fn auto_filter_routing_keeps_lfo_and_follower_cables_distinct_and_reports_cutoff
         s.apply(Command::AddCurve(cutoff));
         s.apply(Command::SetPoint(cutoff, Time::ZERO, 1300.));
         s.apply(Command::SetPoint(cutoff, Time::new(1, 4), 1700.));
+    });
+    rt.frame(0.);
+    click(&mut rt, &format!("fit-node-{id}"));
+    rt.update(|s, tx| {
+        tx.instant();
         s.status.playing = true;
         s.status.auto_filters.insert(
             id,
@@ -114,24 +123,34 @@ fn auto_filter_routing_keeps_lfo_and_follower_cables_distinct_and_reports_cutoff
     rt.frame(0.);
     let view = rt.a11y_json();
     assert!(view.contains("Auto Filter small-signal response · 1765 Hz"));
-    assert!(view.contains("Modulated cutoff range · 940–2019 Hz"));
-    for cable in &routes {
-        assert!(rt.find(&format!("wire-{cable}")).is_some());
-        assert!(rt.find(&format!("mod-cable-{cable}")).is_some());
-    }
+    let range = format!("auto-filter-range-{id}");
+    let visible_range = rt
+        .elements()
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .find(|text| text.contains("· Range "))
+        .map(str::to_owned);
+    assert_eq!(
+        visible_range.as_deref(),
+        Some("1765 Hz · Range 940–2019 Hz")
+    );
+    assert!(rt.find(&range).is_some());
     rt.update(|s, tx| {
         tx.instant();
         s.status.playing = false;
     });
+    rt.frame(0.);
+    click(&mut rt, "fit-canvas");
     let original = rt.state.project().curve(cutoff).unwrap().clone();
     for cable in routes {
         click(&mut rt, &format!("mod-cable-{cable}"));
         click(&mut rt, "disconnect");
         assert!(rt.state.project().connection(cable).is_none());
     }
-    assert!(rt.find(&format!("auto-filter-range-{id}")).is_none());
     assert_eq!(rt.state.project().curve(cutoff), Some(&original));
     assert_eq!(rt.state.value(cutoff), 1300.);
+    click(&mut rt, &format!("fit-node-{id}"));
+    assert!(rt.find(&range).is_none());
     click(&mut rt, "undo");
-    assert!(rt.find(&format!("auto-filter-range-{id}")).is_some());
+    assert!(rt.find(&range).is_some());
 }
