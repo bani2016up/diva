@@ -179,7 +179,7 @@ impl Effect {
         match target {
             Target::Node(_, key) => self.params().contains(&key),
             Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
-            Target::Connection(..) | Target::Layer(..) => false,
+            Target::Connection(..) | Target::Layer(..) | Target::Vst3(..) => false,
         }
     }
 

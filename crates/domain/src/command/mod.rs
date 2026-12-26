@@ -35,7 +35,10 @@ pub enum Command {
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
     BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
+    BindVstEffect(Id, crate::VstEffect, Box<crate::Requirement>),
     SetDisabled(Id, bool),
+    ConfigureVstParameters(Id, std::collections::BTreeMap<u32, crate::VstParameter>),
+    SetVstState(Id, Box<crate::Requirement>),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
     AddSampleLayer(Id, crate::SampleLayer, Option<Asset>),
@@ -162,6 +165,36 @@ impl Command {
             }
             Self::BindVstInstrument(id, layout, requirement) => {
                 p.bind_vst_instrument(id, layout, *requirement)?
+            }
+            Self::ConfigureVstParameters(id, parameters) => {
+                let saved = &mut p.node_mut(id)?.vst_parameters;
+                for (id, mut parameter) in parameters {
+                    if let Some(prior) = saved.get(&id) {
+                        parameter.value = prior.value;
+                    }
+                    saved.insert(id, parameter);
+                }
+            }
+            Self::SetVstState(id, replacement) => {
+                let requirement = p
+                    .requirements
+                    .iter_mut()
+                    .find(|r| r.kind == "VST3" && r.nodes == [id])
+                    .ok_or(Error::Invalid("This node has no VST3 state"))?;
+                if replacement.kind != requirement.kind
+                    || replacement.nodes != requirement.nodes
+                    || replacement.product_id != requirement.product_id
+                    || replacement.vendor != requirement.vendor
+                    || replacement.version != requirement.version
+                {
+                    return Err(Error::Invalid(
+                        "VST3 state must belong to this installed class and instance",
+                    ));
+                }
+                requirement.state = replacement.state;
+            }
+            Self::BindVstEffect(id, layout, requirement) => {
+                p.bind_vst_effect(id, layout, *requirement)?
             }
             Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
@@ -303,12 +336,17 @@ impl Command {
                 p.set_value(target, division.fraction(), Some(division))?
             }
             Self::AddCurve(target) => p.add_curve(target)?,
-            Self::SetPoint(target, time, value) => p.curve_mut(target)?.set_point(time, value),
+            Self::SetPoint(target, time, value) => {
+                let curve = p.curve_mut(target)?;
+                curve.set_point(time, curve.point_value(value)?);
+            }
             Self::InsertPoint(target, time, value) => {
-                p.curve_mut(target)?.insert_point(time, value)
+                let curve = p.curve_mut(target)?;
+                curve.insert_point(time, curve.point_value(value)?);
             }
             Self::MovePoint(target, id, time, value) => {
-                p.curve_mut(target)?.move_point(id, time, value)?
+                let curve = p.curve_mut(target)?;
+                curve.move_point(id, time, curve.point_value(value)?)?;
             }
             Self::DeletePoint(target, id) => p.curve_mut(target)?.delete_point(id)?,
             Self::BendSegment(target, id, bend) => p.curve_mut(target)?.bend_segment(id, bend)?,

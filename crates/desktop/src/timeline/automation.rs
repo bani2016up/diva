@@ -226,7 +226,7 @@ impl Workspace {
         let key = target.param();
         let scale = ControlScale::new(key, curve.synced);
         let inactive = curve.override_value.is_some();
-        let unused = self.unused(target);
+        let unused = self.unused(target) || !self.vst_parameter_available(target);
         let mut controls = el()
             .absolute(0., 0.)
             .size(axis.sidebar - 1., HEIGHT - 1.)
@@ -247,7 +247,8 @@ impl Workspace {
                         match target {
                             Target::Node(id, _)
                             | Target::Band(id, _, _)
-                            | Target::Layer(id, _, _) => s.focus_node(id),
+                            | Target::Layer(id, _, _)
+                            | Target::Vst3(id, _) => s.focus_node(id),
                             Target::Connection(id, _) => s.inspect(Some(id)),
                         }
                     }),

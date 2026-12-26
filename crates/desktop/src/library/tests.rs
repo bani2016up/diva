@@ -471,7 +471,7 @@ fn scan_refreshes_unique_library_entries_and_explicit_replacement_choices_by_cid
     let scan = instrument_scan();
     let key = "vst3-44495641565354335445535400000002";
     for _ in 0..2 {
-        assert_eq!(registry.set_vst_instruments(&scan), 1);
+        assert_eq!(registry.set_vst_plugins(&scan), 1);
         assert!(
             registry
                 .categories(Section::Instruments)
@@ -493,10 +493,10 @@ fn scan_refreshes_unique_library_entries_and_explicit_replacement_choices_by_cid
     }
     let mut duplicate = instrument_scan();
     duplicate.classes.push(duplicate.classes[0].clone());
-    assert_eq!(registry.set_vst_instruments(&duplicate), 0);
+    assert_eq!(registry.set_vst_plugins(&duplicate), 0);
     assert!(registry.get(key).is_none());
-    registry.set_vst_instruments(&scan);
-    registry.set_vst_instruments(&Default::default());
+    registry.set_vst_plugins(&scan);
+    registry.set_vst_plugins(&Default::default());
     assert!(registry.get(key).is_none());
     assert!(
         !registry
@@ -511,7 +511,7 @@ fn scan_refreshes_unique_library_entries_and_explicit_replacement_choices_by_cid
 fn a_failed_vst_selection_keeps_the_graph_history_and_recents_unchanged() {
     let mut rt = workspace((1100., 760.));
     rt.update(|s, _| {
-        s.files.registry.set_vst_instruments(&instrument_scan());
+        s.files.registry.set_vst_plugins(&instrument_scan());
     });
     let before = rt.state.session.snapshot();
     show(&mut rt);
@@ -637,6 +637,52 @@ fn registry_fixture_each_choice_reopens_in_its_original_slot_after_library_sorti
             );
         }
     }
+}
+
+#[test]
+fn one_class_can_appear_under_vst3_instruments_and_audio_fx() {
+    use diva_vst3::{Bus, Direction, Media};
+    let mut scan = instrument_scan();
+    scan.classes.truncate(1);
+    let class = &mut scan.classes[0].class;
+    class.subcategories.push("Fx".into());
+    class.buses.retain(|bus| !bus.auxiliary);
+    class.buses.push(Bus {
+        media: Media::Audio,
+        direction: Direction::Input,
+        index: 0,
+        name: "Main input".into(),
+        channels: 2,
+        auxiliary: false,
+        default_active: true,
+        control_voltage: false,
+        arrangement: Some(3),
+    });
+    let mut registry = Registry::from(Library::bundled().unwrap());
+    assert_eq!(registry.set_vst_plugins(&scan), 2);
+    let instrument = registry
+        .get("vst3-44495641565354335445535400000002")
+        .unwrap();
+    let effect = registry
+        .get("vst3-effect-44495641565354335445535400000002")
+        .unwrap();
+    assert_eq!(instrument.section, Section::Instruments);
+    assert_eq!(instrument.detail(), "MIDI → Audio");
+    assert_eq!(effect.section, Section::AudioFx);
+    assert_eq!(effect.detail(), "Audio → Audio");
+    assert_eq!(effect.category.as_deref(), Some("VST3"));
+    let effects = Filter {
+        section: Some(Section::AudioFx),
+        category: Some("VST3".into()),
+        ..Default::default()
+    }
+    .results(&registry, "studio tests", &[]);
+    assert_eq!(effects.len(), 1);
+    assert_eq!(registry.entries[effects[0]].key, effect.key);
+    let filter = Mode::Replace(Id::new()).initial_filter();
+    let sounds = filter.results(&registry, "studio tests", &[]);
+    assert_eq!(sounds.len(), 1);
+    assert_eq!(registry.entries[sounds[0]].key, instrument.key);
 }
 
 #[test]
