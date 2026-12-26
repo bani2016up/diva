@@ -190,3 +190,34 @@ fn midi_expression_bends_all_factory_synths_and_releases_the_pedal() {
         );
     }
 }
+
+#[test]
+fn midi_expression_mod_wheel_moves_vibrato_on_a_held_pulse_lead() {
+    use diva_domain::{ExpressionLane, ExpressionPoint};
+    let (mut project, _, id) = chord(SynthPreset::PulseLead);
+    project.patterns[0].notes.truncate(1);
+    node_mut(&mut project, id)
+        .controls
+        .insert(Param::SynthMotion, 0.);
+    let baseline = offline(&project);
+    project.patterns[0].expression.push(ExpressionPoint {
+        lane: ExpressionLane::Modulation,
+        time: Time::new(1, 4),
+        value: 127,
+    });
+    let modulated = offline(&project);
+    assert!(
+        baseline[..24_000]
+            .iter()
+            .flatten()
+            .zip(modulated[..24_000].iter().flatten())
+            .all(|(a, b)| (a - b).abs() <= 2. * f32::EPSILON)
+    );
+    let delta = baseline[28_000..60_000]
+        .iter()
+        .flatten()
+        .zip(modulated[28_000..60_000].iter().flatten())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0., f32::max);
+    assert!(delta > 0.02, "no modulation on the held voice");
+}

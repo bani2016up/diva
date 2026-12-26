@@ -12,7 +12,7 @@ Pick a sound from **Instruments** in the Library or from an existing Instrument'
 
 **Cutoff** opens the preset's filter across its musical range. **Motion** sets filter movement on the bass and pad, or vibrato depth on the lead. Both controls affect held notes and accept automation. Attack and Release start in Sync, with preset-specific note values. The shared timing menu also supports Free milliseconds. The engine reads the envelope at note onset.
 
-The three presets share sfizz's limit of 64 region voices per instance. A key uses two region voices on the bass and lead and three on the pad. Release tails overlap new notes and count toward that limit. The controls cover filter position, motion depth, attack and release. All three presets respond to sustain and ±2 semitones of pitch bend from the [piano roll performance lanes](../midi-expression.md). They receive CC1 and pressure and have no destinations for those controls. Oscillator or LFO editing and legato glide remain outside this preset set.
+The three presets share sfizz's limit of 64 region voices per instance. A key uses two region voices on the bass and lead and three on the pad. Release tails overlap new notes and count toward that limit. The controls cover filter position, motion depth, attack and release. All three presets respond to sustain and ±2 semitones of pitch bend from the [piano roll performance lanes](../midi-expression.md). CC1 adds vibrato on Pulse Lead alongside its Motion control. The other factory presets have no CC1 destination, and none of these presets map pressure. Oscillator or LFO editing and legato glide remain outside this preset set.
 
 A saved node stores the preset ID and its controls. It adds no asset files or plugin requirements. Choosing another built-in preset keeps the node, cables, and linked automation. A switch to a sampled or VST3 Instrument requires removal of its Cutoff and Motion automation.
 
@@ -60,7 +60,7 @@ Surge XT and Dexed are user-installed [VST3 Instrument](../vst3-instruments.md) 
 
 ## Project and playback verification
 
-- Engine tests exercise four-note chords, release, DC and level, held-chord automation, stopped audition, live control changes, pitch bend, sustain and hard reset on Stop.
+- Engine tests exercise four-note chords, release, DC and level, held-chord automation, stopped audition, live control changes, pitch bend, sustain, Pulse Lead modulation and hard reset on Stop.
 - Domain tests cover preset identity and Sync and Free envelope state.
 - The Library test adds a built-in synth and replaces its sound through the same picker.
 - The storage test reopens a relocated project, auditions and plays it, and compares its WAV export with the original render.
