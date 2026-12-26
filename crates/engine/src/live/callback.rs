@@ -319,6 +319,30 @@ mod tests {
     }
 
     #[test]
+    fn master_meter_excludes_preview_delayed_past_a_limiter_loop_wrap() {
+        let (mut p, osc, _) = reference();
+        p.patterns[0].notes.clear();
+        p.loop_range = LoopRange {
+            enabled: true,
+            start: Time::ZERO,
+            end: Time::new(1, 96),
+        };
+        p.nodes[0].controls.insert(diva_domain::Param::Limiter, 1.);
+        let mut callback = monitor(&p, plan(&p));
+        let mut block = [[0.; 2]; 970];
+        no_heap(|| {
+            callback.transport(Action::Play);
+            callback.render(&mut block);
+            callback.transport(Action::Audition(osc, 61, 100));
+            callback.render(&mut block[..315]);
+        });
+        assert!(block[..315].iter().any(|frame| frame[0] != 0.));
+        let measured = reading(&callback);
+        assert_eq!(measured.frames, 775);
+        assert_eq!(measured.true_peak_db, [f32::NEG_INFINITY; 2]);
+    }
+
+    #[test]
     fn master_meter_separates_graph_changes_even_when_play_is_already_queued() {
         use diva_domain::{Effect, Node, NodeKind};
         let run = |render_pause: bool| {

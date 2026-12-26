@@ -2,9 +2,11 @@
 mod biquad;
 mod delay;
 mod eq;
+pub(crate) mod master_limiter;
 mod preview;
 mod reverb_space;
 mod splitter;
+pub(crate) mod true_peak;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
