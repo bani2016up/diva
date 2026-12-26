@@ -203,6 +203,7 @@ impl Param {
                 (Milliseconds, Division(1, 128))
             }
             Self::FlangerRate | Self::ThroughZeroFlangerRate => (Hertz, Division(1, 1)),
+            Self::PhaserRate => (Hertz, Division(1, 1)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
             Self::ClassicChorusRate | Self::EnsembleChorusRate => (Hertz, Division(1, 1)),

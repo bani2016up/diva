@@ -21,6 +21,7 @@ use diva_domain::{Effect, Param};
 pub use gate::{GateReading, GateState};
 pub use guitar_amp::guitar_amp_transfer;
 pub use multiband::MultibandReading;
+pub use phaser::PhaserResponse;
 pub use pitch_shifter::pitch_shifter_latency;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
@@ -208,6 +209,7 @@ diva_domain::effect_catalog! {
         GuitarCabinet => guitar_cabinet,
         Utility => utility,
         MultibandDynamics => multiband,
+        Phaser => phaser,
     } fixtures {
         Jet => jet,
         Hollow => hollow,

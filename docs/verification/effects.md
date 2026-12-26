@@ -39,6 +39,7 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Ensemble Chorus](chorus.md) | `chorus-ensemble` | 19 | Yes | Yes | 0 frames |
 | [Pitch Shifter](../pitch-shifter.md) | `pitch-shifter` | 20 | Yes | Yes | 2,048 frames at 48 kHz |
 | [Vocal Pitch Shifter](../pitch-shifter.md) | `vocal-pitch-shifter` | 21 | Yes | Yes | 2,048 frames at 48 kHz |
+| [Phaser](phaser.md) | `phaser` | 26 | Yes | Yes | 0 frames |
 | [Vocoder](vocoder.md) | `vocoder` | — | Yes | — | 0 frames |
 
 The table lists the built-in processors. A standalone node saves the permanent ID.
