@@ -1,4 +1,5 @@
 mod bitcrusher;
+mod chorus;
 mod delay;
 mod guitar;
 mod reverb_spaces;
