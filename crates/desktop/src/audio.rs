@@ -307,6 +307,7 @@ impl Workspace {
             || old.master.peak_db != status.master.peak_db
             || old.saturators != status.saturators
             || old.multiband != status.multiband
+            || old.auto_filters != status.auto_filters
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()

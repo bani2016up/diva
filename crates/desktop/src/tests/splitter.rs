@@ -37,6 +37,8 @@ fn splitter_uses_the_engine_preview_and_keeps_each_processors_settings() {
         click(&mut rt, &format!("split-{effect:?}"));
         if effect == Effect::Utility {
             super::utility::exercise_controls(&mut rt, split);
+        } else if effect == Effect::AutoFilter {
+            super::auto_filter::exercise_controls(&mut rt, split);
         } else {
             for page in effect.params().chunks(2).rev() {
                 if effect.params().len() > 2 {

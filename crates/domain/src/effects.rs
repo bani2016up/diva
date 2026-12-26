@@ -60,6 +60,9 @@ macro_rules! catalog {
 catalog! {
     Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
         "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
+    AutoFilter, "auto-filter", "Auto Filter", "EQ & Filters", "resonant sweep lowpass highpass bandpass notch wah lfo envelope follower",
+        "Sweeps a resonant cutoff with an LFO, Envelope Follower or automation.", Some(Slot::Saved(18)), false,
+        [AutoFilterResponse, AutoFilterSlope, AutoFilterCutoff, AutoFilterResonance, AutoFilterDrive, AutoFilterBlend];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",

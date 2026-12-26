@@ -1,7 +1,8 @@
 //! Processor and delay storage are prepared on the control thread.
 //! A selector change at a sample boundary only resets wet state.
 use super::{
-    DelayLine, EffectUnit, EffectValues, Frame, MultibandReading, RenderRate, SaturatorReading,
+    AutoFilterResponse, DelayLine, EffectUnit, EffectValues, Frame, MultibandReading, RenderRate,
+    SaturatorReading,
 };
 use diva_domain::{Effect, Node, NodeKind, Param, Project, Target};
 
@@ -115,6 +116,12 @@ impl Splitter {
         let slot = (self.current == Some(Effect::Saturator))
             .then(|| Effect::Saturator.selector().unwrap())?;
         self.effects[slot].as_ref()?.saturator()
+    }
+
+    pub fn auto_filter(&self) -> Option<AutoFilterResponse> {
+        self.effects[self.current?.selector()?]
+            .as_ref()?
+            .auto_filter()
     }
 
     pub fn multiband(&self) -> Option<MultibandReading> {

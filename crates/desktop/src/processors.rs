@@ -1,6 +1,7 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
 mod audio_player;
+mod auto_filter;
 mod delay;
 mod effects;
 mod follower;
@@ -79,6 +80,7 @@ impl Workspace {
                 let controls = match effect {
                     Effect::Utility => self.utility_panel(id, w, false),
                     Effect::MultibandDynamics => self.multiband_panel(id, w, h - top),
+                    Effect::AutoFilter => self.auto_filter_panel(id, w, h - top),
                     _ => self.fx_controls(id, effect, w, 142. - top),
                 };
                 body.child(controls.absolute(0., top))

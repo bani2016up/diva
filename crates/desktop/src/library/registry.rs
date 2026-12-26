@@ -509,6 +509,7 @@ impl Builtin {
         let info = effect.info();
         let glyph = match effect {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
+            Effect::AutoFilter => "M2 9h6l3-4 3 4 3 9h5M12 2v3m0 5v12",
             Effect::MultibandDynamics => "M2 13h20M8 3v18m8-18v18M3 16v4m9-14v4m9 6v4",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",

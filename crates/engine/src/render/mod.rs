@@ -68,6 +68,7 @@ pub(crate) trait Observer {
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
+    fn auto_filter(&mut self, _id: Id, _response: Option<crate::AutoFilterResponse>) {}
     fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
 }
 impl Observer for () {}
@@ -927,6 +928,7 @@ impl Processing {
                 }
                 observer.saturator(op.id, fx.saturator());
                 observer.multiband(op.id, fx.multiband());
+                observer.auto_filter(op.id, fx.auto_filter());
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
@@ -941,6 +943,7 @@ impl Processing {
                 }
                 observer.saturator(op.id, split.saturator());
                 observer.multiband(op.id, split.multiband());
+                observer.auto_filter(op.id, split.auto_filter());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

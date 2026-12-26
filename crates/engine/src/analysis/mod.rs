@@ -5,7 +5,7 @@ mod envelope;
 mod master;
 mod modulation;
 mod spectrum;
-use crate::{MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
+use crate::{AutoFilterResponse, MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use envelope::ENVELOPE_TRACE_POINTS;
 pub use master::{MasterMeter, MasterReading};
@@ -99,6 +99,7 @@ pub(crate) struct Published {
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
     multiband: BTreeMap<Id, AtomicU64>,
+    auto_filters: BTreeMap<Id, AtomicU64>,
 }
 
 impl Published {
@@ -142,6 +143,12 @@ impl Published {
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
+    pub fn auto_filters(&self) -> impl Iterator<Item = (Id, AutoFilterResponse)> + '_ {
+        self.auto_filters
+            .iter()
+            .filter_map(|(&id, slot)| Some((id, AutoFilterResponse::unpack(slot.load(Relaxed))?)))
+    }
+
     pub fn multiband(&self) -> impl Iterator<Item = (Id, MultibandReading)> + '_ {
         self.multiband.iter().filter_map(|(&id, slot)| {
             let packed = slot.load(Relaxed);
@@ -249,6 +256,12 @@ impl Levels {
                 NodeKind::Effect(Effect::MultibandDynamics) | NodeKind::Splitter
             ) {
                 published.multiband.insert(node.id, AtomicU64::new(0));
+            }
+            if matches!(
+                node.kind,
+                NodeKind::Effect(Effect::AutoFilter) | NodeKind::Splitter
+            ) {
+                published.auto_filters.insert(node.id, AtomicU64::new(0));
             }
         }
         let mut signals = BTreeMap::new();
@@ -378,6 +391,7 @@ impl Levels {
             .saturators
             .values()
             .chain(self.published.multiband.values())
+            .chain(self.published.auto_filters.values())
         {
             reading.store(0, Relaxed);
         }
@@ -397,6 +411,12 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn auto_filter(&mut self, id: Id, response: Option<AutoFilterResponse>) {
+        if let Some(slot) = self.levels.published.auto_filters.get(&id) {
+            slot.store(response.map_or(0, AutoFilterResponse::pack), Relaxed);
+        }
+    }
+
     fn multiband(&mut self, id: Id, reading: Option<MultibandReading>) {
         if let Some(slot) = self.levels.published.multiband.get(&id) {
             // Publish all three signed centidecibel readings together.

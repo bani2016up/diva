@@ -7,6 +7,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::AutoFilter => unreachable!("Auto Filter uses the engine filter response"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {

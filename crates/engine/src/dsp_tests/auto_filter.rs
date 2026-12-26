@@ -125,3 +125,124 @@ fn auto_filter_fast_resonant_sweeps_preserve_bypass_and_splitter_alignment() {
         }
     }
 }
+
+#[test]
+fn auto_filter_response_plot_matches_measured_frequency_and_phase_cancellation() {
+    use crate::AutoFilterResponse;
+
+    for rate in [44_100, 48_000] {
+        for mode in 0..4 {
+            for (slope, blend) in [(0., 100.), (1., 100.), (1., 52.)] {
+                let keys = settings(
+                    effect(),
+                    [
+                        ("Response", f64::from(mode)),
+                        ("Slope", slope),
+                        ("Resonance", 82.),
+                        ("Blend", blend),
+                        ("Cutoff", 1000.),
+                    ],
+                );
+                let plot = AutoFilterResponse::from_controls(|p| keys[&p]);
+                for hz in [200., 950., 1000., 1050., 5000.] {
+                    let analytic = 10_f64.powf(plot.magnitude_db(rate, hz) / 20.);
+                    let actual = measured(effect(), rate, hz, &keys);
+                    assert!(
+                        (analytic - actual).abs() < 0.00015,
+                        "{rate} Hz, response {mode}, slope {slope}, blend {blend}%, {hz} Hz: {analytic} vs {actual}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_filter_live_cutoff_follows_sync_and_free_lfo_and_uses_automated_base() {
+    use crate::{
+        AudioStatus, Offline, audio_player_tests,
+        live::{Action, Controller},
+    };
+    use diva_domain::{Command, Connection, Port, Session, Target, Time};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (dry, paths) = audio_player_tests::song(dir.path());
+    for (rate, bpm, sync, period) in [
+        (48_000, 120., true, 24_000),
+        (44_100, 60., true, 44_100),
+        (44_100, 60., false, 22_050),
+    ] {
+        let mut p = dry.clone();
+        p.bpm = bpm;
+        let mut filter = Node::new(NodeKind::Effect(effect()), "Auto Filter", 0., 0.);
+        filter.controls.insert(Param::AutoFilterCutoff, 1400.);
+        let cutoff = Target::Node(filter.id, Param::AutoFilterCutoff);
+        let mut lfo = Node::new(NodeKind::Lfo, "Quarter-note sweep", 0., 0.);
+        if !sync {
+            lfo.sync.remove(&Param::LfoRate);
+            lfo.controls.insert(Param::LfoRate, 2.);
+        }
+        let route = Connection::modulation(&lfo, &filter, cutoff, 0.05);
+        let route_id = route.id;
+        let id = filter.id;
+        p.connections[0].to = id;
+        p.connections
+            .extend([Connection::new(&filter, Port::Out, p.master(), 0), route]);
+        p.nodes.extend([filter, lfo]);
+        let mut session = Session::new(p).unwrap();
+        for command in [
+            Command::AddCurve(cutoff),
+            Command::SetPoint(cutoff, Time::ZERO, 1400.),
+            Command::SetPoint(cutoff, Time::new(1, 4), 1700.),
+        ] {
+            session.execute(command).unwrap();
+        }
+        let p = session.project();
+        let mut live = vec![[0.; 2]; 5 * period / 4];
+        let mut offline = live.clone();
+        let (mut ui, mut audio) = Controller::channel(rate).unwrap();
+        ui.update(p, &paths).unwrap();
+        ui.action(Action::Play);
+        let mut previous = 0;
+        for (frame, sign) in [
+            (period / 4, 1.),
+            (3 * period / 4, -1.),
+            (5 * period / 4, 1.),
+        ] {
+            for slice in live[previous..frame].chunks_mut(193) {
+                no_heap(|| audio.render(slice));
+            }
+            previous = frame;
+            let mut status = AudioStatus::default();
+            ui.poll(&mut status);
+            let reading = status.modulation[&route_id];
+            assert!((reading.source - sign).abs() < 1e-5, "{bpm} BPM at {frame}");
+            let actual_cutoff = status.auto_filters[&id].cutoff_hz();
+            assert!((actual_cutoff - reading.value).abs() < 3.);
+            assert!((actual_cutoff - reading.base) * sign > 890., "{reading:?}");
+            assert!(reading.base > 1400.);
+        }
+        let mut renderer = Offline::new(p, &paths, rate, Time::ZERO, Time::ONE, 0.).unwrap();
+        for slice in offline.chunks_mut(101) {
+            assert_eq!(renderer.read(slice).unwrap(), slice.len());
+        }
+        assert_eq!(live, offline);
+
+        let curve = p.curve(cutoff).unwrap().clone();
+        session.execute(Command::Disconnect(route_id)).unwrap();
+        let p = session.project();
+        assert_eq!(p.curve(cutoff), Some(&curve));
+        assert_eq!(
+            p.node(id).unwrap().controls[&Param::AutoFilterCutoff],
+            1400.
+        );
+        let mut renderer = Offline::new(p, &paths, rate, Time::ZERO, Time::ONE, 0.).unwrap();
+        renderer.read(&mut offline).unwrap();
+        assert!(
+            live.iter()
+                .zip(offline)
+                .any(|(a, b)| (a[0] - b[0]).abs() > 0.002),
+            "the automated cutoff must audibly change when the modulation cable is removed"
+        );
+    }
+}

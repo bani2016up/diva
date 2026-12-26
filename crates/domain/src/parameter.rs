@@ -207,6 +207,12 @@ pub enum Param {
     MultibandHighRelease,
     MultibandHighGain,
     MultibandHighBypass,
+    AutoFilterResponse,
+    AutoFilterSlope,
+    AutoFilterCutoff,
+    AutoFilterResonance,
+    AutoFilterDrive,
+    AutoFilterBlend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -352,6 +358,14 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::AutoFilterResponse => {
+                Spec::discrete("Response", &["Low-pass", "High-pass", "Band-pass", "Notch"])
+            }
+            Self::AutoFilterSlope => Spec::discrete("Slope", &["2 poles", "4 poles"]),
+            Self::AutoFilterCutoff => Spec::range("Cutoff", "Hz", 20., 18_000., 1200., 0),
+            Self::AutoFilterResonance => Spec::range("Resonance", "%", 0., 100., 0., 0),
+            Self::AutoFilterDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::AutoFilterBlend => Spec::range("Blend", "%", 0., 100., 100., 0),
             Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
             Self::MultibandUpperCrossover => {
                 Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)

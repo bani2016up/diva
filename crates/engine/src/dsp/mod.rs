@@ -6,6 +6,7 @@ mod preview;
 mod reverb_space;
 mod splitter;
 use crate::Layout;
+pub use auto_filter::AutoFilterResponse;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use guitar_amp::guitar_amp_transfer;
@@ -152,6 +153,7 @@ diva_domain::effect_catalog! {
         GuitarCabinet => guitar_cabinet,
         Utility => utility,
         MultibandDynamics => multiband,
+        AutoFilter => auto_filter,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -186,6 +188,13 @@ impl EffectUnit {
     pub fn saturator(&self) -> Option<SaturatorReading> {
         match &self.processor {
             Processor::Saturator(unit) if !self.bypass => unit.reading(),
+            _ => None,
+        }
+    }
+
+    pub fn auto_filter(&self) -> Option<AutoFilterResponse> {
+        match &self.processor {
+            Processor::AutoFilter(unit) if !self.bypass => unit.response(),
             _ => None,
         }
     }

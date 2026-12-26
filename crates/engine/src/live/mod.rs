@@ -66,6 +66,8 @@ pub struct AudioStatus {
     pub lfo_phases: BTreeMap<Id, f64>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     pub multiband: BTreeMap<Id, crate::MultibandReading>,
+    /// Latest settings applied to the Auto Filter sample, including cutoff slew.
+    pub auto_filters: BTreeMap<Id, crate::AutoFilterResponse>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.

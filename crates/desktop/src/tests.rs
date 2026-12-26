@@ -362,6 +362,7 @@ pub(crate) fn at(
     rt.pointer_up(left + w * delta.0, top + h * delta.1);
     rt.frame(0.);
 }
+mod auto_filter;
 mod automation;
 mod multiband;
 mod night_drive;
