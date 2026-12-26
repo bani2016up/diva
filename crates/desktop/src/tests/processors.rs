@@ -482,6 +482,44 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
 }
 
 #[test]
+fn saturator_transfer_shows_the_active_curve_and_real_level_change_only_when_available() {
+    for kind in [NodeKind::Effect(Effect::Saturator), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Saturator");
+        }
+        let meter = format!("saturator-level-{id}");
+        assert!(rt.a11y_json().contains("Tanh transfer"));
+        assert!(rt.find(&meter).is_none());
+        click(&mut rt, &format!("fx-page-{id}"));
+        click(&mut rt, &format!("fx-choose-{id}-SaturatorCurve"));
+        let target = Target::Node(id, Param::SaturatorCurve);
+        rt.update(|s, tx| {
+            s.apply(Command::SetValue(target, 2.));
+            s.status.saturators.insert(
+                id,
+                diva_engine::SaturatorReading {
+                    shaper_peak: 0.75,
+                    change_db: 2.5,
+                },
+            );
+            tx.instant();
+        });
+        rt.frame(0.);
+        let view = rt.a11y_json();
+        assert!(view.contains("Hard transfer"));
+        assert!(view.contains("+2.5 dB"));
+        assert!(rt.find(&meter).is_some());
+        click(&mut rt, &format!("bypass-{id}"));
+        assert!(rt.find(&meter).is_none());
+        click(&mut rt, "undo");
+        click(&mut rt, "undo");
+        assert!(rt.a11y_json().contains("Tanh transfer"));
+    }
+}
+
+#[test]
 fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
     for kind in [NodeKind::Effect(Effect::Bitcrusher), NodeKind::Splitter] {
         let (mut rt, id) = processor(kind);
