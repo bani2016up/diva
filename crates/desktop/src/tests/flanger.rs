@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Effect, Target, Time};
+use diva_domain::{Effect, NodeKind, Target, Time};
 
 #[test]
 fn flanger_variants_have_independent_library_entries_and_native_controls() {
