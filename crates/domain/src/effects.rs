@@ -66,6 +66,16 @@ catalog! {
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
          CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
+    Gate, "gate", "Gate", "Dynamics", "noise gate transparent cleanup sidechain",
+        "Attenuates quiet passages with separate opening and closing levels.",
+        Some(Slot::Saved(24)), false,
+        [GateThreshold, GateHysteresis, GateRange, GateAttack, GateHold, GateRelease,
+         GateHighPass, GateLowPass];
+    DrumGate, "drum-gate", "Drum Gate", "Dynamics", "percussion transient spill bleed sidechain",
+        "Shapes drum tails with a fast front-loaded opening response.",
+        Some(Slot::Saved(25)), false,
+        [DrumGateThreshold, DrumGateHysteresis, DrumGateRange, DrumGateAttack, DrumGateHold,
+         DrumGateRelease, DrumGateHighPass, DrumGateLowPass];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
         "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
@@ -133,6 +143,10 @@ catalog! {
         "Transposes stereo audio at its original duration.", Some(Slot::Saved(20)), false, PITCH_SHIFTER;
     VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
         "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(21)), false, VOCAL_PITCH_SHIFTER;
+    Phaser, "phaser", "Phaser", "Modulation", "vintage all-pass notch sweep",
+        "Sweeps notches with four, eight or twelve all-pass stages.", Some(Slot::Saved(26)), false,
+        [PhaserCenter, PhaserSpan, PhaserSweep, PhaserPosition, PhaserRate, PhaserStereo,
+            PhaserStages, PhaserFeedback, PhaserBlend];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
@@ -201,7 +215,11 @@ impl Effect {
     }
 
     pub const fn uses_sidechain(self) -> bool {
-        matches!(self, Self::Compressor)
+        matches!(self, Self::Compressor) || self.is_gate()
+    }
+
+    pub const fn is_gate(self) -> bool {
+        matches!(self, Self::Gate | Self::DrumGate)
     }
 
     pub const fn selector(self) -> Option<usize> {

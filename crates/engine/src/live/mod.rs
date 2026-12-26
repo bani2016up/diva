@@ -62,6 +62,8 @@ pub struct AudioStatus {
     pub equalizer: Option<crate::EqReading>,
     /// Positive gain reduction in dB, before makeup and parallel mix.
     pub compressor_reduction: BTreeMap<Id, f32>,
+    /// Gate state and linked gain from the latest completed block.
+    pub gates: BTreeMap<Id, crate::GateReading>,
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
     /// Latest decimated Envelope Follower output by node, oldest point first.
     pub envelopes: BTreeMap<Id, Vec<f32>>,

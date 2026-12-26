@@ -223,6 +223,8 @@ impl Workspace {
                         .is_some_and(|id| !node.bands.iter().any(|b| b.id == id))
             }) || (target.effect == diva_domain::Effect::Utility
                 && !self.utility_listen_enabled(target.node))
+                || (target.effect.is_gate()
+                    && !self.gate_listen_enabled(target.node, target.effect))
                 || (target.effect == diva_domain::Effect::MultibandDynamics
                     && !self.multiband_listen_enabled(target.node)))
         {
@@ -314,7 +316,8 @@ impl Workspace {
             || old.triggered_layers != status.triggered_layers
             || old.voices != status.voices
             || old.equalizer != status.equalizer
-            || old.compressor_reduction != status.compressor_reduction;
+            || old.compressor_reduction != status.compressor_reduction
+            || old.gates != status.gates;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
             self.notice = status.error.clone();
         }

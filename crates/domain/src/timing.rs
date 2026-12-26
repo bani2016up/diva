@@ -180,6 +180,9 @@ impl Param {
             Self::Release => (Milliseconds, Division(1, 3)),
             Self::CompressorAttack => (Milliseconds, Division(1, 128)),
             Self::CompressorRelease => (Milliseconds, Division(1, 24)),
+            Self::GateAttack | Self::DrumGateAttack => (Milliseconds, Division(1, 128)),
+            Self::GateHold | Self::DrumGateHold => (Milliseconds, Division(1, 64)),
+            Self::GateRelease | Self::DrumGateRelease => (Milliseconds, Division(1, 24)),
             Self::LimiterRelease => (Milliseconds, Division(1, 16)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),
@@ -198,6 +201,7 @@ impl Param {
                 (Milliseconds, Division(1, 128))
             }
             Self::FlangerRate | Self::ThroughZeroFlangerRate => (Hertz, Division(1, 1)),
+            Self::PhaserRate => (Hertz, Division(1, 1)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::LfoRate => (Hertz, Division(1, 4)),
             Self::ClassicChorusRate | Self::EnsembleChorusRate => (Hertz, Division(1, 1)),

@@ -6,7 +6,7 @@ Keep presets and alternate settings inside the same processor.
 ## Availability and identity
 
 Standalone effects sum the connections to each input separately and produce one stereo output.
-Compressor has a Program input and a separate Sidechain detector. The detector never enters the Program mix.
+Compressor, Gate and Drum Gate have a Program input and a separate Sidechain detector. The detector never enters the Program mix.
 An audio Splitter accepts a Program source and an optional Sidechain, then produces two stereo outputs.
 Its A and B outputs reconstruct the aligned Program signal, including when a key is connected.
 
@@ -14,6 +14,8 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | --- | --- | ---: | --- | --- | ---: |
 | EQ | `eq` | 0 | Yes | Yes | 0 frames |
 | [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
+| [Gate](gate.md) | `gate` | 24 | Yes | Yes | 0 frames |
+| [Drum Gate](gate.md) | `drum-gate` | 25 | Yes | Yes | 0 frames |
 | [Multiband Dynamics](../multiband-dynamics.md) | `multiband-dynamics` | 17 | Yes | Yes | 516 frames at 48 kHz |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
@@ -37,6 +39,7 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Ensemble Chorus](chorus.md) | `chorus-ensemble` | 19 | Yes | Yes | 0 frames |
 | [Pitch Shifter](../pitch-shifter.md) | `pitch-shifter` | 20 | Yes | Yes | 2,048 frames at 48 kHz |
 | [Vocal Pitch Shifter](../pitch-shifter.md) | `vocal-pitch-shifter` | 21 | Yes | Yes | 2,048 frames at 48 kHz |
+| [Phaser](phaser.md) | `phaser` | 26 | Yes | Yes | 0 frames |
 
 The table lists the built-in processors. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.

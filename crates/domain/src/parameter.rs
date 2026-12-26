@@ -286,6 +286,31 @@ pub enum Param {
     VocalPitchCents,
     VocalPitchWet,
     VocalPitchFormants,
+    GateThreshold,
+    GateHysteresis,
+    GateRange,
+    GateAttack,
+    GateHold,
+    GateRelease,
+    GateHighPass,
+    GateLowPass,
+    DrumGateThreshold,
+    DrumGateHysteresis,
+    DrumGateRange,
+    DrumGateAttack,
+    DrumGateHold,
+    DrumGateRelease,
+    DrumGateHighPass,
+    DrumGateLowPass,
+    PhaserCenter,
+    PhaserSpan,
+    PhaserSweep,
+    PhaserPosition,
+    PhaserRate,
+    PhaserStereo,
+    PhaserStages,
+    PhaserFeedback,
+    PhaserBlend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -521,6 +546,15 @@ impl Param {
             Self::FlangerPosition | Self::ThroughZeroFlangerPosition => {
                 Spec::range("Sweep position", "%", -100., 100., 0., 1)
             }
+            Self::PhaserCenter => Spec::range("Center", "Hz", 80., 8000., 750., 0),
+            Self::PhaserSpan => Spec::range("Span", "oct", 0., 6., 3., 1),
+            Self::PhaserSweep => Spec::discrete("Sweep", &["Auto", "Manual"]),
+            Self::PhaserPosition => Spec::range("Position", "%", 0., 100., 50., 0),
+            Self::PhaserRate => Spec::range("Rate", "Hz", 0.02, 128., 0.5, 2),
+            Self::PhaserStereo => Spec::range("Stereo", "°", -180., 180., 60., 0),
+            Self::PhaserStages => Spec::discrete("Stages", &["4", "8", "12"]),
+            Self::PhaserFeedback => Spec::range("Feedback", "%", -80., 80., 0., 0),
+            Self::PhaserBlend => Spec::range("Blend", "%", 0., 100., 50., 0),
             Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
             Self::MultibandUpperCrossover => {
                 Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)
@@ -570,6 +604,26 @@ impl Param {
             Self::FollowerPolarity => Spec::discrete("Output range", &["Unipolar", "Bipolar"]),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
+            Self::GateThreshold | Self::DrumGateThreshold => {
+                Spec::range("Threshold", "dB", -80., 0., -36., 1)
+            }
+            Self::GateHysteresis | Self::DrumGateHysteresis => {
+                Spec::range("Hysteresis", "dB", 0., 24., 6., 1)
+            }
+            Self::GateRange | Self::DrumGateRange => Spec::range("Range", "dB", -90., 0., -48., 1),
+            Self::GateAttack | Self::DrumGateAttack => {
+                Spec::range("Attack", "ms", 0., 6000., 15., 2)
+            }
+            Self::GateHold | Self::DrumGateHold => Spec::range("Hold", "ms", 0., 6000., 30., 1),
+            Self::GateRelease | Self::DrumGateRelease => {
+                Spec::range("Release", "ms", 0., 6000., 80., 1)
+            }
+            Self::GateHighPass | Self::DrumGateHighPass => {
+                Spec::range("Detector HP", "Hz", 0., 4000., 0., 0)
+            }
+            Self::GateLowPass | Self::DrumGateLowPass => {
+                Spec::range("Detector LP", "Hz", 0., 20000., 0., 0)
+            }
             Self::CompressorAttack => Spec::range("Attack", "ms", 0.05, 6000., 2., 2),
             Self::CompressorRelease => Spec::range("Release", "ms", 1., 6000., 80., 1),
             Self::CompressorKnee => Spec::range("Knee", "dB", 0., 24., 0., 1),
