@@ -101,6 +101,12 @@ See the [comparison, provenance and playing limits](verification/pianos.md).
 Each maps two dynamics and two alternating plucks per dynamic. The Instrument plays the mono recordings through its normal stereo output.
 The [bass comparison](verification/basses.md) covers sample selection, licensing and articulation limits.
 
+### Electric and acoustic guitars
+
+**Direct Electric Guitar** uses bridge-pickup samples and alternating attacks. Insert **Guitar Amp** followed by **Guitar Cabinet** on its audio path.
+**Archtop Acoustic** uses mic recordings with two dynamics, alternating attacks and recorded releases.
+See the [guitar comparison](verification/guitars.md) for gain staging, provenance and portable projects.
+
 ### Starter selection
 
 These six FreePats banks are published under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The sizes refer to the listed archives. The sound names in Night Drive are design examples. The HTML mockup contains no samples.

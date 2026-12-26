@@ -78,6 +78,12 @@ fn guitar_dynamics_change_the_attack_and_repeated_picks_alternate() {
             voice.render(&mut released);
             assert_eq!(voice.active_voices(), 0, "{id} {key} release");
             assert!(peak(&released[24_000..]) < 1e-6);
+            let late_release = peak(&released[3_000..8_000]);
+            if id == "archtop-acoustic" {
+                assert!(late_release > 1e-4, "{key} missing release sample");
+            } else {
+                assert!(late_release < 1e-5, "{key} direct pluck keeps ringing");
+            }
             let second = strike(&mut voice, key, 114);
             assert!(power(&first) > 1.4 * power(&soft), "{id} {key} velocity");
             let similarity = first
@@ -190,6 +196,7 @@ fn guitar_chains_audition_play_and_export_from_a_relocated_project() {
         let (fresh, reopened) = ProjectFiles::open(&moved).unwrap();
         let checked = fresh.check(&reopened);
         assert!(checked.is_ready());
+        assert!(reopened.requirements.is_empty());
         assert!(checked.paths[&instrument_id].starts_with(moved.canonicalize().unwrap()));
         assert_eq!(reopened.value(amp_mode, Time::ZERO), Some(2.));
         assert_eq!(reopened.value(cab_mode, Time::ZERO), Some(1.));
