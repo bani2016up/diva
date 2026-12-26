@@ -178,16 +178,41 @@ impl Workspace {
         let tint = tint(color);
         let (glyphs, name) = match placement {
             Clip::Audio(audio) => {
-                let offset = audio.offset_seconds();
-                let end = offset + duration.as_f64() * self.project().seconds_per_bar();
-                let glyphs = self.waveform(
-                    format!("clip-wave-{id}"),
-                    audio.recording,
-                    color,
-                    [w, height],
-                    offset..end,
-                );
-                (glyphs, self.recording_title(audio.recording))
+                let node = self
+                    .project()
+                    .node(audio.player)
+                    .expect("validated Audio Player");
+                let cycle = node.active_loop(audio.recording);
+                let mut offset = audio.offset_seconds();
+                let mut name = self.recording_title(audio.recording);
+                if let Some(warp) = node.active_warp(audio.recording) {
+                    if let Some(wave) = self.files.dependencies.waveforms.get(&audio.recording) {
+                        let first = warp.first_frame(cycle) - cycle.map_or(0, |r| r.start);
+                        offset += first as f64 / f64::from(wave.info.sample_rate);
+                    }
+                    name = format!("Warp · {name}");
+                }
+                let end = offset + self.recording_span(node, audio);
+                if let Some(cycle) = cycle {
+                    let glyphs = self.loop_waveform(
+                        format!("clip-loop-{id}"),
+                        audio.recording,
+                        color,
+                        [w, height],
+                        offset..end,
+                        cycle,
+                    );
+                    (glyphs, format!("↻ {name}"))
+                } else {
+                    let glyphs = self.waveform(
+                        format!("clip-wave-{id}"),
+                        audio.recording,
+                        color,
+                        [w, height],
+                        offset..end,
+                    );
+                    (glyphs, name)
+                }
             }
             Clip::Midi(midi) => {
                 let name = self

@@ -27,9 +27,10 @@ fn new_musical_controls_follow_tempo_independently_of_meter_and_eq_does_not() {
     }
     session.execute(SetTempo(64.)).unwrap();
     for target in p.nodes.iter().flat_map(Node::targets) {
-        let factor = match target.param() {
-            Param::Time | Param::Attack | Param::Release | Param::Decay => 2.,
-            _ => 1.,
+        let factor = match target.param().timing().map(|timing| timing.unit) {
+            Some(TimingUnit::Hertz) => 0.5,
+            Some(TimingUnit::Seconds | TimingUnit::Milliseconds) => 2.,
+            None => 1.,
         };
         let before = p.value(target, Time::ZERO).unwrap();
         assert_eq!(
@@ -42,7 +43,13 @@ fn new_musical_controls_follow_tempo_independently_of_meter_and_eq_does_not() {
 
 #[test]
 fn free_range_can_hold_every_sync_choice_at_the_slowest_and_fastest_tempos() {
-    for key in [Param::Time, Param::Attack, Param::Release, Param::Decay] {
+    for key in [
+        Param::Time,
+        Param::Attack,
+        Param::Release,
+        Param::Decay,
+        Param::AmpDecay,
+    ] {
         let scale = if key == Param::Decay { 1. } else { 1000. };
         assert!(
             key.spec().accepts(scale * 6.),
@@ -68,7 +75,14 @@ fn sync_fractions_cover_the_full_transport_range_and_one_lfo_cycle_per_period() 
         assert_eq!(serde_json::from_str::<Division>(&json).unwrap(), d);
         assert_eq!(Division::from_fraction(d.fraction()), Some(d));
         for bpm in [40., 73.37, 128., 240.] {
-            for key in [Param::Time, Param::Attack, Param::Release, Param::Decay] {
+            for key in [
+                Param::Time,
+                Param::Attack,
+                Param::Release,
+                Param::Decay,
+                Param::AmpDecay,
+                Param::CrusherRate,
+            ] {
                 let physical = key.physical(d.fraction(), true, bpm).unwrap();
                 assert!(key.spec().accepts(physical), "{key:?} {d:?} at {bpm} BPM");
             }

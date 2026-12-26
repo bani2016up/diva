@@ -102,8 +102,13 @@ impl Mailbox {
         (self.generation, std::mem::take(&mut self.commands))
     }
 
-    fn publish(&mut self, generation: u64, status: AudioStatus) {
+    fn publish(&mut self, generation: u64, mut status: AudioStatus) {
         if self.generation == generation {
+            // Rune may draw less often than the audio worker polls. Carry
+            // unread layer hits only within this transport generation.
+            if let Some(previous) = self.status.take() {
+                status.triggered_layers.extend(previous.triggered_layers);
+            }
             self.status = Some(status);
         }
     }
@@ -267,6 +272,7 @@ impl Workspace {
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()
+            || old.triggered_layers != status.triggered_layers
             || old.voices != status.voices;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
             self.notice = status.error.clone();
@@ -285,6 +291,9 @@ impl Workspace {
             .then(|| self.active_schedule_error())
             .flatten();
         self.status = status;
+        if !self.status.playing || self.status.error.is_some() || output_changed {
+            self.cancel_write();
+        }
         if output_changed && (old_error.is_some() || self.active_schedule_error().is_some()) {
             if self.notice == old_error {
                 self.notice = None;
@@ -300,6 +309,7 @@ impl Workspace {
             let active = bridge.pending
                 || self.status.playing
                 || !self.status.midi.is_empty()
+                || !self.status.triggered_layers.is_empty()
                 || self.status.voices.values().any(|count| *count != 0);
             tx.wake_at(tx.clock() + if active { 1. / 30. } else { 0.15 });
         }

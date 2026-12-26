@@ -4,6 +4,9 @@ use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
+#[path = "export/grooves.rs"]
+mod grooves;
+
 struct Phrase {
     files: ProjectFiles,
     project: Project,
@@ -1193,5 +1196,255 @@ mod compensated_registry {
     fn registry_fixture_choice_after_export_does_not_move_splitter_bypass() {
         let (files, a, b) = pair(true);
         compare(&files, &a, &b, &[31, 128, 1024, 511]);
+    }
+}
+
+#[test]
+fn midi_splitter_exports_the_named_output_and_silences_its_disjoint_remainder_after_reopen() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
+        let path = dir.path().join(name);
+        let options = ExportOptions {
+            format: WaveFormat::Float32,
+            ..two_bars(p)
+        };
+        files
+            .export(
+                p,
+                &path,
+                &options,
+                ExportConsent {
+                    silence: name == "rest.wav",
+                    ..Default::default()
+                },
+                |_| true,
+            )
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    let original = render(&files, &project, "dry.wav");
+    assert!(original.iter().any(|b| *b != 0));
+    let mut split = Node::new(NodeKind::Splitter, "Hits", 100., 0.);
+    let hit = MidiGroup::new("C4", vec![PitchRange::one(60)]);
+    let port = Port::MidiGroup(hit.id);
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![hit],
+    };
+    let input = project
+        .connections
+        .iter_mut()
+        .find(|c| c.to == instrument)
+        .unwrap();
+    input.to = split.id;
+    let cable = Connection::new(&split, port, project.node(instrument).unwrap(), 0);
+    let id = cable.id;
+    project.connections.push(cable);
+    project.nodes.push(split);
+    files.save_as(&project, dir.path(), "Split").unwrap();
+    let (fresh, mut reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened, project);
+    assert!(render(&fresh, &reopened, "hit.wav") == original);
+    reopened
+        .connections
+        .iter_mut()
+        .find(|c| c.id == id)
+        .unwrap()
+        .port = Port::Remainder;
+    let silent = render(&fresh, &reopened, "rest.wav");
+    assert_eq!(silent.len(), original.len());
+    assert!(
+        silent
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|s| f32::from_le_bytes(*s) == 0.)
+    );
+}
+
+#[test]
+fn midi_splitter_studio_kit_chord_matches_the_individual_pitches_on_every_output() {
+    let Phrase {
+        mut files,
+        mut project,
+        instrument,
+    } = phrase();
+    let kit =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds/studio-kit/patch.sfz");
+    let (patch, assets) = files.collect(&kit, "Studio Kit", "1").unwrap();
+    project.assets = assets;
+    project
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == instrument)
+        .unwrap()
+        .patch = Some(patch);
+    project.patterns[0].notes = [(61, 88), (64, 78), (68, 95), (69, 83)]
+        .map(|(pitch, v)| Note::new(pitch, Time::ZERO, Time::new(1, 8), v))
+        .to_vec();
+    let original = project.clone();
+    let mut split = Node::new(NodeKind::Splitter, "Drums", 0., 0.);
+    let kick = MidiGroup::new("Kick", vec![PitchRange::one(61)]);
+    let range = MidiGroup::new("Band", vec![PitchRange::new(64, 68)]);
+    let routes = [
+        (Port::MidiGroup(kick.id), &[61][..]),
+        (Port::MidiGroup(range.id), &[64, 68][..]),
+        (Port::Remainder, &[69][..]),
+    ];
+    split.midi_split = MidiSplit {
+        enabled: true,
+        groups: vec![kick, range],
+    };
+    project.connections[0].to = split.id;
+    let output = Connection::new(
+        &split,
+        Port::Remainder,
+        project.node(instrument).unwrap(),
+        0,
+    );
+    project.nodes.push(split);
+    project.connections.push(output);
+    let dir = tempdir().unwrap();
+    let render = |p: &Project, file: String| {
+        let path = dir.path().join(file);
+        let options = ExportOptions {
+            end: Time::ONE,
+            format: WaveFormat::Float32,
+            ..two_bars(p)
+        };
+        files
+            .export(p, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    for (i, (port, pitches)) in routes.into_iter().enumerate() {
+        let mut reference = original.clone();
+        reference.patterns[0]
+            .notes
+            .retain(|n| pitches.contains(&n.pitch));
+        let expected = render(&reference, format!("source-{i}.wav"));
+        project.connections.last_mut().unwrap().port = port;
+        let actual = render(&project, format!("output-{i}.wav"));
+        assert!(actual.iter().any(|b| *b != 0));
+        assert!(actual == expected, "Studio Kit pitches {pitches:?}");
+    }
+    assert_eq!(project.patterns, original.patterns);
+}
+
+#[test]
+fn phrase_editing_renders_identical_placement_repeats_before_and_after_reopen() {
+    let Phrase {
+        mut files,
+        mut project,
+        ..
+    } = phrase();
+    let pattern = &mut project.patterns[0];
+    pattern
+        .notes
+        .push(Note::new(60, Time::new(1, 2), Time::new(1, 8), 88));
+    let pid = pattern.id;
+    let mut notes = pattern.notes.clone();
+    for note in &mut notes {
+        note.start = note.start + Time::new(1, 8);
+        note.duration = Time::new(1, 16);
+    }
+    let mut session = Session::new(project).unwrap();
+    session.execute(Command::EditNotes(pid, notes)).unwrap();
+    let parent = tempdir().unwrap();
+    let export = |files: &ProjectFiles, project: &Project, name: &str| {
+        let path = parent.path().join(name);
+        let options = ExportOptions {
+            format: WaveFormat::Float32,
+            ..ExportOptions::defaults(project, &[])
+        };
+        files
+            .export(project, &path, &options, ExportConsent::default(), |_| true)
+            .unwrap();
+        payload(&fs::read(path).unwrap()).to_vec()
+    };
+    let expected = export(&files, session.project(), "Before.wav");
+    files
+        .save_as(session.project(), parent.path(), "Phrases")
+        .unwrap();
+    let (files, project) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(session.project(), &project);
+    let actual = export(&files, &project, "After.wav");
+    assert!(expected == actual);
+    for eighth in [0, 1, 5, 8, 9, 13, 16, 17, 21] {
+        let offset = eighth * 12_000 * 8;
+        let audible = actual[offset..offset + 8_000]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|b| f32::from_le_bytes(*b).abs() > 0.001);
+        assert_eq!(
+            audible,
+            matches!(eighth, 1 | 5 | 17 | 21),
+            "eighth {eighth}"
+        );
+    }
+}
+
+#[test]
+fn automation_write_reopened_partial_wav_matches_the_recording_on_both_boundaries() {
+    let Phrase {
+        mut files, project, ..
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let settings = ExportOptions {
+        rate: 48000,
+        start: Time::bars(2),
+        end: Time::new(201, 100),
+        tail_seconds: 0.,
+        format: WaveFormat::Float32,
+        ..two_bars(&project)
+    };
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
+        let dest = dir.path().join(name);
+        files
+            .export(p, &dest, &settings, ExportConsent::default(), |_| true)
+            .unwrap();
+        let wav = fs::read(dest).unwrap();
+        payload(&wav)
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(b[0..4].try_into().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let dry = render(&files, &project, "dry.wav");
+    let target = Target::Node(project.master().id, Param::Volume);
+    let stamp = |offset| diva_engine::CaptureStamp {
+        frame: 192000 + offset,
+        elapsed: offset,
+        run: 3,
+        rate: 48000,
+    };
+    let mut take = diva_engine::AutomationTake::begin(&project, target, stamp(181), -3.).unwrap();
+    take.push(stamp(437), -12.).unwrap();
+    let mut session = Session::new(project).unwrap();
+    session.execute(take.finish(stamp(703)).unwrap()).unwrap();
+    files
+        .save_as(session.project(), dir.path(), "Touched")
+        .unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(session.project(), &reopened);
+    let wet = render(&files, &reopened, "written.wav");
+    assert_eq!(wet.len(), 960);
+    for range in [0..181, 181..437, 437..703, 703..960] {
+        assert!(dry[range].iter().any(|v| v.abs() > 0.01));
+    }
+    for (i, sample) in wet.iter().enumerate() {
+        let db = match i {
+            181..437 => -3. - 9. * (i - 181) as f32 / 256.,
+            437..703 => -12.,
+            _ => 0.,
+        };
+        assert!((sample - dry[i] * 10f32.powf(db / 20.)).abs() < 1e-6, "{i}");
     }
 }

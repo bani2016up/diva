@@ -4,7 +4,11 @@ pub use asset::{asset_digest, with_verified_asset};
 mod analysis;
 pub use analysis::{Analysis, ENVELOPE_TRACE_POINTS, MasterMeter, MasterReading, MeterReading};
 mod live;
-pub use live::{AudioStatus, DeviceInfo, DeviceSettings, same_schedule};
+pub use live::{
+    AudioStatus, CaptureClock, CaptureStamp, DeviceInfo, DeviceSettings, same_schedule,
+};
+mod automation_take;
+pub use automation_take::AutomationTake;
 mod clock;
 mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
@@ -43,6 +47,8 @@ pub enum EngineError {
     Render(#[from] Fault),
     #[error("The Splitter preview contains nonfinite samples")]
     NonFinitePreview,
+    #[error("{0}")]
+    Automation(&'static str),
     #[error("Invalid project: {0}")]
     Project(#[from] diva_domain::Error),
     #[error(transparent)]
@@ -80,6 +86,8 @@ mod fixtures;
 mod live_tests;
 #[cfg(test)]
 mod loop_tests;
+#[cfg(test)]
+mod multisample_tests;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]

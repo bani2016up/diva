@@ -1,5 +1,6 @@
 //! Peak holds and clip latches are independent from the lossy spectrum feed.
-//! The audio callback is the sole writer. Desktop snapshots are read-only.
+//! The callback publishes current levels. The control worker consumes
+//! one-shot layer starts independently of the current display mask.
 mod envelope;
 mod master;
 mod modulation;
@@ -11,7 +12,7 @@ pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
 use std::sync::{
     Arc,
-    atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+    atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 
 #[cfg(test)]
@@ -66,6 +67,27 @@ impl Readout {
 }
 
 #[derive(Default)]
+struct LayerReadout {
+    current: AtomicU64,
+    pending: AtomicU64,
+}
+
+impl LayerReadout {
+    fn publish(&self, current: u64, starts: u64) {
+        if starts != 0 {
+            self.pending.fetch_or(starts, Relaxed);
+        }
+        self.current
+            .store(current, std::sync::atomic::Ordering::Release);
+    }
+
+    fn take(&self) -> u64 {
+        // Observing a new display mask also sees all starts that preceded it.
+        self.current.load(std::sync::atomic::Ordering::Acquire) | self.pending.swap(0, Relaxed)
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Published {
     master: Readout,
     programme: master::snapshot::Snapshot,
@@ -73,6 +95,7 @@ pub(crate) struct Published {
     envelopes: BTreeMap<Id, envelope::Snapshot>,
     modulation: BTreeMap<Id, modulation::Snapshot>,
     voices: BTreeMap<Id, AtomicU32>,
+    layers: BTreeMap<Id, LayerReadout>,
 }
 
 impl Published {
@@ -94,6 +117,9 @@ impl Published {
     }
     pub fn voices(&self, id: Id) -> u32 {
         self.voices[&id].load(Relaxed)
+    }
+    pub fn take_layer_activity(&self) -> impl Iterator<Item = (Id, u64)> + '_ {
+        self.layers.iter().map(|(&id, layers)| (id, layers.take()))
     }
     pub fn signals(&self) -> impl Iterator<Item = Id> + '_ {
         self.signals.keys().copied()
@@ -164,6 +190,9 @@ impl Levels {
         for node in &project.nodes {
             if node.kind == NodeKind::Instrument && node.vst_instrument.is_none() {
                 published.voices.insert(node.id, AtomicU32::new(0));
+                if node.sampler.is_some() {
+                    published.layers.insert(node.id, LayerReadout::default());
+                }
             }
         }
         let mut signals = BTreeMap::new();
@@ -174,7 +203,7 @@ impl Levels {
                     .insert(connection.id, modulation::Snapshot::default());
             } else if project
                 .node(connection.from)
-                .and_then(|n| n.kind.output(connection.port))
+                .and_then(|n| n.output(connection.port))
                 == Some(Signal::Audio)
             {
                 published.signals.insert(connection.id, Readout::default());
@@ -267,12 +296,23 @@ impl Levels {
         }
     }
 
+    pub fn clear_layers(&self) {
+        for layers in self.published.layers.values() {
+            layers.pending.store(0, Relaxed);
+            layers.current.store(0, Relaxed);
+        }
+    }
+
     pub fn idle(&mut self, frames: usize) {
         self.now += frames as u64;
         self.master
             .update(&[], self.now, self.rate, &self.published.master);
         for (&id, peak) in &mut self.signals {
             peak.update(&[], self.now, self.rate, &self.published.signals[&id]);
+        }
+        // Preserve unobserved short hits even when a preview ends naturally.
+        for layers in self.published.layers.values() {
+            layers.current.store(0, Relaxed);
         }
         for count in self.published.voices.values() {
             count.store(0, Relaxed);
@@ -307,6 +347,9 @@ impl Observer for Taps<'_> {
 
     fn modulation(&mut self, id: Id, reading: crate::ModulationReading) {
         self.levels.published.modulation[&id].publish(reading);
+    }
+    fn layers(&mut self, id: Id, mask: u64, starts: u64) {
+        self.levels.published.layers[&id].publish(mask, starts);
     }
     fn voices(&mut self, id: Id, count: u32) {
         self.levels.published.voices[&id].store(count, Relaxed);

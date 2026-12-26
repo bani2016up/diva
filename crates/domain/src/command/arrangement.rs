@@ -37,16 +37,37 @@ impl AudioPlacement {
 }
 
 impl Project {
-    pub(super) fn rebase_audio_trims(&mut self) {
-        for clip in &mut self.audio_placements {
-            clip.trim_delta = None;
+    pub(super) fn rebase_audio_trims(&mut self, meter_changed: bool) {
+        for clip in self
+            .audio_placements
+            .iter_mut()
+            .filter(|c| c.trim_delta.is_some())
+        {
+            if meter_changed
+                || self
+                    .nodes
+                    .iter()
+                    .find(|n| n.id == clip.player)
+                    .and_then(|n| n.active_warp(clip.recording))
+                    .is_none()
+            {
+                clip.trim_delta = None;
+            }
+        }
+    }
+
+    fn trim_bar_ratio(&self, clip: &AudioPlacement) -> Result<(u128, u128), Error> {
+        // A compound command may insert the player after its first trim.
+        match self.node(clip.player) {
+            Some(player) => self.recording_bar_ratio(player, clip.recording),
+            None => self.seconds_per_bar_ratio(),
         }
     }
 
     /// The reference point moves with the clip. The signed trim delta
     /// keeps the original musical edge exact across moves and copies.
     pub fn audio_start_limit(&self, clip: &AudioPlacement) -> Time {
-        let Ok(seconds) = self.seconds_per_bar_ratio() else {
+        let Ok(seconds) = self.trim_bar_ratio(clip) else {
             return clip.start;
         };
         let Ok(reference) = clip
@@ -131,7 +152,10 @@ impl Project {
     }
 
     pub(super) fn trim_audio(&mut self, id: Id, start: Time, end: Time) -> Result<(), Error> {
-        let seconds = self.seconds_per_bar_ratio()?;
+        let clip = self
+            .audio_placement(id)
+            .ok_or(Error::Missing("audio placement", id))?;
+        let seconds = self.trim_bar_ratio(clip)?;
         let slice = self.audio_placement_mut(id)?;
         if start != slice.start {
             // Derive the original integer offset, then round the total

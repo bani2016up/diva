@@ -1,6 +1,8 @@
 //! Control and render sides communicate exclusively by ownership transfer and
 //! numeric snapshots. The device adapter handles output formats and route events.
 mod callback;
+mod capture;
+pub use capture::{CaptureClock, CaptureStamp};
 mod control;
 mod edits;
 mod sources;
@@ -46,6 +48,8 @@ pub struct DeviceInfo {
 
 #[derive(Clone, Debug, Default)]
 pub struct AudioStatus {
+    /// Read the last completed render block without waiting for the UI poll.
+    pub capture_clock: Option<CaptureClock>,
     pub playing: bool,
     /// Song time in zero-based bars, read from the render thread.
     pub position: f64,
@@ -60,6 +64,8 @@ pub struct AudioStatus {
     pub envelopes: BTreeMap<Id, Vec<f32>>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
+    /// Stable layer IDs for sounding voices and recent short attacks.
+    pub triggered_layers: std::collections::BTreeSet<Id>,
     pub midi: BTreeMap<Id, Vec<MidiGate>>,
     pub skipped_analysis: u64,
     pub xruns: u64,
@@ -99,6 +105,15 @@ pub(crate) enum Action {
     ResetMeter,
 }
 
+impl Action {
+    fn clears_activity(self) -> bool {
+        matches!(
+            self,
+            Self::Stop | Self::Pause | Self::Seek(_) | Self::PlayFrom(_)
+        )
+    }
+}
+
 struct Graph {
     player: Player,
     levels: Levels,
@@ -115,10 +130,12 @@ const FLUSH: u8 = 1;
 const STOP: u8 = 2;
 const CLEAR: u8 = 4;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Progress {
+    capture: capture::Publication,
     position: AtomicU64,
     meter_resets: AtomicU64,
+    activity_resets: AtomicU64,
     playing: AtomicBool,
     epoch: AtomicU64,
     skipped: AtomicU64,

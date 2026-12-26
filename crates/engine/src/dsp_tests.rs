@@ -1,3 +1,5 @@
+mod bitcrusher;
+
 use crate::{
     Layout,
     dsp::{DelayLine, EffectUnit, Splitter, alignment, amplitude, balance},
@@ -563,4 +565,69 @@ fn registry_fixture_live_zero_latency_edits_and_unwired_controls_keep_playing() 
             assert_eq!(edit, Edit::Score);
         }
     }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_instances_keep_separate_comb_and_alignment_history() {
+    for effect in [Effect::Jet, Effect::Hollow] {
+        let node = Node::new(NodeKind::Effect(effect), "First", 0., 0.);
+        let mut first = EffectUnit::new(effect, RATE, 0);
+        let mut second = EffectUnit::new(effect, RATE, 0);
+        let mut echoed = false;
+        for i in 0..512 {
+            let wet = first.process(impulse(i), &node.controls, false);
+            if i > first.latency() && wet != [0.; 2] {
+                echoed = true;
+            }
+            assert_eq!(second.process([0.; 2], &node.controls, false), [0.; 2]);
+            if i == 8 {
+                second.reset();
+            }
+        }
+        assert!(echoed, "{effect:?}");
+    }
+}
+
+#[cfg(feature = "registry-fixtures")]
+#[test]
+fn registry_fixture_preview_switches_bypass_and_effect_at_the_same_playback_frame() {
+    use crate::SplitPreviewSettings;
+    let mut project = Project::new("One boundary");
+    project.bpm = 120.;
+    let node = Node::new(NodeKind::Splitter, "Pair", 0., 0.);
+    let id = node.id;
+    project.nodes.push(node);
+    let mut session = Session::new(project).unwrap();
+    for (param, before, after) in [
+        (
+            Param::Effect,
+            Effect::Jet.selector().unwrap() as f64,
+            Effect::Hollow.selector().unwrap() as f64,
+        ),
+        (Param::Bypass, 0., 1.),
+    ] {
+        let target = Target::Node(id, param);
+        session.execute(Command::AddCurve(target)).unwrap();
+        session
+            .execute(Command::SetPoint(target, Time::ZERO, before))
+            .unwrap();
+        session
+            .execute(Command::SetPoint(target, Time::ONE, after))
+            .unwrap();
+    }
+    // A quarter frame before the point, playback rounds to the new state.
+    let cursor = Time::new(383_999, 384_000);
+    let capture = |rate| {
+        SplitPreviewSettings::capture_at_rate(session.project(), id, None, cursor, rate)
+            .unwrap()
+            .render()
+            .unwrap()
+    };
+    let stopped = capture(None);
+    assert!(stopped.b.iter().any(|&v| v != 0.));
+    let live = capture(Some(RATE));
+    assert_ne!(stopped.input, live.input);
+    assert!(live.b.iter().all(|&v| v == 0.));
+    assert_eq!(live.a, live.input);
 }

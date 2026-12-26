@@ -248,6 +248,48 @@ fn modulation_survives_save_as_and_writes_the_live_mix_to_float_wav() {
 }
 
 #[test]
+fn audio_warp_reopens_without_changing_the_source_and_exports_the_selected_frames() {
+    let (dir, files, mut project) = moved();
+    let clip = project.audio_placements[0].clone();
+    let path = files.check(&project).recordings[&clip.recording].clone();
+    let original = fs::read(&path).unwrap();
+    let mut node = serde_json::to_value(&project.nodes[1]).unwrap();
+    node["audioWarps"] = serde_json::json!({clip.recording.to_string():{
+        "enabled":true, "sourceBpm":120., "firstBeat":4800
+    }});
+    project.nodes[1] = serde_json::from_value(node).unwrap();
+    project.bpm = 100.;
+    files.save(&project).unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(reopened, project);
+    let mut options = ExportOptions::defaults(&reopened, &[clip.id]);
+    options.format = WaveFormat::Float32;
+    options.start = Time::new(1, 40);
+    for rate in [44_100, 48_000] {
+        options.rate = rate;
+        let target = dir.path().join(format!("warp-{rate}.wav"));
+        let report = files
+            .export(
+                &reopened,
+                &target,
+                &options,
+                ExportConsent::default(),
+                |_| true,
+            )
+            .unwrap();
+        let mut out = Vec::new();
+        diva_engine::decode_recording(&target, |frames| out.extend_from_slice(frames)).unwrap();
+        assert_eq!(report.frames, u64::from(rate) * 24 / 100);
+        assert_eq!(report.frames as usize, out.len());
+        // The second half of A lasts 120 ms. Export starts 60 ms into A.
+        let end = rate as usize * 6 / 100;
+        assert!(out[..end].iter().all(|v| *v == [-0.25; 2]));
+        assert!(out[end..].iter().all(|v| *v == [0.; 2]));
+    }
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
 fn envelope_follower_survives_save_reopen_and_writes_the_ducked_tone_to_float_wav() {
     let dir = tempdir().unwrap();
     let mut files = ProjectFiles::scratch();

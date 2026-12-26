@@ -3,6 +3,10 @@
 mod activity;
 mod catalog;
 mod edit;
+mod groove;
+mod note_preview;
+mod quantize;
+mod selection;
 mod velocity;
 mod view;
 pub use view::pitch_name;
@@ -15,6 +19,10 @@ use std::collections::BTreeMap;
 pub struct Piano {
     views: BTreeMap<Id, Roll>,
     note_edit: Option<edit::NoteEdit>,
+    note_preview: Option<note_preview::NotePreview>,
+    selection: selection::Selection,
+    marquee: Option<selection::Marquee>,
+    clipboard: Vec<diva_domain::Note>,
     held: Option<(Id, u8)>,
     stem: Option<(Id, Id)>,
     velocity_edit: Option<(Id, Roll)>,
@@ -27,6 +35,7 @@ pub struct Roll {
     pub page: i64,
     pub octave: i8,
     manual_octave: bool,
+    select_mode: bool,
     division: u8,
     lane: bool,
     pub audition: bool,
@@ -41,6 +50,7 @@ impl Default for Roll {
             page: 0,
             octave: 4,
             manual_octave: false,
+            select_mode: false,
             division: 16,
             lane: true,
             audition: true,
@@ -126,6 +136,13 @@ impl Roll {
         i64::from(meter.beats) * i64::from(self.division) / i64::from(meter.denominator)
     }
 
+    fn cursor_cell(self, steps: i64) -> Option<(u8, i64)> {
+        // A shorter meter can hide the last column. A cut can empty the pattern
+        // and reveal the bank's preferred octave. Keep the same visible row.
+        self.cursor
+            .map(|(pitch, step)| ((self.base() + pitch % 12).min(127), step.min(steps - 1)))
+    }
+
     fn page_start(self) -> Time {
         Time::bars(self.page)
     }
@@ -160,6 +177,11 @@ fn starting_octave(pattern: &Pattern) -> Option<i8> {
 
 impl Workspace {
     pub fn roll(&self, id: Id) -> Roll {
+        if let Some(rect) = &self.piano.marquee
+            && rect.osc == id
+        {
+            return rect.roll;
+        }
         if let Some((osc, roll)) = self.piano.velocity_edit
             && id == osc
         {
