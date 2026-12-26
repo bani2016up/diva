@@ -147,7 +147,7 @@ fn lookahead_anticipates_without_shifting_parallel_program_or_sounding_the_key()
 #[test]
 fn high_pass_rejects_bass_in_the_detector_without_filtering_program() {
     let mut settings = controls();
-    let render = |cut, frequency| {
+    let render = |cut: f64, frequency: f32| {
         let mut fx = EffectUnit::new(Effect::Compressor, RATE, 0);
         let mut settings = settings.clone();
         settings.insert(Param::SidechainHighPass, cut);

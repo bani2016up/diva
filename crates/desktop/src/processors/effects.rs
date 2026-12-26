@@ -232,6 +232,7 @@ impl Workspace {
             );
             body = body.child(
                 el().key(format!("compressor-reduction-{id}"))
+                    .role("group")
                     .label(&accessible)
                     .help(accessible)
                     .absolute(8., h + 7.)

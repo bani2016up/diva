@@ -226,7 +226,13 @@ impl Processor {
         let attack = self.attack.at(attack_ms, self.rate);
         self.envelope += weighting(detect > self.envelope, attack) * (detect - self.envelope);
         self.energy = self.envelope * self.envelope;
-        self.envelope.max(self.history)
+        if matches!(mode, Response::Bus) {
+            // Weight the shorter history during both onset and recovery to
+            // retain the leading edge, including with identical L/R samples.
+            0.85 * self.envelope + 0.15 * self.history
+        } else {
+            self.envelope.max(self.history)
+        }
     }
 
     pub fn process(
