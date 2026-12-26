@@ -167,12 +167,14 @@ fn place(element: El, rect: Rect, camera: Camera) -> El {
 fn glyph(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Oscillator => OSC,
+        NodeKind::Lfo => LFO_WAVE,
         NodeKind::Instrument => INST,
         NodeKind::AudioPlayer => SIGNALS,
         #[cfg(feature = "registry-fixtures")]
         NodeKind::ModulationFixture { .. } => SIGNALS,
         NodeKind::MidiCombiner => COMBINER,
         NodeKind::Arpeggiator => ARP,
+        NodeKind::EnvelopeFollower => SIGNALS,
         NodeKind::Effect(_) | NodeKind::VstEffect => POWER,
         NodeKind::Blender => BLENDER,
         NodeKind::Splitter => SPLITTER,

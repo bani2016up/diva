@@ -2,7 +2,7 @@
 mod asset;
 pub use asset::{asset_digest, with_verified_asset};
 mod analysis;
-pub use analysis::{Analysis, MasterMeter, MasterReading, MeterReading};
+pub use analysis::{Analysis, ENVELOPE_TRACE_POINTS, MasterMeter, MasterReading, MeterReading};
 mod live;
 pub use live::{
     AudioStatus, CaptureClock, CaptureStamp, DeviceInfo, DeviceSettings, same_schedule,
@@ -92,6 +92,8 @@ mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod lfo_tests;
+#[cfg(test)]
 mod live_tests;
 #[cfg(test)]
 mod loop_tests;
@@ -110,3 +112,6 @@ mod transport_tests;
 
 #[cfg(test)]
 mod modulation_tests;
+
+#[cfg(test)]
+mod envelope_follower_tests;

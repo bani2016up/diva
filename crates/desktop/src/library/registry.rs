@@ -545,6 +545,16 @@ const SOURCES: &[Builtin] = &[
         glyph: WAVE,
     },
     Builtin {
+        id: "lfo",
+        name: "LFO",
+        action: Action::Node(NodeKind::Lfo),
+        section: Section::Sources,
+        category: None,
+        aliases: "modulation low frequency oscillator tempo cycle",
+        description: "Moves connected parameters with a repeating waveform.",
+        glyph: ui::LFO_WAVE,
+    },
+    Builtin {
         id: "arp",
         name: "Arpeggiator",
         action: Action::Node(NodeKind::Arpeggiator),
@@ -596,6 +606,16 @@ const ROUTING: &[Builtin] = &[
         aliases: "split MIDI drum groups pitch range key zones remainder",
         description: "Splits audio into A/B or MIDI into note groups and Remainder.",
         glyph: ui::SPLITTER,
+    },
+    Builtin {
+        id: "envelope-follower",
+        name: "Envelope Follower",
+        action: Action::Node(NodeKind::EnvelopeFollower),
+        section: Section::Routing,
+        category: Some("Modulation"),
+        aliases: "sidechain detector dynamics ducking audio level",
+        description: "Turns an audio tap into a Modulation signal.",
+        glyph: ui::SIGNALS,
     },
     Builtin {
         id: "blender",

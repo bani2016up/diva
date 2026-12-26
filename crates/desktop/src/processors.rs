@@ -3,6 +3,9 @@
 mod audio_player;
 mod delay;
 mod effects;
+mod follower;
+mod lfo;
+pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
 mod multiband;
@@ -34,6 +37,7 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            NodeKind::Lfo => self.lfo_view(body, node, w),
             #[cfg(feature = "registry-fixtures")]
             NodeKind::ModulationFixture { .. } => body
                 .child(
@@ -50,6 +54,7 @@ impl Workspace {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, id, incoming.len()),
             },
+            NodeKind::EnvelopeFollower => self.envelope_follower(body, id, w),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;

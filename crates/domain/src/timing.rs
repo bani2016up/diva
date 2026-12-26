@@ -189,6 +189,7 @@ impl Param {
                 (Milliseconds, Division(1, 16))
             }
             Self::Decay => (Seconds, Division(3, 4)),
+            Self::LfoRate => (Hertz, Division(1, 4)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             Self::RoomDecay => (Seconds, Division(1, 4)),
             Self::HallDecay => (Seconds, Division(1, 2)),
@@ -201,6 +202,8 @@ impl Param {
             Self::RoomModRate | Self::HallModRate | Self::PlateModRate | Self::ModulatedModRate => {
                 (Hertz, Division(1, 1))
             }
+            Self::FollowerAttack => (Milliseconds, Division(1, 128)),
+            Self::FollowerRelease => (Milliseconds, Division(1, 16)),
             _ => return None,
         };
         Some(TimingSpec { unit, default })

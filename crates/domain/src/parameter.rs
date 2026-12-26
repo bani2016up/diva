@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub enum Param {
     VelocityScale,
+    LfoRate,
+    LfoPhase,
+    LfoShape,
+    LfoPolarity,
     Mute,
     Solo,
     Direction,
@@ -26,6 +30,10 @@ pub enum Param {
     ReverbMix,
     Time,
     Feedback,
+    FollowerSensitivity,
+    FollowerAttack,
+    FollowerRelease,
+    FollowerPolarity,
     Threshold,
     Ratio,
     Drive,
@@ -257,6 +265,10 @@ impl Param {
             Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
             Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
+            Self::LfoRate => Spec::range("Rate", "Hz", 0.01, 128., 2., 2),
+            Self::LfoPhase => Spec::range("Phase offset", "°", 0., 360., 0., 0),
+            Self::LfoShape => Spec::discrete("Waveform", &crate::LfoShape::CHOICES),
+            Self::LfoPolarity => Spec::discrete("Polarity", &["Bipolar", "Unipolar"]),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
             Self::Direction => Spec::discrete("Direction", &["Up", "Down"]),
@@ -372,6 +384,10 @@ impl Param {
             Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
                 Spec::discrete("Bypass", &["Off", "On"])
             }
+            Self::FollowerSensitivity => Spec::range("Sensitivity", "dB", -24., 36., 0., 1),
+            Self::FollowerAttack => Spec::range("Attack", "ms", 0., 6000., 12., 1),
+            Self::FollowerRelease => Spec::range("Release", "ms", 0., 6000., 110., 1),
+            Self::FollowerPolarity => Spec::discrete("Output range", &["Unipolar", "Bipolar"]),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
