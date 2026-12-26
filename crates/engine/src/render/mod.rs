@@ -778,8 +778,8 @@ impl Plan {
                     input,
                     controls.at(Param::Limiter, at) == 1.,
                     controls.gain(Param::LimiterDrive, time, i),
-                    controls.at(Param::LimiterCeiling, at),
-                    controls.at(Param::LimiterRelease, at),
+                    controls.sample(Param::LimiterCeiling, time, i),
+                    controls.sample(Param::LimiterRelease, time, i),
                 ) else {
                     self.reset();
                     out.fill([0.; 2]);

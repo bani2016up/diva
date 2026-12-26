@@ -34,9 +34,11 @@ Adding or removing the prepared limiter pauses playback. On and Bypass can switc
 Seek, Pause and Stop clear pending audio and the gain envelope. Loop wraps preserve pending audio and the gain envelope.
 After a preview hold, the meter waits for the clean loop pass to reach the output.
 The metronome follows the device delay and mixes in after measurement.
-The temporary [Utility Listen tap](../utility.md) applies Master Volume once at the same time as the mix.
+The temporary Utility Listen tap applies the same automated or modulated Master Volume once at the same time as the mix.
 It then waits through the limiter delay and replaces the device mix while held.
 The tap bypasses Drive, gain reduction and the ceiling. Live Master and WAV export continue to receive the limited mix.
+Drive, Ceiling and Release take effect at the aligned limiter input, including their modulation.
+[Utility listening](../utility.md)
 
 WAV export discards technical preroll and drains the full delay. The detector sees zero padding after the requested selection and tail.
 The Master sample peak in the export report is measured before normalization. The final WAV true peak includes normalization and PCM encoding.
@@ -56,7 +58,7 @@ At the −1 dBTP setting, the accepted fixture range is −1.80 to −0.95 dBTP 
 
 The engine also checks stereo ratios, block size invariance, release Sync, live bypass, seek, Stop, meter reset and aligned graph delay.
 An isolated Listen fixture waits for 11 graph frames and 240 limiter frames at 48 kHz.
-A scheduled Master Volume jump verifies that the tap uses the same gain once at the same sample as the mix.
+A scheduled Master Volume jump and a modulation offset verify that the tap applies the same gain once. The limited mix follows the modulated ceiling.
 Storage tests reopen a project, export float and two PCM precisions at 44.1 and 48 kHz, and check the first and last transient, requested echo tail and optional normalization.
 The headless native test exercises the controls, Undo, the timing menu and the automation shortcut in a 960 × 520 window.
 
