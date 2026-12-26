@@ -1,5 +1,6 @@
 mod bitcrusher;
 mod delay;
+mod reverb_spaces;
 mod utility;
 
 use crate::{

@@ -180,7 +180,7 @@ pub struct ControlScale {
     spec: Spec,
     synced: bool,
     steps: u32,
-    logarithmic: bool,
+    logarithmic_offset: Option<f64>,
 }
 
 impl ControlScale {
@@ -189,7 +189,7 @@ impl ControlScale {
             spec: key.spec(),
             synced,
             steps: 0,
-            logarithmic: false,
+            logarithmic_offset: None,
         }
     }
 
@@ -204,9 +204,10 @@ impl ControlScale {
             return i as f32 / (Division::ALL.len() - 1) as f32;
         }
         let spec = self.spec;
-        if self.logarithmic {
-            let value = value.clamp(spec.min, spec.max);
-            return ((value / spec.min).ln() / (spec.max / spec.min).ln()) as f32;
+        if let Some(offset) = self.logarithmic_offset {
+            let min = spec.min + offset;
+            let value = value.clamp(spec.min, spec.max) + offset;
+            return ((value / min).ln() / ((spec.max + offset) / min).ln()) as f32;
         }
         ((value - spec.min) / (spec.max - spec.min)).clamp(0., 1.) as f32
     }
@@ -219,8 +220,9 @@ impl ControlScale {
         }
         let spec = self.spec;
         let ratio = f64::from(ratio);
-        let raw = if self.logarithmic {
-            spec.min * (spec.max / spec.min).powf(ratio)
+        let raw = if let Some(offset) = self.logarithmic_offset {
+            let min = spec.min + offset;
+            min * ((spec.max + offset) / min).powf(ratio) - offset
         } else {
             spec.min + ratio * (spec.max - spec.min)
         };
@@ -252,6 +254,21 @@ impl ControlScale {
         } else {
             Command::SetValue(target, value)
         }
+    }
+}
+
+fn log_dial_offset(key: Param) -> Option<f64> {
+    match key {
+        Param::RoomPreDelay
+        | Param::HallPreDelay
+        | Param::PlatePreDelay
+        | Param::ModulatedPreDelay => Some(1.),
+        Param::CrusherRate
+        | Param::RoomModRate
+        | Param::HallModRate
+        | Param::PlateModRate
+        | Param::ModulatedModRate => Some(0.),
+        _ => None,
     }
 }
 
@@ -302,7 +319,9 @@ impl Workspace {
     fn control_scale(&self, target: Target) -> ControlScale {
         let key = target.param();
         let mut scale = ControlScale::new(key, self.project().synced(target));
-        scale.logarithmic = key == Param::CrusherRate && !scale.synced;
+        if !scale.synced {
+            scale.logarithmic_offset = log_dial_offset(key);
+        }
         scale.with_steps(self.project().vst_parameter(target).map_or(0, |p| p.steps))
     }
 
@@ -357,7 +376,7 @@ impl Workspace {
         } else {
             parameter_value(key, step)
         };
-        let scale = if key == Param::CrusherRate {
+        let scale = if log_dial_offset(key).is_some() {
             "Logarithmic dial · Linear automation"
         } else {
             "Linear"
