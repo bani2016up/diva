@@ -109,7 +109,9 @@ fn humanize_preserves_chords_and_gates_at_both_ends_and_respects_neighbors() {
             assert_eq!(old.duration, new.duration);
             assert!((1..=127).contains(&new.velocity));
         }
-        for chord in next[4..].chunks_exact(4) {
+        let (chords, remainder) = next[4..].as_chunks::<4>();
+        assert!(remainder.is_empty());
+        for chord in chords {
             assert!(chord.iter().all(|n| n.start == chord[0].start));
         }
         click(&mut rt, "humanize-again");
@@ -117,7 +119,9 @@ fn humanize_preserves_chords_and_gates_at_both_ends_and_respects_neighbors() {
     click(&mut rt, "humanize-separate");
     assert!(
         notes(&rt, pid)[4..]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|chord| chord.iter().any(|n| n.start != chord[0].start))
     );
     key(&mut rt, Key::Escape, Mods::NONE);
