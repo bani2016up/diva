@@ -157,4 +157,4 @@ A failed check returns the issue to its owner with the exact failing operation, 
 5. Review the diff and evidence. Integrate in dependency order, rerun checks on the combined revision and update GitHub only within granted permissions.
 6. Summarize accepted, failed and blocked work with commit IDs, issue links and next decisions. Stop at unresolved product decisions or permission boundaries.
 
-Before enabling an unattended run, agree on allowed GitHub actions, branch and merge policy, automated checks, time and resource limits, and which reviews need a person. The [post-V1 VST3 host checks](verification/vst3.md) run separately from the V1 queue.
+Before enabling an unattended run, agree on allowed GitHub actions, branch and merge policy, automated checks, time and resource limits, and which reviews need a person. Include the [native VST3 host checks](verification/vst3.md) in the V1 workspace verification.

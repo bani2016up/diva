@@ -93,14 +93,14 @@ The [file worker](verification/files.md) can finish saving an older revision whi
 | Desktop | Rust 2024 with Rune pinned to [4c68915](https://github.com/anomalyco/rune/tree/4c689150585389105ce1f3cc3bba7e77470d7fe0). | [Rune layout, gestures and rendering](verification/desktop.md) |
 | Bundle | The application, Rust executable and sfizz target macOS 13. The local bundle has an ad-hoc signature and the mock's Signals glyph. | [Package and relocation checks](verification/engine.md#local-application) |
 | Sampler | Build sfizz 1.2.3 from pinned sources for Apple Silicon. Serialize native setup and teardown in control workers. | [Sampler and concurrency checks](verification/engine.md). A cold-start race reproduced with simultaneous loads. |
-| Rendering | Diva compiles one acyclic plan for playback and offline output. All five built-in effects have zero technical latency. | [Signal and processor checks](verification/engine.md#d9-d11-and-d15-processors) include the effect laws and simulated lookahead. |
+| Rendering | Diva compiles one acyclic plan for playback and offline output. The renderer compensates [declared processor latency](verification/effects.md#switching-and-latency). | [Signal and processor checks](verification/engine.md#d9-d11-and-d15-processors) include the effect laws and simulated lookahead. |
 | Timing | Convert absolute rational positions to the nearest frame. Preserve positive gates and original overlap even when endpoints round together. | [Reference log](delivery.md#reference-event-log) and [observed events](verification/engine.md) |
 | Monitoring | CPAL 0.18.2 uses Core Audio with a system-default or explicit device. Retain the current device rate and buffer by default. | [Device negotiation](verification/engine.md#core-audio-adapter) and [virtual output trials](verification/engine.md#virtual-device-trials) |
 | Display | Copy bounded observations for analysis. Use the specified 8 kHz synthetic preview only for the Splitter comparison. | [Workspace display rules](workspace.md#signals-on-connections) and [analysis checks](verification/engine.md) |
 
 ### Processing and resource limits
 
-- **Diva effects.** The five processors use Diva's sample clock, bypass state and reset operations directly.
+- **Diva effects.** Built-in processors use Diva's sample clock, bypass state and reset operations directly.
   This keeps Splitter subtraction and control timing in one render plan. FunDSP was considered during design. No comparative CPU trial was run.
   Direct Core Audio input and output via AUHAL remains a candidate for a future recording workflow.
 - **DSP choices.** EQ combines a second-order Butterworth low cut with a high shelf that defaults to 5 kHz at delivery rates.
@@ -147,4 +147,5 @@ Those trials measure computation and scheduling on this Mac. They cannot establi
 
 Listening checks used short mono excerpts plus separate stereo measurements.
 These results cannot establish an independent musician's preference or a live monitoring round-trip time.
-Audio recording, external MIDI, hosted plugins and in-app downloads remain [outside V1](product.md#scope-from-the-brief).
+[VST3 checks](verification/vst3.md) cover native test bundles. Commercial plugin compatibility requires a separate trial for each product.
+Audio recording, external MIDI and in-app downloads remain [outside V1](product.md#scope-from-the-brief).

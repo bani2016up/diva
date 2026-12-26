@@ -11,7 +11,11 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
 | Arpeggiator | One MIDI connection | MIDI | Generate [clocked note patterns](arpeggiator.md) while input is held |
 | Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local SFZ patch, [Sampler layers](sampler.md) or [VST3 Instrument](vst3-instruments.md) |
-| Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
+| Built-in effect | Audio sends summed per input | Stereo audio | Run the [registered processor](verification/effects.md#availability-and-identity) once. A separate detector can key Compressor or Gate. |
+| [Vocoder](verification/vocoder.md) | Carrier and Modulator audio | Stereo audio | Transfer the Modulator's envelopes to the Carrier |
+| [VST3 Effect](vst3-effects.md) | Audio sends to one main input | Stereo audio | Process the summed input in one installed instance |
+| [LFO](lfo.md) | No input cable required | Modulation | Move one or more continuous parameters with a periodic waveform |
+| [Envelope Follower](envelope-follower.md) | Audio | Modulation | Drive parameter changes from the input level |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
 | Splitter in audio mode | One Program and one optional Sidechain connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
@@ -101,9 +105,12 @@ Use [Pitch Shifter](pitch-shifter.md) to transpose a shared audio branch at its 
 
 A disconnected Splitter takes its mode from the first incoming cable.
 In [MIDI mode](midi-splitter.md), each note reaches one named group or Remainder.
-In audio mode it accepts exactly one audio connection and runs one selected effect. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
+In audio mode it accepts one Program connection and an optional Sidechain. The selected processor runs once.
+The Sidechain drives compatible detectors and stays out of the Program sum. The top output is A. The bottom output is B. Both ports keep their connections when the effect changes.
 
-For each channel, evaluate the effect once. Subtract the same signed output samples from the corresponding input samples before any downstream gain or processing.
+For each channel, [align the dry input](verification/effects.md#switching-and-latency) to the processor's technical latency.
+Subtract the signed A samples from this aligned input before any downstream gain or processing.
+The diagram uses zero latency. At a latency of L frames, substitute x[n − L] for x on the lower path.
 
 ```text
 Input x ──┬──▶ Effect F ──┬────────▶ A = F(x)
@@ -112,9 +119,9 @@ Input x ──┬──▶ Effect F ──┬────────▶ A = F(x
           └──────────▶ Subtract ───▶ B = x − A
 ```
 
-- **Recombination.** Adding A and B at unity gain recovers x within floating-point precision. Compare the samples before clipping or other downstream processing.
+- **Recombination.** Adding A and B at unity gain recovers the aligned Program input within floating-point precision. Compare the samples before clipping or other downstream processing.
   When A is much larger than x, rounding B to float32 can erase x. The [native comparison](workspace.md#splitter-and-blender) checks the rounded sum.
-- **Bypass.** A carries x. B carries silence. No cables move.
+- **Bypass.** A carries the aligned Program input. B carries silence. No cables move.
 - **Delay.** With a single impulse and a fully wet delay without feedback, A carries the delayed impulse. B carries the original impulse and a negative delayed impulse. The latter cancels when summed with A.
 - **EQ.** B contains whatever the EQ changed, including any phase or gain differences. A fixed high or low label would be misleading.
 - **Multiple sources.** Use Blender upstream to combine them. An occupied Splitter input rejects another cable. To copy audio unchanged, connect one output to multiple destinations.

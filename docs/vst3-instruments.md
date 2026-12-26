@@ -92,4 +92,4 @@ It found three labeled sockets at distinct positions and verified Undo, Redo, Di
 
 These are native fixture results on Apple Silicon. Neither standard VST3 installation folder existed on the test Mac.
 EZdrummer 3 was unavailable. Its version, output names and routing remain unverified.
-Native editor windows, vendor parameter automation and runtime layout changes remain separate work.
+[Native editor windows and parameter automation](vst3-editors.md) use the saved node and parameter IDs. Changing bus layouts during playback remains unsupported.

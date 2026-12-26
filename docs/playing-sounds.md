@@ -14,6 +14,8 @@ If collection fails, the previous patch stays in place. Use **⌘Z** to undo a s
 The [starter library](../assets/sounds/README.md) contains local SFZ banks. The [piano comparison](verification/pianos.md) covers the four Keys pianos.
 The [bass comparison](verification/basses.md) covers the electric and acoustic basses.
 The [guitar comparison](verification/guitars.md) shows how to route a direct guitar through an amp and cabinet.
+For a sound without sample files, try [Circuit Bass, Pulse Lead or Drift Pad](verification/synths.md). Use Cutoff and Motion to shape the sound.
+To trigger your own recordings, [map them in Sampler](sampler.md). For an installed [VST3 Instrument](vst3-instruments.md), scan the Library and connect its audio buses.
 The [Instrument contract](instruments.md) defines sample preparation and voice ownership.
 The [piano roll](workspace.md#piano-roll) uses C4 for MIDI 60.
 
@@ -61,7 +63,7 @@ For instruments with gaps, the table lists every playable note.
 
 ## Drum maps
 
-Two adjacent octaves cover each kit. Set Attack to 0 ms to preserve the initial hit.
+Two adjacent octaves cover each kit. Switch [Attack to Free](workspace.md#sync-and-free) and set it to 0 ms to preserve the initial hit.
 Try a 90 ms Release for the short Studio Kit notes in Night Drive.
 
 | Pitch | Studio Kit | World Percussion | Pitch | Studio Kit | World Percussion |

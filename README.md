@@ -1,6 +1,6 @@
 # Diva
 
-Diva is a native macOS digital audio workstation for writing music with MIDI patterns, SFZ Instruments, editable Samplers and audio recordings.
+Diva is a native macOS digital audio workstation for writing music with MIDI patterns, local and hosted Instruments, editable Samplers and project recordings.
 Connect nodes on a dotted canvas, arrange patterns and recordings on a timeline and follow the signal to Master.
 Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback and stereo WAV export use the same Diva renderer.
 
@@ -95,7 +95,7 @@ The [native decision record](docs/native-decisions.md) explains the choices made
 
 ## Verify the build
 
-The [release report](docs/verification/release.md) identifies the tested code, commands, measurements and WAV checksums.
+The [P1 build report](docs/verification/p1.md) identifies the tested code, commands, measurements and WAV checksums.
 The [verification map](docs/verification/acceptance.md) follows the delivery gates from the first two-bar phrase to a portable arrangement.
 
 ```sh
@@ -135,7 +135,9 @@ Generated files under `target` are disposable build outputs. Save your changes o
 
 In the macOS Library, choose **Scan VST3** to find [installed Instruments](docs/vst3-instruments.md).
 Connect one MIDI source, then route the plugin's numbered outputs independently for playback and WAV export.
-The [VST3 adapter](docs/vst3.md) also supports testing Effects outside the graph.
+Find [VST3 Effects](docs/vst3-effects.md) under **Audio FX**. Route a source into the Effect and connect the Effect to Master.
+Use [Open editor or Parameters](docs/vst3-editors.md) to edit settings and automate the plugin.
+If an installation is missing, [Replace or Disable](docs/vst3-recovery.md) keeps the rest of the project playable.
 
 Run `cargo test --locked -p diva-vst3` for the [isolated scanner, rendering and portable state checks](docs/verification/vst3.md).
 The [desktop scan example](docs/verification/vst3.md#reproduce) reports each class, its buses and role eligibility for live and offline processing without opening a project.
@@ -201,10 +203,13 @@ Read the [V1 decision index](docs/decisions.md#source-of-truth) first. It assign
 | Question | Read |
 | --- | --- |
 | What would make Diva worth switching to? | [Product brief](docs/product.md) |
+| Where do I start a song and check the exported result? | [Writing and mixing in Diva](docs/writing-and-mixing.md) |
+| What built-in effects can I use in a Splitter? | [Audio FX catalog and latency](docs/verification/effects.md) |
+| How can I drive a parameter from a signal? | [Modulation cables](docs/modulation.md), [LFO](docs/lfo.md) and [Envelope Follower](docs/envelope-follower.md) |
 | What flows between nodes? | [Signal model and worked examples](docs/signal-model.md) |
 | How do I arrange patterns, place recordings and change a control over time? | [Timeline interactions](docs/workspace.md#timeline) |
 | How do undo, portable folders and WAV export work? | [Project lifecycle](docs/project.md) |
-| Where do Instruments get their sounds? | [Shared node contract and local SFZ library](docs/instruments.md) |
+| Where do Instruments get their sounds? | [Instrument contract, local sounds and VST3](docs/instruments.md) |
 | How will the graph produce sound during editing? | [Audio engine architecture](docs/audio-engine.md) |
 | Which libraries and audio devices will Diva use? | [Technical stack and device trials](docs/technical-stack.md) |
 | How can a musician edit a song and see the result? | [Workspace and interaction design](docs/workspace.md) |

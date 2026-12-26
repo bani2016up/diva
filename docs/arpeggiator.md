@@ -6,6 +6,8 @@ Play a held note or chord in an Oscillator pattern. The Arpeggiator starts immed
 The style display illustrates a four-note pattern. Use its arrows or the Style menu to change the pattern.
 The MIDI plots show the actual upstream and generated notes. The Restart light follows pattern starts at the playhead.
 
+![A four-note chord and the resulting eighth-note pattern in the live Arpeggiator](screenshots/arpeggiator.png)
+
 | Control | Behavior |
 | --- | --- |
 | Style | Up, Down, UpDown, DownUp, Up & Down, Down & Up, Converge, Diverge, Con & Diverge, Pinky Up, Pinky UpDown, Thumb Up, Thumb UpDown, Play Order, Chord Trigger, Random, Random Other, Random Once. Default Up. |
