@@ -3,37 +3,42 @@
 mod view;
 pub(super) use view::{choice, percentage};
 
-use super::quantize::Quantize;
+use super::{groove::GrooveSettings, quantize::Quantize};
 use crate::Workspace;
 use diva_domain::{Command, Error, Id, Meter, Note, Prepared, Session, Time};
 use rune::{El, Key, KeyEvent, Tx};
 
 pub(super) enum NoteTool {
     Quantize(Quantize),
+    Groove(GrooveSettings),
 }
 
 impl NoteTool {
     fn title(&self) -> &'static str {
         match self {
             Self::Quantize(_) => "Quantize",
+            Self::Groove(_) => "Groove",
         }
     }
 
     fn hint(&self) -> &'static str {
         match self {
             Self::Quantize(q) => q.hint(),
+            Self::Groove(_) => "Move and accent the notes using the template.",
         }
     }
 
     fn controls(&self) -> El {
         match self {
             Self::Quantize(q) => q.controls(),
+            Self::Groove(g) => g.controls(),
         }
     }
 
     fn transform(&self, source: &[Note], meter: Meter, length: Time) -> Result<Vec<Note>, Error> {
         match self {
             Self::Quantize(q) => q.transform(source, meter, length),
+            Self::Groove(g) => g.transform(source, meter),
         }
     }
 }
