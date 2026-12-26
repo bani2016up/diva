@@ -207,6 +207,32 @@ pub enum Param {
     ModulatedWidth,
     SynthCutoff,
     SynthMotion,
+    MultibandLowerCrossover,
+    MultibandUpperCrossover,
+    MultibandLowUpThreshold,
+    MultibandLowUpRatio,
+    MultibandLowDownThreshold,
+    MultibandLowDownRatio,
+    MultibandLowAttack,
+    MultibandLowRelease,
+    MultibandLowGain,
+    MultibandLowBypass,
+    MultibandMidUpThreshold,
+    MultibandMidUpRatio,
+    MultibandMidDownThreshold,
+    MultibandMidDownRatio,
+    MultibandMidAttack,
+    MultibandMidRelease,
+    MultibandMidGain,
+    MultibandMidBypass,
+    MultibandHighUpThreshold,
+    MultibandHighUpRatio,
+    MultibandHighDownThreshold,
+    MultibandHighDownRatio,
+    MultibandHighAttack,
+    MultibandHighRelease,
+    MultibandHighGain,
+    MultibandHighBypass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -403,6 +429,38 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
+            Self::MultibandUpperCrossover => {
+                Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)
+            }
+            Self::MultibandLowUpThreshold
+            | Self::MultibandMidUpThreshold
+            | Self::MultibandHighUpThreshold => {
+                Spec::range("Up threshold", "dB", -72., 0., -42., 1)
+            }
+            Self::MultibandLowUpRatio | Self::MultibandMidUpRatio | Self::MultibandHighUpRatio => {
+                Spec::range("Up ratio", ":1", 1., 12., 1., 1)
+            }
+            Self::MultibandLowDownThreshold
+            | Self::MultibandMidDownThreshold
+            | Self::MultibandHighDownThreshold => {
+                Spec::range("Down threshold", "dB", -72., 0., -18., 1)
+            }
+            Self::MultibandLowDownRatio
+            | Self::MultibandMidDownRatio
+            | Self::MultibandHighDownRatio => Spec::range("Down ratio", ":1", 1., 12., 1., 1),
+            Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
+                Spec::range("Attack", "ms", 0.1, 6000., 16., 1)
+            }
+            Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
+                Spec::range("Release", "ms", 0.1, 6000., 125., 1)
+            }
+            Self::MultibandLowGain | Self::MultibandMidGain | Self::MultibandHighGain => {
+                Spec::range("Output", "dB", -12., 12., 0., 1)
+            }
+            Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
+                Spec::discrete("Bypass", &["Off", "On"])
+            }
             Self::FollowerSensitivity => Spec::range("Sensitivity", "dB", -24., 36., 0., 1),
             Self::FollowerAttack => Spec::range("Attack", "ms", 0., 6000., 12., 1),
             Self::FollowerRelease => Spec::range("Release", "ms", 0., 6000., 110., 1),

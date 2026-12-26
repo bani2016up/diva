@@ -1,6 +1,7 @@
 mod bitcrusher;
 mod delay;
 mod guitar;
+mod multiband;
 mod reverb_spaces;
 mod utility;
 

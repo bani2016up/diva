@@ -74,6 +74,8 @@ fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values
         let (mut rt, id) = processor(NodeKind::Effect(effect));
         if effect == Effect::Utility {
             super::utility::exercise_controls(&mut rt, id);
+        } else if effect == Effect::MultibandDynamics {
+            super::multiband::exercise_controls(&mut rt, id);
         } else {
             for (page, keys) in effect.params().chunks(2).enumerate() {
                 if page != 0 {

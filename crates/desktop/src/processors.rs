@@ -9,6 +9,7 @@ mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
+mod multiband;
 mod sampler;
 pub(crate) use midi_split::group_notes;
 mod saturator;
@@ -76,10 +77,10 @@ impl Workspace {
                     );
                     top += 14.;
                 }
-                let controls = if effect == Effect::Utility {
-                    self.utility_panel(id, w, false)
-                } else {
-                    self.fx_controls(id, effect, w, 142. - top)
+                let controls = match effect {
+                    Effect::Utility => self.utility_panel(id, w, false),
+                    Effect::MultibandDynamics => self.multiband_panel(id, w, h - top),
+                    _ => self.fx_controls(id, effect, w, 142. - top),
                 };
                 body.child(controls.absolute(0., top))
             }

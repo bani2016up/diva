@@ -242,6 +242,7 @@ impl Controller {
         status.envelopes.clear();
         status.lfo_phases.clear();
         status.saturators.clear();
+        status.multiband.clear();
         status.midi.clear();
         status.voices.clear();
         status.triggered_layers.clear();
@@ -272,6 +273,7 @@ impl Controller {
         status.envelopes.extend(levels.envelopes());
         status.lfo_phases.extend(levels.lfo_phases());
         status.saturators.extend(levels.saturators());
+        status.multiband.extend(levels.multiband());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));

@@ -71,6 +71,7 @@ pub(crate) trait Observer {
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
+    fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
 }
 impl Observer for () {}
 
@@ -993,6 +994,7 @@ impl Processing {
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
                 observer.saturator(op.id, fx.saturator());
+                observer.multiband(op.id, fx.multiband());
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
@@ -1006,6 +1008,7 @@ impl Processing {
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
                 observer.saturator(op.id, split.saturator());
+                observer.multiband(op.id, split.multiband());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

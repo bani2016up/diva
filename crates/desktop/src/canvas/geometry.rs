@@ -78,6 +78,7 @@ impl Rect {
             NodeKind::Arpeggiator => (448., 332.),
             NodeKind::EnvelopeFollower => (264., 192.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
+            NodeKind::Effect(Effect::MultibandDynamics) => (312., 192.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(_) => (150., 146.),
             NodeKind::VstEffect => (232., 108.),
