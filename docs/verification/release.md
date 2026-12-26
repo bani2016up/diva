@@ -1,5 +1,7 @@
 # Native release verification
 
+See [P1 build verification](p1.md) for the expanded instrument, effect and automation catalog.
+
 This historical run covers the workspace, signed app and examples at commit `d3ac3de701a045e372942e065f5d8c74c43140d3` on arm64 macOS 27.2.
 All commands ran from the repository root with its existing Cargo target directory.
 

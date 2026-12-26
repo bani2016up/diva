@@ -95,7 +95,7 @@ The [native decision record](docs/native-decisions.md) explains the choices made
 
 ## Verify the build
 
-The [release report](docs/verification/release.md) identifies the tested code, commands, measurements and WAV checksums.
+The [P1 build report](docs/verification/p1.md) identifies the tested code, commands, measurements and WAV checksums.
 The [verification map](docs/verification/acceptance.md) follows the delivery gates from the first two-bar phrase to a portable arrangement.
 
 ```sh

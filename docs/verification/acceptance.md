@@ -3,6 +3,7 @@
 The [delivery plan](../delivery.md#candidate-work-packages) defines the checks. The tables below link each check to its native evidence.
 Commit IDs identify the first implementation or a relevant regression fix. Later tests run against the combined workspace on `main`.
 The [earlier release report](release.md) records the first integrated build.
+The [P1 build report](p1.md) covers the integrated workspace and relocated app.
 For the expanded P1 scope, see [Writing and mixing in Diva](../writing-and-mixing.md), the [effect registry](effects.md) and [VST3 verification](vst3.md).
 
 ## What plays
