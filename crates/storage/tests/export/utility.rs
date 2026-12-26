@@ -173,7 +173,8 @@ fn utility_reopens_and_exports_its_committed_state_to_wav() {
 }
 
 fn rms_float_wav(wav: &[u8]) -> f64 {
-    let (samples, _) = payload(wav).as_chunks::<4>();
+    let (samples, remainder) = payload(wav).as_chunks::<4>();
+    assert!(remainder.is_empty());
     let power = samples
         .iter()
         .map(|bytes| f64::from(f32::from_le_bytes(*bytes)).powi(2));
