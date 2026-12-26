@@ -1,4 +1,5 @@
 mod bitcrusher;
+mod convolution;
 mod utility;
 
 use crate::{
