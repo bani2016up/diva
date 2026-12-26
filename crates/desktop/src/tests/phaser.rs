@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Effect, Param, Target};
+use diva_domain::{Effect, NodeKind, Param, Target};
 use rune::{Key, Mods};
 
 #[test]
