@@ -200,7 +200,7 @@ impl Default for EqBand {
     }
 }
 
-// Older schema 1 EQ and Splitter nodes use the original fixed 5 kHz shelf.
+// Fill controls added since the original schema 1 effects shipped.
 fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
     let mut controls = Controls::deserialize(d)?;
     if controls.contains_key(&Param::HighShelf) {
@@ -211,6 +211,11 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
     if controls.contains_key(&Param::Threshold) {
         // Missing sync entries preserve the original fixed millisecond times.
         for &key in &Effect::Compressor.params()[2..] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
+    }
+    if controls.contains_key(&Param::SaturatorMix) {
+        for &key in &Effect::Saturator.params()[2..] {
             controls.entry(key).or_insert(key.spec().default);
         }
     }
@@ -249,12 +254,35 @@ impl AudioLoop {
     }
 }
 
+/// One constant-tempo map for all uses of a recording on this player.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioWarp {
+    pub enabled: bool,
+    pub source_bpm: f64,
+    /// Absolute frame of beat one at the recording's native rate.
+    pub first_beat: u64,
+}
+
+impl AudioWarp {
+    /// A loop that excludes the downbeat starts at In. Editing the loop
+    /// never mutates the downbeat remembered for the recording.
+    pub fn first_frame(self, cycle: Option<AudioLoop>) -> u64 {
+        match cycle {
+            Some(r) if r.enabled && !(r.start..r.end).contains(&self.first_beat) => r.start,
+            _ => self.first_beat,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: Id,
     pub name: String,
     pub kind: NodeKind,
     pub patch: Option<Patch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampler: Option<crate::SamplerMap>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -272,6 +300,12 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_loops: BTreeMap<Id, AudioLoop>,
+    #[serde(
+        default,
+        rename = "audioWarps",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub audio_warps: BTreeMap<Id, AudioWarp>,
     #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
@@ -291,6 +325,20 @@ pub struct Node {
 }
 
 impl Node {
+    pub fn active_warp(&self, recording: Id) -> Option<AudioWarp> {
+        self.audio_warps
+            .get(&recording)
+            .copied()
+            .filter(|w| w.enabled)
+    }
+
+    pub fn active_loop(&self, recording: Id) -> Option<AudioLoop> {
+        self.audio_loops
+            .get(&recording)
+            .copied()
+            .filter(|r| r.enabled)
+    }
+
     pub fn vst_bus(&self, port: Port) -> Option<&VstBus> {
         let Port::VstBus(id) = port else { return None };
         self.vst_instrument
@@ -379,28 +427,34 @@ impl Node {
     /// Discover every automatable target, including inactive Splitter settings.
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
-        fixed.chain(self.bands.iter().flat_map(|band| {
-            band.controls
-                .keys()
-                .map(|&key| Target::Band(self.id, band.id, key))
-        }))
+        fixed
+            .chain(self.bands.iter().flat_map(|band| {
+                band.controls
+                    .keys()
+                    .map(|&key| Target::Band(self.id, band.id, key))
+            }))
+            .chain(self.layers().iter().flat_map(|layer| {
+                layer
+                    .controls
+                    .keys()
+                    .map(|&key| Target::Layer(self.id, layer.id, key))
+            }))
     }
 
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
         let controls = kind.controls();
-        let sync = controls
-            .keys()
-            .filter_map(|&key| Some((key, key.timing()?.default)))
-            .collect();
+        let sync = crate::timing::default_sync(&controls);
         Self {
             id: Id::new(),
             name: name.into(),
             kind,
             patch: None,
+            sampler: None,
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),
             audio_loops: BTreeMap::new(),
+            audio_warps: BTreeMap::new(),
             controls,
             sync,
             bands: Vec::new(),

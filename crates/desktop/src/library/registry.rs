@@ -1,7 +1,7 @@
 //! The browser reads one immutable index. Only this module knows the built-in
 //! menu entries. Bundled instruments and their families come from catalog.json.
 use crate::{piano::pitch_name, ui};
-use diva_domain::{Effect, NodeKind, Port, Signal};
+use diva_domain::{Effect, Groove, NodeKind, Port, Signal};
 use diva_library::{Library, Sound};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -14,15 +14,17 @@ pub(crate) enum Section {
     Instruments,
     AudioFx,
     Routing,
+    Grooves,
 }
 
 impl Section {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Sources,
         Self::MidiFx,
         Self::Instruments,
         Self::AudioFx,
         Self::Routing,
+        Self::Grooves,
     ];
 
     pub fn label(self) -> &'static str {
@@ -32,14 +34,18 @@ impl Section {
             Self::Instruments => "Instruments",
             Self::AudioFx => "Audio FX",
             Self::Routing => "Routing",
+            Self::Grooves => "Grooves",
         }
     }
 }
 
+#[derive(Clone)]
 pub(crate) enum Action {
+    Sampler,
     Node(NodeKind),
     Sound(Box<Sound>),
     VstInstrument(String),
+    Groove(Groove),
 }
 
 pub(crate) struct Entry {
@@ -55,10 +61,13 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    pub fn signal(&self) -> &'static str {
+    pub fn detail(&self) -> &'static str {
         let kind = match self.action {
             Action::Node(kind) => kind,
-            Action::Sound(_) | Action::VstInstrument(_) => NodeKind::Instrument,
+            Action::Sampler | Action::Sound(_) | Action::VstInstrument(_) => NodeKind::Instrument,
+            Action::Groove(Groove::Swing) => return "1/8",
+            Action::Groove(Groove::PushPull) => return "1/16",
+            Action::Groove(Groove::Straight) => return "",
         };
         match kind {
             NodeKind::MidiCombiner => "2 MIDI → MIDI",
@@ -142,9 +151,9 @@ impl Registry {
     ) -> Self {
         let mut entries: Vec<_> = SOURCES
             .iter()
-            .copied()
+            .cloned()
             .chain(effects.into_iter().map(Builtin::effect))
-            .chain(ROUTING.iter().copied())
+            .chain(ROUTING.iter().cloned())
             .map(|b| Entry {
                 key: format!("add-{}", b.id),
                 name: b.name.into(),
@@ -152,13 +161,13 @@ impl Registry {
                 category: b.category.map(String::from),
                 description: b.description.into(),
                 glyph: b.glyph,
-                action: Action::Node(b.kind),
+                action: b.action,
                 normalized: b.name.to_lowercase(),
                 keywords: b.aliases.into(),
             })
             .collect();
 
-        entries.reserve(library.sounds.len());
+        entries.reserve(library.sounds.len() + 2);
         let mut by_bank = HashMap::with_capacity(library.sounds.len());
         for sound in library.sounds {
             let (glyph, family_aliases) = instrument_family(&sound.category);
@@ -181,6 +190,32 @@ impl Registry {
                 normalized: sound.name.to_lowercase(),
                 keywords: format!("{} {}", family_aliases, sound.aliases.join(" ")),
                 action: Action::Sound(Box::new(sound)),
+            });
+        }
+        for (groove, key, description, aliases) in [
+            (
+                Groove::Swing,
+                "groove-swing",
+                "Delays and softens every other eighth note.",
+                "eighth shuffle feel timing 1/8",
+            ),
+            (
+                Groove::PushPull,
+                "groove-push-pull",
+                "Moves and accents sixteenth notes around the beat.",
+                "sixteenth syncopation feel timing 1/16",
+            ),
+        ] {
+            entries.push(Entry {
+                key: key.into(),
+                name: groove.label().into(),
+                section: Section::Grooves,
+                category: None,
+                description: description.into(),
+                glyph: ui::SIGNALS,
+                action: Action::Groove(groove),
+                normalized: groove.label().to_lowercase(),
+                keywords: aliases.into(),
             });
         }
         let mut by_key = HashMap::with_capacity(entries.len());
@@ -278,7 +313,7 @@ impl Registry {
     pub fn builtin_keys(&self) -> impl Iterator<Item = &str> {
         self.entries
             .iter()
-            .filter(|e| !e.is_sound())
+            .filter(|e| matches!(e.action, Action::Node(_)))
             .map(|e| e.key.as_str())
     }
 
@@ -315,12 +350,45 @@ pub(crate) enum Sort {
     Recent,
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Scope {
+    #[default]
+    Add,
+    Sounds,
+    Grooves,
+}
+
+impl Scope {
+    pub fn fixed_section(self) -> Option<Section> {
+        match self {
+            Self::Add => None,
+            Self::Sounds => Some(Section::Instruments),
+            Self::Grooves => Some(Section::Grooves),
+        }
+    }
+
+    pub fn shows_section(self, section: Option<Section>) -> bool {
+        self.fixed_section()
+            .map_or(section != Some(Section::Grooves), |fixed| {
+                section == Some(fixed)
+            })
+    }
+
+    pub fn includes(self, entry: &Entry) -> bool {
+        match self {
+            Self::Add => !matches!(entry.action, Action::Groove(_)),
+            Self::Sounds => entry.is_sound(),
+            Self::Grooves => matches!(entry.action, Action::Groove(_)),
+        }
+    }
+}
+
 #[derive(Default, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Filter {
     pub section: Option<Section>,
     pub category: Option<String>,
     pub sort: Sort,
-    pub sounds_only: bool,
+    pub scope: Scope,
 }
 
 impl Filter {
@@ -330,7 +398,7 @@ impl Filter {
         let mut ranks: [Vec<usize>; 4] = Default::default();
         for (i, entry) in registry.entries.iter().enumerate() {
             if self.section.is_some_and(|s| s != entry.section)
-                || (self.sounds_only && !entry.is_sound())
+                || !self.scope.includes(entry)
                 || self.category.as_ref().is_some_and(|category| {
                     let midi_split = category == "MIDI routing"
                         && matches!(entry.action, Action::Node(NodeKind::Splitter));
@@ -394,11 +462,11 @@ fn instrument_family(category: &str) -> (&'static str, &'static str) {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Builtin {
     id: &'static str,
     name: &'static str,
-    kind: NodeKind,
+    action: Action,
     section: Section,
     category: Option<&'static str>,
     aliases: &'static str,
@@ -414,14 +482,16 @@ impl Builtin {
         let glyph = match effect {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
+            Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
+            Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::Delay => "M3 4v16M7 18V6M12 8v8M17 9v6M21 11v2",
             _ => ui::SIGNALS,
         };
         Self {
             id: info.id,
             name: info.name,
-            kind: NodeKind::Effect(effect),
+            action: Action::Node(NodeKind::Effect(effect)),
             section: Section::AudioFx,
             category: Some(info.category),
             aliases: info.aliases,
@@ -434,7 +504,7 @@ const SOURCES: &[Builtin] = &[
     Builtin {
         id: "osc",
         name: "Oscillator",
-        kind: NodeKind::Oscillator,
+        action: Action::Node(NodeKind::Oscillator),
         section: Section::Sources,
         category: None,
         aliases: "pattern midi sequencer piano roll",
@@ -444,7 +514,7 @@ const SOURCES: &[Builtin] = &[
     Builtin {
         id: "arp",
         name: "Arpeggiator",
-        kind: NodeKind::Arpeggiator,
+        action: Action::Node(NodeKind::Arpeggiator),
         section: Section::MidiFx,
         category: None,
         aliases: "arp arpeggio note processor",
@@ -454,11 +524,21 @@ const SOURCES: &[Builtin] = &[
     Builtin {
         id: "inst",
         name: "Empty Instrument",
-        kind: NodeKind::Instrument,
+        action: Action::Node(NodeKind::Instrument),
         section: Section::Instruments,
         category: None,
-        aliases: "blank sampler sfz",
+        aliases: "blank sfz",
         description: "Choose a sound later or import SFZ.",
+        glyph: KEYS,
+    },
+    Builtin {
+        id: "sampler",
+        name: "Sampler",
+        action: Action::Sampler,
+        section: Section::Instruments,
+        category: None,
+        aliases: "multisample sample keys velocity layers zones",
+        description: "Map recordings across keys and velocities.",
         glyph: KEYS,
     },
 ];
@@ -467,7 +547,7 @@ const ROUTING: &[Builtin] = &[
     Builtin {
         id: "combiner",
         name: "MIDI Combiner",
-        kind: NodeKind::MidiCombiner,
+        action: Action::Node(NodeKind::MidiCombiner),
         section: Section::Routing,
         category: Some("MIDI routing"),
         aliases: "merge join",
@@ -477,7 +557,7 @@ const ROUTING: &[Builtin] = &[
     Builtin {
         id: "splitter",
         name: "Splitter",
-        kind: NodeKind::Splitter,
+        action: Action::Node(NodeKind::Splitter),
         section: Section::Routing,
         category: Some("Audio routing"),
         aliases: "split MIDI drum groups pitch range key zones remainder",
@@ -487,7 +567,7 @@ const ROUTING: &[Builtin] = &[
     Builtin {
         id: "blender",
         name: "Blender",
-        kind: NodeKind::Blender,
+        action: Action::Node(NodeKind::Blender),
         section: Section::Routing,
         category: Some("Audio routing"),
         aliases: "mix mixer sum",
@@ -497,7 +577,7 @@ const ROUTING: &[Builtin] = &[
     Builtin {
         id: "audio-player",
         name: "Audio Player",
-        kind: NodeKind::AudioPlayer,
+        action: Action::Node(NodeKind::AudioPlayer),
         section: Section::Sources,
         category: None,
         aliases: "wav flac waveform recording playback",

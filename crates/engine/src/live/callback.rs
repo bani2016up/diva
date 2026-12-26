@@ -10,6 +10,17 @@ pub(crate) struct Callback {
     feed: Feed,
     graph: Option<Box<Graph>>,
     coalesced: u64,
+    capture_run: u64,
+    elapsed: u64,
+}
+
+impl Drop for Callback {
+    fn drop(&mut self) {
+        // A UI status can outlive its output stream during device changes.
+        self.progress
+            .capture
+            .publish(self.capture_run, self.elapsed, None);
+    }
 }
 
 impl Callback {
@@ -26,6 +37,8 @@ impl Callback {
             feed,
             graph: None,
             coalesced: 0,
+            capture_run: super::capture::new_run(),
+            elapsed: 0,
         }
     }
 
@@ -38,6 +51,12 @@ impl Callback {
         if let Action::Analysis(mode) = action {
             self.feed.select(mode);
             return;
+        }
+        if matches!(
+            action,
+            Action::Play | Action::PlayFrom(_) | Action::Pause | Action::Seek(_) | Action::Stop
+        ) {
+            self.capture_run = super::capture::new_run();
         }
         let Some(graph) = &mut self.graph else { return };
         let player = &mut graph.player;
@@ -65,6 +84,7 @@ impl Callback {
             }
             Action::ResetMeter => graph.levels.reset_meter(),
             Action::Audition(source, pitch, velocity) => player.audition(source, pitch, velocity),
+            Action::ListenEffect(target) => player.listen_effect(target),
             Action::Release => player.release(),
             Action::ResetClip => graph.levels.reset_clip(),
             Action::Analysis(_) => unreachable!(),
@@ -73,16 +93,13 @@ impl Callback {
         if (!was_held && player.programme_held) || matches!(action, Action::Pause) {
             graph.levels.pause_interpolation();
         }
-        if matches!(
-            action,
-            Action::Stop | Action::Pause | Action::Seek(_) | Action::PlayFrom(_)
-        ) || !player.active()
-        {
+        if action.clears_activity() || !player.active() {
             self.feed.invalidate();
         }
     }
 
     fn activate(&mut self, slot: &mut Option<Box<Graph>>) {
+        self.capture_run = super::capture::new_run();
         if let (Some(active), Some(next)) = (&mut self.graph, &mut *slot) {
             if active.player.same_project(&next.player) {
                 next.levels.adopt(&mut active.levels);
@@ -137,6 +154,14 @@ impl Callback {
                     }
                 }
                 Message::Transport(action) => {
+                    if action.clears_activity() {
+                        if let Some(graph) = &self.graph {
+                            graph.levels.clear_layers();
+                        }
+                        self.progress
+                            .activity_resets
+                            .fetch_add(1, std::sync::atomic::Ordering::Release);
+                    }
                     if matches!(action, Action::ResetMeter) {
                         resets += 1;
                     }
@@ -170,6 +195,7 @@ impl Callback {
             }
             if failure.is_some() {
                 graph.player.pause();
+                graph.levels.clear_layers();
                 // The device discards the entire block, including any already observed prefix.
                 graph.levels.reset_meter();
                 out.fill([0.; 2]);
@@ -201,6 +227,17 @@ impl Callback {
                 .meter_resets
                 .fetch_add(resets, std::sync::atomic::Ordering::Release);
         }
+        // A block is a single timestamp for all pointer events arriving before
+        // the next callback. Count whole passes even when the cursor wraps.
+        self.elapsed = self.elapsed.wrapping_add(out.len() as u64);
+        let cursor = self
+            .graph
+            .as_ref()
+            .filter(|g| g.player.playing)
+            .map(|g| g.player.cursor);
+        self.progress
+            .capture
+            .publish(self.capture_run, self.elapsed, cursor);
         self.progress.epoch.store(self.feed.epoch(), Relaxed);
         self.progress.skipped.store(self.feed.skipped(), Relaxed);
         if failure.is_some() {
@@ -290,7 +327,7 @@ mod tests {
             p.patterns[0].notes[0].start = Time::new(1, 96000);
             p.nodes
                 .push(Node::new(NodeKind::Effect(Effect::Eq), "EQ", 0., 0.));
-            let mut next = monitor(&p, plan(&p)).graph;
+            let mut next = monitor(&p, plan(&p)).graph.take();
             let mut block = [[0.; 2]; 1];
             no_heap(|| {
                 callback.transport(Action::Play);

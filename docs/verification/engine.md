@@ -120,7 +120,7 @@ The 8 kHz synthetic display uses at least 1.5 seconds. It checks the actual floa
 Live and offline signals use stereo 32-bit floating-point frames.
 
 Diva's five processors have zero technical latency. EQ uses a second-order Butterworth low cut and a high shelf that defaults to 5 kHz at delivery rates.
-The [Compressor](compressor.md) links stereo peaks with 2 ms attack and 80 ms recovery in its legacy configuration. Saturator applies a parallel hyperbolic tangent waveshaper.
+The [Compressor](compressor.md) links stereo peaks with 2 ms attack and 80 ms recovery in its legacy configuration. Saturator blends the input with selectable nonlinear processing. See [Saturator](saturator.md) for the controls and measurements.
 Reverb uses eight damped feedback delay lines, orthogonal mixing and independent input diffusion.
 Delay is fully wet everywhere. This follows the documented signed-impulse example and the Splitter comparison plot.
 The browser's playback approximation uses a fixed 40% mix. A parallel cable can provide the dry path in the native graph.
@@ -706,3 +706,14 @@ An overridden timing parameter is checked against the stopped cursor and the run
 [Partial export](../../crates/storage/tests/export.rs) starts halfway down a ramp after save and reopen. It compares all 960 frames with an unautomated render scaled in dB.
 [Editor tests](../../crates/desktop/src/tests/automation.rs) verify Rune's macOS Control-click hit policy and the primary drag path.
 The [Live reference](https://www.ableton.com/en/live-manual/12/automation-and-editing-envelopes/) uses Option on Mac. Diva reserves Option-drag on a point for jump creation.
+
+### Live automation recording
+
+Run `cargo test --locked --workspace automation_write`.
+The [Rune tests](../../crates/desktop/src/tests/automation.rs) record a Reverb control from its node and its linked row.
+They check undo steps, dial holds, motionless clicks, stale display values, cancellation and ordinary overrides after disarming.
+The [callback test](../../crates/engine/src/live_tests.rs) skips UI polls across five loops and checks that retired outputs invalidate their clock.
+The [take tests](../../crates/engine/tests/automation_write.rs) cover same-frame input, boundary jumps, point edits, repeated EQ bands, Sync steps, gesture limits and serialization.
+The [render test](../../crates/engine/src/render_tests.rs) checks the same return sample with buffers of 1, 63, 256 and 1,024 frames.
+The [export test](../../crates/storage/tests/export.rs) saves and reopens the project, then compares a 960-frame excerpt at 48 kHz against the unedited export.
+The gain follows a ramp from frame 181, holds from frame 437 and returns to the underlying signal at frame 703.

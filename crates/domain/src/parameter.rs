@@ -35,6 +35,15 @@ pub enum Param {
     CompressorLookahead,
     Drive,
     SaturatorMix,
+    CrusherDepth,
+    CrusherMix,
+    CrusherHold,
+    CrusherRate,
+    CrusherPreFilter,
+    CrusherPostFilter,
+    CrusherDrive,
+    CrusherTrim,
+    CrusherJitter,
     #[cfg(feature = "registry-fixtures")]
     JetDepth,
     #[cfg(feature = "registry-fixtures")]
@@ -42,6 +51,31 @@ pub enum Param {
     Effect,
     Frequency,
     Gain,
+    SaturatorCurve,
+    SaturatorOutput,
+    SaturatorBass,
+    SaturatorTreble,
+    SaturatorBand,
+    SaturatorCrossover,
+    SaturatorLowDrive,
+    SaturatorQuality,
+    UtilityInvertLeft,
+    UtilityInvertRight,
+    UtilityChannel,
+    UtilityMode,
+    UtilityWidth,
+    UtilityMidSide,
+    UtilityMono,
+    UtilityBassMono,
+    UtilityCrossover,
+    UtilityDc,
+    UtilityGain,
+    UtilityBalance,
+    UtilityMute,
+    Tune,
+    LayerGain,
+    AmpDecay,
+    Sustain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,6 +124,10 @@ impl Spec {
 impl Param {
     pub const fn spec(self) -> Spec {
         match self {
+            Self::Tune => Spec::range("Tune", "ct", -2400., 2400., 0., 0),
+            Self::LayerGain => Spec::range("Gain", "dB", -48., 12., 0., 1),
+            Self::AmpDecay => Spec::range("Decay", "ms", 0., 6000., 100., 0),
+            Self::Sustain => Spec::range("Sustain", "%", 0., 100., 100., 0),
             Self::VelocityScale => Spec::range("Velocity scale", "%", 1., 150., 100., 0),
             Self::Mute => Spec::discrete("Mute", &["Off", "On"]),
             Self::Solo => Spec::discrete("Solo", &["Off", "On"]),
@@ -126,6 +164,49 @@ impl Param {
             }
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
+            Self::SaturatorCurve => {
+                Spec::discrete("Curve", &["Tanh", "Soft", "Hard", "Tube", "Tape", "Fold"])
+            }
+            Self::SaturatorOutput => Spec::range("Output", "dB", -36., 12., 0., 1),
+            Self::SaturatorBass => Spec::range("Bass", "dB", -9., 9., 0., 1),
+            Self::SaturatorTreble => Spec::range("Treble", "dB", -9., 9., 0., 1),
+            Self::SaturatorBand => Spec::discrete("Band", &["Full", "Low", "High", "Split"]),
+            Self::SaturatorCrossover => Spec::range("Crossover", "Hz", 60., 4000., 300., 0),
+            Self::SaturatorLowDrive => Spec::range("Low drive", "dB", -24., 24., 0., 1),
+            Self::SaturatorQuality => Spec::discrete("Quality", &["Direct", "AA"]),
+            Self::CrusherDepth => Spec {
+                default: 8.,
+                ..Spec::discrete(
+                    "Bit depth",
+                    &[
+                        "Off", "1 bit", "2 bits", "3 bits", "4 bits", "5 bits", "6 bits", "7 bits",
+                        "8 bits", "9 bits", "10 bits", "11 bits", "12 bits", "13 bits", "14 bits",
+                        "15 bits", "16 bits", "17 bits", "18 bits", "19 bits", "20 bits",
+                        "21 bits", "22 bits", "23 bits", "24 bits",
+                    ],
+                )
+            },
+            Self::CrusherMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::CrusherHold => Spec::discrete("Hold", &["Off", "On"]),
+            Self::CrusherRate => Spec::range("Hold rate", "Hz", 0.1, 384_000., 8_000., 3),
+            Self::CrusherPreFilter => Spec::range("Pre filter", "Hz", 0., 24_000., 0., 0),
+            Self::CrusherPostFilter => Spec::range("Post filter", "Hz", 0., 24_000., 0., 0),
+            Self::CrusherDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),
+            Self::CrusherTrim => Spec::range("Trim", "dB", -24., 12., 0., 1),
+            Self::CrusherJitter => Spec::range("Jitter", "%", 0., 25., 0., 1),
+            Self::UtilityInvertLeft => Spec::discrete("Invert left", &["Off", "On"]),
+            Self::UtilityInvertRight => Spec::discrete("Invert right", &["Off", "On"]),
+            Self::UtilityChannel => Spec::discrete("Channel", &["Stereo", "Left", "Right", "Swap"]),
+            Self::UtilityMode => Spec::discrete("Image mode", &["Width", "Mid/Side"]),
+            Self::UtilityWidth => Spec::range("Width", "%", 0., 400., 100., 0),
+            Self::UtilityMidSide => Spec::range("Mid/Side", "%", -100., 100., 0., 0),
+            Self::UtilityMono => Spec::discrete("Mono", &["Off", "On"]),
+            Self::UtilityBassMono => Spec::discrete("Bass Mono", &["Off", "On"]),
+            Self::UtilityCrossover => Spec::range("Crossover", "Hz", 50., 500., 120., 0),
+            Self::UtilityDc => Spec::discrete("DC filter", &["Off", "On"]),
+            Self::UtilityGain => Spec::range("Gain", "dB", -100., 35., 0., 1),
+            Self::UtilityBalance => Spec::range("Balance", "", -100., 100., 0., 0),
+            Self::UtilityMute => Spec::discrete("Mute", &["Off", "On"]),
             #[cfg(feature = "registry-fixtures")]
             Self::JetDepth | Self::HollowDepth => Spec::range("Depth", "%", 0., 100., 50., 0),
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
@@ -144,18 +225,25 @@ pub enum Target {
     Connection(Id, Param),
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
+    Layer(Id, Id, Param),
 }
 
 impl Target {
     pub fn owner(self) -> Id {
         match self {
-            Self::Node(id, _) | Self::Connection(id, _) | Self::Band(id, _, _) => id,
+            Self::Node(id, _)
+            | Self::Connection(id, _)
+            | Self::Band(id, _, _)
+            | Self::Layer(id, _, _) => id,
         }
     }
 
     pub fn param(self) -> Param {
         match self {
-            Self::Node(_, key) | Self::Connection(_, key) | Self::Band(_, _, key) => key,
+            Self::Node(_, key)
+            | Self::Connection(_, key)
+            | Self::Band(_, _, key)
+            | Self::Layer(_, _, key) => key,
         }
     }
 }

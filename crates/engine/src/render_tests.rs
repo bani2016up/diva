@@ -1805,4 +1805,39 @@ fn automation_passage_four_bar_duplicate_renders_both_transitions_after_reopen()
     }
 }
 
+#[test]
+fn automation_write_live_render_releases_on_the_same_sample_for_every_buffer_size() {
+    let (p, _, _) = reference();
+    let t = Target::Node(p.master().id, Param::Volume);
+    let stamp = |frame| crate::CaptureStamp {
+        frame,
+        elapsed: frame,
+        run: 10,
+        rate: 48000,
+    };
+    let mut take = crate::AutomationTake::begin(&p, t, stamp(123), -6.).unwrap();
+    take.push(stamp(379), -18.).unwrap();
+    let mut s = Session::new(p).unwrap();
+    s.execute(take.finish(stamp(701)).unwrap()).unwrap();
+    for block in [1, 63, 256, 1024] {
+        let mut player = crate::render::Player::new(plan(s.project()));
+        player.play();
+        let mut data = [[0.; 2]; 1000];
+        for part in data.chunks_mut(block) {
+            crate::live_tests::no_heap(|| player.render(part, &mut ()).unwrap());
+        }
+        for (frame, sample) in data.iter().enumerate() {
+            let gain = match frame {
+                123..379 => -6. - 12. * (frame - 123) as f64 / 256.,
+                379..701 => -18.,
+                _ => 0.,
+            };
+            assert!(
+                (sample[0] - amplitude(gain)).abs() < 1e-6,
+                "{frame}: {sample:?} vs {gain}"
+            );
+        }
+    }
+}
+
 mod compressor;

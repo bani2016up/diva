@@ -15,6 +15,10 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Keep the established Command::AddNode(Node) API"
+)]
 pub enum Command {
     Compound(Vec<Command>),
     RenameProject(String),
@@ -34,6 +38,9 @@ pub enum Command {
     SetDisabled(Id, bool),
     /// Replace the node's recording list, supplying asset records only for new imports.
     SetRecordings(Id, Vec<Id>, Vec<Asset>),
+    AddSampleLayer(Id, crate::SampleLayer, Option<Asset>),
+    EditSampleLayer(Id, crate::SampleLayer, Option<Asset>),
+    DeleteSampleLayer(Id, Id),
     SetSplitMidi(Id, bool),
     AddMidiGroup(Id, crate::MidiGroup),
     EditMidiGroup(Id, crate::MidiGroup),
@@ -61,6 +68,7 @@ pub enum Command {
     ReplaceRecording(Id, Id),
     SetRecordingOffset(Id, u64),
     SetAudioLoop(Id, Id, crate::AudioLoop),
+    SetAudioWarp(Id, Id, crate::AudioWarp),
     PlaceRange(Id, Id, Time, Time),
     MovePlacements(Vec<Id>, Time),
     CopyPlacements(Vec<Id>, Time),
@@ -122,13 +130,13 @@ impl Command {
             Self::RenameProject(name) => p.name = name,
             Self::SetTempo(bpm) => {
                 if bpm != p.bpm {
-                    p.rebase_audio_trims();
+                    p.rebase_audio_trims(false);
                     p.bpm = bpm;
                 }
             }
             Self::SetMeter(meter) => {
                 if meter != p.meter {
-                    p.rebase_audio_trims();
+                    p.rebase_audio_trims(true);
                     p.meter = meter;
                 }
             }
@@ -160,6 +168,11 @@ impl Command {
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
             }
+            Self::AddSampleLayer(id, layer, asset) => p.set_sample_layer(id, layer, asset, true)?,
+            Self::EditSampleLayer(id, layer, asset) => {
+                p.set_sample_layer(id, layer, asset, false)?
+            }
+            Self::DeleteSampleLayer(id, layer) => p.delete_sample_layer(id, layer)?,
             Self::SetSplitMidi(id, enabled) => p.split_mode(id, enabled)?,
             Self::AddMidiGroup(id, group) => p.midi_groups(id)?.push(group),
             Self::EditMidiGroup(id, group) => p.edit_midi_group(id, group)?,
@@ -221,6 +234,19 @@ impl Command {
             }
             Self::SetAudioLoop(id, take, region) => {
                 p.node_mut(id)?.audio_loops.insert(take, region);
+            }
+            Self::SetAudioWarp(id, take, warp) => {
+                let player = p.node_mut(id)?;
+                let previous = player.active_warp(take).map(|w| w.source_bpm);
+                player.audio_warps.insert(take, warp);
+                let next = player.active_warp(take).map(|w| w.source_bpm);
+                if previous.unwrap_or(p.bpm) != next.unwrap_or(p.bpm) {
+                    for clip in &mut p.audio_placements {
+                        if clip.player == id && clip.recording == take {
+                            clip.trim_delta = None;
+                        }
+                    }
+                }
             }
             Self::SetRecordingOffset(id, nanos) => {
                 let slice = p.audio_placement_mut(id)?;

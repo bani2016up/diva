@@ -56,11 +56,23 @@ catalog! {
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
          CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
-        "Adds harmonics to the signal.", Some(Slot::Saved(4)), true, [Drive, SaturatorMix];
+        "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
+        [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
+            SaturatorBand, SaturatorCrossover, SaturatorLowDrive, SaturatorQuality];
+    Bitcrusher, "bitcrusher", "Bitcrusher", "Distortion", "quantize digital sampler downsample alias lo-fi",
+        "Reduces bit depth and holds samples at a lower rate.", Some(Slot::Saved(5)), false,
+        [CrusherDepth, CrusherMix, CrusherHold, CrusherRate, CrusherPreFilter, CrusherPostFilter,
+            CrusherDrive, CrusherTrim, CrusherJitter];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
+        "Routes channels and adjusts level, stereo image and mono compatibility.",
+        Some(Slot::Saved(6)), false,
+        [UtilityInvertLeft, UtilityInvertRight, UtilityChannel, UtilityMode, UtilityWidth,
+         UtilityMidSide, UtilityMono, UtilityBassMono, UtilityCrossover, UtilityDc, UtilityGain,
+         UtilityBalance, UtilityMute];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
@@ -91,7 +103,7 @@ impl Effect {
         match target {
             Target::Node(_, key) => self.params().contains(&key),
             Target::Band(_, _, key) => self == Self::Eq && EqBand::PARAMS.contains(&key),
-            Target::Connection(..) => false,
+            Target::Connection(..) | Target::Layer(..) => false,
         }
     }
 

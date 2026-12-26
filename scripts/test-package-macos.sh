@@ -52,6 +52,7 @@ test ! -L "$synth"
 nm -gU "$synth" | grep '_sfizz_diva_isolated_random_v1'
 test -x "$bin"
 test -s "$resources/Diva.icns"
+cmp LICENSE "$resources/Licenses/Diva.txt"
 test -s "$resources/Licenses/sfizz.txt"
 test -s "$resources/Licenses/Rust.txt"
 test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 13.0

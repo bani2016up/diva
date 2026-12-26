@@ -237,13 +237,20 @@ impl Project {
     /// Exact seconds per bar for converting between musical and source time.
     /// The stored tempo uses a 53-bit significand and at most 48 fraction bits.
     pub fn seconds_per_bar_ratio(&self) -> Result<(u128, u128), Error> {
-        if !(40.0..=240.0).contains(&self.bpm)
-            || self.meter.beats == 0
-            || self.meter.denominator == 0
-        {
+        self.bar_ratio_at(self.bpm)
+    }
+
+    /// Source seconds consumed in one song bar. With Warp this depends
+    /// only on the source tempo and the meter, even after a tempo edit.
+    pub fn recording_bar_ratio(&self, player: &Node, take: Id) -> Result<(u128, u128), Error> {
+        self.bar_ratio_at(player.active_warp(take).map_or(self.bpm, |w| w.source_bpm))
+    }
+
+    fn bar_ratio_at(&self, bpm: f64) -> Result<(u128, u128), Error> {
+        if !(40.0..=240.0).contains(&bpm) || self.meter.beats == 0 || self.meter.denominator == 0 {
             return Err(Error::Invalid("Invalid tempo or meter"));
         }
-        let bits = self.bpm.to_bits();
+        let bits = bpm.to_bits();
         let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
         let exponent = 1075 - (bits >> 52);
         Ok((
@@ -260,29 +267,37 @@ impl Project {
         self.curves.iter().find(|curve| curve.target == target)
     }
 
-    pub fn base_division(&self, target: Target) -> Option<Division> {
-        let Target::Node(id, key) = target else {
-            return None;
+    fn stored_control(&self, target: Target) -> Option<(f64, Option<Division>)> {
+        let (controls, sync) = match target {
+            Target::Node(id, _) => {
+                let node = self.node(id)?;
+                (&node.controls, Some(&node.sync))
+            }
+            Target::Layer(id, layer, _) => {
+                let layer = self.node(id)?.layer(layer)?;
+                (&layer.controls, Some(&layer.sync))
+            }
+            Target::Connection(id, _) => (&self.connection(id)?.controls, None),
+            Target::Band(id, band, _) => (
+                &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls,
+                None,
+            ),
         };
-        self.node(id)?.sync.get(&key).copied()
+        let key = target.param();
+        Some((
+            *controls.get(&key)?,
+            sync.and_then(|m| m.get(&key)).copied(),
+        ))
+    }
+
+    pub fn base_division(&self, target: Target) -> Option<Division> {
+        self.stored_control(target)?.1
     }
 
     /// The pre-automation value in the curve's units.
     pub fn base(&self, target: Target) -> Option<f64> {
-        let controls = match target {
-            Target::Node(id, key) => {
-                let node = self.node(id)?;
-                if let Some(division) = node.sync.get(&key) {
-                    return Some(division.fraction());
-                }
-                &node.controls
-            }
-            Target::Connection(id, _) => &self.connection(id)?.controls,
-            Target::Band(id, band, _) => {
-                &self.node(id)?.bands.iter().find(|b| b.id == band)?.controls
-            }
-        };
-        controls.get(&target.param()).copied()
+        let (free, division) = self.stored_control(target)?;
+        Some(division.map_or(free, Division::fraction))
     }
 
     pub fn synced(&self, target: Target) -> bool {

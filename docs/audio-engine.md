@@ -54,6 +54,33 @@ The reader passes up to 4,096 native-rate stereo frames per call, duplicating mo
 Discard all provisional output if decoding fails. A consumer owns resampling, playback state and any buffering needed before rendering.
 A changed recording binding invalidates that node's processor even when another node keeps the same asset alive.
 
+### Sampler scheduling
+
+The [Sampler](sampler.md) uses the Instrument MIDI schedule, audio routes, audition clock and transport resets.
+The [processor](../crates/engine/src/render/multisample.rs) reads the same verified immutable stereo frames as an Audio Player.
+A placement or a mapped layer makes a recording resident. Preparation rejects a region beyond the native frame count.
+On each attack, read the layer controls at the event frame and start a voice for each matching layer.
+Release from the current amplitude. Repeat the loop through release. Stop immediately at the exclusive region end when Loop is off.
+Sampler reads one frame pair at a time and interpolates inside the region or across the wrap.
+At onset, split the pitch-adjusted rate into whole native frames per output frame and a residual frequency with 31 binary fractional bits.
+An integer accumulator carries that remainder through loop wraps and across render blocks. Root pitch and octaves preserve exact native rate ratios.
+A one-second 44.1 kHz recording at root pitch ends after exactly 48,000 frames at 48 kHz.
+For a seam of N frames, the incoming frame weight at index i is `(i + 1) / (N + 1)`. The first unblended frame follows the wrap.
+A mapping edit prepares a replacement plan. Layer control edits update the score and take effect on future attacks.
+The 64-slot voice pool belongs to the processor. Its only references to shared samples are held in the prepared layer array.
+Two atomic 64-bit masks per Sampler separate current activity from unread starts.
+The first shows sounding layers and a 125 ms highlight. The second accumulates new starts until the control worker polls.
+A one-shot can finish before the first poll, even inside one hardware buffer. Its layer still appears once.
+The worker converts set bits to stable layer IDs. The editor mailbox combines unread IDs until Rune draws them.
+Pause, Stop, Seek and Play from the start marker discard unread starts from the old position.
+The control worker hides old activity while these requests await the callback. A new onset in the same callback remains visible.
+A direct Sampler audition uses that instance alone. Oscillator audition still follows all downstream Instruments.
+A Sampler starts a preview only if at least one layer accepts the pitch and the resulting velocity.
+A gap leaves the Master measurement running unless another destination starts a preview.
+Both use the 380 ms preview limit, the current Attack and a quick release. Scheduled notes use the authored Release.
+Layer Gain sets the level of a new voice at onset. The shared mix retains its continuous gain ramps.
+The [short-loop preflight](verification/sampler.md#short-transport-loops) budgets every matching layer attack at each repeat.
+
 ### Audio Player scheduling
 
 The file worker builds a waveform with up to 1,024 min/max bins per verified recording.
@@ -61,21 +88,21 @@ The source view and timeline combine bins when drawing compressed waveforms.
 Each visible column uses one rectangle spanning both extrema of all bins that overlap that column.
 At higher zoom, each bin keeps its projected position and width. Without Loop, a window beyond the file ends in silence.
 `DependencyReport.render_paths()` maps recording asset IDs and SFZ Instrument node IDs to verified copies.
-The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed recording.
+The [renderer](../crates/engine/src/render/recordings.rs) prepares native-rate stereo frames for each distinct placed or mapped recording.
 All placements of one asset share the same immutable buffer. Live updates reuse it only when the file identity and manifest entry still match.
 On a cache miss, verify byte length and SHA-256 against the manifest. Decode from the same open file and check for changes before publishing.
 Each live update requires a nonempty path keyed by asset ID for every recording in the manifest, including loaded recordings without placements.
 [AudioEngine::update](../crates/engine/src/device/mod.rs) checks those bindings even when the selected output is unavailable.
 A missing binding leaves the last accepted project and playhead intact.
 Without an output, the engine defers file access until it prepares the live plan on reconnection.
-The live worker checks the length and SHA-256 of unplaced recordings at first preparation or when their path, file identity or manifest entry changes.
-It stores only the verified file identity for those recordings. They need no decoded buffer until placed.
+For recordings with no placements or layers, the live worker checks length and SHA-256 on first preparation or when the path, file identity or manifest entry changes.
+It stores only the verified file identity for those recordings. They need no decoded buffer until placed or mapped.
 An invalid replacement rejects the entire update, including an unrelated gain edit.
 Waveform generation uses the same verification. A byte-identical replacement is valid. A different recording at the same path fails preparation and leaves the previous plan intact.
 The complete decoded buffer uses eight bytes per frame, about 22 MiB per minute at 48 kHz.
 A long recording needs proportionally more preparation time and memory.
 [Project export](../crates/storage/src/export.rs) first checks the complete dependency report.
-The offline renderer itself only needs paths and separate PCM buffers for placed recordings.
+The offline renderer itself only needs paths and separate PCM buffers for placed or mapped recordings.
 Failed allocation or decoding rejects the candidate before it reaches the callback.
 
 A failed update can leave the previous plan playing. The workspace and control worker block new starts, resumes and auditions until an update succeeds.
@@ -101,6 +128,8 @@ With [Loop](workspace.md#loop-a-recording) on, reduce the rational source positi
 Interpolate the last frame toward the first. Exact leaves native frames intact.
 Smooth applies a linear fade at each edge, limited to 2 ms or half the available intervals.
 Both modes preserve the period and stop at the exclusive placement end. Silent gaps and frozen transport windows feed no recording audio.
+[Warp](audio-warp.md) prepares stretched buffers at the native rate on the worker. The scheduler scales the offset and period by Source BPM divided by song BPM.
+Fractional final frames retain their exact phase on repeated wraps. Playback uses the prepared frame at the scheduled song position with zero added processing latency.
 Mix pan, pre/post taps, mute, solo and volume through the same path as an Instrument.
 Effects can continue ringing after a window or during export tails. See [marked-waveform tests](verification/audio-player.md).
 
@@ -180,11 +209,28 @@ A Splitter prepares Delay only when needed by its stored choice or automation.
 At 48 kHz this is 288,000 stereo frames. The echo still contributes zero technical latency.
 
 Reverb updates its feedback coefficients from Decay in seconds. Each Instrument samples Attack and Release at scheduled note onset.
-A tempo edit affects subsequent attacks. Held voices keep their original envelope settings.
+Sampler reads each matching layer’s Decay at the same frame, including a Sync division, Free milliseconds or a manual override.
+Keep all three Sampler envelope times at double precision through conversion to frames. Round ties upward.
+At 144 BPM and 44.1 kHz, a 1/8 duration takes 9,188 frames. The SFZ adapter retains its existing single-precision input.
+Changing only a layer division replaces the score at a block boundary. A tempo edit affects subsequent attacks. Held voices keep their original envelope settings.
 The short keyboard audition uses the current Attack and its own quick release.
 While stopped or paused, releasing the key or reaching 380 ms clears the processor state, including the delay ring.
 The default 1/6 echo arrives inside that window at 124 and 128 BPM. At slower tempos or longer settings it can arrive too late.
 The [playback and WAV checks](verification/engine.md#tempo-sync) compare echo positions across six musical durations.
+
+### Recording automation against the transport
+
+The [capture clock](../crates/engine/src/live/capture.rs) publishes the next source frame, elapsed output frames and a run identifier after a rendered block.
+A bounded atomic read gives the editor a consistent position even after several unobserved loops.
+Input is timed at the latest completed render block. The output adapter splits hardware buffers into blocks of at most 128 frames.
+The first relative movement starts at the dial value under the audio cursor, even when the displayed position is stale.
+A seek, restart or output replacement invalidates earlier timestamps. The editor discards the preview if it cannot establish a consistent clock.
+
+The [take builder](../crates/engine/src/automation_take.rs) stores up to 4,096 distinct timestamps per gesture off the audio callback.
+Overflow cancels the take with a notice. On release it keeps the introduction and at most one loop of recorded coverage.
+It preserves exact loop and song boundaries. A frame grid with up to a billion ticks per bar retains its exact musical fractions.
+For finer grids, the editor rounds to billionths of a bar and checks that every retained time still maps to the recorded frame.
+Playback and WAV export consume ordinary [automation passages](signal-model.md#automation-passages).
 
 ### Effect parameter preparation
 

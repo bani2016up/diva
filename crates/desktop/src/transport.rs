@@ -316,6 +316,7 @@ impl Workspace {
     }
 
     pub fn restore_position(&mut self, position: TransportPosition) {
+        self.cancel_write();
         self.display_position(position);
         self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
     }
@@ -345,6 +346,13 @@ impl Workspace {
             return false;
         }
         if matches!(&event.key, Key::Text(c) if c == " ") {
+            if event.mods == Mods::NONE
+                && tx
+                    .focused()
+                    .is_some_and(|key| key.starts_with("utility-listen-"))
+            {
+                return false;
+            }
             let origin = match event.mods {
                 Mods::NONE => PlaybackOrigin::Marker,
                 Mods::SHIFT => PlaybackOrigin::Resume,

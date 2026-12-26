@@ -8,6 +8,7 @@ pub(crate) use compressor::{compressor_lookahead, lookahead_frames};
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
+pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
 
 pub(crate) type Frame = [f32; 2];
@@ -17,6 +18,14 @@ pub(crate) fn amplitude(db: f64) -> f32 {
         1.
     } else {
         10f64.powf(db / 20.) as f32
+    }
+}
+
+pub(crate) fn parameter_gain(key: Param, db: f64) -> f32 {
+    if key == Param::UtilityGain && db == key.spec().min {
+        0.
+    } else {
+        amplitude(db)
     }
 }
 
@@ -45,6 +54,18 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
 pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
+
+    fn gain(self, key: Param) -> f32 {
+        parameter_gain(key, self.value(key))
+    }
+
+    /// A fixed monitor uses None. Repeated bands use their prepared index.
+    fn listening_to_band(self, _band: Option<usize>) -> bool {
+        false
+    }
+
+    /// Offer an isolated sample while returning normal audio to the graph.
+    fn monitor(self, _sample: Frame) {}
 }
 
 // A real output can run at the same sample rate as the synthetic comparison.
@@ -118,6 +139,8 @@ diva_domain::effect_catalog! {
         Delay => delay,
         Reverb => reverb,
         Saturator => saturator,
+        Bitcrusher => bitcrusher,
+        Utility => utility,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -125,6 +148,7 @@ diva_domain::effect_catalog! {
 }
 
 pub(crate) struct EffectUnit {
+    pub(crate) kind: Effect,
     processor: Processor,
     dry: DelayLine<Frame>,
     bypass: bool,
@@ -142,6 +166,7 @@ impl EffectUnit {
     fn prepare(effect: Effect, output: RenderRate, bands: usize, lookahead: usize) -> Self {
         let latency = technical_latency(effect, output.hz(), lookahead);
         Self {
+            kind: effect,
             processor: Processor::prepare(effect, output, bands, latency),
             dry: DelayLine::new(latency),
             bypass: false,
@@ -150,6 +175,13 @@ impl EffectUnit {
 
     pub fn latency(&self) -> usize {
         self.dry.len()
+    }
+
+    pub fn saturator(&self) -> Option<SaturatorReading> {
+        match &self.processor {
+            Processor::Saturator(unit) if !self.bypass => unit.reading(),
+            _ => None,
+        }
     }
 
     pub fn reset(&mut self) {

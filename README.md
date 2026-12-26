@@ -1,6 +1,6 @@
 # Diva
 
-Diva is a native macOS digital audio workstation for writing music with MIDI patterns, local SFZ Instruments and audio recordings.
+Diva is a native macOS digital audio workstation for writing music with MIDI patterns, SFZ Instruments, editable Samplers and audio recordings.
 Connect nodes on a dotted canvas, arrange patterns and recordings on a timeline and follow the signal to Master.
 Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback and stereo WAV export use the same Diva renderer.
 
@@ -22,6 +22,11 @@ After an unexpected exit, Diva [recovers the latest complete save](docs/project.
 
 Extend a MIDI placement into a gap to [add empty bars](docs/signal-model.md#song-time) beyond its pattern. Other placements keep their lengths.
 
+To [play your own recordings from MIDI](docs/workspace.md#map-recordings-in-sampler), press **Shift+A**, type **Sampler** and press **Return**.
+Connect an Oscillator to its input and its output to Master. Use **Import…** for one or more files, or **Add…** for a project recording.
+Set the root, key range and velocity range per layer. Choose **Note** and **Velocity**, then click **Audition** to hear every matching layer.
+Drag on the waveform to select the region. Shift-drag to loop part of it.
+
 To [arrange a recording](docs/workspace.md#place-a-recording), press **Shift+A**, type **Audio Player** and press **Return**.
 Connect its stereo output to Master or an effect. Use **Import…** in the node for mono or stereo WAV or [Claxon-compatible FLAC](docs/audio-engine.md#preparing-recordings).
 Drag on its timeline row and choose a recording. Select the placement to set its source offset on the waveform or resize its window.
@@ -34,6 +39,8 @@ The completion notice measures the actual WAV, including normalization and its t
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
+[Arm automation](docs/workspace.md#record-a-control-gesture), play the song and drag a dial or fader. Release to resume the old curve. Undo removes one take.
+
 Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
 Control-drag a ramp to bend it. Control-click its line to restore linear interpolation.
 Shift-drag to [select automation](docs/workspace.md#reuse-an-automation-range). Press ⌘D to duplicate or ⌘C, Shift-click and ⌘V to preview a paste.
@@ -45,7 +52,7 @@ Press **⌘3** in the library to browse Instruments. Use the star to pin a sound
 To [route a drum pattern by pitch](docs/midi-splitter.md), connect Oscillator to Splitter.
 Add groups for the kick, snare and hats. Connect each group to its own Instrument.
 
-New Instrument Attack and Release, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
+New Instrument Attack and Release, Sampler layer Decay, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
 Delay starts at **1/6**, a quarter-note triplet. During playback choose **1/2** for a half note. At 128 BPM the menu shows 937.5 ms.
 Choose **Free · Keep current value** to hold the duration at the playhead, or enter an exact physical value. Existing projects and starter songs keep their original timing.
 
@@ -208,3 +215,8 @@ The [delivery gates](docs/delivery.md#candidate-work-packages) separate the firs
 See the [evidence boundaries](docs/native-decisions.md#evidence-boundaries) for the hardware and listening checks still open.
 
 English is the project language for code, documentation, tests, design copy, commits, issues and pull requests.
+
+## License
+
+Diva's original software source code is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+Third-party components retain their own licenses. See the [starter sound credits and terms](assets/sounds/README.md) for the bundled sounds.

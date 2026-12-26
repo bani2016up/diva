@@ -1,8 +1,14 @@
+#[path = "export/utility.rs"]
+mod utility;
+
 use diva_domain::*;
 use diva_storage::*;
 use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
+
+#[path = "export/grooves.rs"]
+mod grooves;
 
 struct Phrase {
     files: ProjectFiles,
@@ -1384,5 +1390,64 @@ fn phrase_editing_renders_identical_placement_repeats_before_and_after_reopen() 
             matches!(eighth, 1 | 5 | 17 | 21),
             "eighth {eighth}"
         );
+    }
+}
+
+#[test]
+fn automation_write_reopened_partial_wav_matches_the_recording_on_both_boundaries() {
+    let Phrase {
+        mut files, project, ..
+    } = phrase();
+    let dir = tempdir().unwrap();
+    let settings = ExportOptions {
+        rate: 48000,
+        start: Time::bars(2),
+        end: Time::new(201, 100),
+        tail_seconds: 0.,
+        format: WaveFormat::Float32,
+        ..two_bars(&project)
+    };
+    let render = |files: &ProjectFiles, p: &Project, name: &str| {
+        let dest = dir.path().join(name);
+        files
+            .export(p, &dest, &settings, ExportConsent::default(), |_| true)
+            .unwrap();
+        let wav = fs::read(dest).unwrap();
+        payload(&wav)
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(b[0..4].try_into().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let dry = render(&files, &project, "dry.wav");
+    let target = Target::Node(project.master().id, Param::Volume);
+    let stamp = |offset| diva_engine::CaptureStamp {
+        frame: 192000 + offset,
+        elapsed: offset,
+        run: 3,
+        rate: 48000,
+    };
+    let mut take = diva_engine::AutomationTake::begin(&project, target, stamp(181), -3.).unwrap();
+    take.push(stamp(437), -12.).unwrap();
+    let mut session = Session::new(project).unwrap();
+    session.execute(take.finish(stamp(703)).unwrap()).unwrap();
+    files
+        .save_as(session.project(), dir.path(), "Touched")
+        .unwrap();
+    let (files, reopened) = ProjectFiles::open(files.root().unwrap()).unwrap();
+    assert_eq!(session.project(), &reopened);
+    let wet = render(&files, &reopened, "written.wav");
+    assert_eq!(wet.len(), 960);
+    for range in [0..181, 181..437, 437..703, 703..960] {
+        assert!(dry[range].iter().any(|v| v.abs() > 0.01));
+    }
+    for (i, sample) in wet.iter().enumerate() {
+        let db = match i {
+            181..437 => -3. - 9. * (i - 181) as f32 / 256.,
+            437..703 => -12.,
+            _ => 0.,
+        };
+        assert!((sample - dry[i] * 10f32.powf(db / 20.)).abs() < 1e-6, "{i}");
     }
 }

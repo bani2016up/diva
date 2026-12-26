@@ -7,6 +7,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
                 let cut = value(Param::LowCut);
@@ -28,11 +29,17 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 );
                 (out + 48.) / 48.
             }
-            Effect::Saturator => {
-                let drive = 10_f32.powf(value(Param::Drive) / 20.);
+            Effect::Saturator => unreachable!("Saturator has its own transfer plot"),
+            Effect::Bitcrusher => {
                 let input = 2. * x - 1.;
-                let wet = (drive * input).tanh();
-                0.5 + 0.46 * (input + (wet - input) * value(Param::SaturatorMix) / 100.)
+                let mut wet = input * 10_f32.powf(value(Param::CrusherDrive) / 20.);
+                let depth = value(Param::CrusherDepth) as u32;
+                if depth != 0 {
+                    let scale = (1_u32 << (depth - 1)) as f32;
+                    wet = (wet * scale).round().clamp(-scale, scale - 1.) / scale;
+                }
+                wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
+                0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
             Effect::Delay => {
                 let t = x * 3. / (value(Param::Time) / 1000.);
@@ -179,44 +186,15 @@ impl Workspace {
                     }),
             );
         }
-        let mut shape = Shape::new();
-        for n in 1..8 {
-            shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));
-        }
-        for n in 1..4 {
-            shape = shape.rect([0., n as f32 * h / 4., w, 0.6], rgb(RAISED));
-        }
-        let values = effect
-            .params()
-            .iter()
-            .map(|&key| (key, self.value(Target::Node(id, key))))
-            .collect();
-        let bands: Vec<_> = node
-            .bands
-            .iter()
-            .filter(|_| effect == Effect::Eq)
-            .map(|band| {
-                let value = |p| self.value(Target::Band(id, band.id, p)) as f32;
-                (value(Param::Frequency), value(Param::Gain))
-            })
-            .collect();
-        let points: Vec<_> = (0..=160)
-            .map(|i| {
-                let x = i as f32 / 160.;
-                [x * w, h * (1. - response(effect, x, &values, &bands))]
-            })
-            .collect();
-        shape = shape.stroke(points, 1.5, color);
         let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
-        body = body.child(
-            el().absolute(8., 6.)
-                .size(w, h)
-                .clip_soft(2.)
-                .fill(rgb(WELL))
-                .label("Control response")
-                .opacity(if bypass { 0.4 } else { 1. })
-                .child(canvas(shape).absolute(0., 0.).size(w, h)),
-        );
+        let plot = if effect == Effect::Saturator {
+            let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
+            let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
+            super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else {
+            self.effect_response(node, effect, w, h, color)
+        };
+        body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
         if compressor {
             let reduction = if bypass {
                 None
@@ -254,5 +232,53 @@ impl Workspace {
             );
         }
         body
+    }
+
+    fn effect_response(
+        &self,
+        node: &Node,
+        effect: Effect,
+        w: f32,
+        h: f32,
+        color: rune::Color,
+    ) -> El {
+        let id = node.id;
+        let mut shape = Shape::new();
+        for n in 1..8 {
+            shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));
+        }
+        for n in 1..4 {
+            shape = shape.rect([0., n as f32 * h / 4., w, 0.6], rgb(RAISED));
+        }
+        let values = effect
+            .params()
+            .iter()
+            .map(|&key| (key, self.value(Target::Node(id, key))))
+            .collect();
+        let bands: Vec<_> = node
+            .bands
+            .iter()
+            .filter(|_| effect == Effect::Eq)
+            .map(|band| {
+                let value = |p| self.value(Target::Band(id, band.id, p)) as f32;
+                (value(Param::Frequency), value(Param::Gain))
+            })
+            .collect();
+        let points: Vec<_> = (0..=160)
+            .map(|i| {
+                let x = i as f32 / 160.;
+                [x * w, h * (1. - response(effect, x, &values, &bands))]
+            })
+            .collect();
+        shape = shape.stroke(points, 1.5, color);
+        el().size(w, h)
+            .clip_soft(2.)
+            .fill(rgb(WELL))
+            .label(if effect == Effect::Bitcrusher {
+                "Bit depth transfer"
+            } else {
+                "Control response"
+            })
+            .child(canvas(shape).absolute(0., 0.).size(w, h))
     }
 }

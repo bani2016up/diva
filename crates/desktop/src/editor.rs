@@ -98,11 +98,14 @@ impl Workspace {
 
     fn after_revision(&mut self, previous: LoopRange) {
         self.clear_passage();
+        self.cancel_write();
         self.notice = None;
         self.piano
             .reconcile(self.session.project(), self.transport.cursor);
         self.scheduled = diva_engine::midi_preview(self.session.project()).unwrap_or_default();
         self.comparisons.reconcile(self.session.project());
+        self.samplers
+            .retain(|id, _| self.session.project().node(*id).is_some());
         self.effect_pages
             .retain(|id, _| self.session.project().node(*id).is_some());
         self.clean_members();

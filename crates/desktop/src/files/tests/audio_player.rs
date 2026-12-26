@@ -1289,3 +1289,70 @@ fn audio_loop_keeps_the_chosen_frames_when_the_project_moves() {
     assert!(files.check(&song).is_ready());
     assert_eq!(song.node(player), rt.state.project().node(player));
 }
+
+#[test]
+fn audio_warp_first_beat_and_source_bpm_drive_click_length_and_waveforms_independently_of_loop() {
+    // At 120 source BPM this is a two-bar phrase after 100 ms of lead-in.
+    let (mut rt, first) = last_peak_clip(24_000, 98_400);
+    let player = rt.state.project().audio_placement(first).unwrap().player;
+    rt.update(|s, _| {
+        assert!(s.apply(Command::DeletePlacements(vec![first])));
+        assert!(s.apply(Command::SetTempo(100.)));
+    });
+    rt.frame(0.);
+    let warp = format!("source-warp-{player}");
+    let beat = format!("warp-first-beat-{player}");
+    let bpm = format!("warp-bpm-{player}");
+    assert!(rt.find(&warp).is_some());
+    click(&mut rt, &bpm);
+    enter(&mut rt, "120");
+    click(&mut rt, &beat);
+    enter(&mut rt, "2400");
+    let before = rt.state.session.snapshot();
+    click(&mut rt, &beat);
+    enter(&mut rt, "98400");
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, &bpm);
+    enter(&mut rt, "0");
+    assert_eq!(rt.state.session.snapshot(), before);
+    click(&mut rt, &warp);
+    assert!(rt.find(&format!("warp-marker-{player}")).is_some());
+    assert!(rt.find(&format!("loop-region-{player}")).is_none());
+    at(
+        &mut rt,
+        &format!("lane-{player}"),
+        (0.1 / 32., 0.5),
+        (0., 0.),
+        false,
+    );
+    let clip = rt.state.selected[0];
+    assert_eq!(
+        rt.state.project().audio_placement(clip).unwrap().duration,
+        Time::bars(2)
+    );
+    assert!(clip_has_waveform_pixels(&mut rt, clip));
+    click(&mut rt, &format!("source-offset-{player}"));
+    enter(&mut rt, "4");
+    assert_eq!(
+        rt.state
+            .project()
+            .audio_placement(clip)
+            .unwrap()
+            .offset_nanos,
+        0
+    );
+    click(&mut rt, &format!("source-loop-{player}"));
+    assert!(rt.find(&format!("clip-loop-{clip}")).is_some());
+    click(&mut rt, &warp);
+    assert!(rt.find(&format!("warp-marker-{player}")).is_none());
+    assert!(rt.find(&format!("clip-loop-{clip}")).is_some());
+    click(&mut rt, "undo");
+    assert!(rt.find(&format!("warp-marker-{player}")).is_some());
+    click(&mut rt, "undo");
+    assert!(rt.find(&format!("clip-loop-{clip}")).is_none());
+    rt.update(|s, _| assert!(s.apply(Command::SetRecordingOffset(clip, 4_000_000_000))));
+    rt.frame(0.);
+    assert!(!clip_has_waveform_pixels(&mut rt, clip));
+    click(&mut rt, &warp);
+    assert!(clip_has_waveform_pixels(&mut rt, clip));
+}
