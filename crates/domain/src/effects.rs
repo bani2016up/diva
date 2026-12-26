@@ -65,6 +65,9 @@ catalog! {
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, [Time, Feedback];
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    ConvolutionReverb, "convolution-reverb", "Convolution Reverb", "Time & Space", "impulse response convolution ir space",
+        "Recreates a space from a collected stereo or mono impulse response.", None, false,
+        [ConvolutionPreDelay, ConvolutionMix, ConvolutionLowCut, ConvolutionHighCut, ConvolutionGain];
     Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
         "Routes channels and adjusts level, stereo image and mono compatibility.",
         Some(Slot::Saved(6)), false,

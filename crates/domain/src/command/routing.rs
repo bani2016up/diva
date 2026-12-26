@@ -165,6 +165,27 @@ impl Project {
         self.add_assets(files)
     }
 
+    pub(super) fn set_impulse_response(
+        &mut self,
+        id: Id,
+        response: Option<crate::ImpulseResponse>,
+        asset: Option<Asset>,
+    ) -> Result<(), Error> {
+        let node = self.node_mut(id)?;
+        if node.kind != NodeKind::Effect(crate::Effect::ConvolutionReverb) {
+            return Err(Error::Invalid("Choose a Convolution Reverb"));
+        }
+        if asset.as_ref().is_some_and(|asset| {
+            asset.kind != AssetKind::Recording || response.is_none_or(|ir| ir.recording != asset.id)
+        }) {
+            return Err(Error::Invalid(
+                "Choose a recording for this impulse response",
+            ));
+        }
+        node.impulse_response = response;
+        self.add_assets(asset.into_iter().collect())
+    }
+
     fn sampler_layers_mut(&mut self, id: Id) -> Result<&mut Vec<crate::SampleLayer>, Error> {
         Ok(&mut self
             .node_mut(id)?

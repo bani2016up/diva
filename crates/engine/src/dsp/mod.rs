@@ -1,4 +1,5 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
+pub(crate) mod convolution;
 mod eq;
 mod preview;
 mod splitter;
@@ -90,12 +91,14 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            ConvolutionReverb(Box<convolution::Processor>),
             $($kind(Box<$module::Processor>),)*
         }
 
         pub(crate) fn technical_latency(effect: Effect, rate: u32) -> usize {
             match effect {
                 Effect::Eq => 0,
+                Effect::ConvolutionReverb => convolution::Processor::latency(rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -104,6 +107,7 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::ConvolutionReverb => Self::ConvolutionReverb(Box::new(convolution::Processor::new(output.hz()))),
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -111,6 +115,7 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::ConvolutionReverb(unit) => unit.reset(),
                     $(Self::$kind(unit) => unit.reset(),)*
                 }
             }
@@ -118,6 +123,7 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::ConvolutionReverb(unit) => unit.process(input, aligned, controls),
                     $(Self::$kind(unit) => unit.process(input, aligned, controls),)*
                 }
             }
@@ -157,6 +163,40 @@ impl EffectUnit {
             processor: Processor::prepare(effect, output, bands),
             dry: DelayLine::new(technical_latency(effect, output.hz())),
             bypass: false,
+        }
+    }
+
+    pub fn capture_impulse(
+        rate: u32,
+        binding: diva_domain::ImpulseResponse,
+        asset: &diva_domain::Asset,
+        path: &std::path::Path,
+        limits: convolution::Memory,
+    ) -> Result<Self, crate::EngineError> {
+        let response = convolution::Processor::capture(rate, binding, asset, path, limits)?;
+        Ok(Self {
+            kind: Effect::ConvolutionReverb,
+            processor: Processor::ConvolutionReverb(Box::new(response)),
+            dry: DelayLine::new(technical_latency(Effect::ConvolutionReverb, rate)),
+            bypass: false,
+        })
+    }
+
+    pub fn convolution_memory(&self) -> usize {
+        match &self.processor {
+            Processor::ConvolutionReverb(unit) => unit.memory(),
+            _ => 0,
+        }
+    }
+
+    pub fn impulse_audition(&self) -> bool {
+        matches!(&self.processor, Processor::ConvolutionReverb(unit) if unit.has_response())
+    }
+
+    pub fn audition_response(&self, from: usize, out: &mut [Frame]) -> (usize, bool) {
+        match &self.processor {
+            Processor::ConvolutionReverb(unit) => unit.audition(from, out),
+            _ => (0, true),
         }
     }
 

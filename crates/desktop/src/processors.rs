@@ -1,6 +1,7 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
 mod audio_player;
+mod convolution;
 mod effects;
 mod midi;
 mod midi_split;
@@ -58,6 +59,8 @@ impl Workspace {
                 }
                 let controls = if effect == Effect::Utility {
                     self.utility_panel(id, w, false)
+                } else if effect == Effect::ConvolutionReverb {
+                    self.convolution_panel(node, w)
                 } else {
                     self.fx_controls(id, effect, w, 142. - top)
                 };

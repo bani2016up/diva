@@ -97,6 +97,7 @@ pub(crate) enum Action {
     Stop,
     Seek(Time),
     Audition(Id, u8, u8),
+    AuditionImpulse(Id),
     ListenEffect(Option<crate::EffectListen>),
     Release,
     Analysis(Analysis),

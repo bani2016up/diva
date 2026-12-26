@@ -233,6 +233,13 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            if let Some(response) = node.impulse_response {
+                require(
+                    node.kind == NodeKind::Effect(crate::Effect::ConvolutionReverb)
+                        && response.valid(),
+                    "Invalid Convolution Reverb response",
+                )?;
+            }
             if node.sampler.is_some() {
                 require(
                     node.kind == NodeKind::Instrument
@@ -490,8 +497,8 @@ impl Project {
                 unique(&node.recordings),
                 "A node can load each recording only once",
             )?;
-            recordings.extend(node.recording_ids());
         }
+        recordings.extend(self.nodes.iter().flat_map(crate::Node::recording_ids));
         let mut paths = HashSet::new();
         for asset in &self.assets {
             require(

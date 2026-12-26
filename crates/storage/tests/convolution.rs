@@ -72,7 +72,7 @@ fn convolution_replacement_undo_relocation_repair_and_float_export() {
         decay_db: 20.,
     };
     session
-        .apply(Command::SetImpulseResponse(
+        .execute(Command::SetImpulseResponse(
             id,
             Some(response),
             Some(room.clone()),
@@ -88,9 +88,9 @@ fn convolution_replacement_undo_relocation_repair_and_float_export() {
         }),
         None,
     );
-    assert!(session.apply(empty).is_err());
+    assert!(session.execute(empty).is_err());
     session
-        .apply(Command::SetImpulseResponse(
+        .execute(Command::SetImpulseResponse(
             id,
             Some(ImpulseResponse::new(hall.id)),
             Some(hall.clone()),

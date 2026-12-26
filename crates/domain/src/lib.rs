@@ -4,6 +4,8 @@ mod arrangement;
 mod command;
 mod effects;
 mod graph;
+mod impulse;
+pub use impulse::ImpulseResponse;
 mod groove;
 mod history;
 mod midi_split;

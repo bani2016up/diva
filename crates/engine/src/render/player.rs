@@ -16,6 +16,7 @@ pub struct Player {
     pub(crate) since: u64,
     pub(crate) playing: bool,
     preview: Option<Preview>,
+    response_preview: Option<(usize, usize)>,
     drain: usize,
     /// Audition and playback share instruments and nonlinear effect state.
     /// Ignore the contaminated pass until that state is reset.
@@ -44,6 +45,7 @@ impl Player {
             since: 0,
             playing: false,
             preview: None,
+            response_preview: None,
             drain: 0,
             programme_held: false,
         }
@@ -57,12 +59,16 @@ impl Player {
             .select(target);
     }
 
+    pub(crate) fn convolution_memory(&self) -> usize {
+        self.plan.owned_convolution_memory()
+    }
+
     pub(crate) fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
         self.plan.score.midi()
     }
 
     pub fn active(&self) -> bool {
-        self.playing || self.preview.is_some() || self.drain != 0
+        self.playing || self.preview.is_some() || self.response_preview.is_some() || self.drain != 0
     }
 
     pub fn position(&self) -> f64 {
@@ -70,6 +76,7 @@ impl Player {
     }
 
     pub fn play(&mut self) {
+        self.response_preview = None;
         if self.drain != 0 {
             self.pause();
         }
@@ -116,6 +123,7 @@ impl Player {
         self.plan.release();
         self.plan.reset();
         self.preview = None;
+        self.response_preview = None;
         self.programme_held = false;
         self.cursor = frame;
         self.since = frame;
@@ -234,7 +242,27 @@ impl Player {
         self.plan.score.topology.project == other.plan.score.topology.project
     }
 
+    pub(crate) fn audition_impulse(&mut self, id: Id) {
+        if self.playing {
+            return;
+        }
+        let position = self
+            .plan
+            .score
+            .ops
+            .iter()
+            .zip(&self.plan.states)
+            .position(|(op, state)| {
+                op.id == id && matches!(&state.stage, Stage::Effect(fx) if fx.impulse_audition())
+            });
+        if let Some(position) = position {
+            self.jump(self.cursor);
+            self.response_preview = Some((position, 0));
+        }
+    }
+
     pub fn audition(&mut self, id: Id, pitch: u8, velocity: u8) {
+        self.response_preview = None;
         self.release();
         if self.drain != 0 {
             self.pause();
@@ -304,6 +332,19 @@ impl Player {
     ) -> Result<(), Fault> {
         let mut offset = 0;
         while offset < out.len() {
+            if let Some((index, from)) = self.response_preview {
+                let end = (offset + BLOCK).min(out.len());
+                let output = &mut out[offset..end];
+                let Stage::Effect(fx) = &self.plan.states[index].stage else {
+                    return Err(Fault::Topology);
+                };
+                let (written, finished) = fx.audition_response(from, output);
+                output[written..].fill([0.; 2]);
+                observer.master(output);
+                self.response_preview = (!finished).then_some((index, from + written));
+                offset = end;
+                continue;
+            }
             if !self.active() {
                 out[offset..].fill([0.; 2]);
                 break;

@@ -5,7 +5,8 @@ use super::{
 use crate::{
     EngineError, Fault, PatchPaths,
     analysis::{Feed, Levels, Published, SpectrumReader},
-    render::{MidiScreen, Plan, Player, Recordings, Score, Slots},
+    dsp::convolution::STAGING_BUDGET,
+    render::{MidiScreen, Plan, PlanAssets, Player, Recordings, Score, Slots},
 };
 use diva_domain::Project;
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -31,6 +32,7 @@ pub(crate) struct Controller {
     requested_resets: u64,
     requested_activity_resets: u64,
     clearing_meter: bool,
+    convolution_memory: usize,
     rate: u32,
 }
 
@@ -53,6 +55,7 @@ impl Controller {
                 requested_resets: 0,
                 requested_activity_resets: 0,
                 clearing_meter: false,
+                convolution_memory: 0,
                 rate,
             },
             callback,
@@ -61,7 +64,10 @@ impl Controller {
 
     fn retire(&mut self) {
         while let Ok(message) = self.retired.pop() {
-            drop(message)
+            if let Message::Graph(Some(graph)) = &message {
+                self.convolution_memory -= graph.player.convolution_memory();
+            }
+            drop(message);
         }
     }
 
@@ -137,6 +143,7 @@ impl Controller {
         let (levels, midi, slots) = match edit {
             Edit::Visual => unreachable!(),
             Edit::Plan => {
+                self.retire();
                 let reusable = self
                     .current
                     .as_ref()
@@ -149,19 +156,24 @@ impl Controller {
                     .unwrap_or_default();
                 let plan = Plan::prepare(
                     project,
-                    patches,
                     instruments,
                     self.rate,
                     None,
                     &reusable,
-                    &recordings,
+                    PlanAssets {
+                        patches,
+                        recordings: &recordings,
+                        staging_bytes: STAGING_BUDGET - self.convolution_memory,
+                    },
                 )?;
+                let convolution_memory = plan.owned_convolution_memory();
                 let slots = Arc::new(plan.slots());
                 let player = Player::new(plan);
                 let levels = Levels::new(project, self.rate);
                 let published = levels.published();
                 let midi = player.midi();
                 self.send(Message::Graph(Some(Box::new(Graph { player, levels }))))?;
+                self.convolution_memory += convolution_memory;
                 (published, midi, slots)
             }
             Edit::Gain | Edit::Score => {

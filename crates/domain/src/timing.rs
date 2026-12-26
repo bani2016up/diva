@@ -181,6 +181,7 @@ impl Param {
             // A quarter-note triplet stays near the original 324 ms and
             // fits the 380 ms stopped audition at the initial 124 BPM.
             Self::Time => (Milliseconds, Division(1, 6)),
+            Self::ConvolutionPreDelay => (Milliseconds, Division(1, 128)),
             Self::Decay => (Seconds, Division(3, 4)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             _ => return None,

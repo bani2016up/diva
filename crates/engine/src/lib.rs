@@ -21,7 +21,8 @@ mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
-    EffectListen, Fault, Offline, PatchPaths, Player as Live, control_value_at, validate_schedule,
+    EffectListen, Fault, Offline, PatchPaths, Player as Live, control_value_at,
+    validate_convolution_memory, validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
@@ -46,6 +47,10 @@ pub enum EngineError {
     },
     #[error(transparent)]
     Render(#[from] Fault),
+    #[error(
+        "Convolution memory used by pending audio changes exceeds 256 MiB. Let audio apply the pending change, then retry."
+    )]
+    ConvolutionStaging,
     #[error("The Splitter preview contains nonfinite samples")]
     NonFinitePreview,
     #[error("{0}")]

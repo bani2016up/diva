@@ -39,6 +39,7 @@ impl Edit {
             || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
                 a.patch != b.patch
                     || a.recordings != b.recordings
+                    || a.impulse_response != b.impulse_response
                     || a.disabled != b.disabled
                     || a.vst_instrument != b.vst_instrument
                     || !a.same_sampler_mapping(b)

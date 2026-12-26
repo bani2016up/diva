@@ -22,8 +22,8 @@ pub use offline::Offline;
 pub use parameters::control_value_at;
 pub(crate) use parameters::{Parameters, is_ramped_gain};
 pub use player::Player;
-pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};
+pub use score::{validate_convolution_memory, validate_schedule};
 
 #[cfg(test)]
 use crate::Instrument;
@@ -173,6 +173,20 @@ impl Stage {
         }
     }
 
+    fn owned_convolution_memory(&self) -> usize {
+        match self {
+            Self::Effect(effect) => effect.convolution_memory(),
+            _ => 0,
+        }
+    }
+
+    fn convolution_memory(&self) -> usize {
+        match self {
+            Self::Transfer(slot) => slot.convolution_memory,
+            _ => self.owned_convolution_memory(),
+        }
+    }
+
     fn reset(&mut self) {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
@@ -205,8 +219,15 @@ pub(crate) struct Plan {
 pub(crate) struct Slot {
     index: usize,
     latency: usize,
+    convolution_memory: usize,
 }
 pub(crate) type Slots = BTreeMap<Id, Slot>;
+
+pub(crate) struct PlanAssets<'a> {
+    pub patches: &'a PatchPaths,
+    pub recordings: &'a Recordings,
+    pub staging_bytes: usize,
+}
 
 impl Plan {
     #[cfg(test)]
@@ -230,24 +251,31 @@ impl Plan {
         let recordings = Recordings::prepare(project, patches, |_| None)?;
         Self::prepare(
             project,
-            patches,
             instruments,
             rate,
             range,
             &Slots::new(),
-            &recordings,
+            PlanAssets {
+                patches,
+                recordings: &recordings,
+                staging_bytes: crate::dsp::convolution::BUDGET,
+            },
         )
     }
 
     pub fn prepare(
         project: &Project,
-        patches: &PatchPaths,
         instruments: &Instruments,
         rate: u32,
         range: Option<(Time, Time)>,
         reusable: &Slots,
-        recordings: &Recordings,
+        assets: PlanAssets<'_>,
     ) -> Result<Self, EngineError> {
+        let PlanAssets {
+            patches,
+            recordings,
+            staging_bytes,
+        } = assets;
         let mode = if range.is_some() {
             Mode::Offline
         } else {
@@ -262,29 +290,36 @@ impl Plan {
             }
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
-        Self::build(project, score, reusable, range.is_none(), |node| {
-            if let Some(map) = &node.sampler {
-                Ok(Some(Voice::Sampler(Box::new(
-                    multisample::Multisample::new(map, recordings, rate)?,
-                ))))
-            } else if node.vst_instrument.is_some() {
-                let plugin = hosted::Hosted::prepare(
-                    &instruments[&node.id],
-                    node,
-                    project
-                        .vst_requirement(node.id)
-                        .expect("validated instance"),
-                    mode,
-                    rate,
-                )?;
-                Ok(Some(Voice::Vst(Box::new(plugin))))
-            } else if node.patch.is_some() {
-                let sampler = Sampler::load(&patches[&node.id], rate)?;
-                Ok(Some(Voice::Sampler(Box::new(sampler))))
-            } else {
-                Ok(None)
-            }
-        })
+        Self::build(
+            project,
+            score,
+            reusable,
+            range.is_none(),
+            (Some(patches), staging_bytes),
+            |node| {
+                if let Some(map) = &node.sampler {
+                    Ok(Some(Voice::Sampler(Box::new(
+                        multisample::Multisample::new(map, recordings, rate)?,
+                    ))))
+                } else if node.vst_instrument.is_some() {
+                    let plugin = hosted::Hosted::prepare(
+                        &instruments[&node.id],
+                        node,
+                        project
+                            .vst_requirement(node.id)
+                            .expect("validated instance"),
+                        mode,
+                        rate,
+                    )?;
+                    Ok(Some(Voice::Vst(Box::new(plugin))))
+                } else if node.patch.is_some() {
+                    let sampler = Sampler::load(&patches[&node.id], rate)?;
+                    Ok(Some(Voice::Sampler(Box::new(sampler))))
+                } else {
+                    Ok(None)
+                }
+            },
+        )
     }
 
     #[cfg(test)]
@@ -310,6 +345,7 @@ impl Plan {
             Score::new(project, rate, range)?,
             reusable,
             range.is_none(),
+            (None, crate::dsp::convolution::BUDGET),
             |node| factory(node).map(|voice| voice.map(Voice::Sampler)),
         )
     }
@@ -319,6 +355,7 @@ impl Plan {
         score: Score,
         reusable: &Slots,
         live: bool,
+        (patches, staging_bytes): (Option<&PatchPaths>, usize),
         mut factory: impl FnMut(&Node) -> Result<Option<Voice>, EngineError>,
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
@@ -326,6 +363,10 @@ impl Plan {
         // Count all alignment buffers and the shared output clock before
         // allocating delay lines. Many routes can repeat one plugin's delay.
         let mut layouts = Vec::with_capacity(score.ops.len());
+        let mut convolution = crate::dsp::convolution::Memory {
+            graph: crate::dsp::convolution::BUDGET,
+            staging: staging_bytes,
+        };
         let mut budget = 128_usize * 1024 * 1024;
         let mut reserve = |bytes| -> Result<(), EngineError> {
             budget = budget.checked_sub(bytes).ok_or_else(|| {
@@ -346,7 +387,25 @@ impl Plan {
                     NodeKind::Instrument => Stage::Instrument(factory(node)?),
                     NodeKind::AudioPlayer => Stage::AudioPlayer,
                     NodeKind::Effect(kind) => {
-                        Stage::Effect(EffectUnit::new(kind, rate, node.bands.len()))
+                        let unit = if let Some(response) = node.impulse_response {
+                            let asset = project
+                                .assets
+                                .iter()
+                                .find(|asset| asset.id == response.recording)
+                                .expect("validated response asset");
+                            let file = patches.and_then(|paths| paths.get(&asset.id)).ok_or_else(
+                                || {
+                                    EngineError::Dependency(format!(
+                                        "Impulse response {}",
+                                        asset.path
+                                    ))
+                                },
+                            )?;
+                            EffectUnit::capture_impulse(rate, response, asset, file, convolution)?
+                        } else {
+                            EffectUnit::new(kind, rate, node.bands.len())
+                        };
+                        Stage::Effect(unit)
                     }
                     NodeKind::Splitter => {
                         Stage::Splitter(Box::new(Splitter::for_node(project, node, rate)))
@@ -356,6 +415,13 @@ impl Plan {
                     _ => unreachable!("MIDI nodes compile into Instrument schedules"),
                 }
             };
+            convolution.staging -= stage.owned_convolution_memory();
+            convolution.graph = convolution
+                .graph
+                .checked_sub(stage.convolution_memory())
+                .ok_or_else(|| {
+                    EngineError::Dependency(crate::dsp::convolution::MEMORY_LIMIT.into())
+                })?;
             let paths: Vec<_> = op
                 .incoming
                 .iter()
@@ -404,6 +470,13 @@ impl Plan {
         })
     }
 
+    pub fn owned_convolution_memory(&self) -> usize {
+        self.states
+            .iter()
+            .map(|state| state.stage.owned_convolution_memory())
+            .sum()
+    }
+
     pub fn slots(&self) -> Slots {
         self.score
             .ops
@@ -416,6 +489,7 @@ impl Plan {
                     Slot {
                         index,
                         latency: state.stage.latency(),
+                        convolution_memory: state.stage.convolution_memory(),
                     },
                 )
             })
@@ -706,7 +780,10 @@ impl Processing {
             }
             Stage::Effect(fx) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
-                    if self.latency > 0 && output_time.begins_cycle(i) {
+                    if self.latency > 0
+                        && fx.kind != Effect::ConvolutionReverb
+                        && output_time.begins_cycle(i)
+                    {
                         fx.reset_wet();
                     }
                     let values = controls

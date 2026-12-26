@@ -205,3 +205,291 @@ fn convolution_resamples_capture_time_and_keeps_good_plan_after_a_failed_replace
     close(out[LATENCY + 100], [0.125, 0.], LATENCY + 100);
     close(out[LATENCY + 202], [0., -0.25], LATENCY + 202);
 }
+
+#[test]
+fn convolution_preserves_the_musical_tail_across_loops_and_stop_clears_the_history() {
+    let dir = tempdir().unwrap();
+    let mut capture = vec![[0i16; 2]; 3301];
+    capture[0] = [8192; 2];
+    capture[3000] = [4096; 2];
+    let (mut p, paths) = fixture(dir.path(), RATE, true, &capture);
+    p.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(1, 40),
+    };
+    let (mut controller, mut callback) = Controller::channel(RATE).unwrap();
+    controller.update(&p, &paths).unwrap();
+    controller.action(Action::Play);
+    let mut out = [[0.; 2]; 3600];
+    no_heap(|| callback.render(&mut out));
+    for (i, &got) in out.iter().enumerate() {
+        let expected = match i.checked_sub(LATENCY) {
+            Some(0 | 2400) => 0.25,
+            Some(3000) => 0.125,
+            _ => 0.,
+        };
+        close(got, [expected; 2], i);
+    }
+    controller.action(Action::Stop);
+    no_heap(|| callback.render(&mut out));
+    assert!(out.iter().all(|&frame| frame == [0.; 2]));
+    controller.action(Action::Play);
+    no_heap(|| callback.render(&mut out));
+    close(out[LATENCY], [0.25; 2], LATENCY);
+    close(out[LATENCY + 600], [0.; 2], LATENCY + 600);
+}
+
+#[test]
+fn convolution_audition_does_not_move_the_cursor_and_sync_predelay_follows_tempo() {
+    let dir = tempdir().unwrap();
+    let capture = [[8192, -16384]];
+    let (mut p, paths) = fixture(dir.path(), RATE, true, &capture);
+    let id = p.nodes[3].id;
+    p.nodes[3].sync.insert(
+        Param::ConvolutionPreDelay,
+        Division::try_from([1, 128]).unwrap(),
+    );
+    let (mut controller, mut callback) = Controller::channel(RATE).unwrap();
+    controller.update(&p, &paths).unwrap();
+    controller.action(Action::AuditionImpulse(id));
+    let mut out = [[1.; 2]; 1400];
+    no_heap(|| callback.render(&mut out));
+    close(out[0], [0.25, -0.5], 0);
+    assert!(out[1..].iter().all(|&frame| frame == [0.; 2]));
+    let mut status = crate::AudioStatus::default();
+    controller.poll(&mut status);
+    assert_eq!(status.position, 0.);
+    assert!(!status.playing);
+
+    for (bpm, delay) in [(120., 750), (96., 938)] {
+        p.bpm = bpm;
+        controller.update(&p, &paths).unwrap();
+        controller.action(Action::PlayFrom(Time::ZERO));
+        no_heap(|| callback.render(&mut out));
+        for (i, &frame) in out.iter().enumerate() {
+            let expected = if i == LATENCY + delay {
+                [0.25, -0.5]
+            } else {
+                [0.; 2]
+            };
+            close(frame, expected, i);
+        }
+    }
+}
+
+#[test]
+fn convolution_overlapping_arrivals_equal_direct_stereo_convolution() {
+    let dir = tempdir().unwrap();
+    let taps = [
+        (0, [8192, -4096]),
+        (702, [2048, 4096]),
+        (2253, [1638, -3276]),
+        (9501, [1638, 1638]),
+        (16_384, [-4096, 3276]),
+        (36_742, [8192, -8192]),
+    ];
+    let mut capture = vec![[0; 2]; 37_000];
+    for (at, frame) in taps {
+        capture[at] = frame;
+    }
+    let (mut p, mut paths) = fixture(dir.path(), RATE, true, &capture);
+    p.assets.remove(0);
+    let arrivals = [
+        (0, [4096, -4096]),
+        (317, [8192, 16384]),
+        (8_379, [-8192, 4096]),
+        (13_163, [4096, -8192]),
+    ];
+    let mut excitation = vec![[0; 2]; 13_164];
+    for (at, frame) in arrivals {
+        excitation[at] = frame;
+    }
+    let phase = recording(
+        dir.path(),
+        &mut p,
+        &mut paths,
+        "Arrivals",
+        RATE,
+        true,
+        &excitation,
+    );
+    for node in &mut p.nodes[1..3] {
+        node.recordings[0] = phase;
+    }
+    for clip in &mut p.audio_placements {
+        clip.recording = phase;
+    }
+    paths.retain(|id, _| p.assets.iter().any(|a| a.id == *id));
+    let mut player = Player::new(Plan::new(&p, &paths, RATE, None).unwrap());
+    player.play();
+    let count = LATENCY + capture.len() + excitation.len();
+    let mut out = vec![[0.; 2]; count];
+    for chunk in out.chunks_mut(123) {
+        no_heap(|| player.read(chunk).unwrap());
+    }
+    let mut expected = vec![[0.; 2]; count];
+    for (at, a) in arrivals {
+        for (offset, x) in taps {
+            for (sum, (a, x)) in expected[LATENCY + at + offset]
+                .iter_mut()
+                .zip(a.into_iter().zip(x))
+            {
+                *sum += f32::from(a) * f32::from(x) / (32768. * 16384.);
+            }
+        }
+    }
+    for (i, (&a, b)) in out.iter().zip(expected).enumerate() {
+        close(a, b, i);
+    }
+}
+
+#[test]
+#[ignore = "generate level-matched original listening files and callback timing evidence"]
+fn convolution_build_listening_examples() {
+    use std::{fs, time::Instant};
+
+    fn impulse(seconds: f32, room: bool) -> Vec<[i16; 2]> {
+        let frames = (seconds * RATE as f32) as usize;
+        let mut seed = 0x4dda_72a9_u32;
+        let mut output = vec![[0; 2]; frames];
+        let reflections: &[(usize, usize, i16)] = if room {
+            &[(257, 369, 1100), (488, 987, 600), (1830, 1520, -460)]
+        } else {
+            &[(1244, 1900, 1350), (2420, 3072, 1050), (5411, 5220, -700)]
+        };
+        let early = reflections[0].0;
+        for (i, frame) in output.iter_mut().enumerate().skip(early) {
+            let position = (i - early) as f32 / (frames - early) as f32;
+            let scale = if room { 240. } else { 145. } * (-6.9 * position).exp();
+            for channel in frame {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 16) as f32 / 32768. - 1.;
+                *channel = (scale * noise).round() as i16;
+            }
+        }
+        for &(left, right, value) in reflections {
+            output[left][0] += value;
+            output[right][1] += value;
+        }
+        output
+    }
+
+    fn phrase() -> Vec<[i16; 2]> {
+        let mut clip = vec![[0; 2]; 72_000];
+        for (frame, hz, velocity) in [
+            (0, 180., 0.55),
+            (11_220, 294., 0.31),
+            (22_760, 156., 0.5),
+            (35_940, 404., 0.4),
+            (47_320, 220., 0.57),
+            (61_680, 142., 0.46),
+        ] {
+            for (i, sample) in clip[frame..].iter_mut().take(3600).enumerate() {
+                let t = i as f32 / RATE as f32;
+                let envelope = (t / 0.001).min(1.) * (-t / 0.013).exp();
+                let phase = std::f32::consts::TAU * hz * t;
+                let value = velocity * envelope * (phase.sin() + 0.3 * (phase * 2.71).sin());
+                *sample = [(value * 16384.).round() as i16; 2];
+            }
+        }
+        clip
+    }
+
+    let dir = tempdir().unwrap();
+    let hall = impulse(4.2, false);
+    let room = impulse(0.27, true);
+    let (mut p, mut paths) = fixture(dir.path(), RATE, true, &room);
+    p.assets.remove(0);
+    let input = recording(
+        dir.path(),
+        &mut p,
+        &mut paths,
+        "Phrase",
+        RATE,
+        false,
+        &phrase(),
+    );
+    for clip in &mut p.audio_placements {
+        clip.recording = input;
+        clip.duration = Time::ONE;
+    }
+    for node in &mut p.nodes[1..3] {
+        node.recordings[0] = input;
+    }
+    p.nodes[3].controls.insert(Param::ConvolutionMix, 64.);
+    paths.retain(|id, _| p.assets.iter().any(|a| a.id == *id));
+    let destination =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/convolution-evidence");
+    fs::create_dir_all(&destination).unwrap();
+    let (mut ui, mut realtime) = Controller::channel(RATE).unwrap();
+
+    for (i, label) in ["room", "hall"].into_iter().enumerate() {
+        if i == 1 {
+            let old = p.nodes[3].impulse_response.unwrap().recording;
+            p.assets.retain(|asset| asset.id != old);
+            paths.remove(&old);
+            let take = recording(dir.path(), &mut p, &mut paths, "Hall", RATE, true, &hall);
+            p.nodes[3].impulse_response = Some(ImpulseResponse::new(take));
+        }
+        let start = Instant::now();
+        ui.update(&p, &paths).unwrap();
+        let prep = start.elapsed();
+        ui.action(Action::PlayFrom(Time::ZERO));
+        let mut buffer = [[0.; 2]; 128];
+        let start = Instant::now();
+        no_heap(|| realtime.render(&mut buffer));
+        let swap = start.elapsed();
+        let mut peaks = Vec::new();
+        for _ in 0..2250 {
+            let start = Instant::now();
+            no_heap(|| realtime.render(&mut buffer));
+            peaks.push(start.elapsed());
+        }
+        peaks.sort_unstable();
+        println!(
+            "{label} prepare {prep:?}, changeover {swap:?}, p95 {:?}, peak {:?}",
+            peaks[2137], peaks[2249]
+        );
+
+        let mut offline = Offline::new(&p, &paths, RATE, Time::ZERO, Time::ONE, 4.2).unwrap();
+        let mut out = vec![[0.; 2]; offline.frames() as usize];
+        for chunk in out.chunks_mut(512) {
+            assert_eq!(offline.read(chunk).unwrap(), chunk.len());
+        }
+        let active = &out[..72_000];
+        let rms = (active
+            .iter()
+            .flatten()
+            .map(|&v| f64::from(v).powi(2))
+            .sum::<f64>()
+            / (2 * active.len()) as f64)
+            .sqrt();
+        let gain = 10f64.powf(-25. / 20.) / rms;
+        let mut peak = 0_f32;
+        for sample in out.iter_mut().flatten() {
+            *sample *= gain as f32;
+            peak = peak.max(sample.abs());
+        }
+        println!(
+            "{label} reference gain {:.2} dB, peak {:.2} dBFS",
+            20. * gain.log10(),
+            20. * peak.log10()
+        );
+        assert!(peak < 1.);
+        let assets = &mut Project::new("Evidence");
+        let frames: Vec<_> = out
+            .iter()
+            .map(|f| f.map(|v| (v * 32767.).round() as i16))
+            .collect();
+        recording(
+            &destination,
+            assets,
+            &mut PatchPaths::new(),
+            label,
+            RATE,
+            true,
+            &frames,
+        );
+    }
+}

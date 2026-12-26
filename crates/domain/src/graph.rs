@@ -258,6 +258,12 @@ pub struct Node {
     pub sampler: Option<crate::SamplerMap>,
     #[serde(
         default,
+        rename = "impulseResponse",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub impulse_response: Option<crate::ImpulseResponse>,
+    #[serde(
+        default,
         rename = "vstInstrument",
         skip_serializing_if = "Option::is_none"
     )]
@@ -407,6 +413,7 @@ impl Node {
             kind,
             patch: None,
             sampler: None,
+            impulse_response: None,
             vst_instrument: None,
             disabled: false,
             recordings: Vec::new(),
