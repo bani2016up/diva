@@ -44,7 +44,10 @@ pub(super) fn inventory(
             continue;
         }
         let value = unsafe { controller.getParamNormalized(info.id) };
-        if !(0. ..=1.).contains(&value) || info.stepCount < 0 {
+        if !(0. ..=1.).contains(&value)
+            || !(0. ..=1.).contains(&info.defaultNormalizedValue)
+            || info.stepCount < 0
+        {
             return Err(format!("Invalid VST3 parameter {}", info.id));
         }
         let title = wide(&info.title);
@@ -58,6 +61,7 @@ pub(super) fn inventory(
             units: wide(&info.units),
             steps,
             automatable: info.flags & kCanAutomate != 0,
+            default: VstParameter::snap(info.defaultNormalizedValue, steps),
             value: VstParameter::snap(value, steps),
         };
         if result.insert(info.id, binding).is_some() {

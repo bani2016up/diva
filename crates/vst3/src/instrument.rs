@@ -39,7 +39,7 @@ impl Scan {
         // A writable state that the installed class cannot read would strand
         // the node when a cable was attached or the project was reopened.
         let restored = installed.restore(node, setup, &requirement)?;
-        let parameters = restored.parameters()?;
+        let parameters = restored.prepared_parameters().clone();
         let outputs = installed
             .outputs()
             .map(|bus| VstBus {

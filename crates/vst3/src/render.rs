@@ -189,11 +189,12 @@ impl Installed {
         }
         let active = Active::prepare(self, setup, state, main)?;
         let outputs = Buffers::new(self, Direction::Output, setup.max_frames);
+        // Legacy projects with a poorly behaved edit controller can still
+        // render their saved component state without exposing unsafe bindings.
         let inventory = active
             .plugin
             .controller()
-            .map(parameters::inventory)
-            .transpose()?
+            .and_then(|controller| parameters::inventory(controller).ok())
             .unwrap_or_default();
         let changes = Changes::new(&inventory, setup.max_frames);
         if let Some(inbox) = active.plugin.inbox() {

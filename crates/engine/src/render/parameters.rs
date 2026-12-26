@@ -226,6 +226,10 @@ impl Lane {
         })
     }
 
+    pub(super) fn constant(&self) -> Option<f64> {
+        self.points.is_empty().then_some(self.base)
+    }
+
     pub(super) fn at(&self, frame: u64) -> f64 {
         value_at_frame(&self.points, self.base, self.stepped, frame, |&point| point)
     }

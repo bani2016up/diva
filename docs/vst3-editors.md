@@ -5,7 +5,7 @@ Use **Open editor** on its node. Use **Parameters** to show Diva's controls alon
 Diva opens its own controls automatically when the plugin has no compatible NSView editor.
 
 Each node has independent controls and plugin state. Opening and closing an editor leaves the live processor and its audio routes running.
-Native windows use AppKit for keyboard focus and the plugin's own text controls. Close a native window using its title bar.
+Native windows use AppKit for keyboard focus and the plugin's own text controls. Close the focused native window with its title bar or the standard Close shortcut, Command-W.
 Diva's canvas shortcuts are available when the Diva document window has focus.
 
 ## Automation

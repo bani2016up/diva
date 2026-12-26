@@ -29,7 +29,7 @@ impl HostedEditor {
             workspace.instrument_rate(),
             diva_engine::BLOCK,
         )?;
-        let inventory = instance.parameters()?;
+        let inventory = instance.prepared_parameters().clone();
         let applied = inventory
             .iter()
             .map(|(&id, param)| (id, param.value))
@@ -51,6 +51,7 @@ impl HostedEditor {
                 info.name != saved.name
                     || info.units != saved.units
                     || info.steps != saved.steps
+                    || info.default != saved.default
                     || info.automatable != saved.automatable
             })
         });
@@ -247,7 +248,7 @@ impl Workspace {
                     .insert(key, VstParameter::snap(value, metadata.steps));
             }
         }
-        editor.dirty |= native.dirty;
+        editor.dirty |= native.dirty || native.refresh_parameters || native.refresh_values;
         let playing_gesture = !flush && editor.editor.visible() && !native.gestures.is_empty();
         let mut commands = Vec::new();
         if let Some(configure) = editor.configure(self.session.project(), id) {

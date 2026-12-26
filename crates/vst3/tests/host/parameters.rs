@@ -10,6 +10,7 @@ pub(super) fn parameters(scan: &Scan) {
     assert_eq!(inventory[&7].units, "%");
     assert_eq!(inventory[&701].steps, 4);
     assert_eq!(inventory[&7].value, 0.5);
+    assert_eq!(inventory[&7].default, 0.5);
     assert!(inventory[&7].automatable);
 
     first.set_controller_parameter(7, 0.25).unwrap();
@@ -78,6 +79,7 @@ pub(super) fn editors(scan: &Scan) {
     assert_eq!(second.size(), Some((420, 180)));
     let _ = second.poll().unwrap();
 
+    let before = first.instance_mut().requirement().unwrap();
     assert_eq!(edit(0, 27, 1), 0);
     let events = first.instance().take_controller_edits().unwrap();
     assert_eq!(events.values[&7], 0.27);
@@ -95,6 +97,17 @@ pub(super) fn editors(scan: &Scan) {
     assert_eq!(edit(0, 31, 2), 0);
     assert!(!first.instance().parameters().unwrap().contains_key(&7));
     assert!(first.instance().parameters().unwrap().contains_key(&701));
+    let after = first.instance_mut().requirement().unwrap();
+    assert_ne!(before.state, after.state);
+    assert!(diva_vst3::same_processing_state(
+        &[before],
+        std::slice::from_ref(&after)
+    ));
+    let restored = pulse
+        .restore(first.instance().node(), LIVE, &after)
+        .unwrap();
+    assert!(!restored.parameters().unwrap().contains_key(&7));
+    assert!(restored.parameters().unwrap().contains_key(&701));
 
     for _ in 0..3 {
         first.close();

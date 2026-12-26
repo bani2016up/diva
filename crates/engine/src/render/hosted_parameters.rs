@@ -58,6 +58,14 @@ impl HostedParameters {
                     value,
                 });
             };
+            if let Some(value) = lane.constant() {
+                let value = VstParameter::snap(value, binding.steps);
+                if binding.previous != Some(value) {
+                    emit(0, value);
+                    binding.previous = Some(value);
+                }
+                continue;
+            }
             // SDK queues interpolate between points. If an unchanged span
             // precedes a jump, send its last sample as an interpolation anchor.
             for offset in 0..frames {

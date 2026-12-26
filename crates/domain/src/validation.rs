@@ -102,6 +102,7 @@ impl Project {
                 node.vst_parameters.len() <= 4096
                     && node.vst_parameters.values().all(|p| {
                         (0. ..=1.).contains(&p.value)
+                            && (0. ..=1.).contains(&p.default)
                             && p.name.len() <= 512
                             && p.units.len() <= 512
                             && p.steps <= i32::MAX as u32

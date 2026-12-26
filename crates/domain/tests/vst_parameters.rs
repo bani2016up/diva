@@ -50,6 +50,7 @@ fn parameter(name: &str, units: &str, steps: u32, automatable: bool, value: f64)
         units: units.into(),
         steps,
         automatable,
+        default: value,
         value,
     }
 }
@@ -149,4 +150,31 @@ fn parameter_bindings_cannot_attach_to_a_non_vst3_node() {
             .is_err()
     );
     assert_eq!(session.snapshot(), before);
+}
+
+#[test]
+fn native_state_update_is_reversible_and_cannot_rebind_an_instance() {
+    let mut session = Session::new(Project::new("VST3 preset edits")).unwrap();
+    let id = instance(&mut session);
+    let target = Target::Vst3(id, 31);
+    session.execute(Command::AddCurve(target)).unwrap();
+    let before = session.snapshot();
+    let mut edited = before.vst_requirement(id).unwrap().clone();
+    edited.state = Some("new processor and controller streams".into());
+    let mut mismatched = edited.clone();
+    mismatched.version = "different version".into();
+    assert!(
+        session
+            .execute(Command::SetVstState(id, Box::new(mismatched)))
+            .is_err()
+    );
+    session
+        .execute(Command::SetVstState(id, Box::new(edited.clone())))
+        .unwrap();
+    assert_eq!(session.project().vst_requirement(id), Some(&edited));
+    assert_eq!(session.project().curve(target), before.curve(target));
+    assert!(session.undo());
+    assert_eq!(session.snapshot(), before);
+    assert!(session.redo());
+    assert_eq!(session.project().vst_requirement(id), Some(&edited));
 }

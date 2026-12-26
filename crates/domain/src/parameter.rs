@@ -158,6 +158,8 @@ pub struct VstParameter {
     /// Number of intervals between the inclusive normalized endpoints.
     pub steps: u32,
     pub automatable: bool,
+    #[serde(default)]
+    pub default: f64,
     pub value: f64,
 }
 

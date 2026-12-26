@@ -266,7 +266,7 @@ impl Workspace {
 
     fn control_default(&self, target: Target) -> f64 {
         if let Some(parameter) = self.project().vst_parameter(target) {
-            return parameter.value;
+            return parameter.default;
         }
         let key = target.param();
         if let Some(timing) = key.timing()

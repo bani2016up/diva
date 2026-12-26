@@ -252,6 +252,10 @@ fn dispatch_shortcut(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.palette_view_active() {
         return s.palette_key(event, tx);
     }
+    if s.vst_controls.is_some() && event.key == rune::Key::Escape {
+        s.vst_controls = None;
+        return true;
+    }
     if s.transport_key(event, tx) {
         return true;
     }

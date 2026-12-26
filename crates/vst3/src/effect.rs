@@ -41,7 +41,7 @@ impl Scan {
         let restored = installed.restore(node, setup, &requirement)?;
         Ok((
             Command::BindVstEffect(node, layout, Box::new(requirement)),
-            restored.parameters()?,
+            restored.prepared_parameters().clone(),
         ))
     }
 }

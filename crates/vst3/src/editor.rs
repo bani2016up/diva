@@ -7,10 +7,13 @@ use rune_objc::{
     cf::NSString,
     class, msg_send,
     retained::Retained,
-    runtime::{AnyObject, NSRect, NSSize},
+    runtime::{AnyObject, NSPoint, NSRect, NSSize},
 };
-use std::{cell::Cell, ptr, rc::Rc};
-use vst3::{ComPtr, ComRef, ComWrapper, Steinberg::*};
+use std::{cell::Cell, ptr};
+use vst3::{
+    ComPtr, ComRef, ComWrapper,
+    Steinberg::{Vst::IEditControllerTrait, *},
+};
 
 pub struct Editor {
     // Drop the view and its frame before the controller that created it.
@@ -111,7 +114,10 @@ impl View {
         let window = unsafe {
             let _: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
             NSWindow::init_with_content_rect(
-                NSRect::new(0., 0., f64::from(size.0), f64::from(size.1)),
+                NSRect::new(
+                    NSPoint::new(0., 0.),
+                    NSSize::new(size.0.into(), size.1.into()),
+                ),
                 NSWindowStyleMask::Titled
                     | NSWindowStyleMask::Closable
                     | if can_resize {
