@@ -61,6 +61,14 @@ pub enum Param {
     FollowerPolarity,
     Threshold,
     Ratio,
+    CompressorAttack,
+    CompressorRelease,
+    CompressorKnee,
+    CompressorResponse,
+    CompressorMakeup,
+    CompressorMix,
+    SidechainHighPass,
+    CompressorLookahead,
     Drive,
     SaturatorMix,
     CrusherDepth,
@@ -505,6 +513,18 @@ impl Param {
             Self::FollowerPolarity => Spec::discrete("Output range", &["Unipolar", "Bipolar"]),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
+            Self::CompressorAttack => Spec::range("Attack", "ms", 0.05, 6000., 2., 2),
+            Self::CompressorRelease => Spec::range("Release", "ms", 1., 6000., 80., 1),
+            Self::CompressorKnee => Spec::range("Knee", "dB", 0., 24., 0., 1),
+            Self::CompressorResponse => {
+                Spec::discrete("Response", &["Peak", "RMS", "Level", "Bus", "Progressive"])
+            }
+            Self::CompressorMakeup => Spec::range("Makeup", "dB", -12., 24., 0., 1),
+            Self::CompressorMix => Spec::range("Mix", "%", 0., 100., 100., 0),
+            Self::SidechainHighPass => Spec::range("Detector HP", "Hz", 0., 2000., 0., 0),
+            Self::CompressorLookahead => {
+                Spec::discrete("Lookahead", &["Off", "1 ms", "3 ms", "10 ms"])
+            }
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
             Self::SaturatorMix => Spec::range("Mix", "%", 0., 100., 67., 0),
             Self::SaturatorCurve => {

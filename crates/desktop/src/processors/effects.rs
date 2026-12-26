@@ -26,11 +26,10 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
             Effect::Compressor => {
                 let threshold = value(Param::Threshold);
                 let db = -48. + 48. * x;
-                let out = if db > threshold {
-                    threshold + (db - threshold) / value(Param::Ratio)
-                } else {
-                    db
-                };
+                let out = diva_engine::compressor_output_db(
+                    db, threshold, value(Param::Ratio), value(Param::CompressorKnee),
+                    value(Param::CompressorResponse) == 4.,
+                );
                 (out + 48.) / 48.
             }
             Effect::Saturator => unreachable!("Saturator has its own transfer plot"),
@@ -132,7 +131,9 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let labels = ["Main", "Space", "Shape", "Tone", "Motion", "Stereo"];
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: if effect.reverb_keys().is_some() {
+            title: if effect == Effect::Compressor {
+                ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
+            } else if effect.reverb_keys().is_some() {
                 labels[i].into()
             } else if effect.delay_parameters().is_some() {
                 super::delay::PAGES[i].into()
@@ -237,7 +238,8 @@ impl Workspace {
         let color = self.target_tint(selected);
         let mut body = el().size(width, height);
         let mut w = width - 16.;
-        let h = height - 72.;
+        let compressor = effect == Effect::Compressor;
+        let h = height - if compressor { 84. } else { 72. };
         if pages.len() > 1 {
             w -= 73.;
             body = body.child(
@@ -259,6 +261,35 @@ impl Workspace {
             self.effect_response(node, effect, w, h, color)
         };
         body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
+        if compressor {
+            let reduction = if bypass {
+                None
+            } else {
+                self.status.compressor_reduction.get(&id).copied()
+            };
+            let meter =
+                reduction.map_or_else(|| "GR  —".to_owned(), |db| format!("GR  {db:.1} dB"));
+            let extent = ((width - 16.) * reduction.unwrap_or_default().min(24.) / 24.).max(0.);
+            let accessible = reduction.map_or_else(
+                || "Gain reduction".to_owned(),
+                |db| format!("Gain reduction {db:.1} dB"),
+            );
+            body = body.child(
+                el().key(format!("compressor-reduction-{id}"))
+                    .role("group")
+                    .label(&accessible)
+                    .help(accessible)
+                    .absolute(8., h + 7.)
+                    .size(width - 16., 14.)
+                    .child(
+                        el().absolute(0., 0.)
+                            .size(width - 16., 2.)
+                            .fill(rgb(RAISED)),
+                    )
+                    .child(el().absolute(0., 0.).size(extent, 2.).fill(rgb(ACCENT)))
+                    .child(super::small(meter).absolute(0., 3.).color(rgb(NEUTRAL))),
+            );
+        }
         let spacing = (width - 4.) / page.targets.len() as f32;
         for (i, &target) in page.targets.iter().enumerate() {
             body = body.child(

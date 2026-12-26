@@ -62,7 +62,9 @@ catalog! {
     Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
         "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
-        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true, [Threshold, Ratio];
+        "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
+        [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
+         CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
         "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
@@ -187,6 +189,10 @@ impl Effect {
 
     pub const fn params(self) -> &'static [Param] {
         self.info().params
+    }
+
+    pub const fn uses_sidechain(self) -> bool {
+        matches!(self, Self::Compressor)
     }
 
     pub const fn selector(self) -> Option<usize> {

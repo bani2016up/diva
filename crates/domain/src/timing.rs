@@ -178,6 +178,8 @@ impl Param {
             Self::ArpDecay => (Milliseconds, Division(1, 2)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
+            Self::CompressorAttack => (Milliseconds, Division(1, 128)),
+            Self::CompressorRelease => (Milliseconds, Division(1, 24)),
             Self::LimiterRelease => (Milliseconds, Division(1, 16)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),

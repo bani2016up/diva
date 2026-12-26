@@ -167,6 +167,9 @@ fn the_three_parts_share_the_main_phrase_without_masking_each_other() {
 
 #[test]
 fn tempo_sync_keeps_both_authored_songs_in_their_original_physical_units() {
+    // Only the two authored arrangements pin the original Master timing.
+    let blank = Project::new("Untitled");
+    assert!(blank.master().sync.contains_key(&Param::LimiterRelease));
     let library = Library::bundled().unwrap();
     for night in [true, false] {
         let mut files = ProjectFiles::scratch();

@@ -255,6 +255,7 @@ impl Controller {
             .or_else(|| progress.failure().map(|fault| fault.to_string()));
         status.master = Default::default();
         status.signals.clear();
+        status.compressor_reduction.clear();
         status.modulation.clear();
         status.envelopes.clear();
         status.lfo_phases.clear();
@@ -297,6 +298,9 @@ impl Controller {
         status
             .voices
             .extend(levels.instruments().map(|id| (id, levels.voices(id))));
+        status
+            .compressor_reduction
+            .extend(levels.compressor_reduction());
         // Suppress stale hits between queueing a transport change and
         // applying it. Do not consume fresh starts until the reset lands.
         if progress
