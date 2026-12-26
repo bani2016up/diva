@@ -104,6 +104,7 @@ impl History {
 
     pub fn finish(&mut self, input: Window, score: &Score, len: usize) {
         if self.stamps.is_empty() {
+            self.wrapping = false;
             return;
         }
         for line in &mut self.attacks {

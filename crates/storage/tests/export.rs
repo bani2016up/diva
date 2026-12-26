@@ -1,5 +1,7 @@
 #[path = "export/multiband.rs"]
 mod multiband;
+#[path = "export/phaser.rs"]
+mod phaser;
 #[path = "export/pitch_shifter.rs"]
 mod pitch_shifter;
 #[path = "export/utility.rs"]
@@ -10,6 +12,9 @@ use diva_storage::*;
 use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
+
+#[path = "export/gate.rs"]
+mod gate;
 
 #[path = "export/grooves.rs"]
 mod grooves;
@@ -1526,3 +1531,6 @@ fn clocked_arpeggiator_hold_exports_the_same_bounded_eighths_after_reopen() {
     assert!(actual == expected);
     assert!(actual.iter().any(|byte| *byte != 0));
 }
+
+#[path = "export/vocoder.rs"]
+mod vocoder;

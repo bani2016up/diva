@@ -40,6 +40,7 @@ impl Edit {
                 a.patch != b.patch
                     || a.synth != b.synth
                     || a.recordings != b.recordings
+                    || a.impulse_response != b.impulse_response
                     || a.disabled != b.disabled
                     || a.vst_instrument != b.vst_instrument
                     || a.vst_effect != b.vst_effect
@@ -98,6 +99,11 @@ impl Edit {
                 || (left.enabled
                     && left != right
                     && (0..=127).any(|pitch| left.route(pitch) != right.route(pitch)))
+                || !a
+                    .bands
+                    .iter()
+                    .map(|band| band.id)
+                    .eq(b.bands.iter().map(|band| band.id))
             {
                 return Self::Score;
             }

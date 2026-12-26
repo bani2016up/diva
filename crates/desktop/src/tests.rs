@@ -380,11 +380,16 @@ pub(crate) fn at(
 mod auto_filter;
 mod automation;
 mod chorus;
+mod flanger;
+mod frequency_shifter;
+mod gate;
 mod multiband;
 mod night_drive;
+mod phaser;
 mod playback;
 mod processors;
 pub(crate) mod retained;
+mod rhythm;
 mod session;
 mod sounds;
 mod splitter;
@@ -413,6 +418,7 @@ fn the_native_window_controls_cannot_cover_project_or_fit() {
         assert!(rt.find("project-open").is_some());
     }
 }
+mod graphical_eq;
 
 mod master_limiter;
 mod pitch_shifter;

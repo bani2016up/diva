@@ -555,14 +555,25 @@ impl Builtin {
         let info = effect.info();
         let glyph = match effect {
             Effect::Eq => "M2 18h3c4 0 4-12 8-12s4 7 9 7 M2 13h3M10 13h3",
+            Effect::Flanger => "M2 18h20M3 9c3 0 3-5 6-5s3 8 6 8 3-5 6-5",
+            Effect::ThroughZeroFlanger => "M2 12h20M3 12c3 0 3-7 6-7s3 14 6 14 3-7 6-7",
             Effect::AutoFilter => "M2 9h6l3-4 3 4 3 9h5M12 2v3m0 5v12",
             Effect::MultibandDynamics => "M2 13h20M8 3v18m8-18v18M3 16v4m9-14v4m9 6v4",
             Effect::Compressor => "M3 10h18M3 14h18M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3",
+            Effect::Gate => "M2 19h6V6h8v13h6M2 12h4m12 0h4",
+            Effect::DrumGate => "M2 19h5l4-16 4 11h3l3 5h1M2 11h4m12 0h4",
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
+            Effect::Phaser => "M2 6h2l3 13 3-13h4l3 13 3-13h2",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
+            Effect::FrequencyShifter => {
+                "M2 18h5m5 0h5M7 6h5m5 0h5M5 14l4-4m-3 0h3v3m6 1 4-4m-3 0h3v3"
+            }
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
             Effect::PitchShifter => "M5 19v-7m-3 3 3-3 3 3M12 19h10M12 12h8M12 5h6",
             Effect::VocalPitchShifter => "M2 12h3L8 4l4 16 4-12 3 4h3",
+            Effect::Tremolo => "M2 7c5 0 5 5 10 5s5-5 10-5M2 15c5 0 5 5 10 5s5-5 10-5",
+            Effect::AutoPan => "M2 9c5 0 5-6 10-6s5 6 10 6M2 15c5 0 5 6 10 6s5-6 10-6",
+            Effect::Vocoder => "M3 16v-5m4 8V7m5 14V3m5 16V9m4 7v-4",
             Effect::Delay
             | Effect::TapeDelay
             | Effect::DiffuseDelay

@@ -6,7 +6,7 @@ Keep presets and alternate settings inside the same processor.
 ## Availability and identity
 
 Standalone effects sum the connections to each input separately and produce one stereo output.
-Compressor has a Program input and a separate Sidechain detector. The detector never enters the Program mix.
+Compressor, Gate and Drum Gate have a Program input and a separate Sidechain detector. The detector never enters the Program mix.
 An audio Splitter accepts a Program source and an optional Sidechain, then produces two stereo outputs.
 Its A and B outputs reconstruct the aligned Program signal, including when a key is connected.
 
@@ -15,11 +15,17 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | EQ | `eq` | 0 | Yes | Yes | 0 frames |
 | [Auto Filter](../auto-filter.md) | `auto-filter` | 30 | Yes | Yes | 0 frames |
 | [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
+| [Gate](gate.md) | `gate` | 24 | Yes | Yes | 0 frames |
+| [Drum Gate](gate.md) | `drum-gate` | 25 | Yes | Yes | 0 frames |
 | [Multiband Dynamics](../multiband-dynamics.md) | `multiband-dynamics` | 17 | Yes | Yes | 516 frames at 48 kHz |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
+| [Tremolo](rhythm-effects.md) | `tremolo` | 27 | Yes | Yes | 0 frames |
+| [Auto Pan](rhythm-effects.md) | `auto-pan` | 28 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
 | [Guitar Cabinet](guitars.md) | `guitar-cabinet` | 16 | Yes | Yes | 0 frames |
+| [Flanger](flanger.md) | `flanger` | 22 | Yes | Yes | 0 frames |
+| [Through-Zero Flanger](flanger.md) | `through-zero-flanger` | 23 | Yes | Yes | 6 ms, rounded to frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Tape Delay | `tape-delay` | 7 | Yes | Yes | 0 frames |
 | Diffuse Delay | `diffuse-delay` | 8 | Yes | Yes | 0 frames |
@@ -31,10 +37,14 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Hall Reverb](reverb-spaces.md) | `reverb-hall` | 12 | Yes | Yes | 0 frames |
 | [Plate Reverb](reverb-spaces.md) | `reverb-plate` | 13 | Yes | Yes | 0 frames |
 | [Modulated Reverb](reverb-spaces.md) | `reverb-modulated` | 14 | Yes | Yes | 0 frames |
+| [Convolution Reverb](../convolution-reverb.md) | `convolution-reverb` | — | Yes | No | 128 frames |
 | [Classic Chorus](chorus.md) | `chorus-classic` | 18 | Yes | Yes | 0 frames |
 | [Ensemble Chorus](chorus.md) | `chorus-ensemble` | 19 | Yes | Yes | 0 frames |
 | [Pitch Shifter](../pitch-shifter.md) | `pitch-shifter` | 20 | Yes | Yes | 2,048 frames at 48 kHz |
 | [Vocal Pitch Shifter](../pitch-shifter.md) | `vocal-pitch-shifter` | 21 | Yes | Yes | 2,048 frames at 48 kHz |
+| [Phaser](phaser.md) | `phaser` | 26 | Yes | Yes | 0 frames |
+| [Vocoder](vocoder.md) | `vocoder` | — | Yes | — | 0 frames |
+| [Frequency Shifter](frequency-shifter.md) | `frequency-shifter` | 29 | Yes | Yes | 768 frames at 48 kHz |
 
 The table lists the built-in processors. A standalone node saves the permanent ID.
 The [Library](../../crates/desktop/src/library/registry.rs) prefixes that ID with `add-` for pins and recent choices.
@@ -44,6 +54,8 @@ Names and display order may change independently.
 Each instance owns its processor state. Curves address the node ID and parameter key.
 Each selectable implementation needs distinct keys so switching back restores its settings and automation.
 EQ also addresses repeated bands by ID.
+
+[Convolution Reverb](../convolution-reverb.md) uses the project-owned recording resolver and has 128 frames of technical latency. Its standalone catalog entry has no saved Splitter value.
 
 ## Add a processor
 

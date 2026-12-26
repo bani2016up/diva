@@ -4,21 +4,30 @@ mod arpeggiator;
 mod audio_player;
 mod auto_filter;
 mod chorus;
+mod convolution;
 mod delay;
 mod effects;
+pub(crate) mod eq;
+mod flanger;
 mod follower;
+mod gate;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
+mod frequency_shifter;
+mod listen;
 mod midi;
 mod midi_split;
 mod multiband;
+mod phaser;
 mod pitch;
+mod rhythm;
 mod sampler;
 pub(crate) use midi_split::group_notes;
 mod saturator;
 mod sounds;
 mod split;
 mod utility;
+mod vocoder;
 mod vst;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Effect, Id, Node, NodeKind, Param, Target};
@@ -59,6 +68,7 @@ impl Workspace {
                 None => self.instrument(body, node, incoming.len()),
             },
             NodeKind::EnvelopeFollower => self.envelope_follower(body, id, w),
+            NodeKind::Effect(Effect::Vocoder) => self.vocoder_panel(body, node, w, h, incoming),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;
@@ -83,6 +93,7 @@ impl Workspace {
                 let controls = match effect {
                     Effect::Utility => self.utility_panel(id, w, false),
                     Effect::MultibandDynamics => self.multiband_panel(id, w, h - top),
+                    Effect::ConvolutionReverb => self.convolution_panel(node, w),
                     Effect::AutoFilter => self.auto_filter_panel(id, w, h - top),
                     _ => self.fx_controls(id, effect, w, 142. - top),
                 };

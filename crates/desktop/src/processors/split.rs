@@ -121,6 +121,7 @@ impl Workspace {
                     "Splitter effect",
                     match effect {
                         Effect::ReverbModulated => "Mod. Reverb",
+                        Effect::ThroughZeroFlanger => "Through-Zero",
                         _ => choices[index],
                     },
                     119.,
@@ -130,6 +131,27 @@ impl Workspace {
                 .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
                 .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                     let mut menu = Menu::new("Splitter effect");
+                    if let Some(partner) = effect.rhythm_partner() {
+                        menu = menu
+                            .item(
+                                "split-copy-rhythm",
+                                format!("Send rhythm to {}", partner.info().name),
+                                false,
+                                move |s, _| {
+                                    s.apply(Command::Compound(vec![
+                                        Command::CopyRhythm(id, effect),
+                                        Command::SetValue(
+                                            target,
+                                            partner.selector().unwrap() as f64,
+                                        ),
+                                    ]));
+                                },
+                            )
+                            .describe_last(
+                                "Replace its rhythm settings and automation, then switch to it"
+                                    .into(),
+                            );
+                    }
                     for fx in Effect::ALL {
                         let Some(n) = fx.selector() else { continue };
                         menu = menu.item(

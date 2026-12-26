@@ -34,12 +34,12 @@ pub(crate) enum Request {
     ResetClip,
     ResetMeter,
     Audition(diva_domain::Id, u8, u8),
+    AuditionImpulse(diva_domain::Id),
     ListenEffect(Option<diva_engine::EffectListen>),
     Release,
     ListDevices,
     SelectDevice(DeviceSettings),
     Persist(std::path::PathBuf, output::Preferences),
-    #[cfg(test)]
     Analysis(diva_engine::Analysis),
 }
 
@@ -73,6 +73,7 @@ impl Mailbox {
                 Request::Play
                     | Request::PlayFrom(_)
                     | Request::Audition(..)
+                    | Request::AuditionImpulse(_)
                     | Request::ListenEffect(Some(_))
             )
     }
@@ -222,6 +223,8 @@ impl Workspace {
                         .is_some_and(|id| !node.bands.iter().any(|b| b.id == id))
             }) || (target.effect == diva_domain::Effect::Utility
                 && !self.utility_listen_enabled(target.node))
+                || (target.effect.is_gate()
+                    && !self.gate_listen_enabled(target.node, target.effect))
                 || (target.effect == diva_domain::Effect::MultibandDynamics
                     && !self.multiband_listen_enabled(target.node)))
         {
@@ -307,13 +310,16 @@ impl Workspace {
             || old.master.peak_db != status.master.peak_db
             || old.saturators != status.saturators
             || old.multiband != status.multiband
+            || old.vocoders != status.vocoders
             || old.auto_filters != status.auto_filters
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()
             || old.triggered_layers != status.triggered_layers
             || old.voices != status.voices
-            || old.compressor_reduction != status.compressor_reduction;
+            || old.equalizer != status.equalizer
+            || old.compressor_reduction != status.compressor_reduction
+            || old.gates != status.gates;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
             self.notice = status.error.clone();
         }
@@ -327,13 +333,22 @@ impl Workspace {
         }
         let output_changed =
             old.device.as_ref().map(|d| d.rate) != status.device.as_ref().map(|d| d.rate);
+        let clear_dry_monitor = old.playing
+            && !status.playing
+            && self
+                .effect_listen
+                .is_some_and(|target| target.effect == diva_domain::Effect::Vocoder);
         let old_error = output_changed
             .then(|| self.active_schedule_error())
             .flatten();
         self.status = status;
+        if clear_dry_monitor {
+            self.listen_effect(None);
+        }
         if !self.status.playing || self.status.error.is_some() || output_changed {
             self.cancel_write();
         }
+        self.reconcile_eq();
         if output_changed && (old_error.is_some() || self.active_schedule_error().is_some()) {
             if self.notice == old_error {
                 self.notice = None;

@@ -46,7 +46,14 @@ impl Tap<'_> {
 impl Monitor {
     pub fn supports(kind: NodeKind) -> bool {
         match kind {
-            NodeKind::Effect(Effect::Eq | Effect::Utility | Effect::MultibandDynamics)
+            NodeKind::Effect(
+                Effect::Eq
+                | Effect::Utility
+                | Effect::Gate
+                | Effect::DrumGate
+                | Effect::MultibandDynamics
+                | Effect::Vocoder,
+            )
             | NodeKind::Splitter => true,
             #[cfg(feature = "registry-fixtures")]
             NodeKind::Effect(Effect::Jet) => true,

@@ -3,26 +3,22 @@ use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, ReverbKeys
 use rune::{El, Shape, Tx, canvas, el};
 
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
-fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> f32 {
+fn response(effect: Effect, x: f32, values: &Controls) -> f32 {
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::Flanger | Effect::ThroughZeroFlanger => unreachable!("flanger timing plot"),
+            Effect::Phaser => unreachable!("Phaser uses its own notch response"),
+            Effect::FrequencyShifter => unreachable!("Frequency Shifter displays both signed offsets"),
             Effect::AutoFilter => unreachable!("Auto Filter uses the engine filter response"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::Eq => unreachable!("EQ uses its engine transfer"),
+            Effect::Gate | Effect::DrumGate => unreachable!("Gates show their current state"),
+            Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
             Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
+            Effect::Tremolo | Effect::AutoPan => unreachable!("Rhythm uses channel envelopes"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
-            Effect::Eq => {
-                let hz = 20. * 1000_f32.powf(x);
-                let cut = value(Param::LowCut);
-                let highpass = hz / (hz * hz + cut * cut).sqrt();
-                let shelf = |freq: f32, gain: f32| gain / (1. + (freq / hz).powi(2));
-                let mut db = 20. * highpass.log10()
-                    + shelf(value(Param::ShelfFrequency), value(Param::HighShelf));
-                for &(freq, gain) in bands {
-                    db += shelf(freq, gain);
-                }
-                0.5 + db / 30.
-            }
+            Effect::Vocoder => unreachable!("Vocoder displays live modulator envelopes"),
             Effect::Compressor => {
                 let threshold = value(Param::Threshold);
                 let db = -48. + 48. * x;
@@ -133,6 +129,10 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
         pages.push(Page {
             title: if effect == Effect::Compressor {
                 ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
+            } else if effect == Effect::Vocoder {
+                ["Bands", "Range", "Timing", "Mix", "Detail"][i].into()
+            } else if effect.is_gate() {
+                ["Trigger", "Opening", "Closing", "Detector"][i].into()
             } else if effect.reverb_keys().is_some() {
                 labels[i].into()
             } else if effect.delay_parameters().is_some() {
@@ -141,6 +141,14 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 super::chorus::PAGES[i].into()
             } else if effect.pitch_parameters().is_some() {
                 ["Pitch", "Output"][i].into()
+            } else if effect.flanger_keys().is_some() {
+                super::flanger::PAGES[i].into()
+            } else if effect == Effect::Phaser {
+                super::phaser::PAGES[i].into()
+            } else if effect.rhythm_parameters().is_some() {
+                ["Rhythm", "Shape", "Phase"][i].into()
+            } else if effect == Effect::FrequencyShifter {
+                ["Main", "Stereo", "Mix"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -239,7 +247,12 @@ impl Workspace {
         let mut body = el().size(width, height);
         let mut w = width - 16.;
         let compressor = effect == Effect::Compressor;
-        let h = height - if compressor { 84. } else { 72. };
+        let h = height
+            - if compressor || effect.is_gate() {
+                84.
+            } else {
+                72.
+            };
         if pages.len() > 1 {
             w -= 73.;
             body = body.child(
@@ -251,16 +264,39 @@ impl Workspace {
             );
         }
         let bypass = self.value(Target::Node(id, Param::Bypass)) > 0.;
-        let plot = if effect == Effect::Saturator {
+        let plot = if effect.is_gate() {
+            self.gate_listen(id, effect, w, color)
+        } else if effect == Effect::Saturator {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
         } else if effect.pitch_parameters().is_some() {
             self.pitch_latency(w, h)
+        } else if let Some(keys) = effect.rhythm_parameters() {
+            self.rhythm_envelopes(id, effect, keys, w, h)
+        } else if effect == Effect::Vocoder {
+            self.vocoder_bands(id, w, h, color)
         } else {
             self.effect_response(node, effect, w, h, color)
         };
-        body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
+        if effect.is_gate() {
+            body = body.child(plot.absolute(8., 6. + (h - 20.) / 2.)).child(
+                self.gate_meter(id, width - 16., bypass)
+                    .absolute(8., h + 7.),
+            );
+        } else {
+            body = body.child(plot.absolute(8., 6.).opacity(if bypass { 0.4 } else { 1. }));
+            if effect == Effect::Eq {
+                body = body.child(
+                    button(format!("eq-open-{id}"), "Open graphical EQ")
+                        .absolute(11., 9.)
+                        .size((w - 6.).min(58.), 20.)
+                        .fill(rgb(RAISED))
+                        .child(super::small("Edit EQ"))
+                        .on_press(move |s: &mut Workspace, tx: &mut Tx| s.open_eq(id, tx)),
+                );
+            }
+        }
         if compressor {
             let reduction = if bypass {
                 None
@@ -309,6 +345,9 @@ impl Workspace {
         color: rune::Color,
     ) -> El {
         let id = node.id;
+        if effect == Effect::FrequencyShifter {
+            return self.shift_response(id, [w, h], color);
+        }
         let mut shape = Shape::new();
         for n in 1..8 {
             shape = shape.rect([n as f32 * w / 8., 0., 0.6, h], rgb(SURFACE));
@@ -321,20 +360,21 @@ impl Workspace {
             .iter()
             .map(|&key| (key, self.value(Target::Node(id, key))))
             .collect();
-        let bands: Vec<_> = node
-            .bands
-            .iter()
-            .filter(|_| effect == Effect::Eq)
-            .map(|band| {
-                let value = |p| self.value(Target::Band(id, band.id, p)) as f32;
-                (value(Param::Frequency), value(Param::Gain))
-            })
-            .collect();
         let mut range = None;
         let label = if let Some(params) = effect.delay_parameters() {
             let (timeline, label) =
                 super::delay::timeline(shape, effect, params, &values, [w, h], color);
             shape = timeline;
+            label
+        } else if effect == Effect::Phaser {
+            let (plot, label) = super::phaser::response(
+                shape,
+                self.playback_rate().unwrap_or(48_000),
+                &values,
+                [w, h],
+                color,
+            );
+            shape = plot;
             label
         } else if let Some(params) = effect.chorus_parameters() {
             let (sweeps, label, caption) =
@@ -342,13 +382,30 @@ impl Workspace {
             shape = sweeps;
             range = Some(caption);
             label
+        } else if let Some(keys) = effect.flanger_keys() {
+            let (timeline, label) =
+                super::flanger::timeline(shape, effect, keys, &values, [w, h], color);
+            shape = timeline;
+            label
         } else {
-            let points: Vec<_> = (0..=160)
-                .map(|i| {
-                    let x = i as f32 / 160.;
-                    [x * w, h * (1. - response(effect, x, &values, &bands))]
-                })
-                .collect();
+            let point = |x: f32, height: f32| [x * w, h * (1. - height)];
+            let points: Vec<_> = if effect == Effect::Eq {
+                let eq = self.eq_response(id);
+                super::eq::response_grid(node, |target| self.eq_response_value(target), 160)
+                    .into_iter()
+                    .map(|x| {
+                        let db = eq.gain_db(super::eq::display_hz(x)) as f32;
+                        point(x, (0.5 + db / 36.).clamp(0.03, 0.97))
+                    })
+                    .collect()
+            } else {
+                (0..=160)
+                    .map(|i| {
+                        let x = i as f32 / 160.;
+                        point(x, response(effect, x, &values))
+                    })
+                    .collect()
+            };
             shape = shape.stroke(points, 1.5, color);
             match effect {
                 Effect::Bitcrusher => "Bit depth transfer".into(),

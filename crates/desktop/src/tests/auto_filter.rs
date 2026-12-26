@@ -72,13 +72,27 @@ fn auto_filter_routing_keeps_lfo_and_follower_cables_distinct_and_reports_cutoff
     p.nodes.extend([lfo.clone(), follower.clone(), filter]);
     let mut rt = project_window(p);
     assert!(rt.state.files.registry.get("add-auto-filter").is_some());
+    assert!(rt.find(&format!("in-{id}-0")).is_some());
+    assert!(rt.find(&format!("in-{id}-1")).is_none());
+    assert!(rt.find(&format!("out-{id}-Out")).is_some());
     let mut routes = Vec::new();
     for source in [lfo, follower] {
         click(&mut rt, &format!("out-{}-Out", source.id));
-        assert!(
-            rt.find(&format!("mod-in-{id}-AutoFilterResponse"))
-                .is_none()
-        );
+        for key in [
+            Param::AutoFilterCutoff,
+            Param::AutoFilterResonance,
+            Param::AutoFilterDrive,
+            Param::AutoFilterBlend,
+        ] {
+            assert!(rt.find(&format!("mod-in-{id}-{key:?}")).is_some());
+        }
+        for key in [
+            Param::AutoFilterResponse,
+            Param::AutoFilterSlope,
+            Param::Bypass,
+        ] {
+            assert!(rt.find(&format!("mod-in-{id}-{key:?}")).is_none());
+        }
         click(&mut rt, &format!("mod-in-{id}-AutoFilterCutoff"));
         let cable = rt.state.project().connections.last().unwrap();
         assert_eq!(cable.from, source.id);

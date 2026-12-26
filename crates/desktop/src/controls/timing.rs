@@ -40,7 +40,7 @@ fn alias(division: Division) -> String {
 impl Workspace {
     pub fn control_description(&self, key: Param, raw: f64, synced: bool) -> String {
         if let Some(timing) = key.timing() {
-            if synced && let Some(d) = Division::from_fraction(raw) {
+            if synced && let Some(d) = key.sync_division(raw) {
                 let physical = timing.unit.resolve(Some(d), raw, self.project().bpm);
                 return format!("Sync {} · {}", fraction(d), equivalent(key, physical));
             }
@@ -52,6 +52,22 @@ impl Workspace {
     pub fn timing_reading(&self, scope: &str, target: Target, width: f32) -> El {
         let key = target.param();
         if key.timing().is_none() {
+            if matches!(key, Param::ShiftHz | Param::ShiftFine | Param::ShiftStereo) {
+                let reading = parameter_value(key, self.value(target));
+                return button(
+                    control_id(&format!("{scope}-exact"), target),
+                    format!("{} · {reading} · Enter Hz", key.spec().name),
+                )
+                .size(width, 14.)
+                .fill(rgb(WELL))
+                .child(
+                    label(reading)
+                        .font(TextStyle::new(10., 550.))
+                        .color(self.target_tint(target)),
+                )
+                .on_secondary_press(move |s: &mut Workspace, _, tx| s.add_curve(target, tx))
+                .on_press(move |s: &mut Workspace, tx: &mut Tx| s.parameter_entry(target, "", tx));
+            }
             return self.reading(target);
         }
         let division = self.control_division(target);
@@ -88,7 +104,7 @@ impl Workspace {
         let bpm = self.project().bpm;
         let mut menu = Menu::new(format!("{} · Sync at {bpm} BPM", spec.name))
             .checked_item(move |s| timing_id(s.control_division(target)));
-        for &division in Division::ALL.iter().rev() {
+        for &division in key.sync_divisions().iter().rev() {
             let physical = timing.unit.resolve(Some(division), spec.default, bpm);
             menu = menu.item(
                 timing_id(Some(division)),
@@ -117,21 +133,24 @@ impl Workspace {
             "timing-entry",
             format!("Enter {}…", spec.units),
             false,
-            move |s, tx| {
-                let range = format!("{}–{} {}", spec.min, spec.max, spec.units);
-                let title = format!("{} · Free · {range}", spec.name);
-                let initial = s.value(target).to_string();
-                s.ask(&title, initial, tx, move |s, text, _| {
-                    if let Ok(value) = text.parse::<f64>()
-                        && spec.accepts(value)
-                    {
-                        s.apply(Command::SetValue(target, value));
-                    } else {
-                        s.notice = Some(format!("Enter a value in the range {range}."));
-                    }
-                });
-            },
+            move |s, tx| s.parameter_entry(target, " · Free", tx),
         )
         .show(self, tx);
+    }
+
+    fn parameter_entry(&mut self, target: Target, mode: &str, tx: &mut Tx) {
+        let spec = target.param().spec();
+        let range = format!("{}–{} {}", spec.min, spec.max, spec.units);
+        let title = format!("{}{mode} · {range}", spec.name);
+        let initial = self.value(target).to_string();
+        self.ask(&title, initial, tx, move |s, text, _| {
+            if let Ok(value) = text.parse::<f64>()
+                && spec.accepts(value)
+            {
+                s.apply(Command::SetValue(target, value));
+            } else {
+                s.notice = Some(format!("Enter a value in the range {range}."));
+            }
+        });
     }
 }

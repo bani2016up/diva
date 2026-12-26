@@ -28,13 +28,15 @@ pub use offline::Offline;
 pub use parameters::control_value_at;
 pub(crate) use parameters::{Parameters, is_ramped_gain};
 pub use player::Player;
-pub use score::validate_schedule;
 pub(crate) use score::{Score, Topology};
+pub use score::{validate_convolution_memory, validate_schedule};
 
 #[cfg(test)]
 use crate::Instrument;
 use crate::dsp::master_limiter::MasterLimiter;
-use crate::dsp::{DelayLine, EffectUnit, EffectValues, Frame, Splitter, alignment, balance};
+use crate::dsp::{
+    DelayLine, EffectUnit, EffectValues, Frame, RhythmTiming, Splitter, alignment, balance,
+};
 use crate::{BLOCK, EngineError, Sampler};
 use diva_domain::{AudioInput, Effect, Id, Node, NodeKind, Param, Port, Project, Time};
 use diva_vst3::{Instruments, Mode, Transport};
@@ -60,20 +62,34 @@ pub enum Fault {
     VstLatency,
 }
 
-/// Analysis receives post-send and post-Master samples and processor readings.
+/// Optional read-only taps receive the samples at their designated graph stages.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn compressor(&mut self, _id: Id, _gain: Option<f32>) {}
+    fn gate(&mut self, _id: Id, _reading: Option<crate::GateReading>) {}
     fn lfo_phase(&mut self, _id: Id, _phase: f64) {}
     fn modulation(&mut self, _id: Id, _reading: ModulationReading) {}
     fn envelope(&mut self, _id: Id, _values: impl ExactSizeIterator<Item = f32>) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame], _reduction: Option<&[f32]>) {}
+    fn equalizer_selected(&self, _id: Id) -> bool {
+        false
+    }
+    fn equalizer(
+        &mut self,
+        _id: Id,
+        _before: &[Frame],
+        _after: &[Frame],
+        _bands: &[(Id, usize)],
+        _movement: impl Fn(usize) -> f64,
+    ) {
+    }
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
     fn auto_filter(&mut self, _id: Id, _response: Option<crate::AutoFilterResponse>) {}
     fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
+    fn vocoder(&mut self, _id: Id, _reading: Option<crate::VocoderReading>) {}
 }
 impl Observer for () {}
 
@@ -148,6 +164,14 @@ impl Window<'_> {
             history.prior(self.delay - offset).is_some_and(|s| s.wrap)
         } else {
             offset == self.delay && history.wrapping
+        }
+    }
+
+    fn rhythm_timing(self, offset: usize) -> RhythmTiming {
+        RhythmTiming {
+            preroll: offset < self.preroll(),
+            loop_start: self.begins_cycle(offset),
+            playing: self.advances(offset),
         }
     }
 
@@ -230,6 +254,28 @@ impl Stage {
         }
     }
 
+    fn reset_on_loop(&mut self) {
+        match self {
+            Self::Effect(fx) => fx.reset_on_loop(),
+            Self::Splitter(split) => split.reset_on_loop(),
+            _ => self.reset(),
+        }
+    }
+
+    fn owned_convolution_memory(&self) -> usize {
+        match self {
+            Self::Effect(effect) => effect.convolution_memory(),
+            _ => 0,
+        }
+    }
+
+    fn convolution_memory(&self) -> usize {
+        match self {
+            Self::Transfer(slot) => slot.convolution_memory,
+            _ => self.owned_convolution_memory(),
+        }
+    }
+
     fn reset(&mut self) {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
@@ -262,6 +308,7 @@ pub(crate) struct Plan {
     limiter: Option<Box<MasterLimiter>>,
     reduction: [f32; BLOCK],
     monitor: Option<Box<Monitor>>,
+    has_convolution: bool,
     rendered: u64,
 }
 
@@ -270,6 +317,7 @@ pub(crate) struct Plan {
 pub(crate) struct Slot {
     index: usize,
     latency: usize,
+    convolution_memory: usize,
     tail: usize,
     change: Option<diva_vst3::LatencyChange>,
 }
@@ -283,6 +331,12 @@ impl Slot {
 }
 
 pub(crate) type Slots = BTreeMap<Id, Slot>;
+
+pub(crate) struct PlanAssets<'a> {
+    pub patches: &'a PatchPaths,
+    pub recordings: &'a Recordings,
+    pub staging_bytes: usize,
+}
 
 impl Plan {
     #[cfg(test)]
@@ -306,24 +360,31 @@ impl Plan {
         let recordings = Recordings::prepare(project, patches, |_| None)?;
         Self::prepare(
             project,
-            patches,
             instruments,
             rate,
             range,
             &Slots::new(),
-            &recordings,
+            PlanAssets {
+                patches,
+                recordings: &recordings,
+                staging_bytes: crate::dsp::convolution::BUDGET,
+            },
         )
     }
 
     pub fn prepare(
         project: &Project,
-        patches: &PatchPaths,
         instruments: &Instruments,
         rate: u32,
         range: Option<(Time, Time)>,
         reusable: &Slots,
-        recordings: &Recordings,
+        assets: PlanAssets<'_>,
     ) -> Result<Self, EngineError> {
+        let PlanAssets {
+            patches,
+            recordings,
+            staging_bytes,
+        } = assets;
         let mode = if range.is_some() {
             Mode::Offline
         } else {
@@ -338,33 +399,46 @@ impl Plan {
             }
         }
         let score = Score::with_audio(project, rate, range, recordings)?;
-        Self::build(project, score, reusable, range.is_none(), |node| {
-            if let Some(map) = &node.sampler {
-                let sampler = multisample::Multisample::new(map, recordings, rate)?;
-                Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
-            } else if node.is_vst_hosted() {
-                let installed = &instruments[&node.id];
-                let requirement = project
-                    .vst_requirement(node.id)
-                    .expect("validated instance");
-                if node.kind == NodeKind::VstEffect {
-                    let fx =
-                        hosted_effect::Effect::prepare(installed, node, requirement, mode, rate)?;
-                    Ok(Stage::VstEffect(Box::new(fx)))
+        Self::build(
+            project,
+            score,
+            reusable,
+            range.is_none(),
+            (Some(patches), staging_bytes),
+            |node| {
+                if let Some(map) = &node.sampler {
+                    let sampler = multisample::Multisample::new(map, recordings, rate)?;
+                    Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
+                } else if node.is_vst_hosted() {
+                    let installed = &instruments[&node.id];
+                    let requirement = project
+                        .vst_requirement(node.id)
+                        .expect("validated instance");
+                    if node.kind == NodeKind::VstEffect {
+                        let fx = hosted_effect::Effect::prepare(
+                            installed,
+                            node,
+                            requirement,
+                            mode,
+                            rate,
+                        )?;
+                        Ok(Stage::VstEffect(Box::new(fx)))
+                    } else {
+                        let plugin =
+                            hosted::Hosted::prepare(installed, node, requirement, mode, rate)?;
+                        Ok(Stage::Instrument(Some(Voice::Vst(Box::new(plugin)))))
+                    }
+                } else if let Some(preset) = node.synth {
+                    let synth = synth::PresetSynth::new(preset, rate)?;
+                    Ok(Stage::Instrument(Some(Voice::Synth(Box::new(synth)))))
+                } else if node.patch.is_some() {
+                    let sampler = Sampler::load(&patches[&node.id], rate)?;
+                    Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
                 } else {
-                    let plugin = hosted::Hosted::prepare(installed, node, requirement, mode, rate)?;
-                    Ok(Stage::Instrument(Some(Voice::Vst(Box::new(plugin)))))
+                    Ok(Stage::Instrument(None))
                 }
-            } else if let Some(preset) = node.synth {
-                let synth = synth::PresetSynth::new(preset, rate)?;
-                Ok(Stage::Instrument(Some(Voice::Synth(Box::new(synth)))))
-            } else if node.patch.is_some() {
-                let sampler = Sampler::load(&patches[&node.id], rate)?;
-                Ok(Stage::Instrument(Some(Voice::Sampler(Box::new(sampler)))))
-            } else {
-                Ok(Stage::Instrument(None))
-            }
-        })
+            },
+        )
     }
 
     #[cfg(test)]
@@ -390,6 +464,7 @@ impl Plan {
             Score::new(project, rate, range)?,
             reusable,
             range.is_none(),
+            (None, crate::dsp::convolution::BUDGET),
             |node| factory(node).map(|voice| Stage::Instrument(voice.map(Voice::Sampler))),
         )
     }
@@ -399,6 +474,7 @@ impl Plan {
         score: Score,
         reusable: &Slots,
         live: bool,
+        (patches, staging_bytes): (Option<&PatchPaths>, usize),
         mut factory: impl FnMut(&Node) -> Result<Stage, EngineError>,
     ) -> Result<Self, EngineError> {
         let rate = score.rate;
@@ -406,6 +482,10 @@ impl Plan {
         // Count all alignment buffers and the shared output clock before
         // allocating delay lines. Many routes can repeat one plugin's delay.
         let mut layouts = Vec::with_capacity(score.ops.len());
+        let mut convolution = crate::dsp::convolution::Memory {
+            graph: crate::dsp::convolution::BUDGET,
+            staging: staging_bytes,
+        };
         let mut needs_monitor = false;
         let mut budget = 128_usize * 1024 * 1024;
         let mut reserve = |bytes| -> Result<(), EngineError> {
@@ -431,15 +511,28 @@ impl Plan {
                         Stage::Modulator(modulation::Generator::new(node, rate)?)
                     }
                     NodeKind::Effect(kind) => {
-                        let choice = crate::dsp::compressor_lookahead(project, node)
-                            .expect("validated lookahead");
-                        let frames = crate::dsp::lookahead_frames(choice as f64, rate);
-                        Stage::Effect(EffectUnit::with_lookahead(
-                            kind,
-                            rate,
-                            node.bands.len(),
-                            frames,
-                        ))
+                        let unit = if let Some(response) = node.impulse_response {
+                            let asset = project
+                                .assets
+                                .iter()
+                                .find(|asset| asset.id == response.recording)
+                                .expect("validated response asset");
+                            let file = patches.and_then(|paths| paths.get(&asset.id)).ok_or_else(
+                                || {
+                                    EngineError::Dependency(format!(
+                                        "Impulse response {}",
+                                        asset.path
+                                    ))
+                                },
+                            )?;
+                            EffectUnit::capture_impulse(rate, response, asset, file, convolution)?
+                        } else {
+                            let choice = crate::dsp::compressor_lookahead(project, node)
+                                .expect("validated lookahead");
+                            let frames = crate::dsp::lookahead_frames(choice as f64, rate);
+                            EffectUnit::with_lookahead(kind, rate, node.bands.len(), frames)
+                        };
+                        Stage::Effect(unit)
                     }
                     NodeKind::Splitter => {
                         Stage::Splitter(Box::new(Splitter::for_node(project, node, rate)))
@@ -449,6 +542,13 @@ impl Plan {
                     _ => unreachable!("MIDI nodes compile into Instrument schedules"),
                 }
             };
+            convolution.staging -= stage.owned_convolution_memory();
+            convolution.graph = convolution
+                .graph
+                .checked_sub(stage.convolution_memory())
+                .ok_or_else(|| {
+                    EngineError::Dependency(crate::dsp::convolution::MEMORY_LIMIT.into())
+                })?;
             let mut paths: Vec<_> = op
                 .incoming
                 .iter()
@@ -492,15 +592,7 @@ impl Plan {
             if node.kind == NodeKind::VstEffect {
                 reserve(native * size_of::<Frame>())?;
             }
-            let tail = op
-                .incoming
-                .iter()
-                .filter(|feed| !feed.disabled)
-                .map(|feed| states[feed.source].tail)
-                .max()
-                .unwrap_or(0)
-                .saturating_add(stage.tail())
-                .min(rate as usize * 30);
+            let tail = tail(&op.incoming, &states, stage.tail(), rate as usize * 30);
             layouts.push((delays, control_delays, vec![latency; buses]));
             states.push(Processing {
                 latency: if node.disabled { 0 } else { latency + native },
@@ -562,9 +654,17 @@ impl Plan {
             limiter,
             reduction: [0.; BLOCK],
             monitor: needs_monitor.then(|| Box::new(Monitor::new(graph_latency, limiter_latency))),
+            has_convolution: convolution.graph < crate::dsp::convolution::BUDGET,
             states,
             rendered: 0,
         })
+    }
+
+    pub fn owned_convolution_memory(&self) -> usize {
+        self.states
+            .iter()
+            .map(|state| state.stage.owned_convolution_memory())
+            .sum()
     }
 
     pub fn slots(&self) -> Slots {
@@ -579,6 +679,7 @@ impl Plan {
                     Slot {
                         index,
                         latency: state.stage.latency(),
+                        convolution_memory: state.stage.convolution_memory(),
                         tail: state.stage.tail(),
                         change: state.stage.latency_change(),
                     },
@@ -587,7 +688,32 @@ impl Plan {
             .collect()
     }
 
-    fn drain_frames(&self) -> usize {
+    fn drain_frames(&mut self, frame: u64) -> usize {
+        if self.has_convolution {
+            let limit = self.score.rate as usize * 30;
+            // A score edit can move the final predelay without allocating a new
+            // kernel. Recompute the serial/parallel tails at the frozen cursor.
+            for (index, op) in self.score.ops.iter().enumerate() {
+                let (prior, current) = self.states.split_at_mut(index);
+                let state = &mut current[0];
+                if matches!(state.stage, Stage::Silent) {
+                    continue;
+                }
+                let own = match &state.stage {
+                    Stage::Effect(fx) if fx.kind == Effect::ConvolutionReverb => {
+                        let key = Param::ConvolutionPreDelay;
+                        let delay = if op.controls.modulated(key) {
+                            key.spec().max
+                        } else {
+                            op.controls.at(key, frame)
+                        };
+                        fx.convolution_tail(delay)
+                    }
+                    stage => stage.tail(),
+                };
+                state.tail = tail(&op.incoming, prior, own, limit);
+            }
+        }
         self.history.latency() + self.states.last().expect("Master").tail
     }
 
@@ -601,21 +727,26 @@ impl Plan {
     }
 
     pub fn reset(&mut self) {
+        self.clear(false);
+    }
+
+    fn clear(&mut self, wrapping: bool) {
         self.rendered = 0;
         self.history.reset();
+        self.history.wrapping = wrapping;
         if let Some(limiter) = &mut self.limiter {
             limiter.reset();
         }
         self.score.activity.reset();
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
-            state.reset(op);
+            state.reset(op, wrapping);
         }
     }
 
     fn wrap(&mut self) {
         self.release();
         if !self.history.has_delays() {
-            self.reset();
+            self.clear(true);
             return;
         }
         // Keep queued samples alive. Each stage handles the loop boundary
@@ -627,9 +758,9 @@ impl Plan {
                 if self.history.latency() == 0 {
                     // A delayed monitor branch must not change how an
                     // undelayed Master and its inputs restart at a wrap.
-                    state.reset(op);
+                    state.reset(op, true);
                 } else {
-                    state.stage.reset();
+                    state.stage.reset_on_loop();
                 }
             }
         }
@@ -676,7 +807,14 @@ impl Plan {
         from: u64,
         target: Option<Window>,
     ) -> Result<(), Fault> {
-        if self.score.topology != next.topology || self.score.rate != next.rate {
+        if self.score.topology != next.topology
+            || self.score.rate != next.rate
+            || self.score.band_order
+                != *next
+                    .previous_band_order
+                    .as_ref()
+                    .unwrap_or(&next.band_order)
+        {
             return Err(Fault::Topology);
         }
         for (index, changes) in &mut next.split_updates {
@@ -689,7 +827,7 @@ impl Plan {
         std::mem::swap(&mut self.score.split_updates, &mut next.split_updates);
         // An idle plan has no active notes or gains to transition from.
         let Some(window) = target else {
-            std::mem::swap(&mut self.score, next);
+            self.swap_score(next);
             return Ok(());
         };
         let window = Window {
@@ -746,8 +884,27 @@ impl Plan {
         }
         next.activity
             .adopt(&self.score.activity, from, window.start)?;
-        std::mem::swap(&mut self.score, next);
+        self.swap_score(next);
         Ok(())
+    }
+
+    fn swap_score(&mut self, next: &mut Score) {
+        // Install the new band layout only after successful voice and
+        // activity adoption. The previous score can still render on failure.
+        for (index, change) in &mut next.eq_updates {
+            match &mut self.states[*index].stage {
+                Stage::Effect(fx) => fx.update_eq(change),
+                Stage::Splitter(split) => split.update_eq(change),
+                _ => unreachable!("prepared EQ revision"),
+            }
+        }
+        // The retired score carries displaced filter memory off the callback.
+        std::mem::swap(&mut self.score.eq_updates, &mut next.eq_updates);
+        std::mem::swap(
+            &mut self.score.previous_band_order,
+            &mut next.previous_band_order,
+        );
+        std::mem::swap(&mut self.score, next);
     }
 
     pub fn process(
@@ -774,9 +931,13 @@ impl Plan {
                 .monitor
                 .as_mut()
                 .and_then(|m| m.tap(op.id, &op.controls, state.latency));
-            if let Err(fault) =
-                state.render(op, sources, (timed, transport), out.len(), observer, tap)
-            {
+            let block = RenderBlock {
+                window: timed,
+                transport,
+                len: out.len(),
+                tap,
+            };
+            if let Err(fault) = state.render(op, sources, observer, block) {
                 self.reset();
                 out.fill([0.; 2]);
                 return Err(fault);
@@ -825,6 +986,17 @@ impl Plan {
     }
 }
 
+fn tail(routes: &[score::Route], states: &[Processing], own: usize, limit: usize) -> usize {
+    routes
+        .iter()
+        .filter(|feed| !feed.disabled)
+        .map(|feed| states[feed.source].tail)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(own)
+        .min(limit)
+}
+
 fn mix_source(
     op: &Operation,
     layout: crate::Layout,
@@ -849,9 +1021,20 @@ fn mix_source(
     }
 }
 
+struct RenderBlock<'a> {
+    window: Window<'a>,
+    transport: Transport,
+    len: usize,
+    tap: Option<listen::Tap<'a>>,
+}
+
 impl Processing {
-    fn reset(&mut self, op: &mut Operation) {
-        self.stage.reset();
+    fn reset(&mut self, op: &mut Operation, wrapping: bool) {
+        if wrapping {
+            self.stage.reset_on_loop();
+        } else {
+            self.stage.reset();
+        }
         for delay in &mut self.control_delays {
             delay.reset();
         }
@@ -871,11 +1054,15 @@ impl Processing {
         &mut self,
         op: &mut Operation,
         sources: &[Self],
-        (window, transport): (Window, Transport),
-        len: usize,
         observer: &mut impl Observer,
-        tap: Option<listen::Tap<'_>>,
+        block: RenderBlock<'_>,
     ) -> Result<(), Fault> {
+        let RenderBlock {
+            window,
+            transport,
+            len,
+            tap,
+        } = block;
         self.main[..len].fill([0.; 2]);
         if !op.modulation.is_empty() && len != 0 {
             self.modulate(op, sources, window, len, observer)?;
@@ -1000,6 +1187,11 @@ impl Processing {
                 );
             }
             Stage::Effect(fx) => {
+                let observed = fx.kind == Effect::Eq && observer.equalizer_selected(op.id);
+                let mut before = [[0.; 2]; BLOCK];
+                if observed {
+                    before[..len].copy_from_slice(frames);
+                }
                 let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
@@ -1007,7 +1199,8 @@ impl Processing {
                     }
                     let values = controls
                         .effect_values(output_time, i)
-                        .with_monitor(tap, fx.kind, i);
+                        .with_monitor(tap, fx.kind, i)
+                        .with_rhythm(fx.kind, output_time);
                     *sample = fx.process_keyed(
                         *sample,
                         key(i),
@@ -1016,12 +1209,27 @@ impl Processing {
                     );
                     minimum = fx.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
+                if observed {
+                    observer.equalizer(
+                        op.id,
+                        &before[..len],
+                        frames,
+                        controls.band_slots(),
+                        |index| fx.eq_movement(index),
+                    );
+                }
                 observer.compressor(op.id, fx.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, fx.saturator());
+                observer.gate(op.id, fx.gate());
                 observer.multiband(op.id, fx.multiband());
+                if fx.kind == Effect::Vocoder {
+                    observer.vocoder(op.id, fx.vocoder());
+                }
                 observer.auto_filter(op.id, fx.auto_filter());
             }
             Stage::Splitter(split) => {
+                let mut observed = observer.equalizer_selected(op.id);
+                let mut before = [[0.; 2]; BLOCK];
                 let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
@@ -1029,7 +1237,13 @@ impl Processing {
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];
-                    let values = values.with_monitor(tap, kind, i);
+                    observed &= kind == Effect::Eq;
+                    if observed {
+                        before[i] = split.aligned_input(*sample);
+                    }
+                    let values = values
+                        .with_monitor(tap, kind, i)
+                        .with_rhythm(kind, output_time);
                     (*sample, self.other[i]) = split.process_keyed(
                         *sample,
                         key(i),
@@ -1039,8 +1253,18 @@ impl Processing {
                     );
                     minimum = split.compressor_gain().map_or(1., |gain| minimum.min(gain));
                 }
+                if observed {
+                    observer.equalizer(
+                        op.id,
+                        &before[..len],
+                        frames,
+                        controls.band_slots(),
+                        |index| split.eq_movement(index),
+                    );
+                }
                 observer.compressor(op.id, split.compressor_gain().map(|_| minimum));
                 observer.saturator(op.id, split.saturator());
+                observer.gate(op.id, split.gate());
                 observer.multiband(op.id, split.multiband());
                 observer.auto_filter(op.id, split.auto_filter());
             }

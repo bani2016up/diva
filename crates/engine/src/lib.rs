@@ -2,7 +2,10 @@
 mod asset;
 pub use asset::{asset_digest, with_verified_asset};
 mod analysis;
-pub use analysis::{Analysis, ENVELOPE_TRACE_POINTS, MasterMeter, MasterReading, MeterReading};
+pub use analysis::{
+    Analysis, ENVELOPE_TRACE_POINTS, EqReading, MasterMeter, MasterReading, MeterReading,
+    SpectrumPeak,
+};
 mod live;
 pub use live::{
     AudioStatus, CaptureClock, CaptureStamp, DeviceInfo, DeviceSettings, same_schedule,
@@ -14,9 +17,9 @@ mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
-    AutoFilterResponse, MultibandReading, SaturatorReading, SplitPreview, SplitPreviewSettings,
-    compressor_output_db, guitar_amp_transfer, pitch_shifter_latency, saturator_transfer,
-    splitter_preview,
+    AutoFilterResponse, EqResponse, GateReading, GateState, MultibandReading, PhaserResponse,
+    SaturatorReading, SplitPreview, SplitPreviewSettings, VocoderReading, compressor_output_db,
+    guitar_amp_transfer, pitch_shifter_latency, rhythm_gains, saturator_transfer, splitter_preview,
 };
 mod render;
 mod sampler;
@@ -24,7 +27,7 @@ mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
     EffectListen, Fault, ModulationReading, Offline, PatchPaths, Player as Live, control_value_at,
-    inspect_synth, validate_schedule,
+    inspect_synth, validate_convolution_memory, validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
@@ -55,6 +58,10 @@ pub enum EngineError {
     },
     #[error(transparent)]
     Render(#[from] Fault),
+    #[error(
+        "Convolution memory used by pending audio changes exceeds 256 MiB. Let audio apply the pending change, then retry."
+    )]
+    ConvolutionStaging,
     #[error("The Splitter preview contains nonfinite samples")]
     NonFinitePreview,
     #[error("{0}")]
@@ -96,6 +103,8 @@ mod audio_player_tests;
 mod dsp_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod graphical_eq_tests;
 #[cfg(test)]
 mod lfo_tests;
 #[cfg(test)]

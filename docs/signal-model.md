@@ -14,7 +14,7 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
-| Splitter in audio mode | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
+| Splitter in audio mode | One Program and one optional Sidechain connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
 | Master | Any number of audio connections | Device or WAV | Collect the stereo mix, apply Master Volume and optionally limit true peaks |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
@@ -77,6 +77,8 @@ flowchart LR
 - **Sub Pulse** also feeds the same Reverb. A change to decay applies to both sources. Adjust each send on its cable. Use separate Reverb nodes for distinct decays.
 - **Splitter** receives a second copy of Sub Pulse. Its initial EQ uses a 90 Hz low cut and a flat high shelf.
 - **Blender** receives both outputs directly. Each input starts at 0 dB. The sum goes to Master alongside the Compressor output.
+
+[Gate and Drum Gate](verification/gate.md) use the aligned Program and Sidechain roles shared with Compressor. An audio Splitter accepts one cable per role.
 
 ### Stereo mixing
 
@@ -288,9 +290,9 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
 | Audio connection | Send −48…+12 dB (0) | Instrument or Audio Player tap Post / Pre (Post) |
-| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
+| EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off, original filters enabled |
 | [Auto Filter](auto-filter.md) | Cutoff 20–18,000 Hz (1200), Resonance 0–100% (0), Drive 0–24 dB (0), Blend 0–100% (100) | Response (Low-pass), Slope (2 poles), Bypass off |
-| Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
+| Each additional EQ band | Frequency 20–20000 Hz (1000), Gain −9…+9 dB (0), Q 0.1–40 (0.707), Threshold −72…0 dB (−24), Range −18…+18 dB (0) | Shape (High shelf), cut slope (12 dB/oct), Bypass off |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
 | [Room, Hall, Plate and Modulated Reverb](verification/reverb-spaces.md) | Free Decay 0.001–12 s, Pre-delay 0–6000 ms and Mod rate 0.1–128 Hz. Size, Reflections, Diffusion, Low decay, High decay, Modulation, Width and Mix are percentages. | Decay, Pre-delay and Mod rate start in Sync. Bypass off. |
 | Delay, Tape Delay, Diffuse Delay, Rhythm Delay, Lo-Fi Delay | Free Time and Right time 1–6000 ms (324), Feedback 0–95% (42), Mix 0–100% (100), Stereo, Time move, feedback cuts, modulation | Sync Time and Right time 1/6, Sync Mod rate 1/2, Linked, Bypass off. See [Delay controls](verification/delay.md). |
@@ -298,20 +300,21 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | [Compressor](verification/compressor.md) | Threshold −48…0 dB (−18), Ratio 1–10 (3), Attack, Release, Knee, Response, Makeup, Mix, Detector HP, Lookahead | Bypass off, Peak, lookahead Off |
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
+| [Frequency Shifter](verification/frequency-shifter.md) | Shift ±2,000 Hz (+50), Fine ±10 Hz (0), Stereo ±100 Hz (0), Feedback 0–85% (0), Dry/Wet 0–100% (100) | Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
 | Master | Volume −30…+6 dB (0) | Limiter Off / On / Bypass (Off), Drive 0…24 dB (0), Ceiling −12…0 dBTP (−1), Release 5…6000 ms in Free or Sync (1/16) |
 
 The [effect registry](../crates/domain/src/effects.rs) lists fixed keys in `Effect::params`.
-[EQ bands](../crates/domain/src/graph.rs) declare repeated keys in `EqBand::PARAMS`.
+[EQ bands](../crates/domain/src/eq.rs) declare repeated keys in `EqBand::PARAMS`. See [Graphical EQ](graphical-eq.md) for band editing, solo, and dynamic gain.
 `Node::targets` exposes both sets to **+ Parameter**. Each uses the same [parameter specifications](../crates/domain/src/parameter.rs).
-EQ frequencies display whole hertz. Shelf levels display tenths of a decibel. Curves interpolate in parameter units before display rounding.
+EQ frequencies display whole hertz. Gain displays in tenths of a decibel. Curves interpolate in parameter units before display rounding.
 The [renderer](audio-engine.md#eq-shelf-frequencies) applies the device or preview frequency limits to both dials and automation.
 
 ```text
 EQ or Splitter
-├─ Node ID          → Low cut, High shelf, Shelf freq
-├─ Node ID + band A → Frequency, Gain ← curve for band A
-└─ Node ID + band B → Frequency, Gain ← independent curve for band B
+├─ Node ID          → Original filters and their bypass switches
+├─ Node ID + band A → Frequency, Gain, Q, … ← curves for band A
+└─ Node ID + band B → Frequency, Gain, Q, … ← independent curves for band B
 ```
 
 Each [Sampler layer](project.md#sampler-data) has independent targets. Curves address the Instrument ID, layer ID and parameter.

@@ -1,7 +1,10 @@
 use super::biquad::Biquad;
 use super::{EffectValues, Frame, RenderRate};
-use diva_domain::Param;
-use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2, TAU};
+mod filter;
+
+use diva_domain::{EqShape, Id, Node, Param, Target};
+use filter::{Design, Filter, Setting};
+use std::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
 
 // The bilinear transform uses k = tan(pi * hz / rate). Reuse sin and cos
 // from the existing shelf coefficients.
@@ -65,82 +68,350 @@ impl Shelf {
     }
 }
 
-pub(super) struct Eq {
+#[derive(Clone, Copy)]
+struct Tuning {
     rate: f64,
-    reference_warp: f64,
+    reference_hz: f64,
     main_scale: f64,
     max_hz: f64,
-    cut: Biquad,
-    // The main shelf always occupies the first slot, followed by the ordered bands.
-    shelves: Box<[Shelf]>,
-    previous_cut: f64,
 }
 
-impl Eq {
-    pub fn new(output: RenderRate, bands: usize) -> Self {
+impl Tuning {
+    fn new(output: RenderRate) -> Self {
         let rate = f64::from(output.hz());
         let spec = Param::ShelfFrequency.spec();
         let reference_hz = spec.default.min(rate * 0.25);
         let (main_scale, max_hz) = match output {
             RenderRate::Preview => (1., rate * 0.25),
             RenderRate::Audio(_) => {
-                // Below 20 kHz, preserve both 20 Hz and the old main shelf's
-                // quarter-rate tuning at its 5 kHz default. Use one continuous
-                // mapping for the dial and its curve. Extra bands use actual Hz.
+                // Preserve both 20 Hz and the old quarter-rate shelf tuning
+                // at its 5 kHz default when running below 20 kHz.
                 let scale = (reference_hz - spec.min) / (spec.default - spec.min);
-                // Keep the bilinear transform away from its pole at Nyquist.
                 (scale, (rate - 1.) * 0.5)
             }
         };
         Self {
             rate,
-            reference_warp: shelf_tuning(rate, reference_hz).2,
+            reference_hz,
             main_scale,
             max_hz,
-            cut: Biquad::default(),
-            shelves: (0..=bands).map(|_| Shelf::default()).collect(),
-            previous_cut: f64::NAN,
-        }
-    }
-    pub fn reset(&mut self) {
-        self.cut.memory = [[0.; 2]; 2];
-        for shelf in &mut self.shelves {
-            shelf.filter.memory = [[0.; 2]; 2];
         }
     }
 
-    pub fn process(&mut self, frame: Frame, controls: impl EffectValues) -> Frame {
-        let cut = controls.value(Param::LowCut);
-        if self.previous_cut != cut {
-            self.previous_cut = cut;
-            let (s, c) = (TAU * cut / self.rate).sin_cos();
-            let alpha = s * FRAC_1_SQRT_2;
-            let k = (1. + c) / 2.;
-            self.cut
-                .set([k, -2. * k, k], [1. + alpha, -2. * c, 1. - alpha]);
-        }
-        let mut hz = controls.value(Param::ShelfFrequency);
-        if self.main_scale != 1. {
+    fn shelf_hz(self, hz: f64) -> f64 {
+        let hz = if self.main_scale != 1. {
             const DEFAULT: f64 = Param::ShelfFrequency.spec().default;
-            hz = self.rate * 0.25 + (hz - DEFAULT) * self.main_scale;
+            self.reference_hz + (hz - DEFAULT) * self.main_scale
+        } else {
+            hz
+        };
+        hz.min(self.max_hz)
+    }
+
+    fn band(self, value: impl Fn(Param) -> f64) -> Setting {
+        Setting {
+            shape: EqShape::from_value(value(Param::EqShape)).expect("validated EQ shape"),
+            hz: value(Param::Frequency).min(self.max_hz),
+            gain: value(Param::Gain),
+            q: value(Param::EqQ),
+            stages: value(Param::EqSlope) as usize + 1,
         }
-        let mut output = self.shelves[0].process(
-            self.cut.process(frame),
-            self.rate,
-            self.reference_warp,
-            hz.min(self.max_hz),
-            controls.value(Param::HighShelf),
-        );
-        for (i, band) in self.shelves[1..].iter_mut().enumerate() {
-            output = band.process(
-                output,
-                self.rate,
-                self.reference_warp,
-                controls.band(i, Param::Frequency).min(self.max_hz),
-                controls.band(i, Param::Gain),
+    }
+}
+
+#[derive(Default)]
+struct Band {
+    filter: Filter,
+    detector: Filter,
+    legacy: Shelf,
+    envelope: f64,
+    movement: f64,
+    active: bool,
+    legacy_shape: bool,
+    detecting: bool,
+}
+
+impl Band {
+    fn process(
+        &mut self,
+        dry: Frame,
+        input: Frame,
+        controls: impl EffectValues,
+        index: usize,
+        eq: &Core,
+    ) -> Frame {
+        let value = |key| controls.band(index, key);
+        if value(Param::Bypass) == 1. {
+            if self.active {
+                *self = Self::default();
+            }
+            return input;
+        }
+        self.active = true;
+        let mut setting = eq.tuning.band(value);
+        let range = if setting.shape.has_gain() {
+            value(Param::EqRange)
+        } else {
+            0.
+        };
+        let listening = controls.listening_to_band(Some(index));
+        if listening || range != 0. {
+            let isolated = self.detector.process(
+                dry,
+                Setting {
+                    gain: 0.,
+                    ..setting
+                },
+                eq.tuning.rate,
+                true,
             );
+            if listening {
+                controls.monitor(isolated);
+            }
+            if range != 0. {
+                let peak = f64::from(isolated[0].abs().max(isolated[1].abs()));
+                let coefficient = if peak >= self.envelope {
+                    eq.attack
+                } else {
+                    eq.recovery
+                };
+                self.envelope += coefficient * (peak - self.envelope);
+                let above =
+                    20. * self.envelope.max(f64::MIN_POSITIVE).log10() - value(Param::EqThreshold);
+                self.movement = range * (above / 12.).clamp(0., 1.);
+                setting.gain += self.movement;
+            } else {
+                self.envelope = 0.;
+                self.movement = 0.;
+            }
+            self.detecting = true;
+        } else if self.detecting {
+            self.detector = Filter::default();
+            self.envelope = 0.;
+            self.movement = 0.;
+            self.detecting = false;
+        }
+        let legacy =
+            setting.shape == EqShape::HighShelf && setting.q == FRAC_1_SQRT_2 && range == 0.;
+        if legacy != self.legacy_shape {
+            self.filter = Filter::default();
+            self.legacy = Shelf::default();
+            self.legacy_shape = legacy;
+        }
+        if legacy {
+            self.legacy.process(
+                input,
+                eq.tuning.rate,
+                eq.reference_warp,
+                setting.hz,
+                setting.gain,
+            )
+        } else {
+            self.filter.process(input, setting, eq.tuning.rate, false)
+        }
+    }
+}
+
+/// Storage and stable-ID mapping prepared before a block-boundary score swap.
+pub(crate) struct EqChange {
+    previous_slots: Box<[Option<usize>]>,
+    bands: Box<[Band]>,
+}
+
+impl EqChange {
+    pub fn prepare(before: &Node, after: &Node) -> Option<Self> {
+        if before
+            .bands
+            .iter()
+            .map(|band| band.id)
+            .eq(after.bands.iter().map(|band| band.id))
+        {
+            return None;
+        }
+        let slots: std::collections::BTreeMap<_, _> = before
+            .bands
+            .iter()
+            .enumerate()
+            .map(|(index, band)| (band.id, index))
+            .collect();
+        Some(Self {
+            previous_slots: after
+                .bands
+                .iter()
+                .map(|band| slots.get(&band.id).copied())
+                .collect(),
+            bands: std::iter::repeat_with(Band::default)
+                .take(after.bands.len())
+                .collect(),
+        })
+    }
+}
+
+pub(super) struct Eq {
+    core: Core,
+    bands: Box<[Band]>,
+}
+
+struct Core {
+    tuning: Tuning,
+    reference_warp: f64,
+    cut: Biquad,
+    shelf: Shelf,
+    previous_cut: f64,
+    attack: f64,
+    recovery: f64,
+}
+
+impl Eq {
+    pub fn new(output: RenderRate, bands: usize) -> Self {
+        let tuning = Tuning::new(output);
+        let speed = |seconds: f64| 1. - (-1. / (tuning.rate * seconds)).exp();
+        Self {
+            core: Core {
+                tuning,
+                reference_warp: shelf_tuning(tuning.rate, tuning.reference_hz).2,
+                cut: Biquad::default(),
+                shelf: Shelf::default(),
+                previous_cut: f64::NAN,
+                attack: speed(0.004),
+                recovery: speed(0.140),
+            },
+            bands: std::iter::repeat_with(Band::default).take(bands).collect(),
+        }
+    }
+
+    pub fn update(&mut self, change: &mut EqChange) {
+        for (next, previous) in change.bands.iter_mut().zip(&change.previous_slots) {
+            if let Some(previous) = previous {
+                std::mem::swap(next, &mut self.bands[*previous]);
+            }
+        }
+        std::mem::swap(&mut self.bands, &mut change.bands);
+    }
+
+    pub fn movement(&self, index: usize) -> f64 {
+        self.bands[index].movement
+    }
+
+    pub fn reset(&mut self) {
+        self.core.cut.memory = [[0.; 2]; 2];
+        self.core.shelf.filter.memory = [[0.; 2]; 2];
+        self.bands.fill_with(Band::default);
+    }
+
+    pub fn process(&mut self, frame: Frame, controls: impl EffectValues) -> Frame {
+        let eq = &mut self.core;
+        let cut = controls.value(Param::LowCut);
+        let after_cut = if controls.value(Param::EqCutBypass) == 1. {
+            eq.cut.memory = [[0.; 2]; 2];
+            frame
+        } else {
+            if eq.previous_cut != cut {
+                eq.previous_cut = cut;
+                let (s, c) = (TAU * cut / eq.tuning.rate).sin_cos();
+                let alpha = s * FRAC_1_SQRT_2;
+                let k = (1. + c) / 2.;
+                eq.cut
+                    .set([k, -2. * k, k], [1. + alpha, -2. * c, 1. - alpha]);
+            }
+            eq.cut.process(frame)
+        };
+        let mut output = if controls.value(Param::EqShelfBypass) == 1. {
+            eq.shelf.filter.memory = [[0.; 2]; 2];
+            after_cut
+        } else {
+            eq.shelf.process(
+                after_cut,
+                eq.tuning.rate,
+                eq.reference_warp,
+                eq.tuning.shelf_hz(controls.value(Param::ShelfFrequency)),
+                controls.value(Param::HighShelf),
+            )
+        };
+        for (index, band) in self.bands.iter_mut().enumerate() {
+            output = band.process(frame, output, controls, index, eq);
         }
         output
+    }
+}
+
+/// Transfer for the current EQ controls, excluding the signal spectrum.
+pub struct EqResponse {
+    rate: f64,
+    fixed: Vec<Design>,
+    bands: Vec<(Id, Design)>,
+}
+
+impl EqResponse {
+    /// `movement` is the latest detector gain change in dB for each band.
+    pub fn new(
+        node: &Node,
+        rate: u32,
+        value: impl Fn(Target) -> f64,
+        movement: impl Fn(Id) -> f64,
+    ) -> Self {
+        let tuning = Tuning::new(RenderRate::Audio(rate));
+        let key = |param| value(Target::Node(node.id, param));
+        let mut response = Self {
+            rate: tuning.rate,
+            fixed: Vec::new(),
+            bands: Vec::new(),
+        };
+        if key(Param::Bypass) == 1. {
+            return response;
+        }
+        if key(Param::EqCutBypass) != 1. {
+            response.fixed.push(
+                Setting::fixed(EqShape::LowCut, key(Param::LowCut), 0.).response(tuning.rate),
+            );
+        }
+        if key(Param::EqShelfBypass) != 1. {
+            response.fixed.push(
+                Setting::fixed(
+                    EqShape::HighShelf,
+                    tuning.shelf_hz(key(Param::ShelfFrequency)),
+                    key(Param::HighShelf),
+                )
+                .response(tuning.rate),
+            );
+        }
+        for band in &node.bands {
+            let value = |param| value(Target::Band(node.id, band.id, param));
+            if value(Param::Bypass) != 1. {
+                let mut setting = tuning.band(value);
+                if setting.shape.has_gain() && value(Param::EqRange) != 0. {
+                    setting.gain += movement(band.id);
+                }
+                response
+                    .bands
+                    .push((band.id, setting.response(tuning.rate)));
+            }
+        }
+        response
+    }
+
+    fn warp(&self, hz: f64) -> f64 {
+        (PI * hz.clamp(0., (self.rate - 1.) * 0.5) / self.rate).tan()
+    }
+
+    pub fn gain_db(&self, hz: f64) -> f64 {
+        let warp = self.warp(hz);
+        let power = self
+            .fixed
+            .iter()
+            .chain(self.bands.iter().map(|(_, design)| design))
+            .map(|design| design.power(warp))
+            .product::<f64>();
+        10. * power.max(1e-30).log10()
+    }
+
+    pub fn band_gain_db(&self, band: Id, hz: f64) -> f64 {
+        self.bands
+            .iter()
+            .find(|(id, _)| *id == band)
+            .map_or(0., |(_, design)| {
+                10. * design.power(self.warp(hz)).max(1e-30).log10()
+            })
     }
 }
 

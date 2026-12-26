@@ -5,6 +5,7 @@ use crate::{
     delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
     multiband::MULTIBAND,
     pitch::{PITCH_SHIFTER, VOCAL_PITCH_SHIFTER},
+    rhythm::{AUTO_PAN, TREMOLO},
 };
 use serde::{Deserialize, Serialize};
 
@@ -59,8 +60,9 @@ macro_rules! catalog {
 }
 
 catalog! {
-    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone",
-        "Boosts or cuts frequency bands.", Some(Slot::Saved(0)), true, [LowCut, HighShelf, ShelfFrequency];
+    Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone bell notch shelf dynamic",
+        "Shape frequency bands and control resonances dynamically.", Some(Slot::Saved(0)), true,
+        [LowCut, HighShelf, ShelfFrequency, EqCutBypass, EqShelfBypass];
     AutoFilter, "auto-filter", "Auto Filter", "EQ & Filters", "resonant sweep lowpass highpass bandpass notch wah lfo envelope follower",
         "Sweeps a resonant cutoff with an LFO, Envelope Follower or automation.", Some(Slot::Saved(30)), false,
         [AutoFilterResponse, AutoFilterSlope, AutoFilterCutoff, AutoFilterResonance, AutoFilterDrive, AutoFilterBlend];
@@ -68,8 +70,22 @@ catalog! {
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,
          CompressorMakeup, CompressorMix, SidechainHighPass, CompressorLookahead];
+    Gate, "gate", "Gate", "Dynamics", "noise gate transparent cleanup sidechain",
+        "Attenuates quiet passages with separate opening and closing levels.",
+        Some(Slot::Saved(24)), false,
+        [GateThreshold, GateHysteresis, GateRange, GateAttack, GateHold, GateRelease,
+         GateHighPass, GateLowPass];
+    DrumGate, "drum-gate", "Drum Gate", "Dynamics", "percussion transient spill bleed sidechain",
+        "Shapes drum tails with a fast front-loaded opening response.",
+        Some(Slot::Saved(25)), false,
+        [DrumGateThreshold, DrumGateHysteresis, DrumGateRange, DrumGateAttack, DrumGateHold,
+         DrumGateRelease, DrumGateHighPass, DrumGateLowPass];
     MultibandDynamics, "multiband-dynamics", "Multiband Dynamics", "Dynamics", "three band split crossover upward downward compressor",
         "Controls quiet and loud signals independently in three frequency bands.", Some(Slot::Saved(17)), false, MULTIBAND;
+    Tremolo, "tremolo", "Tremolo", "Modulation", "amplitude modulation gain pulse chop",
+        "Pulses the level of both channels together.", Some(Slot::Saved(27)), false, TREMOLO;
+    AutoPan, "auto-pan", "Auto Pan", "Modulation", "autopan panner stereo motion balance",
+        "Moves a signal rhythmically across the stereo field.", Some(Slot::Saved(28)), false, AUTO_PAN;
     Saturator, "saturator", "Saturator", "Distortion", "drive saturation dirt",
         "Shapes the signal with selectable distortion curves.", Some(Slot::Saved(4)), true,
         [Drive, SaturatorMix, SaturatorCurve, SaturatorOutput, SaturatorBass, SaturatorTreble,
@@ -84,6 +100,14 @@ catalog! {
     GuitarCabinet, "guitar-cabinet", "Guitar Cabinet", "EQ & Filters", "cab speaker open back closed back",
         "Voices the amp output as an open-back or closed-back guitar speaker.", Some(Slot::Saved(16)), false,
         [GuitarCabinetVoicing, GuitarCabinetTrim];
+    Flanger, "flanger", "Flanger", "Modulation", "classic flanging swept comb",
+        "Sweeps a short delay against the dry input for a moving comb.", Some(Slot::Saved(22)), false,
+        [FlangerBaseDelay, FlangerDepth, FlangerRate, FlangerStereoPhase,
+         FlangerFeedback, FlangerMix, FlangerSweepMode, FlangerPosition];
+    ThroughZeroFlanger, "through-zero-flanger", "Through-Zero Flanger", "Modulation", "tape flanging phase null cancellation comb",
+        "Sweeps an inverted delay across the dry reference for tape-style cancellation.", Some(Slot::Saved(23)), false,
+        [ThroughZeroFlangerBaseDelay, ThroughZeroFlangerDepth, ThroughZeroFlangerRate, ThroughZeroFlangerStereoPhase,
+         ThroughZeroFlangerFeedback, ThroughZeroFlangerMix, ThroughZeroFlangerSweepMode, ThroughZeroFlangerPosition];
     Delay, "delay", "Delay", "Time & Space", "echo",
         "Repeats the signal as echoes.", Some(Slot::Saved(2)), false, DELAY;
     TapeDelay, "tape-delay", "Tape Delay", "Time & Space", "tape echo drive flutter",
@@ -96,6 +120,12 @@ catalog! {
         "Degrades each repeat with a lower clock rate and reduced resolution.", Some(Slot::Saved(10)), false, LOFI_DELAY;
     Reverb, "reverb", "Reverb", "Time & Space", "room hall",
         "Adds reflections and a decay tail.", Some(Slot::Saved(1)), false, [Decay, ReverbMix];
+    ConvolutionReverb, "convolution-reverb", "Convolution Reverb", "Time & Space", "impulse response convolution ir space",
+        "Recreates a space from a collected stereo or mono impulse response.", None, false,
+        [ConvolutionPreDelay, ConvolutionMix, ConvolutionLowCut, ConvolutionHighCut, ConvolutionGain];
+    FrequencyShifter, "frequency-shifter", "Frequency Shifter", "Modulation", "frequency shift hz single sideband inharmonic",
+        "Moves partials by a signed frequency offset.", Some(Slot::Saved(29)), false,
+        [ShiftHz, ShiftFine, ShiftStereo, ShiftFeedback, ShiftMix];
     Utility, "utility", "Utility", "Utility", "gain width stereo mid side polarity bass balance dc trim",
         "Routes channels and adjusts level, stereo image and mono compatibility.",
         Some(Slot::Saved(6)), false,
@@ -124,6 +154,14 @@ catalog! {
         "Transposes stereo audio at its original duration.", Some(Slot::Saved(20)), false, PITCH_SHIFTER;
     VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
         "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(21)), false, VOCAL_PITCH_SHIFTER;
+    Phaser, "phaser", "Phaser", "Modulation", "vintage all-pass notch sweep",
+        "Sweeps notches with four, eight or twelve all-pass stages.", Some(Slot::Saved(26)), false,
+        [PhaserCenter, PhaserSpan, PhaserSweep, PhaserPosition, PhaserRate, PhaserStereo,
+            PhaserStages, PhaserFeedback, PhaserBlend];
+    Vocoder, "vocoder", "Vocoder", "Spectral", "voice robot speech formant carrier modulator",
+        "Shapes a carrier with the spectral envelopes of a separate modulator.", None, false,
+        [VocoderBands, VocoderShift, VocoderLow, VocoderHigh, VocoderAttack, VocoderRelease,
+         VocoderLevel, VocoderMix, VocoderUnvoiced];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];
@@ -192,7 +230,11 @@ impl Effect {
     }
 
     pub const fn uses_sidechain(self) -> bool {
-        matches!(self, Self::Compressor)
+        matches!(self, Self::Compressor | Self::Vocoder) || self.is_gate()
+    }
+
+    pub const fn is_gate(self) -> bool {
+        matches!(self, Self::Gate | Self::DrumGate)
     }
 
     pub const fn selector(self) -> Option<usize> {
@@ -263,6 +305,13 @@ impl Effect {
         }
         Self::from_selector(value as usize)
     }
+}
+
+/// Add the fine offset and spread the two channels by the signed stereo amount.
+pub fn frequency_shift_offsets(hz: f64, fine: f64, stereo: f64) -> [f64; 2] {
+    let center = hz + fine;
+    let spread = stereo / 2.;
+    [center - spread, center + spread]
 }
 
 // Cargo can enable this domain feature through a sibling crate. Select extra

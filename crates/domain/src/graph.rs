@@ -1,4 +1,4 @@
-use crate::{Division, Effect, Id, Param, Patch, Target};
+use crate::{Division, Effect, EqBand, Id, Param, Patch, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -240,32 +240,6 @@ impl NodeKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct EqBand {
-    pub id: Id,
-    pub controls: Controls,
-}
-
-impl EqBand {
-    pub const PARAMS: &'static [Param] = &[Param::Frequency, Param::Gain];
-
-    pub(crate) fn defaults() -> Controls {
-        Self::PARAMS
-            .iter()
-            .map(|&p| (p, p.spec().default))
-            .collect()
-    }
-}
-
-impl Default for EqBand {
-    fn default() -> Self {
-        Self {
-            id: Id::new(),
-            controls: Self::defaults(),
-        }
-    }
-}
-
 // Keep the original volume-only representation when all limiter controls are
 // at their defaults. Musical timing and curves have independent bindings.
 fn write_node_controls<S: serde::Serializer>(controls: &Controls, s: S) -> Result<S::Ok, S::Error> {
@@ -295,9 +269,13 @@ fn migrate_node_controls(node: &mut Node) {
     }
     // Older EQ and Splitter nodes use the original fixed 5 kHz shelf.
     if controls.contains_key(&Param::HighShelf) {
-        controls
-            .entry(Param::ShelfFrequency)
-            .or_insert(Param::ShelfFrequency.spec().default);
+        for key in [
+            Param::ShelfFrequency,
+            Param::EqCutBypass,
+            Param::EqShelfBypass,
+        ] {
+            controls.entry(key).or_insert(key.spec().default);
+        }
     }
     if controls.contains_key(&Param::Threshold) {
         // Missing sync entries preserve the original fixed millisecond times.
@@ -325,7 +303,9 @@ fn migrate_node_controls(node: &mut Node) {
                     slot.insert(NodeKind::Splitter.control_default(key));
                     // New controls start in Sync even when added to a legacy
                     // Splitter. A stored absence still records an explicit Free choice.
-                    if *effect == Effect::MultibandDynamics
+                    if (matches!(effect, Effect::MultibandDynamics | Effect::Phaser)
+                        || effect.flanger_keys().is_some()
+                        || effect.rhythm_parameters().is_some())
                         && let Some(timing) = key.timing()
                     {
                         node.sync.entry(key).or_insert(timing.default);
@@ -389,6 +369,12 @@ pub struct Node {
     pub sampler: Option<crate::SamplerMap>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub synth: Option<crate::SynthPreset>,
+    #[serde(
+        default,
+        rename = "impulseResponse",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub impulse_response: Option<crate::ImpulseResponse>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -504,6 +490,15 @@ impl Node {
         }
     }
 
+    pub fn audio_input_label(&self, index: u8) -> Option<&'static str> {
+        let input = self.audio_input(index)?;
+        Some(match (self.kind, input) {
+            (NodeKind::Effect(Effect::Vocoder), AudioInput::Program) => "Carrier",
+            (NodeKind::Effect(Effect::Vocoder), AudioInput::Sidechain) => "Modulator",
+            (_, input) => input.label(),
+        })
+    }
+
     pub fn emits_midi(&self) -> bool {
         self.midi_split.enabled || self.output(Port::Out) == Some(Signal::Midi)
     }
@@ -596,6 +591,7 @@ impl Node {
             patch: None,
             sampler: None,
             synth: None,
+            impulse_response: None,
             vst_instrument: None,
             vst_parameters: BTreeMap::new(),
             vst_effect: None,

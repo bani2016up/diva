@@ -338,10 +338,31 @@ fn processed_returns(files: &ProjectFiles, mut mix: Mix) {
         if matches!(node.kind, NodeKind::Effect(_)) {
             node.controls.insert(Param::Bypass, 0.);
         }
+        if matches!(node.kind, NodeKind::Effect(Effect::Compressor)) {
+            // The 127-frame kick needs a short Free attack to exercise compression.
+            node.sync.remove(&Param::CompressorAttack);
+            node.sync.remove(&Param::CompressorRelease);
+            node.controls.extend([
+                (Param::Threshold, -18.),
+                (Param::Ratio, 3.),
+                (Param::CompressorAttack, 2.),
+                (Param::CompressorRelease, 80.),
+                (Param::CompressorKnee, 0.),
+                (Param::CompressorResponse, 0.), // Peak
+                (Param::CompressorMakeup, 0.),
+                (Param::CompressorMix, 100.),
+                (Param::SidechainHighPass, 0.),
+                (Param::CompressorLookahead, 0.),
+            ]);
+        }
     }
     let separated = [0, 1, 2].map(|bus| wave(files, &mix.solo(bus), 0, 4096, 48000));
     let combined = wave(files, &mix.project, 0, 4096, 48000);
     for (index, route) in separated.iter().enumerate() {
+        assert!(
+            route.iter().flatten().any(|sample| sample.abs() > 1e-6),
+            "processed return on bus {index} must carry signal"
+        );
         assert!(
             route
                 .iter()
@@ -350,6 +371,17 @@ fn processed_returns(files: &ProjectFiles, mut mix: Mix) {
             "effect on bus {index} must be audible"
         );
     }
+    let kick = &separated[0];
+    assert_eq!(
+        kick[1],
+        [signals(1)[0]; 2],
+        "the kick must start unattenuated"
+    );
+    assert!(
+        kick[127].iter().all(|sample| (0.2..0.3).contains(sample)),
+        "compression must attenuate both channels by the end of the kick gate: {:?}",
+        kick[127]
+    );
     assert!(
         separated[1][140..].iter().any(|&sample| sample != [0.; 2]),
         "the snare reverb must outlive the MIDI gate"
