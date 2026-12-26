@@ -8,12 +8,14 @@ fn tone(seconds: f32, hz: f32) -> f32 {
 
 fn chord(seconds: f32) -> f32 {
     let mut sample = 0.;
-    for hz in [110., 130.813, 164.814] {
-        for harmonic in 1..=48 {
-            sample += tone(seconds, hz * harmonic as f32) / harmonic as f32;
+    for (hz, offset) in [(110., 0.), (130.813, 0.0031), (164.814, 0.0045)] {
+        // A bright chord supplies energy all the way through the consonant bands.
+        for harmonic in 1..=(8800. / hz) as u32 {
+            let harmonic = harmonic as f32;
+            sample += tone(seconds + offset, hz * harmonic) / harmonic.sqrt();
         }
     }
-    0.075 * sample * (seconds * 100.).min(1.)
+    0.055 * sample * (seconds * 100.).min(1.)
 }
 
 fn drum(seconds: f32) -> f32 {
@@ -152,9 +154,32 @@ fn vocoder_collects_both_sources_and_exports_the_reopened_project() {
         let root = std::path::PathBuf::from(root);
         fs::create_dir_all(&root).unwrap();
         let mut demo = session.project().clone();
-        add_speech(&mut demo, &mut files, effect, Path::new(&speech));
+        let phrase = add_speech(&mut demo, &mut files, effect, Path::new(&speech));
+        let vowels = std::env::var_os("DIVA_VOCODER_VOWELS").map(|source| {
+            let asset = files.collect_recording(Path::new(&source)).unwrap();
+            let player = demo
+                .audio_placements
+                .iter()
+                .find(|clip| clip.id == phrase)
+                .unwrap()
+                .player;
+            demo.nodes
+                .iter_mut()
+                .find(|node| node.id == player)
+                .unwrap()
+                .recordings
+                .push(asset.id);
+            let id = asset.id;
+            demo.assets.push(asset);
+            id
+        });
         files.save_as(&demo, &root, "Speech and drums").unwrap();
         let (files, demo) = ProjectFiles::open(files.root().unwrap()).unwrap();
+        let write_example = |project: &Project, name: &str| {
+            let mut data = render(&files, project, name);
+            match_level(&mut data);
+            fs::write(root.join(format!("{name}.wav")), data).unwrap();
+        };
         for (name, settings) in [
             ("01-vocoder", &[][..]),
             ("02-without-unvoiced", &[(Param::VocoderUnvoiced, 0.)]),
@@ -169,9 +194,17 @@ fn vocoder_collects_both_sources_and_exports_the_reopened_project() {
                 .unwrap()
                 .controls
                 .extend(settings.iter().copied());
-            let mut data = render(&files, &variant, name);
-            match_level(&mut data);
-            fs::write(root.join(format!("{name}.wav")), data).unwrap();
+            write_example(&variant, name);
+        }
+        if let Some(recording) = vowels {
+            let mut variant = demo.clone();
+            variant
+                .audio_placements
+                .iter_mut()
+                .find(|clip| clip.id == phrase)
+                .unwrap()
+                .recording = recording;
+            write_example(&variant, "05-vowel-contrast");
         }
         let mut speech_only = demo.clone();
         speech_only
@@ -182,7 +215,7 @@ fn vocoder_collects_both_sources_and_exports_the_reopened_project() {
     }
 }
 
-fn add_speech(project: &mut Project, files: &mut ProjectFiles, effect: Id, source: &Path) {
+fn add_speech(project: &mut Project, files: &mut ProjectFiles, effect: Id, source: &Path) -> Id {
     let player = project
         .connections
         .iter()
@@ -204,21 +237,21 @@ fn add_speech(project: &mut Project, files: &mut ProjectFiles, effect: Id, sourc
         .unwrap();
     drums.start = Time::ONE;
     drums.duration = Time::ONE;
-    project.audio_placements.push(AudioPlacement::new(
-        player,
-        recording.id,
-        Time::ZERO,
-        Time::ONE,
-    ));
+    let phrase = AudioPlacement::new(player, recording.id, Time::ZERO, Time::ONE);
+    let phrase_id = phrase.id;
+    project.audio_placements.push(phrase);
     project.assets.push(recording);
     let node = project
         .nodes
         .iter_mut()
         .find(|node| node.id == effect)
         .unwrap();
-    node.controls
-        .extend([(Param::VocoderBands, 3.), (Param::VocoderUnvoiced, 60.)]);
-    for (key, milliseconds) in [(Param::VocoderAttack, 5.), (Param::VocoderRelease, 35.)] {
+    node.controls.extend([
+        (Param::VocoderBands, 3.),
+        (Param::VocoderHigh, 8800.),
+        (Param::VocoderUnvoiced, 55.),
+    ]);
+    for (key, milliseconds) in [(Param::VocoderAttack, 2.5), (Param::VocoderRelease, 17.)] {
         node.sync.remove(&key);
         node.controls.insert(key, milliseconds);
     }
@@ -229,6 +262,7 @@ fn add_speech(project: &mut Project, files: &mut ProjectFiles, effect: Id, sourc
         .unwrap();
     master.x = 888.;
     master.y = 182.;
+    phrase_id
 }
 
 fn match_level(wave: &mut [u8]) {
@@ -241,7 +275,7 @@ fn match_level(wave: &mut [u8]) {
         (power + value * value, peak.max(value.abs()))
     });
     let rms = (power / samples.len() as f64).sqrt();
-    let factor = (10f64.powf(-25. / 20.) / rms).min(0.98 / peak) as f32;
+    let factor = (10f64.powf(-27. / 20.) / rms).min(0.98 / peak) as f32;
     for sample in wave[start..].as_chunks_mut::<4>().0 {
         *sample = (f32::from_le_bytes(*sample) * factor).to_le_bytes();
     }
