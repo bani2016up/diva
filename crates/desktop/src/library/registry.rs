@@ -568,7 +568,7 @@ const ROUTING: &[Builtin] = &[
     Builtin {
         id: "envelope-follower",
         name: "Envelope Follower",
-        kind: NodeKind::EnvelopeFollower,
+        action: Action::Node(NodeKind::EnvelopeFollower),
         section: Section::Routing,
         category: Some("Modulation"),
         aliases: "sidechain detector dynamics ducking audio level",

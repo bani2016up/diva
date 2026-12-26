@@ -522,15 +522,14 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
 fn envelope_follower_exposes_audio_and_modulation_ports_and_native_timing_controls() {
     let (mut rt, id) = processor(NodeKind::EnvelopeFollower);
     let node = rt.state.project().node(id).unwrap();
-    assert_eq!(
-        rt.state
-            .files
-            .registry
-            .get("add-envelope-follower")
-            .unwrap()
-            .signal(),
-        "Audio → Modulation"
-    );
+    let entry = rt
+        .state
+        .files
+        .registry
+        .get("add-envelope-follower")
+        .unwrap();
+    assert_eq!(entry.section.label(), "Routing");
+    assert_eq!(entry.detail(), "Audio → Modulation");
     let a11y = rt.a11y_json();
     for label in [
         "Audio input",
