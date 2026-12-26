@@ -50,11 +50,9 @@ impl Player {
     }
 
     pub(crate) fn listen_effect(&mut self, target: Option<EffectListen>) {
-        self.plan
-            .monitor
-            .as_mut()
-            .expect("live monitor")
-            .select(target);
+        if let Some(monitor) = &mut self.plan.monitor {
+            monitor.select(target);
+        }
     }
 
     pub(crate) fn midi(&self) -> std::sync::Arc<super::MidiScreen> {
