@@ -25,7 +25,7 @@ fn power(frames: &[[f32; 2]]) -> f32 {
     frames.iter().flatten().map(|x| x.powi(2)).sum()
 }
 
-fn bank(library: &Library, id: &str) -> &Sound {
+fn bank<'a>(library: &'a Library, id: &str) -> &'a Sound {
     library
         .sound(id)
         .unwrap_or_else(|| panic!("missing Guitar instrument {id}"))

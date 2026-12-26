@@ -12,8 +12,8 @@ fn chorus_registry_exposes_two_stable_ids_with_independent_synced_rates() {
     );
     let mut existing = Node::new(NodeKind::Splitter, "Existing Splitter", 0., 0.);
     existing.controls.insert(Param::Effect, 1.);
-    for &effect in &styles {
-        let slot = effect.selector().expect("valid Splitter effect");
+    for (&effect, slot) in styles.iter().zip([18, 19]) {
+        assert_eq!(effect.selector(), Some(slot));
         assert_eq!(Effect::from_selector(slot), Some(effect));
         assert_eq!(serde_json::to_value(effect).unwrap(), effect.info().id);
         assert_eq!(effect.params().len(), 5);
@@ -52,6 +52,13 @@ fn chorus_registry_exposes_two_stable_ids_with_independent_synced_rates() {
         Some(1.)
     );
     for effect in styles {
+        let node = Node::new(NodeKind::Effect(effect), effect.info().name, 0., 0.);
+        let channel = node.id;
+        session.execute(Command::AddNode(node)).unwrap();
+        let keys: Vec<_> = session.project().modulation_targets(channel).collect();
+        for &param in effect.params() {
+            assert!(keys.contains(&Target::Node(channel, param)));
+        }
         let rate = effect.params()[0];
         let target = Target::Node(id, rate);
         assert_eq!(session.project().base(target), Some(rate.spec().default));

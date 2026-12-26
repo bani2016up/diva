@@ -139,6 +139,9 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     if let Some(choice) = spec.choices.get(value.round() as usize) {
         return (*choice).to_owned();
     }
+    if param == Param::Depth {
+        return format!("{:+.0}%", value * 100.);
+    }
     if param == Param::UtilityGain && value == spec.min {
         return "−∞ dB".into();
     }
@@ -179,6 +182,7 @@ pub fn parameter_value(param: Param, value: f64) -> String {
 pub struct ControlScale {
     spec: Spec,
     synced: bool,
+    steps: u32,
     logarithmic_offset: Option<f64>,
 }
 
@@ -187,8 +191,14 @@ impl ControlScale {
         Self {
             spec: key.spec(),
             synced,
+            steps: 0,
             logarithmic_offset: None,
         }
+    }
+
+    fn with_steps(mut self, steps: u32) -> Self {
+        self.steps = steps;
+        self
     }
 
     pub fn normalized(self, value: f64) -> f32 {
@@ -219,6 +229,9 @@ impl ControlScale {
         } else {
             spec.min + ratio * (spec.max - spec.min)
         };
+        if self.steps > 0 {
+            return diva_domain::VstParameter::snap(raw, self.steps);
+        }
         let scale = 10f64.powi(i32::from(spec.precision));
         (raw * scale).round() / scale
     }
@@ -229,7 +242,11 @@ impl ControlScale {
                 .scaled(self.normalized(value) + sign as f32 / (Division::ALL.len() - 1) as f32);
         }
         let spec = self.spec;
-        let step = 10f64.powi(-i32::from(spec.precision));
+        let step = if self.steps == 0 {
+            10f64.powi(-i32::from(spec.precision))
+        } else {
+            1. / f64::from(self.steps)
+        };
         (value + sign * step).clamp(spec.min, spec.max)
     }
 
@@ -254,12 +271,14 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::HallModRate
         | Param::PlateModRate
         | Param::ModulatedModRate => Some(0.),
+        _ if key.is_multiband_crossover() => Some(0.),
         _ => None,
     }
 }
 
 pub fn control_id(scope: &str, target: Target) -> String {
     match target {
+        Target::Vst3(id, key) => format!("{scope}-{id}-vst3-{key}"),
         Target::Band(id, part, key) | Target::Layer(id, part, key) => {
             format!("{scope}-{id}-{part}-{key:?}")
         }
@@ -275,16 +294,24 @@ enum Motion {
 
 impl Workspace {
     pub fn target_tint(&self, target: Target) -> rune::Color {
+        if target.param() == Param::Depth {
+            return rgb(MODULATION);
+        }
         tint(match target {
-            Target::Node(id, _) | Target::Band(id, _, _) | Target::Layer(id, _, _) => {
-                self.project().branch_color(id)
-            }
+            Target::Node(id, _)
+            | Target::Band(id, _, _)
+            | Target::Layer(id, _, _)
+            | Target::Vst3(id, _) => self.project().branch_color(id),
             Target::Connection(id, _) => self.project().connection_color(id),
         })
     }
 
     pub fn add_curve(&mut self, target: Target, tx: &mut Tx) {
         tx.instant();
+        if !self.vst_parameter_available(target) {
+            self.notice = Some("This VST3 parameter is unavailable".into());
+            return;
+        }
         self.canvas.leave_sampler_fit();
         self.dock.folded = false;
         self.apply(Command::AddCurve(target));
@@ -299,10 +326,13 @@ impl Workspace {
         if !scale.synced {
             scale.logarithmic_offset = log_dial_offset(key);
         }
-        scale
+        scale.with_steps(self.project().vst_parameter(target).map_or(0, |p| p.steps))
     }
 
     fn control_default(&self, target: Target) -> f64 {
+        if let Some(parameter) = self.project().vst_parameter(target) {
+            return parameter.default;
+        }
         let key = target.param();
         if let Some(timing) = key.timing()
             && self.project().synced(target)
@@ -315,6 +345,18 @@ impl Workspace {
     }
 
     pub fn parameter_details(&self, target: Target) -> String {
+        if let Some(parameter) = self.project().vst_parameter(target) {
+            let scale = if parameter.steps == 0 {
+                "Normalized 0 to 1".into()
+            } else {
+                format!("{} choices", u64::from(parameter.steps) + 1)
+            };
+            return if parameter.units.is_empty() {
+                scale
+            } else {
+                format!("{scale} · {}", parameter.units)
+            };
+        }
         let key = target.param();
         let spec = key.spec();
         if let Some(timing) = key.timing()
@@ -407,12 +449,16 @@ impl Workspace {
         if !enabled {
             return control.disabled(true).opacity(0.45);
         }
+        let control = if scope == "crossover" {
+            control
+        } else {
+            control.hover(rgb(BAR))
+        };
         control
             .cursor(pointer)
             .radius(2.)
             .focusable(true)
             .focus_border(self.target_tint(target))
-            .hover(rgb(BAR))
             .on_drag(move |s: &mut Workspace, d, tx| {
                 if d.phase == Phase::Down {
                     tx.focus(id.clone(), false);
@@ -432,6 +478,11 @@ impl Workspace {
                 s.apply(scale.command(target, value));
                 true
             })
+    }
+
+    pub(crate) fn crossover_control(&self, target: Target, width: f32) -> El {
+        self.control("crossover", target, Motion::Horizontal, true)
+            .size(width, 24.)
     }
 
     pub fn fader(&self, scope: &str, target: Target, width: f32) -> El {
@@ -489,7 +540,7 @@ impl Workspace {
         let linked = self.project().curve(target).is_some();
         let offset = if linked { 12. } else { 0. };
         let mut name = el().size(width, 14.).child(
-            label(target.param().spec().name)
+            label(self.full_parameter_name(target))
                 .absolute(offset, 0.)
                 .w(width - offset)
                 .color(rgb(NEUTRAL))
@@ -502,7 +553,7 @@ impl Workspace {
     }
 
     pub fn reading(&self, target: Target) -> El {
-        mono(parameter_value(target.param(), self.value(target)))
+        mono(self.display_parameter(target, self.value(target)))
             .font(TextStyle::new(10.5, 500.).mono())
             .color(self.target_tint(target))
     }

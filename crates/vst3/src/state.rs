@@ -6,7 +6,7 @@ use diva_domain::{Id, Requirement};
 use serde::{Deserialize, Serialize};
 use vst3::Steinberg::{Vst::*, kNotImplemented, kResultOk};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct State {
     version: u32,
@@ -16,6 +16,55 @@ struct State {
     buses: Vec<Bus>,
     component: String,
     controller: Option<String>,
+    /// Runtime queue compatibility, independent of title, enumeration order and value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parameter_layout: Option<Vec<ParameterLayout>>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+struct ParameterLayout {
+    id: u32,
+    steps: u32,
+    automatable: bool,
+}
+
+/// UI-only state updates do not replace the live processor or its routing.
+/// A different component stream still requires normal dependency verification.
+pub fn same_processing_state(before: &[Requirement], after: &[Requirement]) -> bool {
+    before.len() == after.len()
+        && before.iter().zip(after).all(|(a, b)| {
+            if a == b {
+                return true;
+            }
+            if a.kind != "VST3"
+                || a.kind != b.kind
+                || a.nodes != b.nodes
+                || a.product_id != b.product_id
+                || a.vendor != b.vendor
+                || a.version != b.version
+            {
+                return false;
+            }
+            let parse = |r: &Requirement| {
+                let payload = r.state.as_deref()?;
+                if payload.len() > stream::LIMIT * 3 {
+                    return None;
+                }
+                let mut state: State = serde_json::from_str(payload).ok()?;
+                state.controller = None;
+                Some(state)
+            };
+            let (Some(mut before), Some(mut after)) = (parse(a), parse(b)) else {
+                return false;
+            };
+            // Older state envelopes omitted the layout. Their component and
+            // controller streams remain valid, and the next capture adds it.
+            if before.parameter_layout.is_none() || after.parameter_layout.is_none() {
+                before.parameter_layout = None;
+                after.parameter_layout = None;
+            }
+            before == after
+        })
 }
 
 pub(super) struct Decoded {
@@ -115,6 +164,19 @@ impl Component {
         } else {
             None
         };
+        let parameter_layout = self
+            .controller()
+            .and_then(|controller| crate::parameters::inventory(controller).ok())
+            .map(|inventory| {
+                inventory
+                    .into_iter()
+                    .map(|(id, info)| ParameterLayout {
+                        id,
+                        steps: info.steps,
+                        automatable: info.automatable,
+                    })
+                    .collect()
+            });
         let state = State {
             version: 1,
             class_id: class.id.clone(),
@@ -123,6 +185,7 @@ impl Component {
             buses: class.buses.clone(),
             component: STANDARD.encode(component),
             controller: controller.map(|bytes| STANDARD.encode(bytes)),
+            parameter_layout,
         };
         Ok(Requirement {
             kind: "VST3".into(),

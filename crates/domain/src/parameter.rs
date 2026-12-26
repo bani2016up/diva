@@ -15,6 +15,9 @@ pub enum Param {
     Attack,
     Release,
     Send,
+    Depth,
+    #[cfg(feature = "registry-fixtures")]
+    FixtureLevel,
     Tap,
     LowCut,
     HighShelf,
@@ -73,6 +76,7 @@ pub enum Param {
     LayerGain,
     AmpDecay,
     Sustain,
+    Vst3Normalized,
     DelayMix,
     DelayStereo,
     DelayRightTime,
@@ -169,6 +173,32 @@ pub enum Param {
     ModulatedModulation,
     ModulatedModRate,
     ModulatedWidth,
+    MultibandLowerCrossover,
+    MultibandUpperCrossover,
+    MultibandLowUpThreshold,
+    MultibandLowUpRatio,
+    MultibandLowDownThreshold,
+    MultibandLowDownRatio,
+    MultibandLowAttack,
+    MultibandLowRelease,
+    MultibandLowGain,
+    MultibandLowBypass,
+    MultibandMidUpThreshold,
+    MultibandMidUpRatio,
+    MultibandMidDownThreshold,
+    MultibandMidDownRatio,
+    MultibandMidAttack,
+    MultibandMidRelease,
+    MultibandMidGain,
+    MultibandMidBypass,
+    MultibandHighUpThreshold,
+    MultibandHighUpRatio,
+    MultibandHighDownThreshold,
+    MultibandHighDownRatio,
+    MultibandHighAttack,
+    MultibandHighRelease,
+    MultibandHighGain,
+    MultibandHighBypass,
     ClassicChorusRate,
     ClassicChorusDepth,
     ClassicChorusWidth,
@@ -219,6 +249,11 @@ impl Spec {
         }
     }
 
+    /// Apply a sum of signed full-span offsets once, in processor units.
+    pub fn modulated(self, base: f64, offset: f64) -> f64 {
+        (base + (self.max - self.min) * offset).clamp(self.min, self.max)
+    }
+
     pub fn accepts(self, value: f64) -> bool {
         (self.min..=self.max).contains(&value) && (self.choices.is_empty() || value.fract() == 0.)
     }
@@ -240,6 +275,9 @@ impl Param {
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
             Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
             Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
+            Self::Depth => Spec::range("Depth", "", -1., 1., 0.25, 3),
+            #[cfg(feature = "registry-fixtures")]
+            Self::FixtureLevel => Spec::range("Level", "", -1., 1., 1., 3),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),
@@ -312,6 +350,38 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
+            Self::MultibandUpperCrossover => {
+                Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)
+            }
+            Self::MultibandLowUpThreshold
+            | Self::MultibandMidUpThreshold
+            | Self::MultibandHighUpThreshold => {
+                Spec::range("Up threshold", "dB", -72., 0., -42., 1)
+            }
+            Self::MultibandLowUpRatio | Self::MultibandMidUpRatio | Self::MultibandHighUpRatio => {
+                Spec::range("Up ratio", ":1", 1., 12., 1., 1)
+            }
+            Self::MultibandLowDownThreshold
+            | Self::MultibandMidDownThreshold
+            | Self::MultibandHighDownThreshold => {
+                Spec::range("Down threshold", "dB", -72., 0., -18., 1)
+            }
+            Self::MultibandLowDownRatio
+            | Self::MultibandMidDownRatio
+            | Self::MultibandHighDownRatio => Spec::range("Down ratio", ":1", 1., 12., 1., 1),
+            Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
+                Spec::range("Attack", "ms", 0.1, 6000., 16., 1)
+            }
+            Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
+                Spec::range("Release", "ms", 0.1, 6000., 125., 1)
+            }
+            Self::MultibandLowGain | Self::MultibandMidGain | Self::MultibandHighGain => {
+                Spec::range("Output", "dB", -12., 12., 0., 1)
+            }
+            Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
+                Spec::discrete("Bypass", &["Off", "On"])
+            }
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
@@ -426,6 +496,7 @@ impl Param {
                 Spec::range("Low cut", "Hz", 0., 1000., 110., 0)
             }
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
+            Self::Vst3Normalized => Spec::range("VST3 parameter", "", 0., 1., 0., 3),
         }
     }
 
@@ -442,6 +513,8 @@ pub enum Target {
     /// The node owns the band. Its position and frequency are never part of the key.
     Band(Id, Id, Param),
     Layer(Id, Id, Param),
+    /// A native parameter ID is scoped to the node that owns the VST3 instance.
+    Vst3(Id, u32),
 }
 
 impl Target {
@@ -450,7 +523,8 @@ impl Target {
             Self::Node(id, _)
             | Self::Connection(id, _)
             | Self::Band(id, _, _)
-            | Self::Layer(id, _, _) => id,
+            | Self::Layer(id, _, _)
+            | Self::Vst3(id, _) => id,
         }
     }
 
@@ -460,6 +534,33 @@ impl Target {
             | Self::Connection(_, key)
             | Self::Band(_, _, key)
             | Self::Layer(_, _, key) => key,
+            Self::Vst3(..) => Param::Vst3Normalized,
+        }
+    }
+}
+
+/// Portable metadata for a parameter that the project has seen. Retain the
+/// last binding when the installation or its parameter is unavailable.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VstParameter {
+    pub name: String,
+    pub units: String,
+    /// Number of intervals between the inclusive normalized endpoints.
+    pub steps: u32,
+    pub automatable: bool,
+    #[serde(default)]
+    pub default: f64,
+    pub value: f64,
+}
+
+impl VstParameter {
+    pub fn snap(value: f64, steps: u32) -> f64 {
+        if steps == 0 {
+            value
+        } else {
+            let steps = f64::from(steps);
+            (value * steps).round() / steps
         }
     }
 }
@@ -567,6 +668,14 @@ pub struct Curve {
     /// Switching the linked control's mode affects only its manual override.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub override_synced: bool,
+    /// The step count at authoring time. An updated plug-in cannot reshape
+    /// existing points or change which parameter they address.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub vst_steps: u32,
+}
+
+fn is_zero(steps: &u32) -> bool {
+    *steps == 0
 }
 
 impl Curve {
@@ -580,6 +689,7 @@ impl Curve {
             override_value: None,
             synced: false,
             override_synced: false,
+            vst_steps: 0,
         }
     }
 
@@ -598,7 +708,7 @@ impl Curve {
     }
 
     pub fn stepped(&self) -> bool {
-        self.synced || self.target.param().stepped()
+        self.synced || self.target.param().stepped() || self.vst_steps > 0
     }
 
     /// Evaluate in the active control's native units. Project::value resolves physical units.
