@@ -59,6 +59,7 @@ pub struct AudioStatus {
     pub programme: crate::MasterReading,
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
+    pub saturators: BTreeMap<Id, crate::SaturatorReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.

@@ -6,6 +6,7 @@ mod midi;
 mod midi_split;
 mod sampler;
 pub(crate) use midi_split::group_notes;
+mod saturator;
 mod sounds;
 mod split;
 use crate::{Workspace, ui::*};

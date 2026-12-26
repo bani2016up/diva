@@ -48,13 +48,14 @@ pub enum Fault {
     Vst,
 }
 
-/// Analysis is optional and receives post-send and post-Master samples only.
+/// Analysis receives post-send and post-Master samples and processor readings.
 pub(crate) trait Observer {
     fn cable(&mut self, _id: Id, _frames: &[Frame]) {}
     fn voices(&mut self, _id: Id, _count: u32) {}
     fn layers(&mut self, _id: Id, _mask: u64, _starts: u64) {}
     fn master(&mut self, _frames: &[Frame]) {}
     fn programme(&mut self, _frames: &[Frame]) {}
+    fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
 }
 impl Observer for () {}
 
@@ -687,6 +688,7 @@ impl Processing {
                     let values = controls.effect_values(output_time, i);
                     *sample = fx.process(*sample, values, values.value(Param::Bypass) == 1.);
                 }
+                observer.saturator(op.id, fx.saturator());
             }
             Stage::Splitter(split) => {
                 for (i, sample) in frames.iter_mut().enumerate() {
@@ -698,6 +700,7 @@ impl Processing {
                     (*sample, self.other[i]) =
                         split.process(*sample, kind, values, values.value(Param::Bypass) == 1.);
                 }
+                observer.saturator(op.id, split.saturator());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

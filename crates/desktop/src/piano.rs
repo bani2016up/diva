@@ -4,6 +4,7 @@ mod activity;
 mod catalog;
 mod edit;
 mod groove;
+mod humanize;
 mod note_preview;
 mod quantize;
 mod selection;
