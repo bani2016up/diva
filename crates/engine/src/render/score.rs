@@ -4,7 +4,7 @@ use super::{Parameters, voices::Part};
 use crate::{
     EngineError,
     clock::Clock,
-    schedule::{Sequence, Track, check_density, check_loop_density},
+    schedule::{Sequence, Track, check_density, check_loop_density, expression},
 };
 use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
 use std::collections::{BTreeMap, HashSet};
@@ -231,6 +231,7 @@ struct RoutedMidi {
     order: Vec<Id>,
     sequence: Sequence,
     tracks: BTreeMap<Id, Track>,
+    expression: BTreeMap<Id, expression::Prepared>,
 }
 
 impl RoutedMidi {
@@ -278,7 +279,11 @@ impl RoutedMidi {
         order.push(master);
 
         let mut tracks = BTreeMap::new();
+        let mut expression = BTreeMap::new();
         let mut frames = Vec::new();
+        let bounds = range
+            .map(|(start, end)| Ok::<_, EngineError>((clock.at(start)?, clock.at(end)?)))
+            .transpose()?;
         let mut releases = 0;
         for (&source, gates) in &sequence.gates {
             let copies =
@@ -297,13 +302,54 @@ impl RoutedMidi {
                     releases += copies;
                 }
             }
+            let instruments = consumers.get(&source).copied().unwrap_or_default();
+            if instruments != 0 {
+                let controls = expression::Prepared::new(&sequence.expression[&source], clock)?;
+                for change in controls.events() {
+                    if bounds.is_none_or(|(start, end)| (start..end).contains(&change.at)) {
+                        frames.extend(std::iter::repeat_n(change.at, instruments));
+                    }
+                }
+                if controls
+                    .lanes()
+                    .any(|lane| matches!(lane, diva_domain::ExpressionLane::NotePressure(_)))
+                {
+                    for event in &track.events {
+                        if event.velocity > 0
+                            && controls
+                                .before(
+                                    diva_domain::ExpressionLane::NotePressure(event.pitch),
+                                    event.frame,
+                                )
+                                .is_some()
+                        {
+                            // A new voice can post one more pressure event at its attack.
+                            frames.extend(std::iter::repeat_n(event.frame, instruments));
+                        }
+                    }
+                }
+                if let Some((start, end)) = loop_range {
+                    for lane in controls.lanes() {
+                        if controls.before(lane, start).is_some() {
+                            frames.extend(std::iter::repeat_n(start, instruments));
+                        }
+                        if controls
+                            .before(lane, end)
+                            .is_some_and(|value| value != lane.neutral())
+                        {
+                            releases += instruments;
+                        }
+                    }
+                }
+                expression.insert(source, controls);
+            }
             tracks.insert(source, track);
         }
         frames.sort_unstable();
         check_density(&frames, |&at| at)?;
         if let Some(bounds) = loop_range {
             check_loop_density(&frames, bounds, releases)?;
-            super::short_loop::check(project, &order, &sequence, clock, rate, bounds)?;
+            super::short_loop::check(project, &order, &sequence, &expression, clock, rate, bounds)?;
         }
         Ok(Self {
             clock,
@@ -311,6 +357,7 @@ impl RoutedMidi {
             order,
             sequence,
             tracks,
+            expression,
         })
     }
 }
@@ -463,6 +510,7 @@ impl Score {
             if node.kind == NodeKind::Instrument {
                 if !node.disabled {
                     let mut onsets = Box::default();
+                    let mut expression = expression::Prepared::default();
                     if node.vst_instrument.is_some() && range.is_none() {
                         origin = Some(vst_origins.len());
                         vst_origins.push(ops.len());
@@ -483,6 +531,7 @@ impl Score {
                                     .map(|g| g.start)
                                     .collect();
                             }
+                            expression = midi.expression[&c.midi_source()].clone();
                             midi.tracks[&c.midi_source()].clone()
                         })
                         .unwrap_or_default();
@@ -496,7 +545,7 @@ impl Score {
                             },
                         );
                     }
-                    part = Some(Box::new(Part::new(track, onsets)));
+                    part = Some(Box::new(Part::new(track, onsets, expression)));
                 }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;
