@@ -363,6 +363,8 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     assert!(!rt.state.session.is_dirty());
 }
 
+mod grooves;
+
 #[test]
 fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
     let mut rt = workspace((980., 670.));
@@ -371,7 +373,7 @@ fn sampler_is_a_distinct_instrument_with_midi_input_and_no_recording_lane() {
     key(&mut rt, Key::Text("multisample".into()), Mods::NONE);
     assert_eq!(active(&rt), "add-sampler");
     assert_eq!(
-        rt.state.files.registry.get("add-sampler").unwrap().signal(),
+        rt.state.files.registry.get("add-sampler").unwrap().detail(),
         "MIDI → Audio"
     );
     key(&mut rt, Key::Enter, Mods::NONE);
