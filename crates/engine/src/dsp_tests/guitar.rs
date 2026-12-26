@@ -97,12 +97,14 @@ fn guitar_effects_can_be_selected_in_splitter_and_recombine_at_unity() {
         node.controls.insert(Param::Effect, selector as f64);
         let mut split = Splitter::for_node(&project, &node, RATE);
         assert!(split.prepared(effect));
-        for i in 0..512 {
-            let dry = impulse(i);
-            let (a, b) = split.process(dry, effect, &node.controls, false);
-            for channel in 0..2 {
-                assert!((a[channel] + b[channel] - dry[channel]).abs() < 1e-6);
+        crate::live_tests::no_heap(|| {
+            for i in 0..512 {
+                let dry = impulse(i);
+                let (a, b) = split.process(dry, effect, &node.controls, false);
+                for channel in 0..2 {
+                    assert!((a[channel] + b[channel] - dry[channel]).abs() < 1e-6);
+                }
             }
-        }
+        });
     }
 }
