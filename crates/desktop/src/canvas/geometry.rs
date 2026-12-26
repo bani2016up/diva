@@ -79,6 +79,7 @@ impl Rect {
             NodeKind::EnvelopeFollower => (264., 192.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::ConvolutionReverb) => (408., 288.),
+            NodeKind::Effect(Effect::AutoFilter) => (300., 198.),
             NodeKind::Effect(Effect::MultibandDynamics) => (312., 192.),
             NodeKind::Effect(Effect::Compressor | Effect::Gate | Effect::DrumGate) => (170., 146.),
             NodeKind::Effect(Effect::Tremolo | Effect::AutoPan) => (216., 146.),

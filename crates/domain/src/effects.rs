@@ -63,6 +63,9 @@ catalog! {
     Eq, "eq", "EQ", "EQ & Filters", "equalizer equaliser tone bell notch shelf dynamic",
         "Shape frequency bands and control resonances dynamically.", Some(Slot::Saved(0)), true,
         [LowCut, HighShelf, ShelfFrequency, EqCutBypass, EqShelfBypass];
+    AutoFilter, "auto-filter", "Auto Filter", "EQ & Filters", "resonant sweep lowpass highpass bandpass notch wah lfo envelope follower",
+        "Sweeps a resonant cutoff with an LFO, Envelope Follower or automation.", Some(Slot::Saved(30)), false,
+        [AutoFilterResponse, AutoFilterSlope, AutoFilterCutoff, AutoFilterResonance, AutoFilterDrive, AutoFilterBlend];
     Compressor, "compressor", "Compressor", "Dynamics", "comp compress",
         "Reduces the level above a threshold.", Some(Slot::Saved(3)), true,
         [Threshold, Ratio, CompressorAttack, CompressorRelease, CompressorKnee, CompressorResponse,

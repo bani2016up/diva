@@ -87,6 +87,7 @@ pub(crate) trait Observer {
     ) {
     }
     fn saturator(&mut self, _id: Id, _reading: Option<crate::SaturatorReading>) {}
+    fn auto_filter(&mut self, _id: Id, _response: Option<crate::AutoFilterResponse>) {}
     fn multiband(&mut self, _id: Id, _reading: Option<crate::MultibandReading>) {}
     fn vocoder(&mut self, _id: Id, _reading: Option<crate::VocoderReading>) {}
 }
@@ -1224,6 +1225,7 @@ impl Processing {
                 if fx.kind == Effect::Vocoder {
                     observer.vocoder(op.id, fx.vocoder());
                 }
+                observer.auto_filter(op.id, fx.auto_filter());
             }
             Stage::Splitter(split) => {
                 let mut observed = observer.equalizer_selected(op.id);
@@ -1264,6 +1266,7 @@ impl Processing {
                 observer.saturator(op.id, split.saturator());
                 observer.gate(op.id, split.gate());
                 observer.multiband(op.id, split.multiband());
+                observer.auto_filter(op.id, split.auto_filter());
             }
             Stage::Master => {
                 for (i, sample) in frames.iter_mut().enumerate() {

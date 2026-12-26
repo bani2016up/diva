@@ -283,7 +283,8 @@ fn log_dial_offset(key: Param) -> Option<f64> {
         | Param::HallPreDelay
         | Param::PlatePreDelay
         | Param::ModulatedPreDelay => Some(1.),
-        Param::CrusherRate
+        Param::AutoFilterCutoff
+        | Param::CrusherRate
         | Param::PhaserCenter
         | Param::PhaserRate
         | Param::RoomModRate

@@ -1,3 +1,4 @@
+mod auto_filter;
 mod bitcrusher;
 mod chorus;
 mod convolution;

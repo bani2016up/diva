@@ -110,6 +110,7 @@ impl Workspace {
         let controls = match effect {
             Effect::Utility => self.utility_panel(id, 159., true),
             Effect::MultibandDynamics => self.multiband_panel(id, 159., 135.),
+            Effect::AutoFilter => self.auto_filter_panel(id, 159., 135.),
             _ => self.fx_controls(id, effect, 159., 130.),
         };
         body = body
