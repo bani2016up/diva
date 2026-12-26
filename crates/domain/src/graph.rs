@@ -325,7 +325,8 @@ fn migrate_node_controls(node: &mut Node) {
                     slot.insert(NodeKind::Splitter.control_default(key));
                     // New controls start in Sync even when added to a legacy
                     // Splitter. A stored absence still records an explicit Free choice.
-                    if (*effect == Effect::MultibandDynamics
+                    if (matches!(effect, Effect::MultibandDynamics | Effect::Phaser)
+                        || effect.flanger_keys().is_some()
                         || effect.rhythm_parameters().is_some())
                         && let Some(timing) = key.timing()
                     {
@@ -390,6 +391,12 @@ pub struct Node {
     pub sampler: Option<crate::SamplerMap>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub synth: Option<crate::SynthPreset>,
+    #[serde(
+        default,
+        rename = "impulseResponse",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub impulse_response: Option<crate::ImpulseResponse>,
     #[serde(
         default,
         rename = "vstInstrument",
@@ -597,6 +604,7 @@ impl Node {
             patch: None,
             sampler: None,
             synth: None,
+            impulse_response: None,
             vst_instrument: None,
             vst_parameters: BTreeMap::new(),
             vst_effect: None,

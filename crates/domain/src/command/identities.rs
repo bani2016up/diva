@@ -94,6 +94,7 @@ impl Command {
                     claim(asset.id, Claim::Asset(asset))?;
                 }
             }
+            Self::SetImpulseResponse(_, _, Some(asset)) => claim(asset.id, Claim::Asset(asset))?,
             Self::AddBand(_, band) => claim(band.id, Claim::Exclusive)?,
             Self::AddMidiGroup(_, group) => claim(group.id, Claim::Exclusive)?,
             Self::AddGroup(group) => claim(group.id, Claim::Exclusive)?,

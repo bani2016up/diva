@@ -171,9 +171,7 @@ impl Splitter {
     }
 
     pub(crate) fn wrap_wet(&mut self) {
-        if self.current.is_none_or(|kind| {
-            kind.pitch_parameters().is_none() && kind.rhythm_parameters().is_none()
-        }) {
+        if !self.current.is_some_and(super::preserve_wet_on_wrap) {
             self.reset_wet();
         }
     }
@@ -190,6 +188,11 @@ impl Splitter {
         bypass: bool,
     ) -> (Frame, Frame) {
         self.process_keyed(input, None, kind, controls, bypass)
+    }
+
+    pub fn gate(&self) -> Option<super::GateReading> {
+        let slot = self.current?.selector()?;
+        self.effects[slot].as_ref()?.gate()
     }
 
     pub fn compressor_gain(&self) -> Option<f32> {

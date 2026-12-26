@@ -48,6 +48,11 @@ pub enum Param {
     ShelfFrequency,
     Decay,
     ReverbMix,
+    ConvolutionPreDelay,
+    ConvolutionMix,
+    ConvolutionLowCut,
+    ConvolutionHighCut,
+    ConvolutionGain,
     Time,
     Feedback,
     FollowerSensitivity,
@@ -215,6 +220,22 @@ pub enum Param {
     ModulatedWidth,
     SynthCutoff,
     SynthMotion,
+    FlangerBaseDelay,
+    FlangerDepth,
+    FlangerRate,
+    FlangerStereoPhase,
+    FlangerFeedback,
+    FlangerMix,
+    FlangerSweepMode,
+    FlangerPosition,
+    ThroughZeroFlangerBaseDelay,
+    ThroughZeroFlangerDepth,
+    ThroughZeroFlangerRate,
+    ThroughZeroFlangerStereoPhase,
+    ThroughZeroFlangerFeedback,
+    ThroughZeroFlangerMix,
+    ThroughZeroFlangerSweepMode,
+    ThroughZeroFlangerPosition,
     MultibandLowerCrossover,
     MultibandUpperCrossover,
     MultibandLowUpThreshold,
@@ -258,6 +279,31 @@ pub enum Param {
     VocalPitchCents,
     VocalPitchWet,
     VocalPitchFormants,
+    GateThreshold,
+    GateHysteresis,
+    GateRange,
+    GateAttack,
+    GateHold,
+    GateRelease,
+    GateHighPass,
+    GateLowPass,
+    DrumGateThreshold,
+    DrumGateHysteresis,
+    DrumGateRange,
+    DrumGateAttack,
+    DrumGateHold,
+    DrumGateRelease,
+    DrumGateHighPass,
+    DrumGateLowPass,
+    PhaserCenter,
+    PhaserSpan,
+    PhaserSweep,
+    PhaserPosition,
+    PhaserRate,
+    PhaserStereo,
+    PhaserStages,
+    PhaserFeedback,
+    PhaserBlend,
     TremoloRate,
     TremoloDepth,
     TremoloWaveform,
@@ -402,6 +448,11 @@ impl Param {
             Self::Frequency => Spec::range("Frequency", "Hz", 20., 10000., 1000., 0),
             Self::Gain => Spec::range("Gain", "dB", -9., 9., 0., 1),
             Self::Decay => Spec::range("Decay", "s", 0.001, 8., 2.4, 3),
+            Self::ConvolutionPreDelay => Spec::range("Pre-delay", "ms", 0., 6000., 0., 1),
+            Self::ConvolutionMix => Spec::range("Mix", "%", 0., 100., 38., 0),
+            Self::ConvolutionLowCut => Spec::range("Low cut", "Hz", 0., 1200., 0., 0),
+            Self::ConvolutionHighCut => Spec::range("High cut", "Hz", 0., 24000., 0., 0),
+            Self::ConvolutionGain => Spec::range("Wet gain", "dB", -36., 12., 0., 1),
             Self::ReverbMix => Spec::range("Mix", "%", 0., 100., 38., 0),
             Self::Time
             | Self::TapeDelayTime
@@ -466,6 +517,39 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::FlangerBaseDelay | Self::ThroughZeroFlangerBaseDelay => {
+                Spec::range("Base delay", "ms", 0.25, 96., 6., 2)
+            }
+            Self::FlangerDepth => Spec::range("Sweep depth", "%", 0., 100., 85., 1),
+            Self::ThroughZeroFlangerDepth => Spec::range("Sweep depth", "%", 0., 100., 100., 1),
+            Self::FlangerRate | Self::ThroughZeroFlangerRate => {
+                Spec::range("Rate", "Hz", 0.05, 128., 0.5, 2)
+            }
+            Self::FlangerStereoPhase => Spec::range("Stereo phase", "°", -180., 180., 45., 0),
+            Self::ThroughZeroFlangerStereoPhase => {
+                Spec::range("Stereo phase", "°", -180., 180., 0., 0)
+            }
+            Self::FlangerFeedback | Self::ThroughZeroFlangerFeedback => {
+                Spec::range("Feedback", "%", -90., 90., 0., 1)
+            }
+            Self::FlangerMix | Self::ThroughZeroFlangerMix => {
+                Spec::range("Dry/Wet", "%", 0., 100., 50., 1)
+            }
+            Self::FlangerSweepMode | Self::ThroughZeroFlangerSweepMode => {
+                Spec::discrete("Sweep source", &["LFO", "Manual"])
+            }
+            Self::FlangerPosition | Self::ThroughZeroFlangerPosition => {
+                Spec::range("Sweep position", "%", -100., 100., 0., 1)
+            }
+            Self::PhaserCenter => Spec::range("Center", "Hz", 80., 8000., 750., 0),
+            Self::PhaserSpan => Spec::range("Span", "oct", 0., 6., 3., 1),
+            Self::PhaserSweep => Spec::discrete("Sweep", &["Auto", "Manual"]),
+            Self::PhaserPosition => Spec::range("Position", "%", 0., 100., 50., 0),
+            Self::PhaserRate => Spec::range("Rate", "Hz", 0.02, 128., 0.5, 2),
+            Self::PhaserStereo => Spec::range("Stereo", "°", -180., 180., 60., 0),
+            Self::PhaserStages => Spec::discrete("Stages", &["4", "8", "12"]),
+            Self::PhaserFeedback => Spec::range("Feedback", "%", -80., 80., 0., 0),
+            Self::PhaserBlend => Spec::range("Blend", "%", 0., 100., 50., 0),
             Self::TremoloRate | Self::AutoPanRate => {
                 Spec::range("Rate", "Hz", 1. / 6., 128., 2., 2)
             }
@@ -529,6 +613,26 @@ impl Param {
             Self::FollowerPolarity => Spec::discrete("Output range", &["Unipolar", "Bipolar"]),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
+            Self::GateThreshold | Self::DrumGateThreshold => {
+                Spec::range("Threshold", "dB", -80., 0., -36., 1)
+            }
+            Self::GateHysteresis | Self::DrumGateHysteresis => {
+                Spec::range("Hysteresis", "dB", 0., 24., 6., 1)
+            }
+            Self::GateRange | Self::DrumGateRange => Spec::range("Range", "dB", -90., 0., -48., 1),
+            Self::GateAttack | Self::DrumGateAttack => {
+                Spec::range("Attack", "ms", 0., 6000., 15., 2)
+            }
+            Self::GateHold | Self::DrumGateHold => Spec::range("Hold", "ms", 0., 6000., 30., 1),
+            Self::GateRelease | Self::DrumGateRelease => {
+                Spec::range("Release", "ms", 0., 6000., 80., 1)
+            }
+            Self::GateHighPass | Self::DrumGateHighPass => {
+                Spec::range("Detector HP", "Hz", 0., 4000., 0., 0)
+            }
+            Self::GateLowPass | Self::DrumGateLowPass => {
+                Spec::range("Detector LP", "Hz", 0., 20000., 0., 0)
+            }
             Self::CompressorAttack => Spec::range("Attack", "ms", 0.05, 6000., 2., 2),
             Self::CompressorRelease => Spec::range("Release", "ms", 1., 6000., 80., 1),
             Self::CompressorKnee => Spec::range("Knee", "dB", 0., 24., 0., 1),

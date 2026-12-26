@@ -34,6 +34,7 @@ pub(crate) enum Request {
     ResetClip,
     ResetMeter,
     Audition(diva_domain::Id, u8, u8),
+    AuditionImpulse(diva_domain::Id),
     ListenEffect(Option<diva_engine::EffectListen>),
     Release,
     ListDevices,
@@ -73,6 +74,7 @@ impl Mailbox {
                 Request::Play
                     | Request::PlayFrom(_)
                     | Request::Audition(..)
+                    | Request::AuditionImpulse(_)
                     | Request::ListenEffect(Some(_))
             )
     }
@@ -222,6 +224,8 @@ impl Workspace {
                         .is_some_and(|id| !node.bands.iter().any(|b| b.id == id))
             }) || (target.effect == diva_domain::Effect::Utility
                 && !self.utility_listen_enabled(target.node))
+                || (target.effect.is_gate()
+                    && !self.gate_listen_enabled(target.node, target.effect))
                 || (target.effect == diva_domain::Effect::MultibandDynamics
                     && !self.multiband_listen_enabled(target.node)))
         {
@@ -312,7 +316,8 @@ impl Workspace {
             || !status.midi.is_empty()
             || old.triggered_layers != status.triggered_layers
             || old.voices != status.voices
-            || old.compressor_reduction != status.compressor_reduction;
+            || old.compressor_reduction != status.compressor_reduction
+            || old.gates != status.gates;
         if old.error != status.error && (status.error.is_some() || self.notice == old.error) {
             self.notice = status.error.clone();
         }

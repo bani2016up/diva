@@ -117,7 +117,7 @@ impl Workspace {
             )
     }
 
-    fn choose_replacement(&self, asset: Id, tx: &mut Tx) {
+    pub(crate) fn choose_replacement(&self, asset: Id, tx: &mut Tx) {
         let options = FileDialogOptions {
             title: "Locate the original file".into(),
             message: Some(

@@ -1,8 +1,12 @@
 mod bitcrusher;
 mod chorus;
+mod convolution;
 mod delay;
+mod flanger;
+mod gate;
 mod guitar;
 mod multiband;
+mod phaser;
 mod pitch_shifter;
 mod reverb_spaces;
 mod rhythm;

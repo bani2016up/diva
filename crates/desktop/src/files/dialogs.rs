@@ -74,6 +74,7 @@ impl Workspace {
                 Task::Save => "Saving project…",
                 Task::CollectInstrument => "Preparing instrument…",
                 Task::CollectRecording => "Preparing recording…",
+                Task::CollectImpulse => "Preparing impulse response…",
                 Task::Scan => "Scanning VST3 plugins…",
                 Task::Check => "Checking project resources…",
             };
