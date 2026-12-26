@@ -539,3 +539,75 @@ fn missing_vst_instruments_offer_an_explicit_scan_and_disabled_ones_do_not_block
         Some("saved")
     );
 }
+
+#[test]
+fn missing_vst_nodes_offer_individual_recovery_from_the_dependency_panel() {
+    use diva_domain::{VstEffect, VstEffectBus};
+
+    let (mut rt, instrument) = missing_vst_instrument();
+    let node = Node::new(NodeKind::VstEffect, "Insert", 550., 48.);
+    let effect = node.id;
+    let bus = |name: &str| VstEffectBus {
+        index: 0,
+        name: name.into(),
+        channels: 2,
+        arrangement: 3,
+    };
+    rt.update(|s, _| {
+        assert!(s.apply(Command::Compound(vec![
+            Command::AddNode(node),
+            Command::BindVstEffect(
+                effect,
+                VstEffect {
+                    input: bus("Input"),
+                    output: bus("Output"),
+                },
+                Box::new(Requirement {
+                    kind: "VST3".into(),
+                    product_id: "22334455667788990011223344556677".into(),
+                    vendor: "Example FX".into(),
+                    name: "Missing processor".into(),
+                    version: "2.1".into(),
+                    nodes: vec![effect],
+                    state: Some("effect state".into()),
+                }),
+            ),
+        ])));
+    });
+    drain(&mut rt);
+    let initial = rt.state.session.snapshot();
+    let missing = &rt.state.files.dependencies.issues;
+    assert_eq!(missing.len(), 2);
+    assert_eq!(missing[1].nodes, [effect]);
+    assert!(
+        missing[1]
+            .expected
+            .contains("Missing processor · Example FX")
+    );
+    assert_eq!(missing[1].version, "2.1");
+
+    click(&mut rt, &format!("dependency-replace-{effect}"));
+    assert!(rt.find("vst-replacement-library").is_some());
+    assert!(rt.find("import-sfz").is_none());
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find("file-dependencies").is_some());
+    assert_eq!(rt.state.session.snapshot(), initial);
+
+    for id in [effect, instrument] {
+        click(&mut rt, &format!("dependency-disable-{id}"));
+        drain(&mut rt);
+        let mut original = initial.node(id).unwrap().clone();
+        original.disabled = true;
+        assert_eq!(*rt.state.project().node(id).unwrap(), original);
+    }
+    assert!(rt.state.files.ready());
+    assert_eq!(rt.state.project().requirements, initial.requirements);
+    assert_eq!(rt.state.project().connections, initial.connections);
+    assert_eq!(rt.state.project().curves, initial.curves);
+    let disabled = rt.state.session.snapshot();
+
+    click(&mut rt, &format!("dependency-enable-{effect}"));
+    assert!(rt.find("file-error").is_some());
+    assert_eq!(rt.state.session.snapshot(), disabled);
+    assert!(rt.state.files.ready());
+}
