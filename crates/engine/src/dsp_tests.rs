@@ -3,6 +3,7 @@ mod delay;
 mod guitar;
 mod multiband;
 mod reverb_spaces;
+mod rhythm;
 mod utility;
 
 use crate::{
