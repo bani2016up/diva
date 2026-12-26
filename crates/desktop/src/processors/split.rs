@@ -103,6 +103,11 @@ impl Workspace {
         let effect = Effect::SPLITTER[index];
         let choices = Param::Effect.spec().choices;
         let tint = self.target_tint(target);
+        let controls = if effect == Effect::Utility {
+            self.utility_panel(id, 159., true)
+        } else {
+            self.fx_controls(id, effect, 159., 130.)
+        };
         body = body
             .child(self.bypass(id).absolute(5., 33.))
             .child(
@@ -131,7 +136,7 @@ impl Workspace {
                     menu.show(s, tx);
                 }),
             )
-            .child(self.fx_controls(id, effect, 159., 130.).absolute(0., 60.))
+            .child(controls.absolute(0., 60.))
             .child(el().absolute(159., 28.).size(1., 166.).fill(rgb(LINE)))
             .child(el().absolute(160., 111.).size(162., 1.).fill(rgb(LINE)));
         let Some(plot) = self.comparison(id, None) else {

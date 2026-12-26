@@ -85,6 +85,7 @@ mod audio_player;
 mod autosave;
 mod dependencies;
 mod export;
+mod humanize;
 mod lifecycle;
 
 mod quantize;

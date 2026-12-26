@@ -206,6 +206,7 @@ impl Controller {
         status.master = Default::default();
         status.signals.clear();
         status.modulation.clear();
+        status.saturators.clear();
         status.midi.clear();
         status.voices.clear();
         status.triggered_layers.clear();
@@ -233,6 +234,7 @@ impl Controller {
         }
         status.master = levels.master();
         status.modulation.extend(levels.modulation());
+        status.saturators.extend(levels.saturators());
         status
             .signals
             .extend(levels.signals().map(|id| (id, levels.signal(id))));

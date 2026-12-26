@@ -279,3 +279,52 @@ fn modulation_fanout_does_not_allocate_or_mix_control_signals_as_audio() {
         assert!((sample[0] - raw[0] * 32. * 10_f32.powf(-30. / 20.)).abs() < 1e-6);
     }
 }
+
+#[test]
+fn modulation_utility_gain_preserves_hard_silence_and_can_raise_its_ramped_base() {
+    let dir = tempdir().unwrap();
+    let (mut p, paths) = song(dir.path());
+    let utility = Node::new(NodeKind::Effect(Effect::Utility), "Utility", 0., 0.);
+    p.connections[0].to = utility.id;
+    p.connections
+        .push(Connection::new(&utility, Port::Out, p.master(), 0));
+    let modulator = source(1., false);
+    let target = Target::Node(utility.id, Param::UtilityGain);
+    let route = Connection::modulation(&modulator, &utility, target, -1.);
+    let id = route.id;
+    p.connections.push(route);
+    p.nodes.extend([utility, modulator]);
+    assert!(
+        play(&p, &paths, 128)
+            .iter()
+            .all(|sample| *sample == [0.; 2])
+    );
+
+    let floor = Param::UtilityGain.spec().min;
+    let mut edits = Session::new(p).unwrap();
+    edits
+        .execute(Command::Compound(vec![
+            Command::SetValue(target, floor),
+            Command::SetValue(Target::Connection(id, Param::Depth), 0.5),
+        ]))
+        .unwrap();
+    let (mut ui, mut audio) = Controller::channel(48_000).unwrap();
+    ui.update(edits.project(), &paths).unwrap();
+    ui.action(Action::Play);
+    let mut frame = [[0.; 2]; 1];
+    no_heap(|| audio.render(&mut frame));
+    assert!(frame[0][0] > 0.);
+
+    edits.execute(Command::SetValue(target, 0.)).unwrap();
+    assert_ne!(ui.update(edits.project(), &paths).unwrap(), Edit::Plan);
+    no_heap(|| audio.render(&mut frame));
+    let mut status = AudioStatus::default();
+    ui.poll(&mut status);
+    let reading = status.modulation[&id];
+    assert_eq!(reading.base, floor);
+    assert_eq!(
+        reading.value,
+        Param::UtilityGain.spec().modulated(floor, 0.5)
+    );
+    assert!(frame[0][0] > 0.);
+}
