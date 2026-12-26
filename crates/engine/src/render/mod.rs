@@ -217,8 +217,8 @@ impl Stage {
         match self {
             Self::Instrument(Some(voice)) => voice.reset(),
             Self::Effect(fx) => fx.reset(),
-            Self::VstEffect(fx) => fx.reset(),
             Self::Modulator(source) => source.reset(),
+            Self::VstEffect(fx) => fx.reset(),
             Self::Splitter(s) => s.reset(),
             _ => (),
         }
@@ -447,18 +447,6 @@ impl Plan {
                 }
                 reserve(*frames * size_of::<Frame>())?;
             }
-            if node.kind == NodeKind::VstEffect {
-                reserve(stage.latency() * size_of::<Frame>())?;
-            }
-            let tail = op
-                .incoming
-                .iter()
-                .filter(|feed| !feed.disabled)
-                .map(|feed| states[feed.source].tail)
-                .max()
-                .unwrap_or(0)
-                .saturating_add(stage.tail())
-                .min(rate as usize * 30);
             let control_delays: Vec<_> = op
                 .modulation
                 .iter()
@@ -473,6 +461,18 @@ impl Plan {
                 0
             };
             reserve(latency * buses * size_of::<Frame>())?;
+            if node.kind == NodeKind::VstEffect {
+                reserve(native * size_of::<Frame>())?;
+            }
+            let tail = op
+                .incoming
+                .iter()
+                .filter(|feed| !feed.disabled)
+                .map(|feed| states[feed.source].tail)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(stage.tail())
+                .min(rate as usize * 30);
             layouts.push((delays, control_delays, vec![latency; buses]));
             states.push(Processing {
                 latency: if node.disabled { 0 } else { latency + native },
@@ -916,11 +916,11 @@ impl Processing {
                     )?,
                 }
             }
+            Stage::Modulator(source) => source.render(controls, output_time, frames)?,
             Stage::VstEffect(fx) => {
                 let input_time = window.delayed(self.latency - fx.latency(), op.origin);
                 fx.process(frames, controls, input_time, output_time, transport)?;
             }
-            Stage::Modulator(source) => source.render(controls, output_time, frames)?,
             Stage::AudioPlayer => {
                 recordings::render(&op.regions, window, frames);
                 mix_source(
