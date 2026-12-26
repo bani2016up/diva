@@ -9,6 +9,8 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
             Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
+            Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
+            Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
                 let cut = value(Param::LowCut);
@@ -65,6 +67,7 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
                 0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
             }
+            Effect::ChorusClassic | Effect::ChorusEnsemble => unreachable!("Chorus modulation plot"),
             Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
             | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
             Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
@@ -133,6 +136,10 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 labels[i].into()
             } else if effect.delay_parameters().is_some() {
                 super::delay::PAGES[i].into()
+            } else if effect.chorus_parameters().is_some() {
+                super::chorus::PAGES[i].into()
+            } else if effect.pitch_parameters().is_some() {
+                ["Pitch", "Output"][i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -246,6 +253,8 @@ impl Workspace {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else if effect.pitch_parameters().is_some() {
+            self.pitch_latency(w, h)
         } else {
             self.effect_response(node, effect, w, h, color)
         };
@@ -290,10 +299,17 @@ impl Workspace {
                 (value(Param::Frequency), value(Param::Gain))
             })
             .collect();
+        let mut range = None;
         let label = if let Some(params) = effect.delay_parameters() {
             let (timeline, label) =
                 super::delay::timeline(shape, effect, params, &values, [w, h], color);
             shape = timeline;
+            label
+        } else if let Some(params) = effect.chorus_parameters() {
+            let (sweeps, label, caption) =
+                super::chorus::sweeps(shape, params, &values, [w, h], color);
+            shape = sweeps;
+            range = Some(caption);
             label
         } else {
             let points: Vec<_> = (0..=160)
@@ -311,11 +327,16 @@ impl Workspace {
                 _ => "Control response".into(),
             }
         };
-        el().size(w, h)
+        let mut plot = el()
+            .size(w, h)
             .clip_soft(2.)
             .fill(rgb(WELL))
             .label(&label)
             .help(&label)
-            .child(canvas(shape).absolute(0., 0.).size(w, h))
+            .child(canvas(shape).absolute(0., 0.).size(w, h));
+        if let Some(caption) = range {
+            plot = plot.child(super::small(caption).absolute(3., 1.).color(rgb(NEUTRAL)));
+        }
+        plot
     }
 }

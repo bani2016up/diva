@@ -2,13 +2,17 @@
 
 mod arpeggiator;
 mod audio_player;
+mod chorus;
 mod convolution;
 mod delay;
 mod effects;
+mod follower;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
+mod multiband;
+mod pitch;
 mod sampler;
 pub(crate) use midi_split::group_notes;
 mod saturator;
@@ -54,6 +58,7 @@ impl Workspace {
                 Some(layout) => self.vst_instrument(body, node, layout),
                 None => self.instrument(body, node, incoming.len()),
             },
+            NodeKind::EnvelopeFollower => self.envelope_follower(body, id, w),
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
                 let mut top = 30.;
@@ -75,12 +80,11 @@ impl Workspace {
                     );
                     top += 14.;
                 }
-                let controls = if effect == Effect::Utility {
-                    self.utility_panel(id, w, false)
-                } else if effect == Effect::ConvolutionReverb {
-                    self.convolution_panel(node, w)
-                } else {
-                    self.fx_controls(id, effect, w, 142. - top)
+                let controls = match effect {
+                    Effect::Utility => self.utility_panel(id, w, false),
+                    Effect::MultibandDynamics => self.multiband_panel(id, w, h - top),
+                    Effect::ConvolutionReverb => self.convolution_panel(node, w),
+                    _ => self.fx_controls(id, effect, w, 142. - top),
                 };
                 body.child(controls.absolute(0., top))
             }

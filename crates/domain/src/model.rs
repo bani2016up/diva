@@ -14,6 +14,10 @@ impl Id {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    pub(crate) const fn fixed(value: u128) -> Self {
+        Self(Uuid::from_u128(value))
+    }
 }
 
 impl Default for Id {

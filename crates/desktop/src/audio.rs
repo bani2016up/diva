@@ -218,11 +218,14 @@ impl Workspace {
     pub fn refresh_audio(&mut self) {
         if let Some(target) = self.effect_listen
             && (self.project().node(target.node).is_none_or(|node| {
-                target
-                    .band
-                    .is_some_and(|id| !node.bands.iter().any(|b| b.id == id))
+                target.effect != diva_domain::Effect::MultibandDynamics
+                    && target
+                        .band
+                        .is_some_and(|id| !node.bands.iter().any(|b| b.id == id))
             }) || (target.effect == diva_domain::Effect::Utility
-                && !self.utility_listen_enabled(target.node)))
+                && !self.utility_listen_enabled(target.node))
+                || (target.effect == diva_domain::Effect::MultibandDynamics
+                    && !self.multiband_listen_enabled(target.node)))
         {
             self.listen_effect(None);
         }
@@ -305,6 +308,7 @@ impl Workspace {
             || old.master.clip != status.master.clip
             || old.master.peak_db != status.master.peak_db
             || old.saturators != status.saturators
+            || old.multiband != status.multiband
             || old.xruns != status.xruns
             || !old.midi.is_empty()
             || !status.midi.is_empty()

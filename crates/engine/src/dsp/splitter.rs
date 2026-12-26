@@ -1,6 +1,8 @@
 //! Processor and delay storage are prepared on the control thread.
 //! A selector change at a sample boundary only resets wet state.
-use super::{DelayLine, EffectUnit, EffectValues, Frame, RenderRate, SaturatorReading};
+use super::{
+    DelayLine, EffectUnit, EffectValues, Frame, MultibandReading, RenderRate, SaturatorReading,
+};
 use diva_domain::{Effect, Node, NodeKind, Param, Project, Target};
 
 /// Include every possible stepped selection, even under a manual override.
@@ -115,12 +117,27 @@ impl Splitter {
         self.effects[slot].as_ref()?.saturator()
     }
 
+    pub fn multiband(&self) -> Option<MultibandReading> {
+        self.effects[self.current?.selector()?]
+            .as_ref()?
+            .multiband()
+    }
+
     pub fn reset(&mut self) {
         self.reset_wet();
         self.alignment.reset();
     }
 
-    pub(crate) fn reset_wet(&mut self) {
+    pub(crate) fn wrap_wet(&mut self) {
+        if self
+            .current
+            .is_none_or(|kind| kind.pitch_parameters().is_none())
+        {
+            self.reset_wet();
+        }
+    }
+
+    fn reset_wet(&mut self) {
         self.current = None;
     }
 

@@ -35,4 +35,4 @@ Playback, seek, loop and export share the audio clock. Seek and stop clear proce
 
 Projects save each Modulation cable, target identity, Depth and Depth automation. The underlying parameter and its curve stay intact when connecting or disconnecting. Removing a source, EQ band or targeted Send removes the affected connections and their Depth curves in the same undoable edit. Existing MIDI and Audio projects can omit the target field.
 
-The [LFO](lfo.md) generates control signals from the audio clock. The Modulation renderer and canvas are shared with the Envelope Follower. The deterministic control source used for routing tests is available with the `registry-fixtures` feature and has no Library entry.
+The [LFO](lfo.md) generates control signals from the audio clock. The [Envelope Follower](envelope-follower.md) turns an audio tap into a Modulation source. The deterministic control source used for routing tests is available with the `registry-fixtures` feature and has no Library entry.

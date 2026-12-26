@@ -792,6 +792,10 @@ fn main() -> std::process::ExitCode {
     let dir = tempfile::tempdir().unwrap();
     bundle(dir.path(), "Anything");
     let found = scan(&[dir.path().into()], PROBE_TIMEOUT);
+    if std::env::args().any(|arg| arg == "--midi-expression") {
+        instruments::midi_expression(&found);
+        return std::process::ExitCode::SUCCESS;
+    }
     if std::env::args().any(|arg| arg == "--missing-plugin-recovery") {
         effects::missing_plugin_recovery(&found);
         return std::process::ExitCode::SUCCESS;
@@ -824,6 +828,7 @@ fn main() -> std::process::ExitCode {
     effects::missing_plugin_recovery(&found);
     effects::latency_change();
     instruments::bindings(&found);
+    instruments::midi_expression(&found);
     instruments::export(&found);
     instruments::playback(&found);
     instruments::workers(&found);

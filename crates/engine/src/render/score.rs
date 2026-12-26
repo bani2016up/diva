@@ -4,7 +4,7 @@ use super::{Parameters, voices::Part};
 use crate::{
     EngineError,
     clock::Clock,
-    schedule::{Sequence, Track, check_density, check_loop_density},
+    schedule::{Sequence, Track, check_density, check_loop_density, expression},
 };
 use diva_domain::{Id, NodeKind, Param, Port, Project, Target, Time};
 use std::collections::{BTreeMap, HashSet};
@@ -47,7 +47,7 @@ impl Topology {
                             .unwrap_or_default();
                         if latency == 0
                             || connected
-                                .get_or_insert_with(|| master_inputs(p))
+                                .get_or_insert_with(|| live_inputs(p))
                                 .contains(&n.id)
                         {
                             latency
@@ -106,13 +106,36 @@ fn prepares_master_limiter(p: &Project) -> bool {
             })
 }
 
-fn master_inputs(p: &Project) -> HashSet<Id> {
-    let mut pending: Vec<_> = p
-        .nodes
-        .iter()
-        .filter(|n| n.kind == NodeKind::Master)
-        .map(|n| n.id)
-        .collect();
+fn render_roots(project: &Project, monitoring: bool) -> HashSet<Id> {
+    let mut roots = HashSet::from([project.master().id]);
+    if monitoring {
+        // Run free-standing clocks for their preview without making unused
+        // audio detector branches take part in the live plan.
+        let modulated: HashSet<_> = project
+            .connections
+            .iter()
+            .filter(|edge| edge.target.is_some())
+            .map(|edge| edge.to)
+            .collect();
+        roots.extend(
+            project
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Lfo && !modulated.contains(&n.id))
+                .map(|n| n.id),
+        );
+        // An Envelope Follower can display its input as soon as the tap is
+        // connected, before its Modulation output has an audible destination.
+        roots.extend(project.connections.iter().filter_map(|edge| {
+            (edge.target.is_none() && project.node(edge.to)?.kind == NodeKind::EnvelopeFollower)
+                .then_some(edge.to)
+        }));
+    }
+    roots
+}
+
+fn live_inputs(p: &Project) -> HashSet<Id> {
+    let mut pending: Vec<_> = render_roots(p, true).into_iter().collect();
     let mut seen = HashSet::new();
     while let Some(next) = pending.pop() {
         if seen.insert(next) {
@@ -207,7 +230,7 @@ pub fn validate_convolution_memory(
     info: impl Fn(Id) -> Option<crate::RecordingInfo>,
 ) -> Result<(), EngineError> {
     use crate::dsp::convolution::{BUDGET, MEMORY_LIMIT, memory_cost};
-    let reachable = master_inputs(project);
+    let reachable = live_inputs(project);
     let mut budget = BUDGET;
     for node in &project.nodes {
         if let Some(response) = node.impulse_response
@@ -238,6 +261,7 @@ struct RoutedMidi {
     order: Vec<Id>,
     sequence: Sequence,
     tracks: BTreeMap<Id, Track>,
+    expression: BTreeMap<Id, expression::Prepared>,
 }
 
 impl RoutedMidi {
@@ -259,25 +283,7 @@ impl RoutedMidi {
             }
         }
         let mut order = project.topological_order()?;
-        let master = project.master().id;
-        let mut live = HashSet::from([master]);
-        if range.is_none() {
-            // Run free-standing clocks for their preview without making unused
-            // audio detector branches take part in the live plan.
-            let modulated: HashSet<_> = project
-                .connections
-                .iter()
-                .filter(|edge| edge.target.is_some())
-                .map(|edge| edge.to)
-                .collect();
-            live.extend(
-                project
-                    .nodes
-                    .iter()
-                    .filter(|n| n.kind == NodeKind::Lfo && !modulated.contains(&n.id))
-                    .map(|n| n.id),
-            );
-        }
+        let mut live = render_roots(project, range.is_none());
         let mut consumers = BTreeMap::<Id, usize>::new();
         for &id in order.iter().rev() {
             if !live.contains(&id) {
@@ -297,12 +303,17 @@ impl RoutedMidi {
                 }
             }
         }
+        let master = project.master().id;
         order.retain(|id| *id != master && live.contains(id));
-        // Master is a sink and remains the last rendered operation.
+        // Master is a terminal node. The renderer copies the final slot.
         order.push(master);
 
         let mut tracks = BTreeMap::new();
+        let mut expression = BTreeMap::new();
         let mut frames = Vec::new();
+        let bounds = range
+            .map(|(start, end)| Ok::<_, EngineError>((clock.at(start)?, clock.at(end)?)))
+            .transpose()?;
         let mut releases = 0;
         for (&source, gates) in &sequence.gates {
             let copies =
@@ -321,13 +332,54 @@ impl RoutedMidi {
                     releases += copies;
                 }
             }
+            let instruments = consumers.get(&source).copied().unwrap_or_default();
+            if instruments != 0 {
+                let controls = expression::Prepared::new(&sequence.expression[&source], clock)?;
+                for change in controls.events() {
+                    if bounds.is_none_or(|(start, end)| (start..end).contains(&change.at)) {
+                        frames.extend(std::iter::repeat_n(change.at, instruments));
+                    }
+                }
+                if controls
+                    .lanes()
+                    .any(|lane| matches!(lane, diva_domain::ExpressionLane::NotePressure(_)))
+                {
+                    for event in &track.events {
+                        if event.velocity > 0
+                            && controls
+                                .before(
+                                    diva_domain::ExpressionLane::NotePressure(event.pitch),
+                                    event.frame,
+                                )
+                                .is_some()
+                        {
+                            // A new voice can post one more pressure event at its attack.
+                            frames.extend(std::iter::repeat_n(event.frame, instruments));
+                        }
+                    }
+                }
+                if let Some((start, end)) = loop_range {
+                    for lane in controls.lanes() {
+                        if controls.before(lane, start).is_some() {
+                            frames.extend(std::iter::repeat_n(start, instruments));
+                        }
+                        if controls
+                            .before(lane, end)
+                            .is_some_and(|value| value != lane.neutral())
+                        {
+                            releases += instruments;
+                        }
+                    }
+                }
+                expression.insert(source, controls);
+            }
             tracks.insert(source, track);
         }
         frames.sort_unstable();
         check_density(&frames, |&at| at)?;
         if let Some(bounds) = loop_range {
             check_loop_density(&frames, bounds, releases)?;
-            super::short_loop::check(project, &order, &sequence, clock, rate, bounds)?;
+            super::short_loop::check(project, &order, &sequence, &expression, clock, rate, bounds)?;
         }
         Ok(Self {
             clock,
@@ -335,6 +387,7 @@ impl RoutedMidi {
             order,
             sequence,
             tracks,
+            expression,
         })
     }
 }
@@ -487,6 +540,7 @@ impl Score {
             if node.kind == NodeKind::Instrument {
                 if !node.disabled {
                     let mut onsets = Box::default();
+                    let mut expression = expression::Prepared::default();
                     if node.vst_instrument.is_some() && range.is_none() {
                         origin = Some(vst_origins.len());
                         vst_origins.push(ops.len());
@@ -507,6 +561,7 @@ impl Score {
                                     .map(|g| g.start)
                                     .collect();
                             }
+                            expression = midi.expression[&c.midi_source()].clone();
                             midi.tracks[&c.midi_source()].clone()
                         })
                         .unwrap_or_default();
@@ -520,7 +575,7 @@ impl Score {
                             },
                         );
                     }
-                    part = Some(Box::new(Part::new(track, onsets)));
+                    part = Some(Box::new(Part::new(track, onsets, expression)));
                 }
             } else if node.kind == NodeKind::AudioPlayer {
                 regions = recordings.schedule(project, id, clock, rate, range)?;

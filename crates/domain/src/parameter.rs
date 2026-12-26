@@ -55,6 +55,10 @@ pub enum Param {
     ConvolutionGain,
     Time,
     Feedback,
+    FollowerSensitivity,
+    FollowerAttack,
+    FollowerRelease,
+    FollowerPolarity,
     Threshold,
     Ratio,
     Drive,
@@ -208,6 +212,49 @@ pub enum Param {
     ModulatedWidth,
     SynthCutoff,
     SynthMotion,
+    MultibandLowerCrossover,
+    MultibandUpperCrossover,
+    MultibandLowUpThreshold,
+    MultibandLowUpRatio,
+    MultibandLowDownThreshold,
+    MultibandLowDownRatio,
+    MultibandLowAttack,
+    MultibandLowRelease,
+    MultibandLowGain,
+    MultibandLowBypass,
+    MultibandMidUpThreshold,
+    MultibandMidUpRatio,
+    MultibandMidDownThreshold,
+    MultibandMidDownRatio,
+    MultibandMidAttack,
+    MultibandMidRelease,
+    MultibandMidGain,
+    MultibandMidBypass,
+    MultibandHighUpThreshold,
+    MultibandHighUpRatio,
+    MultibandHighDownThreshold,
+    MultibandHighDownRatio,
+    MultibandHighAttack,
+    MultibandHighRelease,
+    MultibandHighGain,
+    MultibandHighBypass,
+    ClassicChorusRate,
+    ClassicChorusDepth,
+    ClassicChorusWidth,
+    ClassicChorusMix,
+    ClassicChorusLowCut,
+    EnsembleChorusRate,
+    EnsembleChorusDepth,
+    EnsembleChorusWidth,
+    EnsembleChorusMix,
+    EnsembleChorusLowCut,
+    PitchSemitones,
+    PitchCents,
+    PitchWet,
+    VocalPitchSemitones,
+    VocalPitchCents,
+    VocalPitchWet,
+    VocalPitchFormants,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -409,6 +456,53 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::MultibandLowerCrossover => Spec::range("Low crossover", "Hz", 60., 600., 180., 0),
+            Self::MultibandUpperCrossover => {
+                Spec::range("High crossover", "Hz", 700., 12_000., 2400., 0)
+            }
+            Self::MultibandLowUpThreshold
+            | Self::MultibandMidUpThreshold
+            | Self::MultibandHighUpThreshold => {
+                Spec::range("Up threshold", "dB", -72., 0., -42., 1)
+            }
+            Self::MultibandLowUpRatio | Self::MultibandMidUpRatio | Self::MultibandHighUpRatio => {
+                Spec::range("Up ratio", ":1", 1., 12., 1., 1)
+            }
+            Self::MultibandLowDownThreshold
+            | Self::MultibandMidDownThreshold
+            | Self::MultibandHighDownThreshold => {
+                Spec::range("Down threshold", "dB", -72., 0., -18., 1)
+            }
+            Self::MultibandLowDownRatio
+            | Self::MultibandMidDownRatio
+            | Self::MultibandHighDownRatio => Spec::range("Down ratio", ":1", 1., 12., 1., 1),
+            Self::MultibandLowAttack | Self::MultibandMidAttack | Self::MultibandHighAttack => {
+                Spec::range("Attack", "ms", 0.1, 6000., 16., 1)
+            }
+            Self::MultibandLowRelease | Self::MultibandMidRelease | Self::MultibandHighRelease => {
+                Spec::range("Release", "ms", 0.1, 6000., 125., 1)
+            }
+            Self::MultibandLowGain | Self::MultibandMidGain | Self::MultibandHighGain => {
+                Spec::range("Output", "dB", -12., 12., 0., 1)
+            }
+            Self::MultibandLowBypass | Self::MultibandMidBypass | Self::MultibandHighBypass => {
+                Spec::discrete("Bypass", &["Off", "On"])
+            }
+            Self::PitchSemitones | Self::VocalPitchSemitones => {
+                Spec::range("Semitones", "st", -24., 24., 0., 1)
+            }
+            Self::PitchCents | Self::VocalPitchCents => {
+                Spec::range("Cents", "ct", -100., 100., 0., 0)
+            }
+            Self::PitchWet | Self::VocalPitchWet => Spec::range("Wet", "%", 0., 100., 100., 0),
+            Self::VocalPitchFormants => Spec {
+                default: 1.,
+                ..Spec::discrete("Formants", &["Shift", "Preserve"])
+            },
+            Self::FollowerSensitivity => Spec::range("Sensitivity", "dB", -24., 36., 0., 1),
+            Self::FollowerAttack => Spec::range("Attack", "ms", 0., 6000., 12., 1),
+            Self::FollowerRelease => Spec::range("Release", "ms", 0., 6000., 110., 1),
+            Self::FollowerPolarity => Spec::discrete("Output range", &["Unipolar", "Bipolar"]),
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),
@@ -508,6 +602,20 @@ impl Param {
             Self::HallWidth => Spec::range("Width", "%", 0., 150., 100., 0),
             Self::PlateWidth => Spec::range("Width", "%", 0., 150., 105., 0),
             Self::ModulatedWidth => Spec::range("Width", "%", 0., 150., 130., 0),
+            Self::ClassicChorusRate | Self::EnsembleChorusRate => {
+                Spec::range("Rate", "Hz", 0.1, 128., 0.5, 2)
+            }
+            Self::ClassicChorusDepth | Self::EnsembleChorusDepth => {
+                Spec::range("Depth", "%", 0., 100., 65., 0)
+            }
+            Self::ClassicChorusWidth => Spec::range("Width", "%", 0., 150., 75., 0),
+            Self::EnsembleChorusWidth => Spec::range("Width", "%", 0., 150., 135., 0),
+            Self::ClassicChorusMix | Self::EnsembleChorusMix => {
+                Spec::range("Mix", "%", 0., 100., 35., 0)
+            }
+            Self::ClassicChorusLowCut | Self::EnsembleChorusLowCut => {
+                Spec::range("Low cut", "Hz", 0., 1000., 110., 0)
+            }
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
             Self::Limiter => Spec::discrete("Limiter", &["Off", "On", "Bypass"]),
             Self::LimiterDrive => Spec::range("Drive", "dB", 0., 24., 0., 1),

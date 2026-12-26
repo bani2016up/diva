@@ -60,9 +60,12 @@ pub struct AudioStatus {
     pub programme_held: bool,
     pub signals: BTreeMap<Id, MeterReading>,
     pub modulation: BTreeMap<Id, crate::ModulationReading>,
+    /// Latest decimated Envelope Follower output by node, oldest point first.
+    pub envelopes: BTreeMap<Id, Vec<f32>>,
     /// Latest rendered LFO phase, measured in cycles, including phase offset.
     pub lfo_phases: BTreeMap<Id, f64>,
     pub saturators: BTreeMap<Id, crate::SaturatorReading>,
+    pub multiband: BTreeMap<Id, crate::MultibandReading>,
     /// Sampler voice counts. VST3 output activity is measured per connection.
     pub voices: BTreeMap<Id, u32>,
     /// Stable layer IDs for sounding voices and recent short attacks.

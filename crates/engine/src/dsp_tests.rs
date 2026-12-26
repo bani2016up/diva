@@ -1,7 +1,10 @@
 mod bitcrusher;
+mod chorus;
 mod convolution;
 mod delay;
 mod guitar;
+mod multiband;
+mod pitch_shifter;
 mod reverb_spaces;
 mod utility;
 

@@ -6,7 +6,7 @@ use crate::{
     dsp::Frame,
     sampler::{envelope_events, native::Synth},
 };
-use diva_domain::{Param, SynthPreset};
+use diva_domain::{ExpressionLane, Param, SynthPreset};
 use std::path::Path;
 
 const ATTACK: u8 = 73;
@@ -83,6 +83,10 @@ impl PresetSynth {
 
     pub fn note_off(&mut self, pitch: u8) {
         self.engine.note_off(pitch);
+    }
+
+    pub fn expression(&mut self, lane: ExpressionLane, value: u16) {
+        self.engine.expression(lane, value);
     }
 
     pub fn reset(&mut self) {
