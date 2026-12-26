@@ -3,7 +3,7 @@
 //! one-shot layer starts independently of the current display mask.
 mod master;
 mod spectrum;
-use crate::{SaturatorReading, dsp::Frame, render::Observer};
+use crate::{MultibandReading, SaturatorReading, dsp::Frame, render::Observer};
 use diva_domain::{Effect, Id, NodeKind, Project, Signal};
 pub use master::{MasterMeter, MasterReading};
 use std::collections::BTreeMap;
@@ -92,6 +92,7 @@ pub(crate) struct Published {
     voices: BTreeMap<Id, AtomicU32>,
     layers: BTreeMap<Id, LayerReadout>,
     saturators: BTreeMap<Id, AtomicU64>,
+    multiband: BTreeMap<Id, AtomicU64>,
 }
 
 impl Published {
@@ -117,6 +118,21 @@ impl Published {
     pub fn instruments(&self) -> impl Iterator<Item = Id> + '_ {
         self.voices.keys().copied()
     }
+    pub fn multiband(&self) -> impl Iterator<Item = (Id, MultibandReading)> + '_ {
+        self.multiband.iter().filter_map(|(&id, slot)| {
+            let packed = slot.load(Relaxed);
+            (packed != 0).then(|| {
+                (
+                    id,
+                    std::array::from_fn(|i| {
+                        let value = (packed >> (16 * i)) as i16;
+                        f32::from(value) / 100.
+                    }),
+                )
+            })
+        })
+    }
+
     pub fn saturators(&self) -> impl Iterator<Item = (Id, SaturatorReading)> + '_ {
         self.saturators.iter().filter_map(|(&id, slot)| {
             let packed = slot.load(Relaxed);
@@ -198,6 +214,12 @@ impl Levels {
                 NodeKind::Effect(Effect::Saturator) | NodeKind::Splitter
             ) {
                 published.saturators.insert(node.id, AtomicU64::new(0));
+            }
+            if matches!(
+                node.kind,
+                NodeKind::Effect(Effect::MultibandDynamics) | NodeKind::Splitter
+            ) {
+                published.multiband.insert(node.id, AtomicU64::new(0));
             }
         }
         let mut signals = BTreeMap::new();
@@ -306,7 +328,12 @@ impl Levels {
         for count in self.published.voices.values() {
             count.store(0, Relaxed);
         }
-        for reading in self.published.saturators.values() {
+        for reading in self
+            .published
+            .saturators
+            .values()
+            .chain(self.published.multiband.values())
+        {
             reading.store(0, Relaxed);
         }
     }
@@ -325,6 +352,21 @@ struct Taps<'a> {
 }
 
 impl Observer for Taps<'_> {
+    fn multiband(&mut self, id: Id, reading: Option<MultibandReading>) {
+        if let Some(slot) = self.levels.published.multiband.get(&id) {
+            // Publish all three signed centidecibel readings together.
+            let packed = reading.map_or(0, |reading| {
+                reading
+                    .into_iter()
+                    .enumerate()
+                    .fold(1_u64 << 63, |bits, (i, db)| {
+                        bits | (u64::from((db * 100.).round() as i16 as u16) << (16 * i))
+                    })
+            });
+            slot.store(packed, Relaxed);
+        }
+    }
+
     fn saturator(&mut self, id: Id, reading: Option<SaturatorReading>) {
         if let Some(slot) = self.levels.published.saturators.get(&id) {
             let packed = reading.map_or(0, |reading| {

@@ -6,6 +6,7 @@ mod splitter;
 use crate::Layout;
 pub(crate) use delay::{DelayLine, alignment};
 use diva_domain::{Effect, Param};
+pub use multiband::MultibandReading;
 pub use preview::{SplitPreview, SplitPreviewSettings, splitter_preview};
 pub use saturator::{SaturatorReading, saturator_transfer};
 pub(crate) use splitter::{SplitChange, Splitter, split_choices};
@@ -137,6 +138,7 @@ diva_domain::effect_catalog! {
         Saturator => saturator,
         Bitcrusher => bitcrusher,
         Utility => utility,
+        MultibandDynamics => multiband,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -175,6 +177,13 @@ impl EffectUnit {
         }
     }
 
+    pub fn multiband(&self) -> Option<MultibandReading> {
+        match &self.processor {
+            Processor::MultibandDynamics(unit) if !self.bypass => Some(unit.reading()),
+            _ => None,
+        }
+    }
+
     pub fn reset(&mut self) {
         self.dry.reset();
         self.reset_wet();
@@ -196,8 +205,16 @@ impl EffectUnit {
         controls: impl EffectValues,
         bypass: bool,
     ) -> Frame {
+        // Preserve the filter history while bypassed so re-entry fills
+        // the existing alignment window without a crossover reset.
+        if bypass && let Processor::MultibandDynamics(unit) = &mut self.processor {
+            self.bypass = true;
+            return unit.bypass(input, aligned, controls);
+        }
         if bypass != self.bypass {
-            self.reset_wet();
+            if !matches!(self.processor, Processor::MultibandDynamics(_)) {
+                self.reset_wet();
+            }
             self.bypass = bypass;
         }
         if bypass {

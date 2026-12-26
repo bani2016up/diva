@@ -1,5 +1,6 @@
 mod bitcrusher;
 mod delay;
+mod multiband;
 mod utility;
 
 use crate::{

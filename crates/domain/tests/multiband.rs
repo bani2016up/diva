@@ -81,7 +81,15 @@ fn multiband_registration_preserves_existing_splitter_selections() {
     );
     let attack = parameter("multibandLowAttack");
     assert!(node.controls.contains_key(&attack));
+    assert_eq!(node.sync[&attack], attack.timing().unwrap().default);
     let mut project = Project::new("Migrated Splitter");
+    let target = Target::Node(node.id, attack);
     project.nodes.push(node);
-    project.validate().unwrap();
+    let mut session = Session::new(project).unwrap();
+    session.execute(Command::SetValue(target, 6.)).unwrap();
+    let bytes = serde_json::to_vec(session.project()).unwrap();
+    let reopened: Project = serde_json::from_slice(&bytes).unwrap();
+    assert!(!reopened.synced(target));
+    assert_eq!(reopened.value(target, Time::ZERO), Some(6.));
+    reopened.validate().unwrap();
 }
