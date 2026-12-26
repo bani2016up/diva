@@ -176,7 +176,16 @@ pub fn parameter_value(param: Param, value: f64) -> String {
     } else {
         " "
     };
-    format!("{reading}{gap}{}", spec.units)
+    let plus = if value > 0.
+        && matches!(
+            param,
+            Param::ShiftHz | Param::ShiftFine | Param::ShiftStereo
+        ) {
+        "+"
+    } else {
+        ""
+    };
+    format!("{plus}{reading}{gap}{}", spec.units)
 }
 
 /// The graph and curve editor share equal spacing for each musical choice.

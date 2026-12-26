@@ -12,6 +12,7 @@ mod follower;
 mod gate;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
+mod frequency_shifter;
 mod listen;
 mod midi;
 mod midi_split;
