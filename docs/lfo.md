@@ -9,9 +9,9 @@ flowchart LR
 ```
 
 - **Waveform** selects sine, triangle, rising saw, falling saw or square. At phase zero, the bipolar outputs start at 0, −1, −1, +1 and +1 respectively. The square changes sign at half a cycle.
-- **Rate** defaults to a synced quarter note. One cycle at 128 BPM lasts 468.75 ms. Use the Rate menu to select another division or enter a Free value in Hz. A Free rate of 2 Hz completes a cycle every 500 ms at any tempo.
+- **Rate** defaults to a synced quarter note. One cycle at 128 BPM lasts 468.75 ms. Use the Rate menu to select another division or enter a Free value from 0.01 to 128 Hz. A Free rate of 2 Hz completes a cycle every 500 ms at any tempo.
 - **Phase offset** shifts the waveform by 0°–360°. The phase marker includes this offset.
-- **Polarity** toggles the output range. Bipolar spans −1 to +1. Unipolar rescales the same waveform to 0 to +1.
+- **Polarity** toggles the output range. The default Bipolar range spans −1 to +1. Unipolar rescales the same waveform to 0 to +1.
 
 Playback starts from the phase offset. Seeking and each loop pass restart there as well, including when a loop begins between beats. A range export starts at the same phase as seeking to its start. The offset is evaluated at the current song position on each sample. Rate changes affect subsequent phase advance. When the transport holds the song position, the LFO holds its phase.
 

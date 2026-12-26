@@ -504,7 +504,7 @@ fn lfo_card_exposes_waveform_phase_timing_and_polarity_through_native_controls()
     click(&mut rt, "timing-entry");
     enter(&mut rt, "2");
     assert_eq!(rt.state.value(rate), 2.);
-    assert_eq!(rt.state.control_division(rate), None);
+    assert_eq!(rt.state.project().division(rate, Time::ZERO), None);
 }
 
 #[test]
@@ -518,9 +518,11 @@ fn lfo_destinations_open_the_existing_inspector_and_follow_disconnect_and_undo()
     let pan = Connection::modulation(&lfo, &player, Target::Node(player.id, Param::Pan), -0.5);
     let first = cutoff.id;
     let second = pan.id;
+    let id = lfo.id;
     project.connections.extend([cutoff, pan]);
     project.nodes.extend([lfo, filter, player]);
     let mut rt = project_window(project);
+    click(&mut rt, &format!("fit-node-{id}"));
     let a = format!("lfo-destination-{first}");
     let b = format!("lfo-destination-{second}");
     assert!(rt.find(&a).is_some());
