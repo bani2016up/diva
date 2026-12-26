@@ -144,7 +144,9 @@ fn master_meter_reports_final_intersample_peak_on_pause_without_an_extra_audio_f
     let (mut feed, _reader) = Feed::channel(1);
     let mut levels = Levels::new(&p, 48000);
     let view = levels.published();
-    levels.observe(&mut feed).programme(&[[0.8, 0.], [0.8, 0.]]);
+    levels
+        .observe(&mut feed)
+        .programme(&[[0.8, 0.], [0.8, 0.]], None);
     levels.publish_meter(true, false);
     let during = view.programme().unwrap().0;
     levels.publish_meter(false, false);
@@ -160,10 +162,12 @@ fn master_meter_never_loses_the_final_intersample_peak_on_resume() {
         let (mut feed, _reader) = Feed::channel(1);
         let mut levels = Levels::new(&p, 48000);
         let view = levels.published();
-        levels.observe(&mut feed).programme(&[[0.8, 0.], [0.8, 0.]]);
+        levels
+            .observe(&mut feed)
+            .programme(&[[0.8, 0.], [0.8, 0.]], None);
         levels.publish_meter(held, held);
         let peak = view.programme().unwrap().0.true_peak_db[0];
-        levels.observe(&mut feed).programme(&[[0.8, 0.]]);
+        levels.observe(&mut feed).programme(&[[0.8, 0.]], None);
         levels.publish_meter(true, false);
         levels.publish_meter(false, false);
         let after = view.programme().unwrap().0;

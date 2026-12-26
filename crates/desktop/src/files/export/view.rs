@@ -185,16 +185,19 @@ impl Wave {
             check = check.child(icon(CHECK, 16., rgb(ACCENT)));
         }
         form.child(
-            button("wave-normalize", "Normalize peak to −1 dBFS")
-                .absolute(16., 264.)
-                .size(212., 30.)
-                .child(check)
-                .child(label("Normalize peak to −1 dBFS").absolute(32., 7.))
-                .on_press(|s: &mut Workspace| {
-                    if let Some(editor) = s.wave_mut() {
-                        editor.normalize = !editor.normalize;
-                    }
-                }),
+            button(
+                "wave-normalize",
+                "Normalize to −1 dBFS after Master limiting. This can raise the WAV true peak.",
+            )
+            .absolute(16., 264.)
+            .size(212., 30.)
+            .child(check)
+            .child(label("Normalize peak to −1 dBFS").absolute(32., 7.))
+            .on_press(|s: &mut Workspace| {
+                if let Some(editor) = s.wave_mut() {
+                    editor.normalize = !editor.normalize;
+                }
+            }),
         )
     }
 }

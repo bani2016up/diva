@@ -4,7 +4,7 @@ use crate::{
     PatchPaths,
     render::{Topology, is_ramped_gain},
 };
-use diva_domain::{Controls, Param, Project};
+use diva_domain::{Controls, NodeKind, Param, Project};
 
 /// At a fixed sample rate, these changes preserve all scheduled transitions.
 /// File availability is checked independently when the plan loads the patches.
@@ -38,6 +38,7 @@ impl Edit {
             || !Topology::same(old, new, rate)
             || old.nodes.iter().zip(&new.nodes).any(|(a, b)| {
                 a.patch != b.patch
+                    || a.synth != b.synth
                     || a.recordings != b.recordings
                     || a.impulse_response != b.impulse_response
                     || a.disabled != b.disabled
@@ -53,6 +54,11 @@ impl Edit {
             || old.meter != new.meter
             || old.loop_range != new.loop_range
             || old.metronome != new.metronome
+            || ((old.scale.root, old.scale.mode) != (new.scale.root, new.scale.mode)
+                && new
+                    .nodes
+                    .iter()
+                    .any(|node| node.kind == NodeKind::Arpeggiator && !node.legacy_arpeggiator()))
             || old.placements != new.placements
             || old.audio_placements != new.audio_placements
             || old

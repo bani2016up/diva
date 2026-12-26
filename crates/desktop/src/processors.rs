@@ -1,9 +1,12 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
+mod arpeggiator;
 mod audio_player;
 mod convolution;
 mod delay;
 mod effects;
+mod lfo;
+pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
 mod sampler;
@@ -34,6 +37,7 @@ impl Workspace {
                     .absolute(8., 32.),
             ),
             NodeKind::AudioPlayer => self.audio_player(body, node, w),
+            NodeKind::Lfo => self.lfo_view(body, node, w),
             #[cfg(feature = "registry-fixtures")]
             NodeKind::ModulationFixture { .. } => body
                 .child(
@@ -48,7 +52,7 @@ impl Workspace {
             NodeKind::Instrument if node.sampler.is_some() => self.sampler_view(body, node, w),
             NodeKind::Instrument => match &node.vst_instrument {
                 Some(layout) => self.vst_instrument(body, node, layout),
-                None => self.instrument(body, id, incoming.len()),
+                None => self.instrument(body, node, incoming.len()),
             },
             NodeKind::Effect(effect) => {
                 let sources = self.project().branch_instruments(id);
@@ -85,6 +89,9 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::Volume), w - 16.)
                     .absolute(8., 149.),
             ),
+            NodeKind::Arpeggiator if !node.legacy_arpeggiator() => {
+                self.arpeggiator(body, id, incoming, w)
+            }
             NodeKind::MidiCombiner | NodeKind::Arpeggiator => {
                 self.midi_editor(body, node, incoming)
             }
@@ -109,7 +116,10 @@ impl Workspace {
             .vst_requirement(node.id)
             .expect("validated effect");
         let layout = node.vst_effect.as_ref().expect("validated effect buses");
-        let identity = format!("VST3 · {} · {}", product.vendor, product.version);
+        let identity = format!(
+            "VST3 · {} · {} · {}",
+            product.name, product.vendor, product.version
+        );
         let channel_label = |channels| if channels == 1 { "Mono" } else { "Stereo" };
         let layout = format!(
             "{} → {}",
@@ -209,7 +219,8 @@ impl Workspace {
         body
     }
 
-    fn instrument(&self, mut body: El, id: Id, incoming: usize) -> El {
+    fn instrument(&self, mut body: El, node: &Node, incoming: usize) -> El {
+        let id = node.id;
         let project = self.project();
         let outgoing = project.connections.iter().filter(|e| e.from == id).count();
         body = body
@@ -237,6 +248,14 @@ impl Workspace {
                 .child(self.parameter_label(target, 60.).absolute(x, 126.))
                 .child(self.timing_reading("node", target, 56.).absolute(x, 140.))
                 .child(self.fader("node", target, 56.).absolute(x, 154.));
+        }
+        if node.synth.is_some() {
+            for (i, key) in diva_domain::SynthPreset::TIMBRE.into_iter().enumerate() {
+                body = body.child(
+                    self.compact_range(Target::Node(id, key), 116.)
+                        .absolute(8. + i as f32 * 124., 173.),
+                );
+            }
         }
         body
     }

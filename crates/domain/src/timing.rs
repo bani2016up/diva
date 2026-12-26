@@ -174,8 +174,11 @@ impl Param {
     pub const fn timing(self) -> Option<TimingSpec> {
         use TimingUnit::*;
         let (unit, default) = match self {
+            Self::ArpRate => (Milliseconds, Division(1, 8)),
+            Self::ArpDecay => (Milliseconds, Division(1, 2)),
             Self::Attack => (Milliseconds, Division(1, 48)),
             Self::Release => (Milliseconds, Division(1, 3)),
+            Self::LimiterRelease => (Milliseconds, Division(1, 16)),
             // A dotted 1/32 is closest to the Free 100 ms at 124 BPM.
             Self::AmpDecay => (Milliseconds, Division(3, 64)),
             // A quarter-note triplet stays near the original 324 ms and
@@ -184,6 +187,7 @@ impl Param {
             p if p.is_delay_mod_rate() => (Hertz, Division(1, 2)),
             Self::ConvolutionPreDelay => (Milliseconds, Division(1, 128)),
             Self::Decay => (Seconds, Division(3, 4)),
+            Self::LfoRate => (Hertz, Division(1, 4)),
             Self::CrusherRate => (Hertz, Division(1, 128)),
             Self::RoomDecay => (Seconds, Division(1, 4)),
             Self::HallDecay => (Seconds, Division(1, 2)),

@@ -256,6 +256,7 @@ impl Controller {
         status.master = Default::default();
         status.signals.clear();
         status.modulation.clear();
+        status.lfo_phases.clear();
         status.saturators.clear();
         status.midi.clear();
         status.voices.clear();
@@ -284,6 +285,7 @@ impl Controller {
         }
         status.master = levels.master();
         status.modulation.extend(levels.modulation());
+        status.lfo_phases.extend(levels.lfo_phases());
         status.saturators.extend(levels.saturators());
         status
             .signals

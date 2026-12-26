@@ -54,6 +54,7 @@ impl Command {
                     command.visit_claims(claim)?;
                 }
             }
+            Self::ReplaceVst(binding, _) => binding.visit_claims(claim)?,
             Self::BindVstInstrument(_, layout, _) => {
                 for bus in &layout.outputs {
                     claim(bus.id, Claim::Exclusive)?;

@@ -49,6 +49,8 @@ Gain and Mute, followed by Master Volume and latency alignment. Playback keeps
 processing the full mix throughout the hold so downstream effects keep their
 history. The gesture is temporary and WAV export reads the saved or active
 project revision without a playback monitor.
+With the [Master limiter](verification/master-limiter.md) prepared, the tap waits through its lookahead.
+The ceiling and Live Master meters follow the mix, while the tap replaces only the device output.
 
 ## Level-matched examples
 

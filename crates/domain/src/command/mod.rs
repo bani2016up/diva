@@ -8,6 +8,7 @@ mod notes;
 mod passage;
 pub use passage::Passage;
 mod routing;
+mod vst_replacement;
 
 use crate::{
     Asset, AudioPlacement, Connection, Division, EqBand, Error, Group, Id, LoopRange, Meter,
@@ -29,13 +30,19 @@ pub enum Command {
     SetMetronome(Metronome),
 
     AddNode(Node),
+    UpgradeArpeggiator(Id),
     DeleteNode(Id),
     RenameNode(Id, String),
     MoveNode(Id, f64, f64),
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
+    SetSynth(Id, crate::SynthPreset),
     BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
     BindVstEffect(Id, crate::VstEffect, Box<crate::Requirement>),
+    ReplaceVst(
+        Box<Command>,
+        std::collections::BTreeMap<u32, crate::VstParameter>,
+    ),
     SetDisabled(Id, bool),
     ConfigureVstParameters(Id, std::collections::BTreeMap<u32, crate::VstParameter>),
     SetVstState(Id, Box<crate::Requirement>),
@@ -149,6 +156,7 @@ impl Command {
             Self::SetMetronome(metronome) => p.metronome = metronome,
 
             Self::AddNode(node) => p.add_node(node)?,
+            Self::UpgradeArpeggiator(id) => p.upgrade_arpeggiator(id)?,
             Self::DeleteNode(id) => p.delete_node(id)?,
             Self::RenameNode(id, name) => p.node_mut(id)?.name = name,
             Self::MoveNode(id, x, y) => {
@@ -197,8 +205,10 @@ impl Command {
             Self::BindVstEffect(id, layout, requirement) => {
                 p.bind_vst_effect(id, layout, *requirement)?
             }
+            Self::ReplaceVst(binding, parameters) => p.replace_vst(*binding, parameters)?,
             Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
+            Self::SetSynth(id, preset) => p.set_synth(id, preset)?,
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
             }

@@ -581,30 +581,51 @@ fn convolution_counts_published_queued_and_retired_preparations_once() {
     assert_eq!(ui.convolution_memory(), 0);
 }
 
-#[cfg(feature = "registry-fixtures")]
 #[test]
 fn convolution_modulation_is_applied_to_the_aligned_wet_gain() {
     let dir = tempdir().unwrap();
     let (mut p, paths) = fixture(dir.path(), RATE, true, &[[8192, 4096]]);
-    let mut modulator = Node::new(
-        NodeKind::ModulationFixture {
-            audio: false,
-            bipolar: false,
-        },
-        "Gain modulation",
-        0.,
-        0.,
-    );
-    modulator.controls.insert(Param::FixtureLevel, 0.5);
+    let mut lfo = Node::new(NodeKind::Lfo, "Gain modulation", 0., 0.);
+    lfo.controls
+        .insert(Param::LfoShape, LfoShape::Square as u8 as f64);
     let effect = &p.nodes[3];
     let wet_gain = Target::Node(effect.id, Param::ConvolutionGain);
     p.connections
-        .push(Connection::modulation(&modulator, effect, wet_gain, -0.5));
-    p.nodes.push(modulator);
+        .push(Connection::modulation(&lfo, effect, wet_gain, -0.25));
+    p.nodes.push(lfo);
     let mut player = Player::new(Plan::new(&p, &paths, RATE, None).unwrap());
     player.play();
     let mut out = [[0.; 2]; LATENCY + 1];
     no_heap(|| player.read(&mut out).unwrap());
     let wet_gain = 10_f32.powf(-12. / 20.);
     close(out[LATENCY], [0.25 * wet_gain, 0.125 * wet_gain], LATENCY);
+}
+
+#[test]
+fn convolution_parallel_return_and_limiter_keep_their_combined_latency_out_of_wav() {
+    let dir = tempdir().unwrap();
+    let mut capture = [[0; 2]; 17];
+    capture[16] = [8192, -4096];
+    let (mut p, paths) = fixture(dir.path(), RATE, true, &capture);
+    p.connections
+        .push(Connection::new(&p.nodes[1], Port::Out, p.master(), 0));
+    p.nodes[0].controls.insert(Param::Limiter, 1.);
+    let mut player = Player::new(Plan::new(&p, &paths, RATE, None).unwrap());
+    player.play();
+    let mut live = [[0.; 2]; 1024];
+    no_heap(|| player.read(&mut live).unwrap());
+    let latency = LATENCY + 240;
+    assert!(live[..latency].iter().all(|&frame| frame == [0.; 2]));
+    let mut offline = Offline::new(&p, &paths, RATE, Time::ZERO, Time::new(1, 4), 0.1).unwrap();
+    let mut rendered = [[0.; 2]; 656];
+    assert_eq!(offline.read(&mut rendered).unwrap(), rendered.len());
+    for (i, (actual, expected)) in live[latency..].iter().zip(rendered).enumerate() {
+        let response = match i {
+            0 => [0.5; 2],
+            16 => [0.25, -0.125],
+            _ => [0.; 2],
+        };
+        close(*actual, expected, i);
+        close(expected, response, i);
+    }
 }

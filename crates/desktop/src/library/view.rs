@@ -70,6 +70,7 @@ impl Browser {
         let (key, title) = match self.mode {
             Mode::Add(_) => ("menu", "Add node"),
             Mode::Replace(_) => ("menu", "Choose sound"),
+            Mode::ReplaceVst(..) => ("vst-replacement-library", "Replace VST3"),
             Mode::Grooves { .. } => ("groove-library", "Choose Groove"),
         };
         let mut panel = el()
@@ -98,7 +99,7 @@ impl Browser {
         let mut top = header + heading;
         if let Some(section) = self.filter.section {
             let categories = s.files.registry.categories(section);
-            if !categories.is_empty() {
+            if !categories.is_empty() && !matches!(self.mode, Mode::ReplaceVst(..)) {
                 let (filters, h) = self.filters(section, categories, tight);
                 panel = panel.child(filters.absolute(SIDE, top));
                 top += h;
@@ -114,7 +115,7 @@ impl Browser {
     fn header(&self, s: &Workspace, title: &str, h: f32) -> El {
         let (glyph, left) = match self.mode {
             Mode::Add(_) => (PLUS, 104.),
-            Mode::Replace(_) => (super::registry::KEYS, 122.),
+            Mode::Replace(_) | Mode::ReplaceVst(..) => (super::registry::KEYS, 122.),
             Mode::Grooves { .. } => (SIGNALS, 128.),
         };
         let scan = self.filter.scope != Scope::Grooves;
@@ -405,7 +406,7 @@ impl Browser {
         let verb = match self.mode {
             Mode::Add(_) => "Add",
             Mode::Replace(_) => "Choose",
-            Mode::Grooves { .. } => "Preview",
+            Mode::Grooves { .. } | Mode::ReplaceVst(..) => "Preview",
         };
         footer.child(
             small(format!("↑ ↓  Select     ↵  {verb}"))

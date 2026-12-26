@@ -10,7 +10,7 @@ impl Workspace {
     }
 
     fn mapped_sounds(&self, id: Id) -> Vec<&Sound> {
-        if !self.files.registry.has_sounds() {
+        if !self.files.registry.has_sample_banks() {
             return Vec::new();
         }
         #[cfg(test)]
@@ -64,8 +64,13 @@ impl Workspace {
     }
 
     pub(super) fn sound_selector(&self, id: Id) -> El {
-        let patch = self.project().node(id).and_then(|n| n.patch.as_ref());
-        let title = patch.map(|p| p.bank.as_str()).unwrap_or("Choose sound");
+        let node = self.project().node(id).expect("Instrument node");
+        let patch = node.patch.as_ref();
+        let title = node
+            .synth
+            .map(|preset| preset.label())
+            .or_else(|| patch.map(|p| p.bank.as_str()))
+            .unwrap_or("Choose sound");
         let bank = self.bank(id);
         let hint = if let Some(bank) = bank {
             format!(
@@ -75,6 +80,8 @@ impl Workspace {
                 range(bank),
                 bank.version
             )
+        } else if let Some(preset) = node.synth {
+            format!("{} · Built-in synth", preset.label())
         } else if let Some(patch) = patch {
             format!("{} · {}", patch.bank, patch.version)
         } else {

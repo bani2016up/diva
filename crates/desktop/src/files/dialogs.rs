@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub(super) enum Dialog {
     Unsaved(Change),
     Dependencies(Option<String>),
+    VstReplacement(Box<super::vst_recovery::Replacement>),
     Export(Box<super::export::Wave>),
     Folder(PathBuf, Folder),
 }
@@ -92,6 +93,7 @@ impl Workspace {
         }
         let panel = match self.files.dialog.as_ref()? {
             Dialog::Dependencies(error) => self.dependency_panel(layout, error.as_deref()),
+            Dialog::VstReplacement(replacement) => self.vst_replacement_panel(layout, replacement),
             Dialog::Export(editor) => editor.view(layout, self.session.project()),
             Dialog::Unsaved(_) => {
                 let title = format!("Save changes to “{}”?", self.session.project().name);
@@ -161,13 +163,12 @@ impl Workspace {
             }
             return;
         }
-        if matches!(
-            self.files.dialog.take(),
+        match self.files.dialog.take() {
+            Some(Dialog::VstReplacement(_)) => self.return_to_dependencies(),
             Some(
-                Dialog::Unsaved(Change::Quit) | Dialog::Folder(_, Folder::Save(Some(Change::Quit)))
-            )
-        ) {
-            tx.cancel_quit();
+                Dialog::Unsaved(Change::Quit) | Dialog::Folder(_, Folder::Save(Some(Change::Quit))),
+            ) => tx.cancel_quit(),
+            _ => (),
         }
         tx.blur();
         tx.instant();
@@ -191,7 +192,8 @@ impl Workspace {
                     Folder::Save(next) => self.save_snapshot(Some((parent, name)), next),
                 }
             }
-            None | Some(Dialog::Dependencies(_) | Dialog::Export(_)) => (),
+            None
+            | Some(Dialog::Dependencies(_) | Dialog::VstReplacement(_) | Dialog::Export(_)) => (),
         }
     }
 }

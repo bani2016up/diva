@@ -24,10 +24,11 @@ pub(super) fn check(
     let cycle = &mut costs[..(end - start) as usize];
     for &id in live_order {
         let node = project.node(id).unwrap();
+        let synth_regions = node.synth.map_or(1, super::synth::regions) as u128;
         let reset = if node.sampler.is_some() {
             LAYER_RENDER_AND_RESET_NS
-        } else if node.patch.is_some() {
-            RENDER_AND_RESET_NS
+        } else if node.patch.is_some() || node.synth.is_some() {
+            RENDER_AND_RESET_NS * synth_regions
         } else {
             continue;
         };
@@ -52,7 +53,7 @@ pub(super) fn check(
                             .count();
                         LAYER_ATTACK_NS + matches as u128 * LAYER_START_NS
                     } else {
-                        ATTACK_AND_RELEASE_NS
+                        ATTACK_AND_RELEASE_NS * synth_regions
                     };
                     cycle[(at - start) as usize] += attack;
                 }

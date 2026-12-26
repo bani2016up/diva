@@ -73,7 +73,6 @@ Run the focused checks from the repository root.
 
 ```sh
 cargo test --locked --offline -p diva-engine --lib convolution
-cargo test --locked --offline -p diva-engine --lib --features registry-fixtures convolution_modulation
 cargo test --locked --offline -p diva-storage --test convolution
 cargo test --locked --offline -p diva-desktop --bin diva convolution
 cargo test --locked --offline -p diva-engine --lib convolution_build_listening_examples -- --ignored --nocapture

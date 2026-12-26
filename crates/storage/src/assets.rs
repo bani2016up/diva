@@ -23,6 +23,9 @@ pub struct DependencyReport {
     pub issues: Vec<DependencyIssue>,
     /// Enabled and resolved VST3 instances only. Never serialized.
     pub instruments: diva_vst3::Instruments,
+    // Preserve native verification candidates behind a blocked metadata report.
+    // None of these are available for playback until every blocking issue is resolved.
+    native_checks: diva_vst3::Instruments,
     /// SFZ definitions keyed by Instrument node ID.
     pub paths: BTreeMap<Id, PathBuf>,
     /// Standalone copies keyed by asset ID, shared by every consumer.
@@ -47,13 +50,11 @@ impl DependencyIssue {
 
 impl DependencyReport {
     /// Complete a metadata check on the macOS main thread. Only the user's
-    /// trusted scan can supply executable paths. Unresolved projects and
-    /// disabled nodes never run plugin code here.
+    /// trusted scan can supply executable paths. Check every metadata-compatible
+    /// enabled instance so a missing class cannot hide a native restore error.
     pub fn verify_instruments(&mut self, project: &Project, rate: u32) {
         use diva_vst3::Mode;
-        if !self.is_ready() {
-            return;
-        }
+        let native_checks = std::mem::take(&mut self.native_checks);
         for requirement in &project.requirements {
             let Some(node) = project.vst_node(requirement) else {
                 continue;
@@ -61,14 +62,17 @@ impl DependencyReport {
             if node.disabled {
                 continue;
             }
-            let result = self
+            let Some(installed) = self
                 .instruments
                 .get(&node.id)
-                .ok_or_else(|| "VST3 class is not installed".to_owned())
-                .and_then(|installed| {
-                    installed.restore_node(node, requirement, Mode::Live, rate, diva_engine::BLOCK)
-                });
-            if let Err(reason) = result {
+                .or_else(|| native_checks.get(&node.id))
+            else {
+                // Check already reported the metadata or installation failure.
+                continue;
+            };
+            if let Err(reason) =
+                installed.restore_node(node, requirement, Mode::Live, rate, diva_engine::BLOCK)
+            {
                 self.issues
                     .push(DependencyIssue::external(requirement, reason));
             }
@@ -493,6 +497,9 @@ impl ProjectFiles {
             report
                 .issues
                 .push(DependencyIssue::external(requirement, reason));
+        }
+        if !report.is_ready() {
+            report.native_checks = std::mem::take(&mut report.instruments);
         }
         report.discard_unusable();
         report

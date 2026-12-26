@@ -1,4 +1,4 @@
-//! A fixed-size monitor above the canvas. It never writes to the project.
+//! Live Master analysis and controls share a fixed-size panel above the canvas.
 use crate::{Workspace, ui::*};
 use diva_engine::MasterReading;
 use rune::{El, Shape, TextStyle, Tx, canvas, el};
@@ -102,13 +102,28 @@ impl Workspace {
                 }))
             .child(tool("meter-close","Close Master meters (Esc)",CLOSE,false).absolute(W-37.,4.)
                 .on_press(Self::toggle_meter))
-            .child(scope(m).absolute(W-120.,36.))
-            .child(caption("Loudness",14.,38.))
-            .child(caption("LUFS",120.,38.))
-            .child(caption("Maximum",182.,38.))
-            .child(caption("L",302.,38.))
-            .child(caption("R",369.,38.))
-            .child(el().absolute(167.,38.).size(1.,103.).fill(rgb(LINE)));
+            .child(
+                button("master-limiter-tab", if self.canvas.limiter_open { "Show Master metering" } else { "Show Master limiter" })
+                    .absolute(W - 197., 5.)
+                    .size(84., 25.)
+                    .fill(rgb(RAISED))
+                    .child(label(if self.canvas.limiter_open { "Meters" } else { "Limiter" }))
+                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
+                        tx.instant();
+                        s.canvas.limiter_open = !s.canvas.limiter_open;
+                    }),
+            );
+        if self.canvas.limiter_open {
+            return stage.child(panel.child(self.limiter_page()));
+        }
+        panel = panel
+            .child(scope(m).absolute(W - 120., 36.))
+            .child(caption("Loudness", 14., 38.))
+            .child(caption("LUFS", 120., 38.))
+            .child(caption("Maximum", 182., 38.))
+            .child(caption("L", 302., 38.))
+            .child(caption("R", 369., 38.))
+            .child(el().absolute(167., 38.).size(1., 103.).fill(rgb(LINE)));
         for (i, (name, reading)) in [
             ("Momentary", m.momentary),
             ("Short-term", m.short_term),

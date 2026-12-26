@@ -148,6 +148,7 @@ impl Workspace {
             return;
         }
         if explicit
+            || !report.is_ready()
             || !self.files.current(&snapshot)
             || report.instruments != self.files.dependencies.instruments
         {
@@ -168,8 +169,19 @@ impl Workspace {
         if !self.files.dependencies.is_ready() {
             self.files.dialog = Some(Dialog::Dependencies(None));
         } else if explicit {
-            self.files.dialog = None;
-            self.notice = Some("All project resources are available".into());
+            if self
+                .session
+                .project()
+                .nodes
+                .iter()
+                .any(|node| node.disabled)
+            {
+                self.return_to_dependencies();
+                self.notice = Some("All enabled project resources are available".into());
+            } else {
+                self.files.dialog = None;
+                self.notice = Some("All project resources are available".into());
+            }
         }
         self.refresh_audio();
     }
@@ -290,7 +302,9 @@ impl Workspace {
             move |_| prepare(files, &before),
             move |s, result, tx| match result {
                 Ok(mut next) if s.matches_base(&base) => {
-                    if next.report.instruments != s.files.dependencies.instruments {
+                    if !next.report.is_ready()
+                        || next.report.instruments != s.files.dependencies.instruments
+                    {
                         next.report
                             .verify_instruments(&next.project, s.instrument_rate());
                     }
