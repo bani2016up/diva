@@ -20,6 +20,14 @@ pub(crate) fn amplitude(db: f64) -> f32 {
     }
 }
 
+pub(crate) fn parameter_gain(key: Param, db: f64) -> f32 {
+    if key == Param::UtilityGain && db == key.spec().min {
+        0.
+    } else {
+        amplitude(db)
+    }
+}
+
 pub(crate) fn balance([l, r]: Frame, layout: Layout, pan: f64) -> Frame {
     let angle = std::f64::consts::PI / 200.;
     match layout {
@@ -45,6 +53,18 @@ fn mix(dry: Frame, wet: Frame, amount: f32) -> Frame {
 pub(crate) trait EffectValues: Copy {
     fn value(self, key: Param) -> f64;
     fn band(self, index: usize, key: Param) -> f64;
+
+    fn gain(self, key: Param) -> f32 {
+        parameter_gain(key, self.value(key))
+    }
+
+    /// A fixed monitor uses None. Repeated bands use their prepared index.
+    fn listening_to_band(self, _band: Option<usize>) -> bool {
+        false
+    }
+
+    /// Offer an isolated sample while returning normal audio to the graph.
+    fn monitor(self, _sample: Frame) {}
 }
 
 // A real output can run at the same sample rate as the synthetic comparison.
@@ -113,6 +133,7 @@ diva_domain::effect_catalog! {
         Compressor => compressor,
         Saturator => saturator,
         Bitcrusher => bitcrusher,
+        Utility => utility,
     } fixtures {
         Jet => jet,
         Hollow => hollow,
@@ -120,6 +141,7 @@ diva_domain::effect_catalog! {
 }
 
 pub(crate) struct EffectUnit {
+    pub(crate) kind: Effect,
     processor: Processor,
     dry: DelayLine<Frame>,
     bypass: bool,
@@ -132,6 +154,7 @@ impl EffectUnit {
 
     fn prepare(effect: Effect, output: RenderRate, bands: usize) -> Self {
         Self {
+            kind: effect,
             processor: Processor::prepare(effect, output, bands),
             dry: DelayLine::new(technical_latency(effect, output.hz())),
             bypass: false,
