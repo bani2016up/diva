@@ -10,11 +10,13 @@ mod saturator;
 mod sounds;
 mod split;
 mod utility;
+mod vst;
 use crate::{Workspace, ui::*};
 use diva_domain::{Connection, Effect, Id, Node, NodeKind, Param, Target};
 use rune::{El, TextStyle, Tx, el};
 pub(crate) use sampler::SamplerEditor;
 pub use split::{Comparisons, direct_splitter};
+pub(crate) use vst::HostedEditor;
 
 pub(super) fn small(value: impl Into<String>) -> El {
     label(value).font(TextStyle::new(10.5, 500.))
@@ -101,7 +103,8 @@ impl Workspace {
         );
         body = body
             .child(label(&identity).help(identity).w(w - 16.).absolute(8., 37.))
-            .child(small(layout).color(rgb(MUTED)).absolute(8., 61.));
+            .child(small(layout).color(rgb(MUTED)).absolute(8., 61.))
+            .child(self.vst_editor_buttons(node.id, 100., w - 16.));
         if node.disabled {
             body = body.child(
                 small("Disabled")
@@ -162,6 +165,7 @@ impl Workspace {
                 self.compact_range(Target::Node(id, Param::Volume), 126.)
                     .absolute(132., 61.),
             );
+        body = body.child(self.vst_editor_buttons(id, 93., 240.));
         if node.disabled {
             body = body.child(
                 el().key(format!("vst-disabled-{id}"))

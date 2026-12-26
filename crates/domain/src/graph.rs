@@ -290,6 +290,12 @@ pub struct Node {
         skip_serializing_if = "Option::is_none"
     )]
     pub vst_instrument: Option<VstInstrument>,
+    #[serde(
+        default,
+        rename = "vstParameters",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub vst_parameters: BTreeMap<u32, crate::VstParameter>,
     #[serde(default, rename = "vstEffect", skip_serializing_if = "Option::is_none")]
     pub vst_effect: Option<Box<VstEffect>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -418,18 +424,25 @@ impl Node {
     /// Discover every automatable target, including inactive Splitter settings.
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
         let fixed = self.controls.keys().map(|&key| Target::Node(self.id, key));
+        let bands = self.bands.iter().flat_map(|band| {
+            band.controls
+                .keys()
+                .map(|&key| Target::Band(self.id, band.id, key))
+        });
+        let hosted = self
+            .vst_parameters
+            .iter()
+            .filter(|(_, param)| param.automatable)
+            .map(|(&key, _)| Target::Vst3(self.id, key));
         fixed
-            .chain(self.bands.iter().flat_map(|band| {
-                band.controls
-                    .keys()
-                    .map(|&key| Target::Band(self.id, band.id, key))
-            }))
+            .chain(bands)
             .chain(self.layers().iter().flat_map(|layer| {
                 layer
                     .controls
                     .keys()
                     .map(|&key| Target::Layer(self.id, layer.id, key))
             }))
+            .chain(hosted)
     }
 
     pub fn new(kind: NodeKind, name: impl Into<String>, x: f64, y: f64) -> Self {
@@ -442,6 +455,7 @@ impl Node {
             patch: None,
             sampler: None,
             vst_instrument: None,
+            vst_parameters: BTreeMap::new(),
             vst_effect: None,
             disabled: false,
             recordings: Vec::new(),

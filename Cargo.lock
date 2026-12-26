@@ -290,6 +290,7 @@ dependencies = [
  "diva-storage",
  "libloading",
  "objc2",
+ "rune-objc",
  "serde",
  "serde_json",
  "tempfile",

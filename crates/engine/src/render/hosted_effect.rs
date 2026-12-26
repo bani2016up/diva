@@ -1,11 +1,12 @@
 //! A VST3 Effect consumes one aligned mix and exposes one audio output.
-use super::{Fault, Frame, Window, parameters::Parameters};
+use super::{Fault, Frame, Window, hosted_parameters::HostedParameters, parameters::Parameters};
 use crate::{BLOCK, EngineError, dsp::DelayLine};
 use diva_domain::{Node, Param, Requirement};
 use diva_vst3::{Installed, Instance, Mode, Tail, Transport};
 
 pub(super) struct Effect {
     instance: Instance,
+    parameters: HostedParameters,
     output: usize,
     dry: DelayLine<Frame>,
     fault: Option<Fault>,
@@ -34,6 +35,7 @@ impl Effect {
             .output
             .index as usize;
         Ok(Self {
+            parameters: HostedParameters::new(&instance),
             instance,
             output,
             dry: DelayLine::new(0),
@@ -62,6 +64,7 @@ impl Effect {
 
     pub fn reset(&mut self) {
         self.dry.reset();
+        self.parameters.reset();
         self.fault = self.instance.reset().err().map(super::hosted::vst_fault);
     }
 
@@ -96,8 +99,11 @@ impl Effect {
                 position,
                 ..transport
             };
+            let points = self
+                .parameters
+                .points(controls, input_time, start, mix.len());
             self.instance
-                .process(transport, mix.len(), Some(mix), &[])
+                .process_with_parameters(transport, mix.len(), Some(mix), &[], points)
                 .map_err(super::hosted::vst_fault)?;
             let wet = self.instance.output(self.output).ok_or(Fault::Topology)?;
             let delay = self.dry.len();

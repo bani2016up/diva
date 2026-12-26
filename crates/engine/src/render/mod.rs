@@ -6,6 +6,7 @@ pub(crate) use activity::MidiScreen;
 mod history;
 mod hosted;
 mod hosted_effect;
+mod hosted_parameters;
 mod listen;
 pub use listen::EffectListen;
 use listen::Monitor;
@@ -769,7 +770,9 @@ impl Processing {
                             observer.layers(op.id, mask, starts);
                         }
                     }
-                    Voice::Vst(plugin) => plugin.process(op, output_time, len, transport)?,
+                    Voice::Vst(plugin) => {
+                        plugin.process(op, window, output_time, len, transport)?
+                    }
                 }
             }
             Stage::VstEffect(fx) => {
