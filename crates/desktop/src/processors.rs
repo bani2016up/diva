@@ -1,6 +1,7 @@
 //! Node editors share registered controls. Only data from the engine is shown as measured audio.
 
 mod audio_player;
+mod chorus;
 mod delay;
 mod effects;
 mod midi;

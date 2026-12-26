@@ -105,6 +105,12 @@ catalog! {
     ReverbModulated, "reverb-modulated", "Modulated Reverb", "Time & Space", "ambient pad space moving",
         "A wide, moving reverb with a long diffuse tail.", Some(Slot::Saved(14)), false,
         [ModulatedDecay, ModulatedMix, ModulatedPreDelay, ModulatedSize, ModulatedReflections, ModulatedDiffusion, ModulatedLowDecay, ModulatedHighDecay, ModulatedModulation, ModulatedModRate, ModulatedWidth];
+    ChorusClassic, "chorus-classic", "Classic Chorus", "Modulation", "chorus stereo keys guitar widen doubling",
+        "Adds compact stereo movement with two phase-offset delays.", Some(Slot::Saved(17)), false,
+        [ClassicChorusRate, ClassicChorusDepth, ClassicChorusWidth, ClassicChorusMix, ClassicChorusLowCut];
+    ChorusEnsemble, "chorus-ensemble", "Ensemble Chorus", "Modulation", "chorus three voice ensemble pad widen",
+        "Widens sustained sounds with three independently phased voices.", Some(Slot::Saved(18)), false,
+        [EnsembleChorusRate, EnsembleChorusDepth, EnsembleChorusWidth, EnsembleChorusMix, EnsembleChorusLowCut];
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];

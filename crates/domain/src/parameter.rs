@@ -169,6 +169,16 @@ pub enum Param {
     ModulatedModulation,
     ModulatedModRate,
     ModulatedWidth,
+    ClassicChorusRate,
+    ClassicChorusDepth,
+    ClassicChorusWidth,
+    ClassicChorusMix,
+    ClassicChorusLowCut,
+    EnsembleChorusRate,
+    EnsembleChorusDepth,
+    EnsembleChorusWidth,
+    EnsembleChorusMix,
+    EnsembleChorusLowCut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -401,6 +411,20 @@ impl Param {
             Self::HallWidth => Spec::range("Width", "%", 0., 150., 100., 0),
             Self::PlateWidth => Spec::range("Width", "%", 0., 150., 105., 0),
             Self::ModulatedWidth => Spec::range("Width", "%", 0., 150., 130., 0),
+            Self::ClassicChorusRate | Self::EnsembleChorusRate => {
+                Spec::range("Rate", "Hz", 0.1, 128., 0.5, 2)
+            }
+            Self::ClassicChorusDepth | Self::EnsembleChorusDepth => {
+                Spec::range("Depth", "%", 0., 100., 65., 0)
+            }
+            Self::ClassicChorusWidth => Spec::range("Width", "%", 0., 150., 75., 0),
+            Self::EnsembleChorusWidth => Spec::range("Width", "%", 0., 150., 135., 0),
+            Self::ClassicChorusMix | Self::EnsembleChorusMix => {
+                Spec::range("Mix", "%", 0., 100., 35., 0)
+            }
+            Self::ClassicChorusLowCut | Self::EnsembleChorusLowCut => {
+                Spec::range("Low cut", "Hz", 0., 1000., 110., 0)
+            }
             Self::Effect => Spec::discrete("Effect", &crate::Effect::CHOICES),
         }
     }

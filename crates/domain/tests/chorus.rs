@@ -41,8 +41,10 @@ fn chorus_registry_exposes_two_stable_ids_with_independent_synced_rates() {
             .all(|key| !styles[1].params().contains(key))
     );
     let id = existing.id;
+    let legacy = serde_json::to_value(existing).unwrap();
+    let reopened = serde_json::from_value(legacy).unwrap();
     let mut session = Session::new(Project::new("Legacy Splitter")).unwrap();
-    session.execute(Command::AddNode(existing)).unwrap();
+    session.execute(Command::AddNode(reopened)).unwrap();
     assert_eq!(
         session
             .project()

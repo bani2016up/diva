@@ -1,6 +1,7 @@
 //! Project model, musical rules and the command dispatcher shared by Diva's adapters.
 
 mod arrangement;
+mod chorus;
 mod command;
 mod delay;
 mod effects;
@@ -17,6 +18,7 @@ mod topology;
 mod validation;
 
 pub use arrangement::*;
+pub use chorus::{ChorusParameters, ChorusVoice};
 pub use command::{Command, Passage};
 pub use delay::{DelayParameters, DelayStereo, DelayTransition, delay_pattern};
 pub use effects::*;

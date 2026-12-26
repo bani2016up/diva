@@ -74,6 +74,19 @@ fn chorus_automation_reopens_and_live_playback_matches_wav_export() {
         session.execute(SetValue(target("Mix"), 0.)).unwrap();
         let zero = session.snapshot();
         assert!(session.undo());
+        session.execute(SetValue(target("Mix"), 100.)).unwrap();
+        let wet = session.snapshot();
+        session
+            .execute(Connect(Connection::new(
+                &player,
+                Port::Out,
+                project.master(),
+                0,
+            )))
+            .unwrap();
+        let parallel = session.snapshot();
+        assert!(session.undo());
+        assert!(session.undo());
 
         let folder = tempdir().unwrap();
         files
@@ -121,7 +134,15 @@ fn chorus_automation_reopens_and_live_playback_matches_wav_export() {
             let dry = offline(&bypassed);
             assert_eq!(dry, offline(&zero));
             assert_ne!(dry, wav);
-            assert!(dry[0][0].abs() > 0.1 && wav[0][0].abs() > 0.05);
+            let parallel_pcm = offline(&parallel);
+            assert_eq!(dry[0], parallel_pcm[0]);
+            for ((input, chorused), combined) in
+                dry.into_iter().zip(offline(&wet)).zip(parallel_pcm)
+            {
+                for channel in 0..2 {
+                    assert!((input[channel] + chorused[channel] - combined[channel]).abs() < 1e-7);
+                }
+            }
         }
     }
 }
