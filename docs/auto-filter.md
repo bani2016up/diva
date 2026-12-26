@@ -31,7 +31,7 @@ flowchart LR
     Filter --> Master
 ```
 
-For a bass sweep, use the LFO’s default quarter-note **Sync** rate and adjust its bipolar Depth around the base cutoff. Select **Free** on the LFO to set a rate in Hz. For a drum-controlled sweep, feed the drums to an Envelope Follower and connect its unipolar output to Cutoff with positive Depth. The Envelope Follower’s Attack and Release start in **Sync** and also support **Free** milliseconds. A drum-to-follower cable carries audio into the detector. The output cable to the filter carries control and keeps the drum signal out of the filter’s audio input.
+For a bass sweep, use the LFO’s default quarter-note **Sync** rate and adjust its bipolar Depth around the base cutoff. Select **Free** on the LFO to set a rate in Hz. For a drum-controlled sweep, feed the drums to an Envelope Follower and connect its unipolar output to Cutoff with positive Depth. To follow the sound’s own envelope, send its upstream output to both the filter and the follower. The Envelope Follower’s Attack and Release start in **Sync** and also support **Free** milliseconds. A drum-to-follower cable carries audio into the detector. The output cable to the filter carries control and keeps the drum signal out of the filter’s audio input.
 
 The response plot follows the cutoff applied by the renderer while playing. Its shaded region shows the possible cutoff range at the current base and cable depths. The range includes all connected cutoff sources and clamps to the available Hz limits. A narrow or zero-width range can result from shallow depths or clamping. The curve displays small-signal gain, including phase cancellation from Blend. Drive creates level-dependent harmonics. Its effect is best compared using the matched examples below.
 

@@ -1,5 +1,5 @@
 use super::*;
-use diva_domain::{Command, Connection, Effect, Node, Param, Port, Target, Time};
+use diva_domain::{Command, Connection, Effect, Node, NodeKind, Param, Port, Target, Time};
 use diva_engine::AutoFilterResponse;
 
 pub(super) fn exercise_controls(rt: &mut Runtime<Workspace>, id: Id) {
