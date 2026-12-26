@@ -14,6 +14,8 @@ The top plot shows linear peaks of the shaped response. The lower trace shows th
 
 Mono responses use the same filter on both input channels. Stereo responses use the left filter on the left input and the right filter on the right input. Cross-channel and four-channel captures require conversion before import.
 
+![Convolution Reverb showing a trimmed capture, its shaped waveform, and a logarithmic tail trace.](screenshots/convolution-reverb.png)
+
 ## Controls and routing
 
 | Control | Effect |
