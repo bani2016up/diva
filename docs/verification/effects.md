@@ -19,6 +19,8 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
 | [Guitar Cabinet](guitars.md) | `guitar-cabinet` | 16 | Yes | Yes | 0 frames |
+| [Flanger](flanger.md) | `flanger` | 22 | Yes | Yes | 0 frames |
+| [Through-Zero Flanger](flanger.md) | `through-zero-flanger` | 23 | Yes | Yes | 6 ms, rounded to frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Tape Delay | `tape-delay` | 7 | Yes | Yes | 0 frames |
 | Diffuse Delay | `diffuse-delay` | 8 | Yes | Yes | 0 frames |
@@ -30,6 +32,7 @@ Its A and B outputs reconstruct the aligned Program signal, including when a key
 | [Hall Reverb](reverb-spaces.md) | `reverb-hall` | 12 | Yes | Yes | 0 frames |
 | [Plate Reverb](reverb-spaces.md) | `reverb-plate` | 13 | Yes | Yes | 0 frames |
 | [Modulated Reverb](reverb-spaces.md) | `reverb-modulated` | 14 | Yes | Yes | 0 frames |
+| [Convolution Reverb](../convolution-reverb.md) | `convolution-reverb` | — | Yes | No | 128 frames |
 | [Classic Chorus](chorus.md) | `chorus-classic` | 18 | Yes | Yes | 0 frames |
 | [Ensemble Chorus](chorus.md) | `chorus-ensemble` | 19 | Yes | Yes | 0 frames |
 | [Pitch Shifter](../pitch-shifter.md) | `pitch-shifter` | 20 | Yes | Yes | 2,048 frames at 48 kHz |
@@ -44,6 +47,8 @@ Names and display order may change independently.
 Each instance owns its processor state. Curves address the node ID and parameter key.
 Each selectable implementation needs distinct keys so switching back restores its settings and automation.
 EQ also addresses repeated bands by ID.
+
+[Convolution Reverb](../convolution-reverb.md) uses the project-owned recording resolver and has 128 frames of technical latency. Its standalone catalog entry has no saved Splitter value.
 
 ## Add a processor
 

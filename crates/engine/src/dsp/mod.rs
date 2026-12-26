@@ -1,8 +1,10 @@
 //! Stereo built-ins share one sample processor between the live graph, offline render and preview.
 mod biquad;
 mod chorus;
+pub(crate) mod convolution;
 mod delay;
 mod eq;
+mod flanger;
 pub(crate) mod master_limiter;
 mod pitch_shifter;
 mod preview;
@@ -106,9 +108,11 @@ macro_rules! processors {
 
         enum Processor {
             Eq(eq::Eq),
+            ConvolutionReverb(Box<convolution::Processor>),
             Vocoder(Box<vocoder::Processor>),
             $($keyed(Box<$keyed_module::Processor>),)*
             Delay(Box<delay::Processor>),
+            Flanger(Box<flanger::Processor>),
             ReverbSpace(Box<reverb_space::Processor>),
             Chorus(Box<chorus::Processor>),
             PitchShifter(Box<pitch_shifter::Processor>),
@@ -123,6 +127,8 @@ macro_rules! processors {
                 | Effect::ChorusClassic | Effect::ChorusEnsemble => 0,
                 $(Effect::$keyed => lookahead,)*
                 Effect::PitchShifter | Effect::VocalPitchShifter => pitch_shifter_latency(rate),
+                Effect::ConvolutionReverb => convolution::Processor::latency(rate),
+                Effect::Flanger | Effect::ThroughZeroFlanger => flanger::Processor::latency(effect, rate),
                 $(Effect::$kind => $module::Processor::latency(rate),)*
             }
         }
@@ -131,6 +137,7 @@ macro_rules! processors {
             fn prepare(effect: Effect, output: RenderRate, bands: usize, latency: usize) -> Self {
                 match effect {
                     Effect::Eq => Self::Eq(eq::Eq::new(output, bands)),
+                    Effect::ConvolutionReverb => Self::ConvolutionReverb(Box::new(convolution::Processor::new(output.hz()))),
                     Effect::Vocoder => Self::Vocoder(Box::new(vocoder::Processor::new(output.hz()))),
                     $(Effect::$keyed => Self::$keyed(Box::new($keyed_module::Processor::new(output.hz(), latency))),)*
                     Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay | Effect::RhythmDelay | Effect::LofiDelay => Self::Delay(Box::new(delay::Processor::new(effect, output.hz()))),
@@ -143,6 +150,9 @@ macro_rules! processors {
                     Effect::PitchShifter | Effect::VocalPitchShifter => Self::PitchShifter(Box::new(
                         pitch_shifter::Processor::new(effect.pitch_parameters().unwrap(), output.hz()),
                     )),
+                    Effect::Flanger | Effect::ThroughZeroFlanger => {
+                        Self::Flanger(Box::new(flanger::Processor::new(effect, output.hz())))
+                    }
                     $(Effect::$kind => Self::$kind(Box::new($module::Processor::new(output.hz()))),)*
                 }
             }
@@ -150,9 +160,11 @@ macro_rules! processors {
             fn reset(&mut self) {
                 match self {
                     Self::Eq(eq) => eq.reset(),
+                    Self::ConvolutionReverb(unit) => unit.reset(),
                     Self::Vocoder(unit) => unit.reset(),
                     $(Self::$keyed(unit) => unit.reset(),)*
                     Self::Delay(unit) => unit.reset(),
+                    Self::Flanger(unit) => unit.reset(),
                     Self::ReverbSpace(unit) => unit.reset(),
                     Self::Chorus(unit) => unit.reset(),
                     Self::PitchShifter(unit) => unit.reset(),
@@ -163,9 +175,11 @@ macro_rules! processors {
             fn process(&mut self, input: Frame, aligned: Frame, sidechain: Option<Frame>, controls: impl EffectValues) -> Frame {
                 match self {
                     Self::Eq(eq) => eq.process(input, controls),
+                    Self::ConvolutionReverb(unit) => unit.process(input, aligned, controls),
                     Self::Vocoder(unit) => unit.process(aligned, sidechain, controls),
                     $(Self::$keyed(unit) => unit.process(input, aligned, sidechain, controls),)*
                     Self::Delay(unit) => unit.process(input, aligned, controls),
+                    Self::Flanger(unit) => unit.process(input, aligned, controls),
                     Self::ReverbSpace(unit) => unit.process(input, aligned, controls),
                     Self::Chorus(unit) => unit.process(input, aligned, controls),
                     Self::PitchShifter(unit) => unit.process(input, aligned, controls),
@@ -199,6 +213,14 @@ pub(crate) struct EffectUnit {
     bypass: bool,
 }
 
+// Delayed dry samples may already carry the first frames of the next cycle.
+// Keep their matching wet history in both inserts and Splitter processors.
+fn preserve_wet_on_wrap(kind: Effect) -> bool {
+    // Impulse responses keep their arrivals and decay across the loop boundary.
+    kind.pitch_parameters().is_some()
+        || matches!(kind, Effect::ThroughZeroFlanger | Effect::ConvolutionReverb)
+}
+
 impl EffectUnit {
     pub fn new(effect: Effect, rate: u32, bands: usize) -> Self {
         Self::with_lookahead(effect, rate, bands, 0)
@@ -215,6 +237,47 @@ impl EffectUnit {
             processor: Processor::prepare(effect, output, bands, latency),
             dry: DelayLine::new(latency),
             bypass: false,
+        }
+    }
+
+    pub fn capture_impulse(
+        rate: u32,
+        binding: diva_domain::ImpulseResponse,
+        asset: &diva_domain::Asset,
+        path: &std::path::Path,
+        limits: convolution::Memory,
+    ) -> Result<Self, crate::EngineError> {
+        let response = convolution::Processor::capture(rate, binding, asset, path, limits)?;
+        Ok(Self {
+            kind: Effect::ConvolutionReverb,
+            processor: Processor::ConvolutionReverb(Box::new(response)),
+            dry: DelayLine::new(technical_latency(Effect::ConvolutionReverb, rate, 0)),
+            bypass: false,
+        })
+    }
+
+    pub fn convolution_memory(&self) -> usize {
+        match &self.processor {
+            Processor::ConvolutionReverb(unit) => unit.memory(),
+            _ => 0,
+        }
+    }
+
+    pub fn convolution_tail(&self, delay_ms: f64) -> usize {
+        match &self.processor {
+            Processor::ConvolutionReverb(unit) => unit.tail(delay_ms),
+            _ => 0,
+        }
+    }
+
+    pub fn impulse_audition(&self) -> bool {
+        matches!(&self.processor, Processor::ConvolutionReverb(unit) if unit.has_response())
+    }
+
+    pub fn audition_response(&self, from: usize, out: &mut [Frame]) -> (usize, bool) {
+        match &self.processor {
+            Processor::ConvolutionReverb(unit) => unit.audition(from, out),
+            _ => (0, true),
         }
     }
 
@@ -276,9 +339,7 @@ impl EffectUnit {
     }
 
     pub(crate) fn wrap_wet(&mut self) {
-        // The input can already contain the new loop pass by the time the
-        // compensated boundary reaches this windowed effect's output.
-        if self.kind.pitch_parameters().is_none() {
+        if !preserve_wet_on_wrap(self.kind) {
             self.reset_wet();
         }
     }

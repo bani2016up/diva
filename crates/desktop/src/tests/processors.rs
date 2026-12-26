@@ -78,7 +78,7 @@ fn all_effects_offer_registered_dials_and_bypass_without_discarding_their_values
             super::multiband::exercise_controls(&mut rt, id);
         } else {
             for (page, keys) in effect.params().chunks(2).enumerate() {
-                if page != 0 {
+                if page != 0 && effect != Effect::ConvolutionReverb {
                     click(&mut rt, &format!("fx-page-{id}"));
                     click(&mut rt, &format!("fx-choose-{id}-{:?}", keys[0]));
                 }

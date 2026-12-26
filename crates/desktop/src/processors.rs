@@ -3,8 +3,10 @@
 mod arpeggiator;
 mod audio_player;
 mod chorus;
+mod convolution;
 mod delay;
 mod effects;
+mod flanger;
 mod follower;
 mod lfo;
 pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
@@ -84,6 +86,7 @@ impl Workspace {
                 let controls = match effect {
                     Effect::Utility => self.utility_panel(id, w, false),
                     Effect::MultibandDynamics => self.multiband_panel(id, w, h - top),
+                    Effect::ConvolutionReverb => self.convolution_panel(node, w),
                     _ => self.fx_controls(id, effect, w, 142. - top),
                 };
                 body.child(controls.absolute(0., top))

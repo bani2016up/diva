@@ -7,7 +7,9 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     let value = |p| values[&p] as f32;
     diva_domain::effect_catalog! {
         match (effect) {
+            Effect::Flanger | Effect::ThroughZeroFlanger => unreachable!("flanger timing plot"),
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::ConvolutionReverb => unreachable!("Convolution Reverb shows the measured response"),
             Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
             Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Vocoder => unreachable!("Vocoder displays live modulator envelopes"),
@@ -143,6 +145,8 @@ fn pages(node: &Node, effect: Effect) -> Vec<Page> {
                 super::chorus::PAGES[i].into()
             } else if effect.pitch_parameters().is_some() {
                 ["Pitch", "Output"][i].into()
+            } else if effect.flanger_keys().is_some() {
+                super::flanger::PAGES[i].into()
             } else if i == 0 {
                 "Main".into()
             } else {
@@ -345,6 +349,11 @@ impl Workspace {
                 super::chorus::sweeps(shape, params, &values, [w, h], color);
             shape = sweeps;
             range = Some(caption);
+            label
+        } else if let Some(keys) = effect.flanger_keys() {
+            let (timeline, label) =
+                super::flanger::timeline(shape, effect, keys, &values, [w, h], color);
+            shape = timeline;
             label
         } else {
             let points: Vec<_> = (0..=160)

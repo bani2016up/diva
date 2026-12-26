@@ -44,8 +44,9 @@ fn controls(actual: &Controls, expected: Controls) -> Check {
 
 fn timing(controls: &Controls, sync: &BTreeMap<crate::Param, Division>) -> Check {
     require(
-        sync.keys()
-            .all(|key| controls.contains_key(key) && key.timing().is_some()),
+        sync.iter().all(|(key, division)| {
+            controls.contains_key(key) && key.sync_divisions().contains(division)
+        }),
         "Unexpected tempo-synced parameter",
     )
 }
@@ -260,6 +261,13 @@ impl Project {
                     "The loop end must follow the start",
                 )?;
             }
+            if let Some(response) = node.impulse_response {
+                require(
+                    node.kind == NodeKind::Effect(crate::Effect::ConvolutionReverb)
+                        && response.valid(),
+                    "Invalid Convolution Reverb response",
+                )?;
+            }
             if node.synth.is_some() {
                 require(
                     node.kind == NodeKind::Instrument
@@ -466,7 +474,7 @@ impl Project {
             let key = curve.target.param();
             let accepts = |value, synced| {
                 if synced {
-                    key.timing().is_some() && Division::from_fraction(value).is_some()
+                    key.sync_division(value).is_some()
                 } else {
                     key.spec().accepts(value)
                 }
@@ -548,8 +556,8 @@ impl Project {
                 unique(&node.recordings),
                 "A node can load each recording only once",
             )?;
-            recordings.extend(node.recording_ids());
         }
+        recordings.extend(self.nodes.iter().flat_map(crate::Node::recording_ids));
         let mut paths = HashSet::new();
         for asset in &self.assets {
             require(

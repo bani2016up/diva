@@ -284,6 +284,10 @@ impl AudioEngine {
     pub fn audition(&mut self, source: Id, pitch: u8, velocity: u8) {
         self.host.action(Action::Audition(source, pitch, velocity))
     }
+    /// Audition a response while playback is stopped, without advancing the timeline.
+    pub fn audition_impulse(&mut self, node: Id) {
+        self.host.action(Action::AuditionImpulse(node))
+    }
     /// Temporarily monitor an effect while held. Release with None.
     pub fn listen_effect(&mut self, target: Option<crate::EffectListen>) {
         self.host.action(Action::ListenEffect(target))
