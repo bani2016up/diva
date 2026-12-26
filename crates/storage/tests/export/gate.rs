@@ -88,12 +88,16 @@ fn frames(wav: &[u8]) -> impl Iterator<Item = [f32; 2]> + '_ {
     })
 }
 
-fn rms(wav: &[u8]) -> f64 {
+fn rms(wav: &[u8], start_ms: usize, end_ms: usize) -> f64 {
+    let at = |ms| ms * SAMPLE_RATE as usize / 1000;
+    let count = at(end_ms) - at(start_ms);
     (frames(wav)
+        .skip(at(start_ms))
+        .take(count)
         .flatten()
         .map(|v| f64::from(v).powi(2))
         .sum::<f64>()
-        / (2 * SAMPLE_RATE) as f64)
+        / (2 * count) as f64)
         .sqrt()
 }
 
@@ -186,6 +190,12 @@ fn gate_exports_isolated_keys_and_reopens_with_undoable_bypass() {
     let program = render(&files, dry_sustain.project(), "unkeyed");
     assert_ne!(payload(&clean_audio), payload(&dry));
     assert_ne!(payload(&clean_audio), payload(&drum_audio));
+    for wet in [&clean_audio, &drum_audio] {
+        let spill = rms(wet, 0, 60);
+        let ghost = rms(wet, 380, 420);
+        assert!(spill < 0.02 * rms(&dry, 0, 60), "spill RMS {spill}");
+        assert!(ghost > 10. * spill, "ghost hit RMS {ghost}, spill {spill}");
+    }
     assert_eq!(frames(&key_audio).count(), SAMPLE_RATE as usize);
 
     let closed = 10_f64.powf(-48. / 20.) as f32;
@@ -221,11 +231,11 @@ fn gate_exports_isolated_keys_and_reopens_with_undoable_bypass() {
             ("keyed-gate", &keyed, key_audio),
         ] {
             let mut matched = p.clone();
-            let trim = 20. * (COMPARISON_RMS / rms(&source)).log10();
+            let trim = 20. * (COMPARISON_RMS / rms(&source, 0, 1000)).log10();
             assert!(Param::Volume.spec().accepts(trim));
             matched.nodes[0].controls.insert(Param::Volume, trim);
             let comparison = render(&files, &matched, &format!("{name}-test-match"));
-            assert!((rms(&comparison) - COMPARISON_RMS).abs() < 1e-6);
+            assert!((rms(&comparison, 0, 1000) - COMPARISON_RMS).abs() < 1e-6);
             let pcm = ExportOptions {
                 format: WaveFormat::Pcm16,
                 ..options

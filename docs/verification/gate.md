@@ -20,7 +20,7 @@ flowchart LR
 | Page | Controls | Behavior |
 | --- | --- | --- |
 | Trigger | Threshold and Hysteresis | The louder filtered channel opens the gate at Threshold. The close level is Threshold minus Hysteresis. The gap helps keep a fading note open. |
-| Opening | Range and Attack | Range sets the closed gain in dB. Attack sets the time for the opening ramp to finish at unity. |
+| Opening | Range and Attack | Range sets the closed gain from −90 to 0 dB. Attack sets the time for the opening ramp to finish at unity. |
 | Closing | Hold and Release | Hold starts when the detector drops below the close level. A return above it restarts the hold countdown. Release moves from the current gain to Range. |
 | Detector | Detector HP and Detector LP | Filter the detector before peak tracking. A filter at 0 Hz is off. |
 
@@ -44,9 +44,17 @@ These are synthetic 48 kHz stereo WAV exports, each matched to −26.02 dBFS RMS
 | [Dry sustained program](../examples/gate/dry-program.wav) | The continuous reference tone. |
 | [Keyed Gate](../examples/gate/keyed-gate.wav) | Three openings in the tone. The kick stays in the detector path. |
 
+These measurements use the level-matched drum files. The first strike starts at 80 ms and the ghost hit starts at 380 ms.
+
+| Output | Spill before the first hit, 0–60 ms | First strike, 80–82 ms | Ghost hit, 380–420 ms |
+| --- | ---: | ---: | ---: |
+| Dry drums | −36.1 dBFS RMS | −11.6 dBFS RMS | −24.4 dBFS RMS |
+| Gate | −82.1 dBFS RMS | −30.7 dBFS RMS | −23.4 dBFS RMS |
+| Drum Gate | −83.8 dBFS RMS | −12.4 dBFS RMS | −24.3 dBFS RMS |
+
 The examples use a −24 dB threshold, 6 dB hysteresis and −48 dB closed range. The drum versions filter the detector at 80 Hz and use the default synced durations. The keyed version leaves the detector filters off. The source formulae and export checks are in [the Gate WAV test](../../crates/storage/tests/export/gate.rs).
 
 ```sh
-DIVA_GATE_EXAMPLES=docs/examples/gate cargo test --locked -p diva-storage \
+DIVA_GATE_EXAMPLES="$PWD/docs/examples/gate" cargo test --locked -p diva-storage \
   --test export gate_exports_isolated_keys_and_reopens_with_undoable_bypass
 ```

@@ -6,12 +6,16 @@ Keep presets and alternate settings inside the same processor.
 ## Availability and identity
 
 Standalone effects mix their incoming audio connections into one stereo signal and produce one stereo output.
-A Splitter accepts one audio connection and produces two stereo outputs.
+Keyed effects sum the separate Program and Sidechain inputs independently.
+An audio Splitter accepts one Program connection and one optional Sidechain connection.
+It produces two stereo outputs.
 
 | Library name | Project ID | Saved Splitter value | Standalone | Splitter | Technical latency |
 | --- | --- | ---: | --- | --- | ---: |
 | EQ | `eq` | 0 | Yes | Yes | 0 frames |
 | [Compressor](compressor.md) | `compressor` | 3 | Yes | Yes | 0 frames with lookahead off |
+| [Gate](gate.md) | `gate` | 11 | Yes | Yes | 0 frames |
+| [Drum Gate](gate.md) | `drum-gate` | 12 | Yes | Yes | 0 frames |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
