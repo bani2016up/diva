@@ -16,6 +16,8 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
 | [Guitar Cabinet](guitars.md) | `guitar-cabinet` | 16 | Yes | Yes | 0 frames |
+| [Flanger](flanger.md) | `flanger` | 18 | Yes | Yes | 0 frames |
+| [Through-Zero Flanger](flanger.md) | `through-zero-flanger` | 19 | Yes | Yes | 6 ms, rounded to frames |
 | Delay | `delay` | 2 | Yes | Yes | 0 frames |
 | Tape Delay | `tape-delay` | 7 | Yes | Yes | 0 frames |
 | Diffuse Delay | `diffuse-delay` | 8 | Yes | Yes | 0 frames |

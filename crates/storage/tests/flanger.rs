@@ -1,7 +1,10 @@
-use super::*;
+use diva_domain::*;
+use diva_storage::*;
 use std::f64::consts::TAU;
+use std::{fs, path::Path};
+use tempfile::tempdir;
 
-const RATE: u32 = 24_000;
+const RATE: u32 = 48_000;
 const FRAMES: u32 = RATE * 4;
 
 #[derive(Clone, Copy)]
@@ -132,17 +135,21 @@ fn output(files: &ProjectFiles, p: &Project, path: &Path, format: WaveFormat) ->
 }
 
 fn samples(files: &ProjectFiles, p: &Project, dir: &Path) -> Vec<f32> {
-    payload(&output(
-        files,
-        p,
-        &dir.join("Float export.wav"),
-        WaveFormat::Float32,
-    ))
-    .as_chunks::<4>()
-    .0
-    .iter()
-    .map(|bytes| f32::from_le_bytes(*bytes))
-    .collect()
+    let wav = output(files, p, &dir.join("Float export.wav"), WaveFormat::Float32);
+    let bytes = (FRAMES * 8) as usize;
+    let data_offset = wav.len() - bytes;
+    assert_eq!(&wav[..4], b"RIFF");
+    assert_eq!(&wav[data_offset - 8..data_offset - 4], b"data");
+    assert_eq!(
+        &wav[data_offset - 4..data_offset],
+        &(FRAMES * 8).to_le_bytes()
+    );
+    wav[data_offset..]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|bytes| f32::from_le_bytes(*bytes))
+        .collect()
 }
 
 fn close(a: &[f32], b: &[f32]) {
@@ -213,6 +220,7 @@ fn flanger_examples_level_match_dry_classic_and_through_zero() {
     if let Some(output_dir) = &output_dir {
         fs::create_dir_all(output_dir).unwrap();
     }
+    let target_rms = 10_f64.powf(-24. / 20.);
     for input in [Input::SweptTone, Input::DrumLoop] {
         let (files, dry, source) = fixture(dir.path(), input);
         let classic = route(&dry, &source, Effect::Flanger).0;
@@ -223,14 +231,14 @@ fn flanger_examples_level_match_dry_classic_and_through_zero() {
             ("through-zero", through_zero),
         ] {
             let trial = rms(&samples(&files, &p, dir.path()));
-            let trim = 20. * (0.10 / trial).log10();
+            let trim = 20. * (target_rms / trial).log10();
             assert!(Param::Volume.spec().accepts(trim));
             p.nodes[0]
                 .controls
                 .entry(Param::Volume)
                 .and_modify(|v| *v += trim);
             let matched = samples(&files, &p, dir.path());
-            assert!((rms(&matched) - 0.10).abs() < 1e-6);
+            assert!((rms(&matched) - target_rms).abs() < 1e-6);
             assert!(matched.iter().all(|x| x.abs() < 1.));
             if let Some(dir) = &output_dir {
                 let path = dir.join(format!("{}-{name}.wav", input.name()));
