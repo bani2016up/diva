@@ -9,7 +9,10 @@ use diva_domain::Id;
 use std::collections::BTreeMap;
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering::Relaxed},
+    atomic::{
+        AtomicU64, AtomicUsize,
+        Ordering::{Acquire, Relaxed, Release},
+    },
 };
 
 struct Stream {
@@ -18,6 +21,7 @@ struct Stream {
     // Zero means silent. A pitch can span several contributing notes and
     // sub-frame gates, so its release need not reference the winning onset.
     active: [AtomicUsize; 128],
+    starts: [AtomicU64; 128],
 }
 
 impl Stream {
@@ -25,16 +29,24 @@ impl Stream {
         let marker = if event.velocity == 0 {
             0
         } else {
+            self.starts[event.pitch as usize].store(event.display_start.to_bits(), Relaxed);
             event.gate + 1
         };
-        self.active[event.pitch as usize].store(marker, Relaxed);
+        self.active[event.pitch as usize].store(marker, Release);
     }
 
     fn snapshot(&self) -> Vec<MidiGate> {
         let mut held: Vec<_> = self
             .active
             .iter()
-            .filter_map(|index| index.load(Relaxed).checked_sub(1).map(|i| self.gates[i]))
+            .enumerate()
+            .filter_map(|(pitch, index)| {
+                let i = index.load(Acquire).checked_sub(1)?;
+                Some(MidiGate {
+                    start: f64::from_bits(self.starts[pitch].load(Relaxed)),
+                    ..self.gates[i]
+                })
+            })
             .collect();
         held.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
         held
@@ -72,6 +84,7 @@ impl Activity {
                 source,
                 gates: gates.iter().map(|g| g.preview()).collect(),
                 active: [const { AtomicUsize::new(0) }; 128],
+                starts: [const { AtomicU64::new(0) }; 128],
             });
         }
         Self {
@@ -84,6 +97,13 @@ impl Activity {
         Arc::clone(&self.screen)
     }
 
+    pub fn pending(&self, source: Id, key: crate::schedule::NoteKey, pitch: u8, from: u64) -> bool {
+        self.screen
+            .streams
+            .binary_search_by_key(&source, |s| s.source)
+            .is_ok_and(|index| self.notes[index].pending(source, key, pitch, from))
+    }
+
     pub fn observe(&mut self, window: Window, len: usize) -> Result<(), Fault> {
         for (stream, notes) in self.screen.streams.iter().zip(&mut self.notes) {
             notes.advance(window, len, |event| stream.publish(event))?;
@@ -91,16 +111,23 @@ impl Activity {
         Ok(())
     }
 
-    pub fn adopt(&mut self, previous: &Self, at: u64) -> Result<(), Fault> {
-        // Matching topologies enumerate the same MIDI sources in stable ID order.
-        for ((stream, next), old) in self
+    pub fn adopt(&mut self, previous: &Self, from: u64, at: u64) -> Result<(), Fault> {
+        // Unwired MIDI groups may appear or disappear without changing cables.
+        // Merge the sorted stream IDs without allocating on the audio thread.
+        let mut old = previous
             .screen
             .streams
             .iter()
-            .zip(&mut self.notes)
             .zip(&previous.notes)
-        {
-            next.adopt(old, at)?;
+            .peekable();
+        for (stream, next) in self.screen.streams.iter().zip(&mut self.notes) {
+            while old.peek().is_some_and(|(s, _)| s.source < stream.source) {
+                old.next();
+            }
+            let notes = old
+                .next_if(|(s, _)| s.source == stream.source)
+                .map(|(_, notes)| notes);
+            next.adopt(notes, previous, from, at)?;
             for &event in next.active() {
                 stream.publish(event);
             }

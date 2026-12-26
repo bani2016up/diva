@@ -1,6 +1,6 @@
 # Starter songs and instrument checks
 
-The [sound guide](../playing-sounds.md) covers the 27 local banks. The [archive list](../../assets/sounds/README.md) records their sources.
+The [sound guide](../playing-sounds.md) covers the local banks. See the [piano](pianos.md) and [bass](basses.md) comparisons for the later additions. The [archive list](../../assets/sounds/README.md) records their sources.
 The catalog resolves relative to the macOS bundle's Resources directory, or the workspace assets during development.
 
 ## Reproduction

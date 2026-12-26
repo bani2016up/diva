@@ -8,7 +8,7 @@ Rust and [Rune](https://github.com/anomalyco/rune) power the editor. Playback an
 
 ## Open Diva
 
-Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [27 starter sounds](docs/playing-sounds.md).
+Open `dist/Diva.app` on this Mac. The local bundle includes sfizz and [the starter sounds](docs/playing-sounds.md).
 The app runs offline. The deployment target is macOS 13. Testing used Apple Silicon on macOS 27.2.
 Press **⌘,** to choose an output device, sample rate, buffer and stereo pair. These settings stay on the Mac.
 Choose **Autosave…** in the same window to change the [snapshot interval and retention](docs/project.md#autosaves). Diva checks every five minutes and keeps 100 copies by default.
@@ -34,12 +34,18 @@ The completion notice measures the actual WAV, including normalization and its t
 To rehearse a passage, click its first beat on the [timeline ruler](docs/workspace.md#start-marker).
 **Play** or **Space** starts there each time. Pause whenever you like. **Shift+Space** continues from the pause point.
 
+[Arm automation](docs/workspace.md#record-a-control-gesture), play the song and drag a dial or fader. Release to resume the old curve. Undo removes one take.
+
 Option-drag a continuous automation point vertically to [create a jump](docs/workspace.md#change-a-graph-parameter-over-time). Both endpoints share the same musical time.
 Control-drag a ramp to bend it. Control-click its line to restore linear interpolation.
+Shift-drag to [select automation](docs/workspace.md#reuse-an-automation-range). Press ⌘D to duplicate or ⌘C, Shift-click and ⌘V to preview a paste.
 
 Right-click empty canvas space or press **Shift+A** to [open the node library](docs/workspace.md#adding-and-moving-nodes).
 Type **nyl** and press **Return** to add an Instrument loaded with Nylon Guitar.
 Press **⌘3** in the library to browse Instruments. Use the star to pin a sound or an entire family.
+
+To [route a drum pattern by pitch](docs/midi-splitter.md), connect Oscillator to Splitter.
+Add groups for the kick, snare and hats. Connect each group to its own Instrument.
 
 New Instrument Attack and Release, Delay Time and Reverb Decay start in [**Sync**](docs/workspace.md#sync-and-free).
 Delay starts at **1/6**, a quarter-note triplet. During playback choose **1/2** for a half note. At 128 BPM the menu shows 937.5 ms.

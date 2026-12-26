@@ -150,6 +150,11 @@ An optional point field `bend` stores a finite number from −1 to 1 for the [ou
 Diva omits zero and reads a missing value as zero, preserving existing linear projects.
 Stepped curves, vertical jumps and terminal points require zero. Adding an outgoing jump endpoint transfers the following bend to it.
 Deleting that endpoint returns the bend to the remaining point. When a point moves, its outgoing shape moves with it unless the span disappears.
+
+An optional point field `source` preserves frame rounding on the untouched side of a [passage edit](signal-model.md#automation-passages).
+It records the original segment's song times `start` and `end`, values `from` and `to`, and `bend`.
+A valid source covers the remaining continuous span and agrees with both endpoint values and its normalized shape.
+Changing the segment discards the old anchors. A copied passage uses its own destination times.
 Sync curves require strictly increasing point times. The original node mode and base remain intact until the curve is removed.
 
 A linked edit sets `overrideValue` and `overrideSynced` independently of the stored curve.
@@ -262,7 +267,9 @@ Older applications reject the new asset kind. Missing IDs, duplicate bindings an
 An Audio Player can store `audioLoops`, keyed by loaded recording ID. Omission keeps every binding in one-shot mode.
 Each entry records `enabled`, `start`, `end` and `smooth`. Bounds are native source frames with an exclusive end.
 An enabled region must fit the decoded file. Removing the binding drops its settings. Undo restores them.
-When looping, `offsetNanos` measures elapsed time from the region start, including complete turns after a left trim.
+An Audio Player can store `audioWarps` independently, also keyed by loaded recording ID. Omission keeps playback at its original speed.
+Entries contain `enabled`, `sourceBpm` and `firstBeat`, a native frame index. Removing the binding drops both its Loop and Warp settings.
+`offsetNanos` measures elapsed source time from the [effective source origin](audio-warp.md#timing), including complete turns after a left trim.
 
 An `audioPlayer` node owns its list of loaded recording IDs. Its single row uses the optional top-level `audioPlacements` array.
 An empty array is omitted. Existing MIDI `placements` keep their original representation.
@@ -284,12 +291,13 @@ See [recording gestures](workspace.md#place-a-recording) and [round-trip checks]
 #### Reversible left trims
 
 Playback and export read only `offsetNanos`. The editor uses `trimDelta` to preserve the exact musical displacement across saves, moves, copies and repeats.
-A right trim leaves both values intact. A new manual offset, tempo or meter clears the displacement and keeps the selected source time in nanoseconds.
+A right trim leaves both values intact. A new manual offset or meter clears the displacement and preserves the selected source time.
+Changing the song tempo also clears the displacement for unwarped placements. A Warp edit clears it when the effective source seconds per bar change.
 A placement saved with only `offsetNanos` starts with that value as its base.
 A trim of 1.25 bars uses `"trimDelta": {"num": 5, "den": 4}`. Both components are signed 64-bit integers. The denominator must be positive.
 
 ```text
-nanos(bars)     = round(bars × secondsPerBar × 1,000,000,000)
+nanos(bars)     = round(bars × sourceSecondsPerBar × 1,000,000,000)
 baseNanos       = offsetNanos − nanos(trimDelta)
 nextDelta       = trimDelta + (newStart − start)
 nextOffsetNanos = baseNanos + nanos(nextDelta)

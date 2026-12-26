@@ -87,7 +87,10 @@ impl Workspace {
             .scale(zoom)
             .inert();
         if signal == Signal::Midi {
-            return panel.child(self.midi_plot(Some(edge.from), 50., 20.).absolute(2., 0.));
+            return panel.child(
+                self.midi_plot(Some(edge.midi_source()), 50., 20.)
+                    .absolute(2., 0.),
+            );
         }
         let mode = edge.display.unwrap_or(self.default_display);
         let reading = self.status.signals.get(&id);

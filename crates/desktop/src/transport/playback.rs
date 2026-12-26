@@ -9,12 +9,14 @@ pub(super) enum PlaybackOrigin {
 
 impl Workspace {
     pub fn pause(&mut self) {
+        self.cancel_write();
         self.send_audio(Request::Pause);
         self.status.playing = false;
         self.flush_activity();
     }
 
     fn stop(&mut self) {
+        self.cancel_write();
         self.status.playing = false;
         // Stop rewinds the engine itself. A separate seek would erase
         // the completed Master reading before the musician can inspect it.
@@ -97,6 +99,11 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn toggle_marker_playback(&mut self, tx: &mut Tx) {
+        tx.instant();
+        self.play_pause(PlaybackOrigin::Marker);
+    }
+
     pub(super) fn playback_controls(&self) -> El {
         let (key, title, glyph) = if self.status.playing {
             ("pause", "Pause (Space)", PAUSE)
@@ -119,10 +126,7 @@ impl Workspace {
                     .absolute(36., 0.)
                     .size(44., 28.)
                     .child(icon(glyph, 18., rgb(WELL)))
-                    .on_press(|s: &mut Workspace, tx: &mut Tx| {
-                        tx.instant();
-                        s.play_pause(PlaybackOrigin::Marker)
-                    }),
+                    .on_press(Self::toggle_marker_playback),
             )
     }
 

@@ -132,12 +132,12 @@ Their centered ports share the same height, so the cable runs horizontally when 
 | Node | Controls on the canvas |
 | --- | --- |
 | Oscillator | Project pattern menu, mute, solo, piano roll, bar navigation, velocity scale and a collapsible velocity lane |
-| Audio Player | Recording menu, Import, waveform, source offset, window duration, Volume, Pan, mute, solo and branch color |
+| Audio Player | Recording menu, Import, waveform, source offset, window duration, Loop, Warp, Volume, Pan, mute, solo and branch color |
 | MIDI Combiner | Two MIDI inputs, Overlap and merged preview |
 | Arpeggiator | Input and output patterns, direction and bypass |
 | Instrument | Waveform, Attack, Release, Pan, Volume, mute, solo and branch color |
 | Effect | Response or waveform, parameter dials and bypass |
-| Splitter | One effect selector, bypass, the selected effect’s controls and previews of A and B |
+| Splitter | [MIDI note groups and Remainder](midi-splitter.md), or an audio effect selector, bypass, controls and previews of A and B |
 | Blender | Gain for each incoming cable, the sum and a comparison with the original input for a direct pair |
 | Master | Stereo levels, volume, spectrum, [Master meters](#master-meters) and incoming connections |
 
@@ -262,6 +262,8 @@ Highlight sounding pitches and their note bars for the full gate. Keep simultane
 
 The roll shows one bar and octave at a time. Page through a pattern and choose any octave from C−1 through C9. Disable rows above G9. Absolute MIDI pitch never depends on the view.
 
+Start in **Draw** for the gestures below. Press **B** or click the pointer in the Oscillator header to [select and edit chords or phrases](phrase-editing.md).
+
 | Gesture | Result |
 | --- | --- |
 | Choose note grid | Snap to 1/8, 1/16 (default) or 1/32 notes. A 1/16 grid has 16 cells in 4/4, 12 in 3/4 and 14 in 7/8. Changing grids preserves existing notes. |
@@ -321,7 +323,7 @@ Repairing the file preserves the placement and its edits.
 If export finds a missing file, Diva checks the current project again. Close **Dependencies** to continue arranging.
 Other verified recordings keep their waveforms, placement controls and click placement.
 Playback, audition and export wait until all resources are available. Retry the export after repair.
-Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements).
+Use the [transport loop](#transport) to repeat a range. The node plays each recording at [natural speed](signal-model.md#audio-placements) when Warp is off.
 
 ### Loop a recording
 
@@ -332,6 +334,20 @@ The highlighted area shows the region. Drag inside it to set the placement's sta
 Use **Exact** to preserve attacks. Click it for **Smooth**, a short fade to silence on each side of the join.
 Shorten the placement to stop a repetition early. A left trim keeps the phase of the remaining sound.
 Other recordings on this row and other Audio Players have independent settings. The transport loop can span all of them.
+
+### Warp a recording
+
+Choose a recording in its Audio Player. Enter its original tempo in **Source BPM** and its downbeat's native frame index in **First beat**.
+For example, a downbeat 100 ms into a 48 kHz file is frame 4800. The orange waveform marker shows the selected frame when Warp is on.
+Enable **Warp** to follow the song tempo at the original pitch. A new recording starts with Warp off. Source BPM initially shows 120 and First beat shows 0.
+
+A click on the row places the warped phrase from the first beat to file end. With Loop enabled, a click places one cycle.
+Both round up to the snap grid, subject to the space available. Existing placement starts and windows stay fixed when changing Warp or Loop.
+
+With Warp on, **Offset** measures source seconds forward from the first beat. The waveform drag starts there when Loop is off.
+With Loop on, the phase wraps within In and Out. If the region excludes the first beat, zero offset plays from In.
+Other recordings and Audio Players keep their own Warp and Loop settings.
+See [Warp timing and listening checks](audio-warp.md).
 
 ### Place a pattern
 
@@ -360,7 +376,7 @@ Trim the second placement from the left. Only this placement starts later. Press
 1. Click **Glass Keys** in the Volume row. Seek from bar 9 to bar 13. The Instrument slider and the timeline slider follow the same rise.
 2. Click **+ Parameter → Reverb → Decay**. Alternatively, right-click the dial on the node. A curve icon identifies a linked control. Choosing it again reveals its existing row.
 3. Click the curve area to add a point. Drag it horizontally for time and vertically for value. Right-click a point to remove it. **Esc** cancels a drag.
-4. Move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
+4. With recording off, move either linked control during playback. The curve becomes **Inactive**. The song keeps playing. Points stay intact.
 5. Press **Re-enable automation** in the toolbar to resume every override at the current position. Use the row menu to resume one.
 6. In the **…** menu choose **Hide row** to keep the curve or **Remove curve** to restore the displayed base value. Removing the last point opens these choices.
 
@@ -386,6 +402,43 @@ At the start of the song, clicking the first grid line sets the initial value di
 Only continuous parameters support pairs. Diva rejects a third point at the same time.
 
 Use **+ Parameter** for the [full parameter registry](signal-model.md#parameter-registry), including stepped switches, Blender inputs and Master. The inspector on each audio cable exposes **Send**, its automation shortcut and a **Pre/Post** tap for Instrument and Audio Player outputs. Arrow keys adjust focused faders. The Blender channel and its cable share one gain. Deselecting a Splitter effect marks its rows **Unused**. Their curves keep following time for the next switch.
+
+### Record a control gesture
+
+1. Click the curve with the recording dot beside **+ Parameter**. A red dot means the editor is armed.
+2. Start playback. Drag a node dial or a fader in the corresponding automation row. Both address the same parameter.
+3. Listen to the temporary value while dragging. Release to keep the gesture as editable points. The existing curve resumes at release.
+4. Disarm with the same button. Use **⌘Z** to undo one gesture, including creation of a new row.
+
+A successful take shows its row and re-enables that parameter. Other manual overrides stay in place.
+A dial holds its current value on press. A single press and release without moving it creates no take.
+If an override switched between Sync and Free, re-enable the original mode before recording into that row.
+An armed editor only records drags during playback. Stopped edits and edits while disarmed retain the normal manual behavior.
+
+**Esc**, a transport interruption or a project edit cancels the unfinished take. On a loop, the most recent pass wins for each touched frame.
+Hold a value through the loop boundary to hear a continuous change. Release before pausing to keep the take.
+For the exact timing rules, see [touch recording](signal-model.md#touch-recording).
+
+### Reuse an automation range
+
+Shift-drag across a lane to select a time range. Start on a point for its precise time.
+The highlighted range starts at the left line and ends just before the right line.
+
+| Action | Result |
+| --- | --- |
+| **⌘C** | Copy the selected automation into the editor clipboard. |
+| **Shift-click** | Set the paste cursor. Use Left and Right for one grid step. |
+| **⌘V** | Show the proposed curve over a dimmed original. Check the joins before replacing existing points. |
+| **Return** or **Escape** | Confirm or cancel the paste. Sound and project files stay unchanged during preview. |
+| **⌘D** | Duplicate the range directly after its end. The duplicate becomes the selection. |
+| Drag the highlighted background or press Left or Right | Move the range by grid steps. Escape cancels a drag. |
+| **Delete** | Clear the range. Leave the automation row in place. |
+| **⌘Z** | Undo the last completed edit in one step. |
+
+Use the same target and timing mode. Start inside the song or at its end.
+A paste, move or duplicate extending past the last bar grows the song. Undo restores the previous length.
+A copied bend keeps its shape. A vertical drop inside the selection keeps both endpoints.
+See [boundary behavior](signal-model.md#automation-passages) for adjoining and overlapping ranges.
 
 ### Sync and Free
 

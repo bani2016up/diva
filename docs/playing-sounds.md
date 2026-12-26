@@ -11,7 +11,8 @@ If collection fails, the previous patch stays in place. Use **⌘Z** to undo a s
 
 ![The sound picker on Glass Keys with a checkmark beside the current bank](screenshots/library-sounds.png)
 
-The [starter library](../assets/sounds/README.md) contains 27 local SFZ banks.
+The [starter library](../assets/sounds/README.md) contains local SFZ banks. The [piano comparison](verification/pianos.md) covers the four Keys pianos.
+The [bass comparison](verification/basses.md) covers the electric and acoustic basses.
 The [Instrument contract](instruments.md) defines sample preparation and voice ownership.
 The [piano roll](workspace.md#piano-roll) uses C4 for MIDI 60.
 
@@ -23,6 +24,8 @@ For instruments with gaps, the table lists every playable note.
 | Bank | MIDI pitches | A starting point |
 | --- | --- | --- |
 | Upright Piano | 21–108 | Play C4, E4 and G4 together. Compare velocities 70 and 100 to hear the two layers. |
+| Concert Grand | 21–108 | Try a quiet chord followed by a hard accent above a bass line. Note-off triggers recorded releases in the damped range. |
+| Soft Piano | 21–108 | Play sparse voicings at velocity 40–70. The soft pedal was down during recording. |
 | FM Piano | 26–103 | Try syncopated chords in the C4 octave. |
 | Drawbar Organ | 33–98 | Hold a chord while the bass changes underneath. |
 | Glass Keys | 60–93 | Repeat A4 to hear alternating recordings. |
@@ -38,6 +41,9 @@ For instruments with gaps, the table lists every playable note.
 | Finger Bass | 26–45 | Start at C2. Try D2, B♭1, A1 and C2. |
 | Picked Bass | 26–46 | Reuse the same bass pattern to compare the attack. |
 | Lately Bass | 21–103 | Start in the C2 octave with a short Attack. |
+| Hollow Bass | 23–64 | Play repeated low B0 and E1 notes to hear the alternating finger plucks. |
+| Growl Bass | 25–63 | Use harder accents to bring out the string rattle. |
+| Upright Bass | 21–60 | Give each pluck some room. Short notes work well between kick hits. |
 | Synth Strings | 24–101 | Let long notes swell between phrases. |
 | Synth Brass | 36–100 | Try short chords on the offbeats. |
 | Synth Bass & Lead | 21–108 | Move the phrase up two octaves for a lead. |

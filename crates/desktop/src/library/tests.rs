@@ -354,6 +354,8 @@ fn new_banks_and_families_are_discovered_without_mounting_the_full_catalog() {
     assert!(!rt.state.session.is_dirty());
 }
 
+mod grooves;
+
 #[test]
 fn explicit_vst_scan_is_available_without_leaving_the_library() {
     for size in [(1512., 982.), (960., 640.)] {
@@ -618,9 +620,9 @@ fn one_class_can_appear_under_vst3_instruments_and_audio_fx() {
         .get("vst3-effect-44495641565354335445535400000002")
         .unwrap();
     assert_eq!(instrument.section, Section::Instruments);
-    assert_eq!(instrument.signal(), "MIDI → Audio");
+    assert_eq!(instrument.detail(), "MIDI → Audio");
     assert_eq!(effect.section, Section::AudioFx);
-    assert_eq!(effect.signal(), "Audio → Audio");
+    assert_eq!(effect.detail(), "Audio → Audio");
     assert_eq!(effect.category.as_deref(), Some("VST3"));
     let effects = Filter {
         section: Some(Section::AudioFx),
@@ -634,4 +636,22 @@ fn one_class_can_appear_under_vst3_instruments_and_audio_fx() {
     let sounds = filter.results(&registry, "studio tests", &[]);
     assert_eq!(sounds.len(), 1);
     assert_eq!(registry.entries[sounds[0]].key, instrument.key);
+}
+
+#[test]
+fn midi_splitter_appears_in_both_routing_filters_with_only_one_history_key() {
+    let registry = Registry::default();
+    for category in [None, Some("MIDI routing"), Some("Audio routing")] {
+        let filter = Filter {
+            section: Some(Section::Routing),
+            category: category.map(str::to_string),
+            ..Default::default()
+        };
+        let keys: Vec<_> = filter
+            .results(&registry, "midi split", &[])
+            .into_iter()
+            .map(|i| registry.entries[i].key.as_str())
+            .collect();
+        assert_eq!(keys, ["add-splitter"], "{category:?}");
+    }
 }

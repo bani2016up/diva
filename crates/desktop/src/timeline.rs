@@ -11,6 +11,7 @@ use rune::{El, ScrollSpec, col, el};
 use std::collections::HashMap;
 
 pub struct Timeline {
+    passages: automation::passage::Passages,
     snap: u8,
     bend: Option<automation::Bend>,
     pub(crate) recording: HashMap<Id, Id>,
@@ -22,6 +23,7 @@ pub struct Timeline {
 impl Default for Timeline {
     fn default() -> Self {
         Self {
+            passages: Default::default(),
             snap: 4,
             bend: None,
             recording: HashMap::new(),
@@ -84,6 +86,7 @@ impl Workspace {
                     .color(rgb(MUTED)),
             )
             .child(self.snap_control(width))
+            .child(self.automation_arm())
             .child(
                 el().absolute(0., TOOLS - 1.)
                     .size(width, 1.)

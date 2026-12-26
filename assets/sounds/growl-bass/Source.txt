@@ -1,0 +1,34 @@
+Growl Bass
+Recordings from Growlybass by Karoryfer Samples.
+https://github.com/sfzinstruments/karoryfer.growlybass/tree/4f483268fc66b5a6d5781d421c0d11b8d08d3fc6
+https://github.com/sfzinstruments/karoryfer.growlybass/blob/4f483268fc66b5a6d5781d421c0d11b8d08d3fc6/LICENSE
+CC0 1.0 Universal. See ../CC0.txt.
+
+Sustained notes on a Squier Jazz Bass.
+Diva retains mono at 44.1 kHz and converts 24-bit WAV to 16-bit FLAC
+with dither, a short onset fade and a final 250 ms fade.
+All takes preserve their original polarity.
+Diva supplies a new SFZ map with per-take tuning and level trims.
+No third-party player, presets or account are required.
+
+Source paths use sustain/<note>_<layer>_rr<take>.wav.
+Local files use samples/key-<MIDI>-<layer>-<take>.flac.
+Source filenames use pitches one octave above the sounding notes.
+The table gives source takes in local order.
+Local layer 1 uses p. Local layer 2 uses f.
+
+MIDI  note   layer 1   layer 2
+025   db2     2  4      1  4
+028   e2      3  4      1  2
+030   gb2     1  2      2  3
+033   a2      2  3      2  3
+036   c3      2  3      1  4
+039   eb3     1  3      4  2
+042   gb3     1  4      1  4
+045   a3      2  3      2  1
+048   c4      1  3      3  4
+051   eb4     2  3      4  2
+054   gb4     1  4      3  1
+057   a4      1  3      1  4
+060   c5      2  3      4  3
+063   eb5     1  2      3  2
