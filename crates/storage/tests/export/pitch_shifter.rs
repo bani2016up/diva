@@ -162,4 +162,109 @@ fn pitch_shifter_wav_reopens_with_automation_and_compensates_octave_onset() {
         assert!(amplitude(hz) > 0.15);
         assert!(amplitude(hz / 2.) < 0.01);
     }
+    if let Some(output) = std::env::var_os("DIVA_PITCH_EXAMPLES") {
+        write_examples(Path::new(&output));
+    }
+}
+
+fn vocal(i: usize) -> [f64; 2] {
+    let time = (i as f64 - 3600.) / f64::from(RATE);
+    let fade = (time / 0.024).min((0.59 - time) / 0.045).clamp(0., 1.);
+    let vowel = ((time - 0.24) / 0.10).clamp(0., 1.);
+    let phase = TAU * 126. * time + 0.45 * (TAU * 4.7 * time).sin();
+    let mut voice = 0.;
+    for harmonic in 1..=34 {
+        let f = 126. * f64::from(harmonic);
+        let formant = |center, width| {
+            let normalized: f64 = (f - center) / width;
+            (-0.5 * normalized.powi(2)).exp()
+        };
+        let envelope = 0.85 * formant(695. - vowel * 255., 155.)
+            + 0.42 * formant(2160. - vowel * 570., 245.)
+            + 0.1 * (-f / 2800.).exp();
+        voice += envelope * signal(phase, f64::from(harmonic));
+    }
+    let voice = 0.12 * fade * voice;
+    [voice; 2]
+}
+
+fn chord(i: usize) -> [f64; 2] {
+    let time = (i as f64 - 2800.) / f64::from(RATE);
+    let fade = (time / 0.038).min((0.61 - time) / 0.042).clamp(0., 1.);
+    let partials = |f| signal(time * TAU, f) + 0.32 * signal(time * TAU, 2. * f);
+    let common = 0.14 * partials(196.);
+    [
+        fade * (common + 0.15 * partials(246.94) + 0.07 * partials(293.66)),
+        fade * (common + 0.07 * partials(246.94) + 0.15 * partials(293.66)),
+    ]
+}
+
+fn beat(i: usize) -> [f64; 2] {
+    let mut stereo = [0.; 2];
+    for (onset, pitch, level, pan) in [
+        (4300, 72., 0.73, 0.2),
+        (11_580, 150., 0.59, 0.85),
+        (18_190, 75., 0.70, 0.2),
+        (23_080, 114., 0.57, 0.7),
+        (29_515, 178., 0.65, 0.6),
+    ] {
+        if i < onset || i - onset > 3400 {
+            continue;
+        }
+        let time = (i - onset) as f64 / f64::from(RATE);
+        let phase = TAU * (pitch * time + 3.5 * (1. - (-time / 0.008).exp()));
+        let noise = (i as u32).wrapping_mul(2_989_472_131).rotate_left(11) as i32;
+        let noise = f64::from(noise) / f64::from(i32::MAX);
+        let body = phase.sin() * (-time / 0.012).exp();
+        let click = noise * 0.4 * (-time / 0.006).exp();
+        let frame = level * (body + click);
+        stereo[0] += frame * (1. - 0.58 * pan);
+        stereo[1] += frame * (0.42 + 0.58 * pan);
+    }
+    stereo
+}
+
+fn rms(frames: &[[f32; 2]]) -> f64 {
+    let power = frames.iter().flatten().map(|&v| f64::from(v).powi(2));
+    (power.sum::<f64>() / (2 * frames.len()) as f64).sqrt()
+}
+
+fn write_examples(output: &Path) {
+    fs::create_dir_all(output).unwrap();
+    let dir = tempdir().unwrap();
+    type Source = (&'static str, fn(usize) -> [f64; 2]);
+    let inputs: [Source; 3] = [("vowel", vocal), ("chord", chord), ("transients", beat)];
+    for (name, sample) in inputs {
+        let mut files = ProjectFiles::scratch();
+        let input = source(&mut files, &dir.path().join(format!("{name}.wav")), sample);
+        for (variation, voice, shifter) in [
+            ("dry", false, false),
+            ("general", false, true),
+            ("vocal", true, true),
+        ] {
+            let effect = variant(voice);
+            let (mut project, id) = project(input.clone(), effect);
+            if shifter {
+                let node = project.nodes.iter_mut().find(|node| node.id == id).unwrap();
+                node.controls.insert(effect.params()[0], 7.);
+            }
+            let trial = export(
+                &files,
+                &project,
+                &dir.path().join(format!("{name}-{variation}-trial.wav")),
+                WaveFormat::Float32,
+            );
+            let target = 10_f64.powf(-22. / 20.);
+            let trim = 20. * (target / rms(&trial)).log10();
+            assert!(
+                Param::Volume.spec().accepts(trim),
+                "{name}-{variation}: {trim}"
+            );
+            project.nodes[0].controls.insert(Param::Volume, trim);
+            let path = output.join(format!("{name}-{variation}.wav"));
+            let matched = export(&files, &project, &path, WaveFormat::Pcm16);
+            assert!((rms(&matched) - target).abs() < 3e-5);
+            assert!(matched.iter().flatten().all(|v| v.abs() < 1.));
+        }
+    }
 }

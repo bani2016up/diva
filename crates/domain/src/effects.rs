@@ -3,6 +3,7 @@
 use crate::{
     EqBand, Param, Target,
     delay::{DELAY, DIFFUSE_DELAY, LOFI_DELAY, RHYTHM_DELAY, TAPE_DELAY},
+    pitch::{PITCH_SHIFTER, VOCAL_PITCH_SHIFTER},
 };
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +88,10 @@ catalog! {
         [UtilityInvertLeft, UtilityInvertRight, UtilityChannel, UtilityMode, UtilityWidth,
          UtilityMidSide, UtilityMono, UtilityBassMono, UtilityCrossover, UtilityDc, UtilityGain,
          UtilityBalance, UtilityMute];
+    PitchShifter, "pitch-shifter", "Pitch Shifter", "Pitch", "transpose semitones cents chords textures",
+        "Transposes stereo audio at its original duration.", Some(Slot::Saved(11)), false, PITCH_SHIFTER;
+    VocalPitchShifter, "vocal-pitch-shifter", "Vocal Pitch Shifter", "Pitch", "voice vocal transpose formants",
+        "Shifts vocal pitch with optional formant preservation.", Some(Slot::Saved(12)), false, VOCAL_PITCH_SHIFTER;
     #[cfg(feature="registry-fixtures")]
     Hollow, "hollow", "Hollow", "Flanger", "flanger negative",
         "Inverted comb with eleven frames of latency.", Some(Slot::Fixture(1)), false, [HollowDepth];

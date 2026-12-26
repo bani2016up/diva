@@ -124,7 +124,18 @@ fn pitch_shifter_vocal_mode_keeps_the_vowel_envelope_while_shifting_harmonics() 
     assert!(read(&fixed, 720.) > read(&fixed, 1440.) * 1.5);
     assert!(read(&fixed, 240.) > read(&fixed, 120.) * 2.);
     assert!(read(&fixed, 720.) > 0.03);
-    assert!(read(&fixed, 2160.) > read(&fixed, 1920.));
+    let shifted_second = read(&shifted, 2160.) / read(&shifted, 1920.);
+    let fixed_second = read(&fixed, 2160.) / read(&fixed, 1920.);
+    assert!(
+        fixed_second > shifted_second * 2.,
+        "second formant relative to its neighbor: Shift {shifted_second:.3}, Preserve {fixed_second:.3}",
+    );
+    eprintln!(
+        "720 / 1440 Hz: dry {:.3}, Shift {:.3}, Preserve {:.3}; 2160 / 1920 Hz: Shift {shifted_second:.3}, Preserve {fixed_second:.3}",
+        read(&input, 720.) / read(&input, 1440.),
+        read(&shifted, 720.) / read(&shifted, 1440.),
+        read(&fixed, 720.) / read(&fixed, 1440.),
+    );
 }
 
 #[test]
@@ -170,7 +181,7 @@ fn pitch_shifter_live_and_offline_align_parallel_paths_and_preserve_range() {
     let (mut project, paths) = crate::audio_player_tests::song(dir.path());
     let source = project.connections[0].from;
     let effect = variant(false);
-    let mut node = Node::new(NodeKind::Effect(effect), "", 0., 0.);
+    let mut node = Node::new(NodeKind::Effect(effect), "Shift", 0., 0.);
     node.controls = settings(effect, 12., 0., false);
     let pitch = effect.params()[0];
     let dry = *effect
@@ -213,7 +224,9 @@ fn pitch_shifter_live_and_offline_align_parallel_paths_and_preserve_range() {
         no_heap(|| audio.render(chunk));
     }
     assert!(live[..latency].iter().all(|&frame| frame == [0.; 2]));
-    assert_eq!(&live[latency..], nonzero);
+    for (i, (&played, rendered)) in live[latency..].iter().zip(nonzero.iter()).enumerate() {
+        assert_eq!(played, *rendered, "at frame {i}");
+    }
 
     fixtures::node_mut(&mut project, id)
         .controls
@@ -228,5 +241,66 @@ fn pitch_shifter_live_and_offline_align_parallel_paths_and_preserve_range() {
     let direct = render_offline(&project);
     for (x, y) in direct.into_iter().zip(parallel) {
         assert_eq!(x.map(|v| v * 2.), y);
+    }
+}
+
+#[test]
+fn pitch_shifter_keeps_the_wet_window_primed_at_a_loop_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut original, paths) = crate::audio_player_tests::song(dir.path());
+    let asset = &mut original.assets[0];
+    let path = &paths[&asset.id];
+    fixtures::wave(path, 2, 200., 0.3);
+    (asset.bytes, asset.checksum) = crate::asset_digest(path).unwrap();
+    original.loop_range = LoopRange {
+        enabled: true,
+        start: Time::ZERO,
+        end: Time::new(1, 16),
+    };
+    let source = original.connections[0].from;
+    let effect = variant(false);
+    let latency = EffectUnit::new(effect, RATE, 0).latency();
+    for split in [false, true] {
+        let mut project = original.clone();
+        let kind = if split {
+            NodeKind::Splitter
+        } else {
+            NodeKind::Effect(effect)
+        };
+        let mut node = Node::new(kind, "Shift", 0., 0.);
+        node.controls.extend(settings(effect, 12., 0., false));
+        if split {
+            node.controls
+                .insert(Param::Effect, effect.selector().unwrap() as f64);
+        }
+        project.connections = vec![
+            Connection::new(project.node(source).unwrap(), Port::Out, &node, 0),
+            Connection::new(
+                &node,
+                if split { Port::A } else { Port::Out },
+                project.master(),
+                0,
+            ),
+        ];
+        project.nodes.push(node);
+        let (mut ui, mut audio) = Controller::channel(RATE).unwrap();
+        ui.update(&project, &paths).unwrap();
+        ui.action(Action::Play);
+        let pass = 6000;
+        let mut live = vec![[0.; 2]; 3 * pass + latency];
+        for chunk in live.chunks_mut(71) {
+            no_heap(|| audio.render(chunk));
+        }
+        for i in [pass, 2 * pass] {
+            let wet = &live[latency + i + 120..latency + i + 1320];
+            assert!(
+                amplitude(wet, 400., RATE, 0) > 0.18,
+                "Splitter {split} at frame {i}"
+            );
+            assert!(
+                amplitude(wet, 200., RATE, 0) < 0.025,
+                "Splitter {split} at frame {i}"
+            );
+        }
     }
 }

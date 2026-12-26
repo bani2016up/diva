@@ -120,6 +120,13 @@ pub enum Param {
     LofiDelayModDepth,
     LofiDelayModRate,
     LofiDelayWear,
+    PitchSemitones,
+    PitchCents,
+    PitchWet,
+    VocalPitchSemitones,
+    VocalPitchCents,
+    VocalPitchWet,
+    VocalPitchFormants,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -253,6 +260,17 @@ impl Param {
             Self::DiffuseDelayDiffusion => Spec::range("Diffusion", "%", 0., 100., 75., 0),
             Self::RhythmDelayPattern => Spec::discrete("Pattern", crate::delay::RHYTHM_CHOICES),
             Self::LofiDelayWear => Spec::range("Wear", "%", 0., 100., 58., 0),
+            Self::PitchSemitones | Self::VocalPitchSemitones => {
+                Spec::range("Semitones", "st", -24., 24., 0., 1)
+            }
+            Self::PitchCents | Self::VocalPitchCents => {
+                Spec::range("Cents", "ct", -100., 100., 0., 0)
+            }
+            Self::PitchWet | Self::VocalPitchWet => Spec::range("Wet", "%", 0., 100., 100., 0),
+            Self::VocalPitchFormants => Spec {
+                default: 1.,
+                ..Spec::discrete("Formants", &["Shift", "Preserve"])
+            },
             Self::Threshold => Spec::range("Threshold", "dB", -48., 0., -18., 1),
             Self::Ratio => Spec::range("Ratio", ":1", 1., 10., 3., 1),
             Self::Drive => Spec::range("Drive", "dB", 0., 24., 6., 1),

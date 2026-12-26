@@ -5,6 +5,7 @@ mod delay;
 mod effects;
 mod midi;
 mod midi_split;
+mod pitch;
 mod sampler;
 pub(crate) use midi_split::group_notes;
 mod saturator;

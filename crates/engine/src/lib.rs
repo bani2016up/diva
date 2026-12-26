@@ -14,7 +14,8 @@ mod device;
 pub use device::{AudioEngine, CallbackTiming, list_devices};
 mod dsp;
 pub use dsp::{
-    SaturatorReading, SplitPreview, SplitPreviewSettings, saturator_transfer, splitter_preview,
+    SaturatorReading, SplitPreview, SplitPreviewSettings, pitch_shifter_latency,
+    saturator_transfer, splitter_preview,
 };
 mod render;
 mod sampler;
