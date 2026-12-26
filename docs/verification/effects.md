@@ -13,6 +13,8 @@ A Splitter accepts one audio connection and produces two stereo outputs.
 | EQ | `eq` | 0 | Yes | Yes | 0 frames |
 | Compressor | `compressor` | 3 | Yes | Yes | 0 frames |
 | Saturator | `saturator` | 4 | Yes | Yes | 0 frames |
+| [Tremolo](rhythm-effects.md) | `tremolo` | 18 | Yes | Yes | 0 frames |
+| [Auto Pan](rhythm-effects.md) | `auto-pan` | 19 | Yes | Yes | 0 frames |
 | [Bitcrusher](bitcrusher.md) | `bitcrusher` | 5 | Yes | Yes | 0 frames |
 | [Guitar Amp](guitars.md) | `guitar-amp` | 15 | Yes | Yes | 0 frames |
 | [Guitar Cabinet](guitars.md) | `guitar-cabinet` | 16 | Yes | Yes | 0 frames |
