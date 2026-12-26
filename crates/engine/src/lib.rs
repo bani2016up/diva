@@ -22,7 +22,7 @@ mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
     EffectListen, Fault, ModulationReading, Offline, PatchPaths, Player as Live, control_value_at,
-    validate_schedule,
+    inspect_synth, validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
@@ -113,3 +113,6 @@ mod transport_tests;
 
 #[cfg(test)]
 mod modulation_tests;
+
+#[cfg(test)]
+mod synth_tests;

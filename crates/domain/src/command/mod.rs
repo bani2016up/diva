@@ -35,6 +35,7 @@ pub enum Command {
     MoveNode(Id, f64, f64),
     SetColor(Id, u8),
     SetPatch(Id, Patch, Vec<Asset>),
+    SetSynth(Id, crate::SynthPreset),
     BindVstInstrument(Id, crate::VstInstrument, Box<crate::Requirement>),
     BindVstEffect(Id, crate::VstEffect, Box<crate::Requirement>),
     SetDisabled(Id, bool),
@@ -200,6 +201,7 @@ impl Command {
             }
             Self::SetDisabled(id, disabled) => p.node_mut(id)?.disabled = disabled,
             Self::SetPatch(id, patch, assets) => p.set_patch(id, patch, assets)?,
+            Self::SetSynth(id, preset) => p.set_synth(id, preset)?,
             Self::SetRecordings(id, recordings, assets) => {
                 p.set_recordings(id, recordings, assets)?
             }
