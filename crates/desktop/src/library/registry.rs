@@ -560,6 +560,8 @@ impl Builtin {
             Effect::Utility => "M2 5h20M2 12h20M2 19h20M7 2v6m9 1v6m-5 1v6",
             Effect::Saturator => "M2 17L6 6h4l4 12h4l4-11",
             Effect::Bitcrusher => "M2 19h4v-5h5v-5h5V4h6",
+            Effect::PitchShifter => "M5 19v-7m-3 3 3-3 3 3M12 19h10M12 12h8M12 5h6",
+            Effect::VocalPitchShifter => "M2 12h3L8 4l4 16 4-12 3 4h3",
             Effect::Delay
             | Effect::TapeDelay
             | Effect::DiffuseDelay

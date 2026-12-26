@@ -93,6 +93,7 @@ Master starts at −3 dB in Night Drive and 0 dB in new native projects. The [Ma
 
 Use [Utility](utility.md) for branch-local level changes, channel routing, and
 mono compatibility checks.
+Use [Pitch Shifter](pitch-shifter.md) to transpose a shared audio branch at its original duration.
 
 ## Splitter
 

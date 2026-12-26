@@ -617,8 +617,8 @@ impl Plan {
             self.reset();
             return;
         }
-        // Keep the queued samples alive. Each effect resets wet history when
-        // the first frame of the new cycle actually reaches its output.
+        // Keep queued samples alive. Each stage handles the loop boundary
+        // when the first frame of the new cycle reaches its aligned output.
         self.score.activity.reset();
         self.history.wrapping = true;
         for (state, op) in self.states.iter_mut().zip(&mut self.score.ops) {
@@ -1002,7 +1002,7 @@ impl Processing {
                 let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
-                        fx.reset_wet();
+                        fx.wrap_wet();
                     }
                     let values = controls
                         .effect_values(output_time, i)
@@ -1023,7 +1023,7 @@ impl Processing {
                 let mut minimum = 1f32;
                 for (i, sample) in frames.iter_mut().enumerate() {
                     if self.latency > 0 && output_time.begins_cycle(i) {
-                        split.reset_wet();
+                        split.wrap_wet();
                     }
                     let values = controls.effect_values(output_time, i);
                     let kind = Effect::SPLITTER[values.value(Param::Effect) as usize];

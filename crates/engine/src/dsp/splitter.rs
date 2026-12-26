@@ -150,7 +150,16 @@ impl Splitter {
         self.alignment.reset();
     }
 
-    pub(crate) fn reset_wet(&mut self) {
+    pub(crate) fn wrap_wet(&mut self) {
+        if self
+            .current
+            .is_none_or(|kind| kind.pitch_parameters().is_none())
+        {
+            self.reset_wet();
+        }
+    }
+
+    fn reset_wet(&mut self) {
         self.current = None;
     }
 

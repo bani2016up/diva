@@ -11,6 +11,7 @@ pub(crate) use lfo::LFO_DESTINATION_HEIGHT;
 mod midi;
 mod midi_split;
 mod multiband;
+mod pitch;
 mod sampler;
 pub(crate) use midi_split::group_notes;
 mod saturator;
