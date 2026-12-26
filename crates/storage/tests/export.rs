@@ -1,3 +1,5 @@
+mod utility;
+
 use diva_domain::*;
 use diva_storage::*;
 use std::fs;

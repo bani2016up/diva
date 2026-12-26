@@ -70,6 +70,7 @@ impl Rect {
             NodeKind::MidiCombiner => (222., 162.),
             NodeKind::Arpeggiator if node.legacy_arpeggiator() => (198., 162.),
             NodeKind::Arpeggiator => (448., 332.),
+            NodeKind::Effect(Effect::Utility) => (510., 160.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(_) => (150., 146.),
             NodeKind::Master => (190., 275. + 24. * inputs.saturating_sub(3) as f32),
