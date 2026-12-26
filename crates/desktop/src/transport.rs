@@ -316,6 +316,7 @@ impl Workspace {
     }
 
     pub fn restore_position(&mut self, position: TransportPosition) {
+        self.cancel_write();
         self.display_position(position);
         self.send_audio(crate::audio::Request::Seek(self.transport.cursor));
     }

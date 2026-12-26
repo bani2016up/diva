@@ -222,6 +222,27 @@ impl AudioLoop {
     }
 }
 
+/// One constant-tempo map for all uses of a recording on this player.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioWarp {
+    pub enabled: bool,
+    pub source_bpm: f64,
+    /// Absolute frame of beat one at the recording's native rate.
+    pub first_beat: u64,
+}
+
+impl AudioWarp {
+    /// A loop that excludes the downbeat starts at In. Editing the loop
+    /// never mutates the downbeat remembered for the recording.
+    pub fn first_frame(self, cycle: Option<AudioLoop>) -> u64 {
+        match cycle {
+            Some(r) if r.enabled && !(r.start..r.end).contains(&self.first_beat) => r.start,
+            _ => self.first_beat,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: Id,
@@ -245,6 +266,12 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_loops: BTreeMap<Id, AudioLoop>,
+    #[serde(
+        default,
+        rename = "audioWarps",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub audio_warps: BTreeMap<Id, AudioWarp>,
     #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
@@ -264,6 +291,20 @@ pub struct Node {
 }
 
 impl Node {
+    pub fn active_warp(&self, recording: Id) -> Option<AudioWarp> {
+        self.audio_warps
+            .get(&recording)
+            .copied()
+            .filter(|w| w.enabled)
+    }
+
+    pub fn active_loop(&self, recording: Id) -> Option<AudioLoop> {
+        self.audio_loops
+            .get(&recording)
+            .copied()
+            .filter(|r| r.enabled)
+    }
+
     pub fn vst_bus(&self, port: Port) -> Option<&VstBus> {
         let Port::VstBus(id) = port else { return None };
         self.vst_instrument
@@ -358,6 +399,7 @@ impl Node {
             disabled: false,
             recordings: Vec::new(),
             audio_loops: BTreeMap::new(),
+            audio_warps: BTreeMap::new(),
             controls,
             sync,
             bands: Vec::new(),

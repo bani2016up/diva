@@ -480,3 +480,40 @@ fn tempo_sync_open_menu_checkmark_follows_playback_seek_and_automation() {
         assert_eq!(checked(&rt), ["division-1-4"]);
     }
 }
+
+#[test]
+fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
+    for kind in [NodeKind::Effect(Effect::Bitcrusher), NodeKind::Splitter] {
+        let (mut rt, id) = processor(kind);
+        if kind == NodeKind::Splitter {
+            click(&mut rt, &format!("split-effect-{id}"));
+            click(&mut rt, "split-Bitcrusher");
+        }
+        click(&mut rt, &format!("fx-page-{id}"));
+        click(&mut rt, &format!("fx-choose-{id}-CrusherHold"));
+        let target = Target::Node(id, Param::CrusherRate);
+        let edit = format!("node-timing-{id}-CrusherRate");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (1, 128)
+        );
+        click(&mut rt, &edit);
+        click(&mut rt, "timing-entry");
+        enter(&mut rt, "7429.125");
+        assert_eq!(rt.state.value(target), 7429.125);
+        assert!(rt.state.project().division(target, Time::ZERO).is_none());
+        click(&mut rt, "undo");
+        assert_eq!(
+            rt.state
+                .project()
+                .division(target, Time::ZERO)
+                .unwrap()
+                .parts(),
+            (1, 128)
+        );
+    }
+}
