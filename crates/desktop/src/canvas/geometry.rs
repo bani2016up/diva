@@ -61,7 +61,9 @@ impl Rect {
     pub fn node(node: &Node, inputs: usize) -> Self {
         let (w, h) = match node.kind {
             NodeKind::Oscillator => (496., 310.),
+            NodeKind::Lfo => (252., 204.),
             NodeKind::Instrument if node.sampler.is_some() => (504., 432.),
+            NodeKind::Instrument if node.synth.is_some() => (260., 216.),
             NodeKind::Instrument => (
                 260.,
                 node.vst_instrument
@@ -72,8 +74,11 @@ impl Rect {
             #[cfg(feature = "registry-fixtures")]
             NodeKind::ModulationFixture { .. } => (168., 96.),
             NodeKind::MidiCombiner => (222., 162.),
-            NodeKind::Arpeggiator => (198., 162.),
+            NodeKind::Arpeggiator if node.legacy_arpeggiator() => (198., 162.),
+            NodeKind::Arpeggiator => (448., 332.),
+            NodeKind::EnvelopeFollower => (264., 192.),
             NodeKind::Effect(Effect::Utility) => (510., 160.),
+            NodeKind::Effect(Effect::MultibandDynamics) => (312., 192.),
             NodeKind::Effect(Effect::Compressor) => (170., 146.),
             NodeKind::Effect(Effect::Vocoder) => (312., 222.),
             NodeKind::Effect(_) => (150., 146.),
@@ -97,6 +102,7 @@ impl Rect {
 
     pub(super) fn output_y(self, node: &Node, port: Port) -> f32 {
         match port {
+            Port::Out if node.kind == NodeKind::Lfo => self.y + 92.,
             Port::Out => self.y + self.h / 2.,
             Port::VstBus(_) => self.y + vst_row(node.vst_bus(port).expect("validated bus").index),
             Port::A => self.y + 36. + (self.h - 37.) * 0.25,
@@ -145,8 +151,10 @@ impl<'a> Geometry<'a> {
     pub fn new(project: &'a Project) -> Self {
         let mut inputs: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut modulation: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut destinations = BTreeMap::<Id, usize>::new();
         for edge in &project.connections {
             let list = if edge.target.is_some() {
+                *destinations.entry(edge.from).or_default() += 1;
                 &mut modulation
             } else {
                 &mut inputs
@@ -156,7 +164,15 @@ impl<'a> Geometry<'a> {
         let nodes: BTreeMap<_, _> = project
             .nodes
             .iter()
-            .map(|n| (n.id, Rect::node(n, inputs.get(&n.id).map_or(0, Vec::len))))
+            .map(|n| {
+                let mut rect = Rect::node(n, inputs.get(&n.id).map_or(0, Vec::len));
+                if n.kind == NodeKind::Lfo {
+                    let rows = destinations.get(&n.id).copied().unwrap_or_default();
+                    rect.h +=
+                        rows.saturating_sub(1) as f32 * crate::processors::LFO_DESTINATION_HEIGHT;
+                }
+                (n.id, rect)
+            })
             .collect();
         // Sockets and channel rows share a visual order. A tie keeps the
         // project's connection order, including during a drag preview.

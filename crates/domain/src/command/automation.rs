@@ -1,6 +1,26 @@
 use crate::{Curve, Division, Error, Id, Point, Project, Target, Time, VstParameter};
 
 impl Project {
+    pub(super) fn upgrade_arpeggiator(&mut self, id: Id) -> Result<(), Error> {
+        use crate::Param;
+        let node = self.node_mut(id)?;
+        if !node.legacy_arpeggiator() {
+            return Err(Error::Invalid("Choose a legacy Arpeggiator"));
+        }
+        let mut controls = node.kind.controls();
+        controls.insert(Param::Bypass, node.controls[&Param::Bypass]);
+        controls.insert(Param::ArpStyle, node.controls[&Param::Direction]);
+        node.sync = crate::timing::default_sync(&controls);
+        node.controls = controls;
+        // Up and Down deliberately occupy slots 0 and 1 in both selectors.
+        for curve in &mut self.curves {
+            if curve.target == Target::Node(id, Param::Direction) {
+                curve.target = Target::Node(id, Param::ArpStyle);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn curve_mut(&mut self, target: Target) -> Result<&mut Curve, Error> {
         self.curves
             .iter_mut()

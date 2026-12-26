@@ -6,22 +6,22 @@ A project has a directed graph and a timeline. A **node** performs a musical ope
 
 | Node | Input | Output | Musical responsibility |
 | --- | --- | --- | --- |
-| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit note events for each scheduled slice |
+| Oscillator | Placements referencing project MIDI patterns | MIDI | Emit notes and [pattern expression](midi-expression.md) for each scheduled slice |
 | Audio Player | Placements referencing loaded recordings, no input port | Stereo audio | Play at original speed or follow song tempo with [Warp](audio-warp.md) |
 | MIDI Combiner | Up to two MIDI connections | MIDI | Join notes using Overlap |
-| Arpeggiator | One MIDI connection | MIDI | Sequence simultaneous starts |
+| Arpeggiator | One MIDI connection | MIDI | Generate [clocked note patterns](arpeggiator.md) while input is held |
 | Instrument | One MIDI connection | Stereo audio per connected bus | Render notes with a local SFZ patch, [Sampler layers](sampler.md) or [VST3 Instrument](vst3-instruments.md) |
 | Effect | Any number of audio connections | Stereo audio | Sum inputs, then run the [registered processor](verification/effects.md#availability-and-identity) once |
 | Blender | Any number of audio connections | Stereo audio | Expose incoming gains and sum |
 | Splitter in MIDI mode | One MIDI connection | MIDI per group and Remainder | [Route by pitch](midi-splitter.md) |
 | Splitter in audio mode | One audio connection | Two stereo audio outputs | Send the selected effect to A and the signed remainder to B |
-| Master | Any number of audio connections | Device or WAV | Collect the stereo mix and apply Master Volume |
+| Master | Any number of audio connections | Device or WAV | Collect the stereo mix, apply Master Volume and optionally limit true peaks |
 
 Input counts are maxima. Empty ports are legal. Every project has exactly one Master. Master has no graph output. Each output can fan out to any number of compatible inputs. Reject type mismatches, occupied single inputs, duplicate source-port/destination pairs, self-links and cycles. Identify the ports, offer a valid alternative and preserve the previous graph. Disconnected branches contribute nothing to Master.
 
 [Modulation](modulation.md) is a third signal type. Its cables connect source outputs to individual continuous parameters. They can fan out, or sum at one parameter, with signed Depth on each cable.
 
-**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Direction and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
+**Oscillator** emits MIDI only. Notes own pitch (0–127, C4 = 60), onset, positive duration and velocity (1–127). Velocity scale multiplies velocity at onset, rounds to the nearest integer and clamps to 1–127. The readout and note attack both sample Velocity scale in musical time on flat and straight segments. A bend between distinct values uses the rounded attack frame. MIDI switches use musical time, including Oscillator Mute and Solo and Arpeggiator Hold, Retrigger and Bypass. A later switch that rounds to the same frame leaves the earlier note unchanged. The Instrument owns Attack and Release. Per-note envelope overrides are deferred.
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,14 @@ Use one logical note stream per port. First convert placements, rates, trims, mu
 
 Track each live contribution. Muting or removing one input ends its contribution immediately. Keep sounding while another contribution is held. Unmuting never invents an attack for an earlier start. Overlap is the only V1 mode.
 
-The Arpeggiator orders each group of simultaneous starts by pitch, Up or Down. Divide the shortest duration equally among its notes. Play one pass, retaining each velocity. A single note passes through. Sample direction and bypass at the group onset. Bypass preserves the original notes.
+The [Arpeggiator](arpeggiator.md) sweeps arrivals and releases to track the active pitch set over time.
+Its independent Rate clock generates note attacks, and Gate sets their duration.
+Each new attack has a stable identity derived from the Arpeggiator, step and original contribution.
+Preview, downstream nodes, playback and WAV export use this schedule.
+
+Existing Direction-based Arpeggiators retain the original one-pass behavior.
+They order simultaneous starts by pitch and divide the shortest gate among those notes.
+A single note passes through. Direction and Bypass are sampled at the group's onset.
 
 ## Shared audio paths
 
@@ -73,10 +80,11 @@ flowchart LR
 
 ### Stereo mixing
 
-[Live Master](workspace.md#master-meters) observes the post-gain stereo mix before the metronome.
-Its loudness and true-peak calculations neither limit the output nor change graph latency.
+[Live Master](workspace.md#master-meters) observes the stereo mix after Master Volume and the optional limiter, before the metronome.
+The loudness and true-peak meters are passive.
 
-Sum left and right independently at unity with floating-point headroom. There is no automatic attenuation, crossfeed or limiter. Convert a gain in dB to amplitude with `10^(dB/20)`. Master starts at −3 dB in Night Drive and 0 dB in new native projects.
+Sum left and right independently at unity with floating-point headroom. Convert gain in dB to amplitude with `10^(dB/20)`.
+Master starts at −3 dB in Night Drive and 0 dB in new native projects. The [Master limiter](verification/master-limiter.md) is off by default.
 
 - Instrument and Audio Player pan precede Volume. Audio Player duplicates a mono recording into stereo before applying balance. For mono, use equal-power coefficients `cos(θ), sin(θ)` with `θ = (pan + 100) × π / 400`. For stereo balance, leave the favored side unchanged. Multiply the other side by `cos(|pan| × π / 200)`.
 - Every audio connection has one send gain, initially 0 dB. Instrument and Audio Player connections can tap **Pre** after pan before Volume, or **Post** after Volume (default). Both respect the source mute and solo. Other connections use their source output. A Blender fader edits that same connection gain exactly once.
@@ -85,6 +93,7 @@ Sum left and right independently at unity with floating-point headroom. There is
 
 Use [Utility](utility.md) for branch-local level changes, channel routing, and
 mono compatibility checks.
+Use [Pitch Shifter](pitch-shifter.md) to transpose a shared audio branch at its original duration.
 
 ## Splitter
 
@@ -170,7 +179,7 @@ Moving the clip leaves that value unchanged. The restored edge meets a neighbor 
 | Entity | Owns |
 | --- | --- |
 | Project | A catalog of patterns, each with a stable project-local ID |
-| MIDI pattern | Name, musical length and notes including pitch, timing and velocity |
+| MIDI pattern | Name, musical length, notes and [pattern expression](midi-expression.md) |
 | Oscillator | One row, outgoing MIDI connections and its own parameter values and curves |
 | Placement | Oscillator association, pattern ID, song start, source offset, duration and playback rate |
 
@@ -274,7 +283,7 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | Owner | Continuous controls and defaults | Stepped controls and defaults |
 | --- | --- | --- |
 | Oscillator | Velocity scale 1–150% (100) | Mute and Solo off |
-| Arpeggiator | — | Up / Down (Up), Bypass off |
+| Arpeggiator | Free Rate, Gate, Distance, Steps, Offset, Groove Amount, Repeats, Velocity Target and Free Decay | [Style, Sync Rate and Decay, Hold, Unit, scale, Groove, Retrigger, Velocity and Bypass](arpeggiator.md#arpeggiator). Legacy nodes retain Direction. |
 | Instrument | Volume −30…+6 dB (0), Pan −100…100 (center), sampler Free Attack and Release 0–6000 ms (40 and 640) | Sampler Sync Attack 1/48 and Release 1/3 by default, Mute and Solo off |
 | Sampler layer | Tune −2400…+2400 ct (0), Gain −48…+12 dB (0), Free Decay 0–6000 ms (100), Sustain 0–100% (100) | Sync Decay 3/64 by default |
 | Audio Player | Volume −30…+6 dB (0), Pan −100…100 (center) | Mute and Solo off |
@@ -282,12 +291,14 @@ Every adjustable musical control must register its ID, units, range or choices, 
 | EQ | Low cut 20–500 Hz (86), High shelf −9…+9 dB (+3), Shelf freq 20–10000 Hz (5000) | Bypass off |
 | Each additional EQ high shelf band | Frequency 20–10000 Hz (1000), Gain −9…+9 dB (0) | — |
 | Reverb | Free Decay 0.001–8 s (2.4), Mix 0–100% (38) | Sync Decay 3/4 by default, Bypass off |
+| [Room, Hall, Plate and Modulated Reverb](verification/reverb-spaces.md) | Free Decay 0.001–12 s, Pre-delay 0–6000 ms and Mod rate 0.1–128 Hz. Size, Reflections, Diffusion, Low decay, High decay, Modulation, Width and Mix are percentages. | Decay, Pre-delay and Mod rate start in Sync. Bypass off. |
 | Delay, Tape Delay, Diffuse Delay, Rhythm Delay, Lo-Fi Delay | Free Time and Right time 1–6000 ms (324), Feedback 0–95% (42), Mix 0–100% (100), Stereo, Time move, feedback cuts, modulation | Sync Time and Right time 1/6, Sync Mod rate 1/2, Linked, Bypass off. See [Delay controls](verification/delay.md). |
+| [Classic and Ensemble Chorus](verification/chorus.md) | Free Rate 0.1–128 Hz, Depth 0–100%, Width 0–150%, Mix 0–100%, wet Low cut 0–1000 Hz | Rate starts in Sync at 1/1. Bypass off. |
 | [Compressor](verification/compressor.md) | Threshold −48…0 dB (−18), Ratio 1–10 (3), Attack, Release, Knee, Response, Makeup, Mix, Detector HP, Lookahead | Bypass off, Peak, lookahead Off |
 | [Saturator](verification/saturator.md) | Drive 0–24 dB (6), Mix 0–100% (67), Output −36…+12 dB (0), Bass and Treble ±9 dB (0), Crossover 60–4,000 Hz (300), Low drive ±24 dB (0) | Curve (Tanh), Band (Full), Quality (Direct), Bypass off |
 | [Bitcrusher](verification/bitcrusher.md) | Free Hold rate 0.1–384000 Hz (8000), Pre and Post filter 0–24000 Hz (off), Drive 0–24 dB (0), Trim −24…+12 dB (0), Mix 0–100% (100), Jitter 0–25% (0) | Bit depth Off or 1–24 bits (8), Hold off, Sync Hold rate 1/128 by default, Bypass off |
 | Splitter | Corresponding effect controls. EQ starts at 90 Hz and 0 dB. | Effect (EQ), Bypass off |
-| Master | Volume −30…+6 dB (0) | — |
+| Master | Volume −30…+6 dB (0) | Limiter Off / On / Bypass (Off), Drive 0…24 dB (0), Ceiling −12…0 dBTP (−1), Release 5…6000 ms in Free or Sync (1/16) |
 
 The [effect registry](../crates/domain/src/effects.rs) lists fixed keys in `Effect::params`.
 [EQ bands](../crates/domain/src/graph.rs) declare repeated keys in `EqBand::PARAMS`.
@@ -354,7 +365,7 @@ A Free curve can pair incoming and outgoing values at one position. A Sync curve
 
 Register a duration or repetition rate in `Param::timing` with its processor unit and initial division.
 Use `TimingUnit::Milliseconds` for pre-delay, `Seconds` for decay in seconds and `Hertz` for an LFO completing one cycle per period.
-The registry describes the timing contract. Reverb currently exposes Decay and Mix. A standalone LFO and editable pre-delay are separate features.
+The registry describes the timing contract. Room, Hall, Plate and Modulated Reverb also expose Pre-delay and Mod rate. Each space owns its timing and automation keys.
 
 ## Instrument identity
 

@@ -105,3 +105,39 @@ fn sidechain_edges_validate_round_trip_and_keep_independent_send_gain() {
         assert!(invalid.validate().is_err());
     }
 }
+
+#[test]
+fn continuous_compressor_controls_are_visible_to_modulation_in_both_editors() {
+    for kind in [NodeKind::Effect(Effect::Compressor), NodeKind::Splitter] {
+        let mut project = Project::new("Modulated dynamics");
+        let node = Node::new(kind, "Compressor", 0., 0.);
+        let id = node.id;
+        project.nodes.push(node);
+        let targets: Vec<_> = project.modulation_targets(id).collect();
+        for param in [
+            Param::Threshold,
+            Param::Ratio,
+            Param::CompressorAttack,
+            Param::CompressorRelease,
+            Param::CompressorKnee,
+            Param::CompressorMakeup,
+            Param::CompressorMix,
+            Param::SidechainHighPass,
+        ] {
+            assert!(
+                targets.contains(&Target::Node(id, param)),
+                "{kind:?} {param:?}"
+            );
+        }
+        for param in [
+            Param::Bypass,
+            Param::CompressorResponse,
+            Param::CompressorLookahead,
+        ] {
+            assert!(
+                !targets.contains(&Target::Node(id, param)),
+                "{kind:?} {param:?}"
+            );
+        }
+    }
+}

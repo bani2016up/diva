@@ -2,7 +2,7 @@
 
 use super::{
     Roll,
-    view::{GRID, KEYS, W, pitch_name, tiny},
+    view::{GRID, KEYS, W, pitch_name},
 };
 use crate::{Workspace, ui::*};
 use diva_domain::{Command, Id, Note, Pattern};
@@ -24,8 +24,7 @@ impl Workspace {
             .key(format!("velocity-lane-{id}"))
             .absolute(0., 254.)
             .size(W, H)
-            .child(canvas(grid).absolute(0., 0.).size(W, H))
-            .child(tiny("Velocity").absolute(6., 20.).color(rgb(MUTED)));
+            .child(canvas(grid).absolute(0., 0.).size(W, H));
         let mut slots: BTreeMap<i64, Vec<&Note>> = BTreeMap::new();
         for n in pattern
             .notes
@@ -134,14 +133,14 @@ impl Workspace {
         tx.instant();
         if d.phase == Phase::Down {
             tx.focus(format!("stem-{id}-{note}"), false);
-            self.piano.velocity_edit = Some((id, self.roll(id)));
+            self.piano.lane_edit = Some((id, self.roll(id)));
         }
         let value = ((H - 4. - d.y) * 127. / (H - 10.)).round() as u8;
         if let Some(command) = self.set_velocity(id, pattern, note, |_| value) {
             self.gesture(command, d);
         }
         if d.phase == Phase::Up {
-            self.piano.velocity_edit = None;
+            self.piano.lane_edit = None;
         }
     }
 

@@ -1,5 +1,5 @@
 use crate::{Workspace, controls::control_id, menu::Menu, ui::*};
-use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, Target};
+use diva_domain::{Command, Controls, Effect, EqBand, Id, Node, Param, ReverbKeys, Target};
 use rune::{El, Shape, Tx, canvas, el};
 
 // Static control diagrams are normalized transfer or decay sketches, never metered samples.
@@ -8,6 +8,8 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     diva_domain::effect_catalog! {
         match (effect) {
             Effect::Utility => unreachable!("Utility uses its own signal flow editor"),
+            Effect::PitchShifter | Effect::VocalPitchShifter => unreachable!("pitch latency display"),
+            Effect::MultibandDynamics => unreachable!("Multiband Dynamics uses its own crossover display"),
             Effect::Vocoder => unreachable!("Vocoder displays live modulator envelopes"),
             Effect::Eq => {
                 let hz = 20. * 1000_f32.powf(x);
@@ -42,8 +44,34 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
                 wet *= 10_f32.powf(value(Param::CrusherTrim) / 20.);
                 0.5 + 0.46 * (input + (wet - input) * value(Param::CrusherMix) / 100.)
             }
+            Effect::GuitarAmp => {
+                let transfer = diva_engine::guitar_amp_transfer(
+                    2. * x - 1.,
+                    value(Param::GuitarAmpMode) as usize,
+                    values[&Param::GuitarAmpDrive],
+                    values[&Param::GuitarAmpTrim],
+                );
+                0.5 + 0.42 * transfer
+            }
+            Effect::GuitarCabinet => {
+                let hz = 20. * 1000_f32.powf(x);
+                let closed = value(Param::GuitarCabinetVoicing) == 1.;
+                let (low, high, center) = if closed {
+                    (103., 4_050., 1_700.)
+                } else {
+                    (126., 5_600., 2_500.)
+                };
+                let bass = 1. + (low / hz).powi(4);
+                let treble = 1. + (hz / high).powi(4);
+                let presence = 2.5 / (1. + (3. * (hz / center).log2()).powi(2));
+                0.65 + (value(Param::GuitarCabinetTrim) - 10. * (bass * treble).log10() + presence) / 60.
+            }
+            Effect::ChorusClassic | Effect::ChorusEnsemble => unreachable!("Chorus modulation plot"),
             Effect::Delay | Effect::TapeDelay | Effect::DiffuseDelay
             | Effect::RhythmDelay | Effect::LofiDelay => unreachable!("echo timing plot"),
+            Effect::ReverbRoom | Effect::ReverbHall | Effect::ReverbPlate | Effect::ReverbModulated => {
+                reverb_response(effect.reverb_keys().unwrap(), x, value)
+            }
             Effect::Reverb => {
                 0.5 + 0.46
                     * (-6.91 * x * 4. / value(Param::Decay)).exp()
@@ -62,6 +90,36 @@ fn response(effect: Effect, x: f32, values: &Controls, bands: &[(f32, f32)]) -> 
     .clamp(0.03, 0.97)
 }
 
+fn reverb_response(keys: ReverbKeys, x: f32, value: impl Fn(Param) -> f32) -> f32 {
+    let pre = value(keys.pre_delay) / 1000.;
+    let size = value(keys.size) / 100.;
+    // A nonlinear time axis expands the first reflections without hiding a
+    // long pre-delay. This is a control sketch, not a measured impulse.
+    let time = (4. + pre) * x * x - pre;
+    if time <= 0. {
+        return 0.5;
+    }
+    let spread = 0.003 * size;
+    let mut early = 0.;
+    for (center, level) in [(0.007, 1.), (0.014, 0.72), (0.025, 0.48)] {
+        let age = (time - center * size) / spread;
+        early += level * (-age * age).exp();
+    }
+    let decay = value(keys.decay);
+    let diffusion = value(keys.diffusion) / 100.;
+    let dark = (-6.91 * time / (decay * value(keys.low_decay) / 100.)).exp();
+    let bright = (-6.91 * time / (decay * value(keys.high_decay) / 100.)).exp();
+    let buildup = (time / ((0.016 + 0.05 * diffusion) * size)).min(1.);
+    let wave = (time * 64.
+        + 2. * (time * value(keys.mod_rate) * std::f32::consts::TAU).sin()
+            * value(keys.modulation)
+            / 100.)
+        .sin();
+    let tail = 0.25 * (dark + bright) * buildup * wave;
+    let level = value(keys.mix) / 100.;
+    0.5 + level * (0.32 * early * value(keys.reflections) / 100. + tail)
+}
+
 // Two dials fit at editing scale. The project keeps all controls, including hidden pages.
 struct Page {
     title: String,
@@ -70,14 +128,25 @@ struct Page {
 
 fn pages(node: &Node, effect: Effect) -> Vec<Page> {
     let mut pages = Vec::new();
+    let labels = ["Main", "Space", "Shape", "Tone", "Motion", "Stereo"];
     for (i, keys) in effect.params().chunks(2).enumerate() {
         pages.push(Page {
-            title: match effect {
-                Effect::Compressor => ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into(),
-                Effect::Vocoder => ["Bands", "Range", "Timing", "Mix", "Detail"][i].into(),
-                _ if effect.delay_parameters().is_some() => super::delay::PAGES[i].into(),
-                _ if i == 0 => "Main".into(),
-                _ => format!("Page {}", i + 1),
+            title: if effect == Effect::Compressor {
+                ["Main", "Timing", "Response", "Mix", "Sidechain"][i].into()
+            } else if effect == Effect::Vocoder {
+                ["Bands", "Range", "Timing", "Mix", "Detail"][i].into()
+            } else if effect.reverb_keys().is_some() {
+                labels[i].into()
+            } else if effect.delay_parameters().is_some() {
+                super::delay::PAGES[i].into()
+            } else if effect.chorus_parameters().is_some() {
+                super::chorus::PAGES[i].into()
+            } else if effect.pitch_parameters().is_some() {
+                ["Pitch", "Output"][i].into()
+            } else if i == 0 {
+                "Main".into()
+            } else {
+                format!("Page {}", i + 1)
             },
             targets: keys.iter().map(|&key| Target::Node(node.id, key)).collect(),
         });
@@ -188,6 +257,8 @@ impl Workspace {
             let curve = self.value(Target::Node(id, Param::SaturatorCurve)) as usize;
             let reading = self.status.saturators.get(&id).copied().filter(|_| !bypass);
             super::saturator::transfer_plot(id, curve, reading, w, h, color)
+        } else if effect.pitch_parameters().is_some() {
+            self.pitch_latency(w, h)
         } else if effect == Effect::Vocoder {
             self.vocoder_bands(id, w, h, color)
         } else {
@@ -263,10 +334,17 @@ impl Workspace {
                 (value(Param::Frequency), value(Param::Gain))
             })
             .collect();
+        let mut range = None;
         let label = if let Some(params) = effect.delay_parameters() {
             let (timeline, label) =
                 super::delay::timeline(shape, effect, params, &values, [w, h], color);
             shape = timeline;
+            label
+        } else if let Some(params) = effect.chorus_parameters() {
+            let (sweeps, label, caption) =
+                super::chorus::sweeps(shape, params, &values, [w, h], color);
+            shape = sweeps;
+            range = Some(caption);
             label
         } else {
             let points: Vec<_> = (0..=160)
@@ -276,17 +354,24 @@ impl Workspace {
                 })
                 .collect();
             shape = shape.stroke(points, 1.5, color);
-            if effect == Effect::Bitcrusher {
-                "Bit depth transfer".into()
-            } else {
-                "Control response".into()
+            match effect {
+                Effect::Bitcrusher => "Bit depth transfer".into(),
+                Effect::GuitarAmp => "Amp transfer".into(),
+                Effect::GuitarCabinet => "Speaker response".into(),
+                _ if effect.reverb_keys().is_some() => "Reverb reflections and decay".into(),
+                _ => "Control response".into(),
             }
         };
-        el().size(w, h)
+        let mut plot = el()
+            .size(w, h)
             .clip_soft(2.)
             .fill(rgb(WELL))
             .label(&label)
             .help(&label)
-            .child(canvas(shape).absolute(0., 0.).size(w, h))
+            .child(canvas(shape).absolute(0., 0.).size(w, h));
+        if let Some(caption) = range {
+            plot = plot.child(super::small(caption).absolute(3., 1.).color(rgb(NEUTRAL)));
+        }
+        plot
     }
 }

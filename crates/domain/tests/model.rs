@@ -60,7 +60,32 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
             NodeKind::Oscillator,
             &[(VelocityScale, 100.), (Mute, 0.), (Solo, 0.)],
         ),
-        (NodeKind::Arpeggiator, &[(Direction, 0.), (Bypass, 0.)]),
+        (
+            NodeKind::Arpeggiator,
+            &[
+                (ArpStyle, 0.),
+                (ArpRate, 250.),
+                (ArpGate, 100.),
+                (ArpHold, 0.),
+                (ArpDistance, 12.),
+                (ArpUnit, 0.),
+                (ArpSteps, 0.),
+                (ArpFollowScale, 0.),
+                (ArpRoot, 0.),
+                (ArpScale, 0.),
+                (ArpOffset, 0.),
+                (ArpGroove, 0.),
+                (ArpGrooveAmount, 100.),
+                (ArpRetrigger, 0.),
+                (ArpInterval, 0.),
+                (ArpRepeats, 0.),
+                (ArpVelocity, 0.),
+                (ArpTarget, 64.),
+                (ArpDecay, 1000.),
+                (ArpVelocityReset, 0.),
+                (Bypass, 0.),
+            ],
+        ),
         (
             NodeKind::Instrument,
             &[
@@ -72,7 +97,16 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
                 (Solo, 0.),
             ],
         ),
-        (NodeKind::Master, &[(Volume, 0.)]),
+        (
+            NodeKind::Master,
+            &[
+                (Volume, 0.),
+                (Limiter, 0.),
+                (LimiterDrive, 0.),
+                (LimiterCeiling, -1.),
+                (LimiterRelease, 125.),
+            ],
+        ),
         (
             NodeKind::Effect(diva_domain::Effect::Eq),
             &[
@@ -88,7 +122,19 @@ fn all_node_kinds_offer_only_their_registered_controls_with_v1_defaults() {
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Delay),
-            &[(Time, 324.), (Feedback, 42.), (Bypass, 0.)],
+            &[
+                (Time, 324.),
+                (Feedback, 42.),
+                (DelayMix, 100.),
+                (DelayStereo, 0.),
+                (DelayRightTime, 324.),
+                (DelayTransition, 0.),
+                (DelayLowCut, 0.),
+                (DelayHighCut, 0.),
+                (DelayModDepth, 0.),
+                (DelayModRate, 0.8),
+                (Bypass, 0.),
+            ],
         ),
         (
             NodeKind::Effect(diva_domain::Effect::Compressor),

@@ -15,21 +15,6 @@ fn add(rt: &mut Runtime<Workspace>, id: Id, key: Param) -> Id {
         .id
 }
 
-fn click_menu_item(rt: &mut Runtime<Workspace>, key: &str) {
-    let [x, y, width, height] = rt.presented("menu-items").unwrap().0;
-    let (_, position) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-    if !(y..y + height).contains(&position) {
-        let mut wheel = rune::WheelEvent::new(0., y + height / 2. - position);
-        wheel.x = x + width / 2.;
-        wheel.y = y + height / 2.;
-        rt.wheel_event(wheel);
-        for _ in 0..15 {
-            rt.frame(0.03);
-        }
-    }
-    click(rt, key);
-}
-
 #[test]
 fn parameter_menu_includes_all_registered_nodes_effect_variants_and_cables() {
     let mut p = Project::new("Registry");
