@@ -180,8 +180,8 @@ impl Default for EqBand {
 }
 
 // Fill controls added since the original schema 1 effects shipped.
-fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls, D::Error> {
-    let mut controls = Controls::deserialize(d)?;
+fn migrate_node_controls(node: &mut Node) {
+    let controls = &mut node.controls;
     if controls.contains_key(&Param::HighShelf) {
         controls
             .entry(Param::ShelfFrequency)
@@ -203,13 +203,19 @@ fn read_node_controls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Controls
         // to choices introduced after the original five shipped.
         for effect in &Effect::SPLITTER[5..] {
             for &key in effect.params() {
-                controls
-                    .entry(key)
-                    .or_insert_with(|| NodeKind::Splitter.control_default(key));
+                if let std::collections::btree_map::Entry::Vacant(slot) = controls.entry(key) {
+                    slot.insert(NodeKind::Splitter.control_default(key));
+                    // New controls start in Sync even when added to a legacy
+                    // Splitter. A stored absence still records an explicit Free choice.
+                    if *effect == Effect::MultibandDynamics
+                        && let Some(timing) = key.timing()
+                    {
+                        node.sync.entry(key).or_insert(timing.default);
+                    }
+                }
             }
         }
     }
-    Ok(controls)
 }
 
 /// Source frame limits are independent of project tempo and output sample rate.
@@ -255,6 +261,7 @@ impl AudioWarp {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Node {
     pub id: Id,
     pub name: String,
@@ -285,7 +292,6 @@ pub struct Node {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub audio_warps: BTreeMap<Id, AudioWarp>,
-    #[serde(deserialize_with = "read_node_controls")]
     pub controls: Controls,
     /// A missing entry selects the original physical control, including every legacy project.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -301,6 +307,20 @@ pub struct Node {
         skip_serializing_if = "crate::MidiSplit::is_default"
     )]
     pub midi_split: crate::MidiSplit,
+}
+
+impl Serialize for Node {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Node::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut node = Node::deserialize(deserializer)?;
+        migrate_node_controls(&mut node);
+        Ok(node)
+    }
 }
 
 impl Node {
