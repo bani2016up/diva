@@ -149,6 +149,27 @@ mod registry_fixture {
             (Param::LimiterDrive, 20.),
             (Param::LimiterCeiling, -10.),
         ]);
+        let mut modulator = Node::new(
+            NodeKind::ModulationFixture {
+                audio: false,
+                bipolar: false,
+            },
+            "Control",
+            0.,
+            0.,
+        );
+        modulator.controls.insert(Param::FixtureLevel, 0.5);
+        let master_node = p.master();
+        let routes = [Param::Volume, Param::LimiterCeiling].map(|key| {
+            Connection::modulation(
+                &modulator,
+                master_node,
+                Target::Node(master, key),
+                if key == Param::Volume { 0.25 } else { -0.25 },
+            )
+        });
+        p.connections.extend(routes);
+        p.nodes.push(modulator);
         let jump = Time::new(1, 320);
         crate::fixtures::automation(
             &mut p,
@@ -168,10 +189,12 @@ mod registry_fixture {
         player.render(&mut heard, &mut observer).unwrap();
         assert_eq!(observer.master, normal);
         assert_eq!(observer.programme, normal[latency..]);
-        assert!(normal.iter().flatten().all(|v| v.abs() < 0.317));
+        let ceiling = crate::dsp::amplitude(Param::LimiterCeiling.spec().modulated(-10., -0.125));
+        assert!(normal.iter().flatten().all(|v| v.abs() <= ceiling));
         assert_eq!(heard[..latency], [[0.; 2]; 251]);
         for (i, &frame) in heard[latency..].iter().enumerate() {
-            let gain = crate::dsp::amplitude(if i < 300 { -6. } else { -12. });
+            let base = if i < 300 { -6. } else { -12. };
+            let gain = crate::dsp::amplitude(Param::Volume.spec().modulated(base, 0.125));
             assert_eq!(frame, [-0.5 * gain, gain], "tap frame {i}");
         }
         player.listen_effect(None);

@@ -238,6 +238,7 @@ impl Controller {
             .or_else(|| progress.failure().map(|fault| fault.to_string()));
         status.master = Default::default();
         status.signals.clear();
+        status.modulation.clear();
         status.saturators.clear();
         status.midi.clear();
         status.voices.clear();
@@ -265,6 +266,7 @@ impl Controller {
             status.programme_held = held;
         }
         status.master = levels.master();
+        status.modulation.extend(levels.modulation());
         status.saturators.extend(levels.saturators());
         status
             .signals

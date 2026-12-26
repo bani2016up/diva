@@ -23,6 +23,12 @@ pub enum NodeKind {
     Blender,
     Splitter,
     Master,
+    /// Deterministic sources are available only in the registry test build.
+    #[cfg(feature = "registry-fixtures")]
+    ModulationFixture {
+        audio: bool,
+        bipolar: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -87,6 +93,7 @@ impl VstEffectBus {
 pub enum Signal {
     Midi,
     Audio,
+    Modulation,
 }
 
 pub type Controls = BTreeMap<Param, f64>;
@@ -110,6 +117,8 @@ impl NodeKind {
 
     pub const fn input(self) -> Option<Signal> {
         match self {
+            #[cfg(feature = "registry-fixtures")]
+            Self::ModulationFixture { audio: false, .. } => None,
             Self::Oscillator | Self::AudioPlayer => None,
             Self::MidiCombiner | Self::Arpeggiator | Self::Instrument => Some(Signal::Midi),
             _ => Some(Signal::Audio),
@@ -118,6 +127,8 @@ impl NodeKind {
 
     pub const fn output(self, port: Port) -> Option<Signal> {
         match (self, port) {
+            #[cfg(feature = "registry-fixtures")]
+            (Self::ModulationFixture { .. }, Port::Out) => Some(Signal::Modulation),
             (Self::Instrument, Port::VstBus(_)) => Some(Signal::Audio),
             (Self::Splitter, Port::A | Port::B) => Some(Signal::Audio),
             (Self::Oscillator | Self::MidiCombiner | Self::Arpeggiator, Port::Out) => {
@@ -145,6 +156,8 @@ impl NodeKind {
 
     pub(crate) fn controls(self) -> Controls {
         let keys: &[Param] = match self {
+            #[cfg(feature = "registry-fixtures")]
+            Self::ModulationFixture { .. } => &[Param::FixtureLevel],
             Self::Oscillator => &[Param::VelocityScale, Param::Mute, Param::Solo],
             Self::Arpeggiator => &[Param::Direction, Param::Bypass],
             Self::AudioPlayer => &[Param::Volume, Param::Pan, Param::Mute, Param::Solo],
@@ -179,7 +192,9 @@ impl NodeKind {
 
     pub(crate) fn sends(self, port: Port) -> Controls {
         let mut controls = Controls::new();
-        if self.output(port) == Some(Signal::Audio) {
+        if self.output(port) == Some(Signal::Modulation) {
+            controls.insert(Param::Depth, Param::Depth.spec().default);
+        } else if self.output(port) == Some(Signal::Audio) {
             controls.insert(Param::Send, Param::Send.spec().default);
             if self.is_audio_source() {
                 controls.insert(Param::Tap, Param::Tap.spec().default);
@@ -525,11 +540,21 @@ pub struct Connection {
     pub to: Id,
     /// MIDI Combiner has inputs 0 and 1. Summing nodes share one input, numbered 0.
     pub input: u8,
+    /// A named parameter input replaces the numbered socket for Modulation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Target>,
     pub controls: Controls,
     pub display: Option<SignalDisplay>,
 }
 
 impl Connection {
+    pub fn modulation(from: &Node, to: &Node, target: Target, depth: f64) -> Self {
+        let mut cable = Self::new(from, Port::Out, to, 0);
+        cable.target = Some(target);
+        cable.controls.insert(Param::Depth, depth);
+        cable
+    }
+
     pub fn new(from: &Node, port: Port, to: &Node, input: u8) -> Self {
         Self {
             id: Id::new(),
@@ -537,6 +562,7 @@ impl Connection {
             port,
             to: to.id,
             input,
+            target: None,
             controls: from.kind.sends(port),
             display: None,
         }

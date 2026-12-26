@@ -15,6 +15,9 @@ pub enum Param {
     Attack,
     Release,
     Send,
+    Depth,
+    #[cfg(feature = "registry-fixtures")]
+    FixtureLevel,
     Tap,
     LowCut,
     HighShelf,
@@ -113,6 +116,11 @@ impl Spec {
         }
     }
 
+    /// Apply a sum of signed full-span offsets once, in processor units.
+    pub fn modulated(self, base: f64, offset: f64) -> f64 {
+        (base + (self.max - self.min) * offset).clamp(self.min, self.max)
+    }
+
     pub fn accepts(self, value: f64) -> bool {
         (self.min..=self.max).contains(&value) && (self.choices.is_empty() || value.fract() == 0.)
     }
@@ -134,6 +142,9 @@ impl Param {
             Self::Pan => Spec::range("Pan", "", -100., 100., 0., 0),
             Self::Attack => Spec::range("Attack", "ms", 0., 6000., 40., 0),
             Self::Release => Spec::range("Release", "ms", 0., 6000., 640., 0),
+            Self::Depth => Spec::range("Depth", "", -1., 1., 0.25, 3),
+            #[cfg(feature = "registry-fixtures")]
+            Self::FixtureLevel => Spec::range("Level", "", -1., 1., 1., 3),
             Self::Send => Spec::range("Send", "dB", -48., 12., 0., 1),
             Self::Tap => Spec::discrete("Tap", &["Post", "Pre"]),
             Self::LowCut => Spec::range("Low cut", "Hz", 20., 500., 86., 0),

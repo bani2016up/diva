@@ -21,7 +21,8 @@ mod sampler;
 mod schedule;
 pub use clock::frames_for_range;
 pub use render::{
-    EffectListen, Fault, Offline, PatchPaths, Player as Live, control_value_at, validate_schedule,
+    EffectListen, Fault, ModulationReading, Offline, PatchPaths, Player as Live, control_value_at,
+    validate_schedule,
 };
 pub use sampler::{
     Instrument, Layout, PatchInfo, RecordingInfo, Sampler, decode_recording,
@@ -105,3 +106,6 @@ mod schedule_tests;
 mod tempo_sync_tests;
 #[cfg(test)]
 mod transport_tests;
+
+#[cfg(test)]
+mod modulation_tests;
