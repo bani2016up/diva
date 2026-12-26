@@ -95,3 +95,6 @@ mod schedule_tests;
 mod tempo_sync_tests;
 #[cfg(test)]
 mod transport_tests;
+
+#[cfg(test)]
+mod synth_tests;

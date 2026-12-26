@@ -654,3 +654,44 @@ fn midi_splitter_appears_in_both_routing_filters_with_only_one_history_key() {
         assert_eq!(keys, ["add-splitter"], "{category:?}");
     }
 }
+
+#[test]
+fn factory_synths_use_the_existing_library_and_sound_picker() {
+    use crate::controls::control_id;
+    use diva_domain::{Param, SynthPreset, Target};
+
+    let mut rt = workspace((1200., 800.));
+    show(&mut rt);
+    section(&mut rt, '3');
+    key(&mut rt, Key::Text("drift pad".into()), Mods::NONE);
+    assert_eq!(active(&rt), "synth-drift-pad");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    let node = rt
+        .state
+        .project()
+        .nodes
+        .iter()
+        .find(|node| node.synth.is_some())
+        .unwrap();
+    let id = node.id;
+    assert_eq!(node.synth, Some(SynthPreset::DriftPad));
+    assert!(node.patch.is_none());
+    click(&mut rt, &format!("fit-node-{id}"));
+    assert!(
+        rt.find(&control_id("node", Target::Node(id, Param::SynthCutoff)))
+            .is_some()
+    );
+    click(&mut rt, &format!("sound-{id}"));
+    assert_eq!(
+        rt.state.browser.as_ref().unwrap().current.as_deref(),
+        Some("synth-drift-pad")
+    );
+    key(&mut rt, Key::Text("pulse lead".into()), Mods::NONE);
+    assert_eq!(active(&rt), "synth-pulse-lead");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.project().node(id).unwrap().synth,
+        Some(SynthPreset::PulseLead)
+    );
+    assert!(rt.state.project().assets.is_empty());
+}
