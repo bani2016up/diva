@@ -618,3 +618,30 @@ fn bitcrusher_rate_has_exact_free_entry_and_native_sync_in_both_editors() {
         );
     }
 }
+
+#[test]
+fn arpeggiator_velocity_decay_exposes_the_shared_sync_and_free_editor() {
+    let (mut rt, id) = processor(NodeKind::Arpeggiator);
+    let decay = Target::Node(id, Param::ArpDecay);
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 2))
+    );
+    let timing = format!("node-timing-{id}-ArpDecay");
+    click(&mut rt, &timing);
+    click(&mut rt, "division-1-4");
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 4))
+    );
+    let physical = rt.state.value(decay);
+    click(&mut rt, &timing);
+    click(&mut rt, "timing-free");
+    assert_eq!(rt.state.project().base_division(decay), None);
+    assert_eq!(rt.state.value(decay), physical);
+    click(&mut rt, "undo");
+    assert_eq!(
+        rt.state.project().base_division(decay).map(Division::parts),
+        Some((1, 4))
+    );
+}

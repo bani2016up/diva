@@ -446,3 +446,24 @@ fn random_other_finishes_each_shuffle_across_beat_retriggers_and_chord_changes()
     new_chord.sort_unstable();
     assert_eq!(new_chord, [60, 62, 64, 65, 67]);
 }
+
+#[test]
+fn synced_velocity_decay_keeps_the_same_musical_envelope_after_a_tempo_edit() {
+    let (mut p, _, id) = chord(&[60]);
+    set(&mut p, id, Param::ArpVelocity, 1.);
+    set(&mut p, id, Param::ArpTarget, 20.);
+    let envelope = |p: &Project| {
+        output(p, id)
+            .iter()
+            .map(|gate| gate.velocity)
+            .collect::<Vec<_>>()
+    };
+    for bpm in [128., 80.] {
+        p.bpm = bpm;
+        assert_eq!(envelope(&p), [100, 80, 60, 40, 20, 20, 20, 20]);
+    }
+    set(&mut p, id, Param::ArpDecay, 500.);
+    assert_eq!(envelope(&p)[1], 40);
+    p.bpm = 128.;
+    assert_eq!(envelope(&p)[1], 63);
+}
